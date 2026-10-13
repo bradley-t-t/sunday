@@ -93,8 +93,11 @@ import canvas as canvases
 import nonspeech
 import pronounce
 import repeat_guard as repeats
+import mtoa_config
 import speaker_id
 import speech_gate
+
+_render = mtoa_config.render
 
 HERE = Path(__file__).resolve().parent
 MODELS = HERE / "models"
@@ -748,7 +751,7 @@ class Claude:
         self.owner = None
 
     def system_prompt(self) -> str:
-        prompt = (HERE / "system_prompt.md").read_text()
+        prompt = _render((HERE / "system_prompt.md").read_text())
         remembered = notes.text()
         if remembered:
             prompt += f"\n\nWhat you remember from earlier conversations:\n{remembered}"
@@ -1014,7 +1017,7 @@ class LateTeller(Acknowledger):
             "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose",
             "--model", LATE_MODEL, "--tools", "", "--setting-sources", "",
-            "--system-prompt", (HERE / "system_prompt.md").read_text(),
+            "--system-prompt", _render((HERE / "system_prompt.md").read_text()),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd=DATA, limit=1 << 22, env={**os.environ, "MAX_THINKING_TOKENS": "0"},
         )

@@ -16,14 +16,32 @@ const TUNNEL_PORT = 18794;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter, the game watch and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
+// Where the voice server is: `host` in the owner's profile (tools/mtoa_config.py), read
+// from this machine's profile or, for a copy built elsewhere, the host.json `npm run host`
+// bakes in beside this file.
+function hostSettings() {
+  const home = os.homedir();
+  const files = process.env.MTOA_CONFIG ? [process.env.MTOA_CONFIG]
+    : [path.join(home, ".claude", "profile", "mtoa.json"), path.join(home, ".config", "mtoa", "mtoa.json"),
+       path.join(__dirname, "host.json")];
+  for (const file of files) {
+    try {
+      const host = JSON.parse(fs.readFileSync(file, "utf8")).host;
+      if (host && (host.ssh || host.lan_ip || host.tailnet_ip)) return host;
+    } catch (_) { /* not there or not readable: try the next */ }
+  }
+  return {};
+}
+const HOST = hostSettings();
+const VOICE_PORT = HOST.voice_port || 8794;
 const SERVERS = DEV ? [DEV] : process.platform === "darwin"
   // On the Mac a new app needs Local Network permission to reach the LAN, and
   // this Mac's Tailscale is a localhost proxy. An SSH tunnel through the same
-  // route `ssh sunday` uses avoids both, at home or away.
+  // route `ssh <host.ssh>` uses avoids both, at home or away.
   ? [`ws://127.0.0.1:${TUNNEL_PORT}/events`]
-  : ["ws://192.0.2.66:8794/events", "ws://100.64.0.1:8794/events"];
+  : [HOST.lan_ip, HOST.tailnet_ip].filter(Boolean).map((ip) => `ws://${ip}:${VOICE_PORT}/events`);
 // The public status page's feed: the sites, their uptime and their incidents.
-const STATUS_URL = "https://sunday.tail1f78d7.ts.net/status.json";
+const STATUS_URL = HOST.url ? `${HOST.url.replace(/\/+$/, "")}/status.json` : "";
 const STATUS_EVERY_MS = 60000;
 
 const isMac = process.platform === "darwin";
@@ -585,6 +603,7 @@ ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 // Read once a minute and handed to the page for the Systems and Incidents panels.
 let statusFeed = null;
 async function pollStatus() {
+  if (!STATUS_URL) return;
   try {
     const res = await net.fetch(STATUS_URL, { cache: "no-store" });
     if (res.ok) {
@@ -786,11 +805,11 @@ function setEar(on) {
 
 let tunnel = null;
 function openTunnel() {
-  if (!isMac || app.isQuitting) return;
+  if (!isMac || app.isQuitting || !HOST.ssh) return;
   tunnel = spawn("/usr/bin/ssh", [
     "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
     "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
-    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:8794`, "sunday",
+    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${VOICE_PORT}`, HOST.ssh,
   ], { stdio: "ignore" });
   tunnel.on("exit", () => { tunnel = null; setTimeout(openTunnel, 5000); });
 }

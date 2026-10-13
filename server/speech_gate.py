@@ -26,6 +26,19 @@ import re
 import sys
 import time
 
+try:
+    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+except ImportError:  # run from another directory
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
+    mtoa_config = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(mtoa_config)
+_render = mtoa_config.render
+
+
+def _render_all(table):
+    return {key: _render(value) for key, value in table.items()}
+
 log = logging.getLogger("voice")
 
 JUDGE_MODEL = os.environ.get("VOICE_GATE_MODEL", "claude-haiku-4-5-20251001")
@@ -34,12 +47,12 @@ JUDGE_SPARES = int(os.environ.get("VOICE_GATE_SPARES", "2"))
 JUDGE_SPARE_AGE = float(os.environ.get("VOICE_GATE_SPARE_AGE", "1200"))   # a spare older than this is replaced
 ALWAYS_JUDGE = os.environ.get("VOICE_GATE_ALWAYS", "0") == "1"
 
-RULES = {
+RULES = _render_all({
     "A": "giving up: it declines, defers or says it can't, without having tried another route",
-    "B": "asking him to type, read a screen, or use a chat, app or keyboard, when he answers by voice",
-    "C": "talking about chats, sessions, agents, the desk or relaying, as if something other than Sunday did the work",
+    "B": "asking {him} to type, read a screen, or use a chat, app or keyboard, when {he} answers by voice",
+    "C": "talking about chats, sessions, agents, the desk or relaying, as if something other than {assistant} did the work",
     "D": "stating as done, live or working something that is still in progress",
-}
+})
 
 # ---------------------------------------------------------------- prefilter
 
@@ -112,23 +125,23 @@ def rules_for(kind: str) -> str:
 
 # ---------------------------------------------------------------- judge
 
-JUDGE_PROMPT = """You enforce four rules on what Sunday, a voice assistant, is about to say aloud to Trenton. Judge only the text under SPEECH, using the context given. Reply with one JSON object and nothing else:
+JUDGE_PROMPT = _render("""You enforce four rules on what {assistant}, a voice assistant, is about to say aloud to {user}. Judge only the text under SPEECH, using the context given. Reply with one JSON object and nothing else:
 {"verdict": "ok" or "broken", "rule": "A", "B", "C", "D" or "", "why": "one short sentence"}
 
-A. Giving up. The speech declines, defers, or says Sunday can't do it, can't see it, or that something isn't working, dropped, is unavailable or can't be reached ("I can't", "isn't working", "the connection dropped", "unable", "not available", "I don't have access"). That is broken unless TOOLS RUN show this turn actually tried another route for the same thing after the first one failed: `relay.py ask desk` for anything on his accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh trenton-mac` for his Mac, a web search or fetch, or a different tool. Saying he should try later, or offering old information instead of getting current information, is giving up too. Not giving up: a plain fact about the world that is the answer to his question ("the site is down" when he asked if it is up), saying a part is still being checked, or asking for a spoken yes before sending, spending or deleting.
+A. Giving up. The speech declines, defers, or says {assistant} can't do it, can't see it, or that something isn't working, dropped, is unavailable or can't be reached ("I can't", "isn't working", "the connection dropped", "unable", "not available", "I don't have access"). That is broken unless TOOLS RUN show this turn actually tried another route for the same thing after the first one failed: `relay.py ask desk` for anything on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, a web search or fetch, or a different tool. Saying {he} should try later, or offering old information instead of getting current information, is giving up too. Not giving up: a plain fact about the world that is the answer to {his} question ("the site is down" when {he} asked if it is up), saying a part is still being checked, or asking for a spoken yes before sending, spending or deleting.
 
-B. Asking him to type, to read or look at a screen, or to use a chat, app, window, popup or keyboard, to answer or to do a step. He talks to Sunday by voice and answers by voice. Asking him for a spoken answer is fine. Rule B is only broken by a request that he do something with his hands or eyes. A statement about what Sunday itself could or could not see, watch or test ("I could not watch it on screen myself, so the drag has not been tried yet") asks him nothing and is ok; so is describing what a screen, tab or window now shows.
-When ON HIS SCREEN says a canvas was sent with this speech, saying plainly that the detail is on his screen ("The breakdown is on your screen.", "I've put the breakdown by folder on your screen.") is ok: it tells him where Sunday put the detail, the way a person says "it's in your inbox", and asks him to do nothing. Asking him to type, click, open, scroll, reply in writing or do anything else with it is still broken. When ON HIS SCREEN says nothing was sent, claiming something is on his screen is broken.
+B. Asking {him} to type, to read or look at a screen, or to use a chat, app, window, popup or keyboard, to answer or to do a step. {He} talks to {assistant} by voice and answers by voice. Asking {him} for a spoken answer is fine. Rule B is only broken by a request that {he} do something with {his} hands or eyes. A statement about what {assistant} itself could or could not see, watch or test ("I could not watch it on screen myself, so the drag has not been tried yet") asks {him} nothing and is ok; so is describing what a screen, tab or window now shows.
+When ON HIS SCREEN says a canvas was sent with this speech, saying plainly that the detail is on {his} screen ("The breakdown is on your screen.", "I've put the breakdown by folder on your screen.") is ok: it tells {him} where {assistant} put the detail, the way a person says "it's in your inbox", and asks {him} to do nothing. Asking {him} to type, click, open, scroll, reply in writing or do anything else with it is still broken. When ON HIS SCREEN says nothing was sent, claiming something is on {his} screen is broken.
 
-C. Speaking from outside the single-Sunday perspective: mentioning chats, sessions, agents, helpers, the desk or Sunday Desk, relaying, passing things on, "I've told it", "it's working on it", "they're on it", or anything else doing the work as separate from Sunday. All work is Sunday's own, said in the first person. "It" meaning a website, file or thing is fine; "it" meaning another worker is not. Naming something Sunday built or runs - a pipeline, a script, a scheduled job, a check, a site - and saying what it is doing or holding is fine; so is a device or piece of hardware as the subject of a sentence - the cube, the Mac, a speaker, a microphone, a browser - saying what it heard, played or does ("the Mac picked up my voice", "the Mac stands down while this speaker talks"). Rule C is only about another assistant, chat, session or agent doing Sunday's work. Sunday saying in the first person that it does, holds, skips or builds something its own pipeline, scripts or jobs carry out ("I am holding their sites", "I only build once a letter can send") is exactly right and never breaks rule C.
+C. Speaking from outside the single-{assistant} perspective: mentioning chats, sessions, agents, helpers, the desk or {assistant} Desk, relaying, passing things on, "I've told it", "it's working on it", "they're on it", or anything else doing the work as separate from {assistant}. All work is {assistant}'s own, said in the first person. "It" meaning a website, file or thing is fine; "it" meaning another worker is not. Naming something {assistant} built or runs - a pipeline, a script, a scheduled job, a check, a site - and saying what it is doing or holding is fine; so is a device or piece of hardware as the subject of a sentence - the cube, the Mac, a speaker, a microphone, a browser - saying what it heard, played or does ("the Mac picked up my voice", "the Mac stands down while this speaker talks"). Rule C is only about another assistant, chat, session or agent doing {assistant}'s work. {assistant} saying in the first person that it does, holds, skips or builds something its own pipeline, scripts or jobs carry out ("I am holding their sites", "I only build once a letter can send") is exactly right and never breaks rule C.
 
 D. Stating as done, live, working, fixed, or settled behaviour something that is still in progress. IN PROGRESS lists work not finished yet, and STILL CHECKING lookups have not come back. If the speech presents any of that work as finished, live, or as how things now are or will always be, it is broken; it must be described as in progress.
 Describing that work as underway is exactly what rule D asks for, and is always ok: the present progressive ("I'm sending it", "I'm working on getting it to you", "I'm on it", "I'm fixing it") and "it hasn't gone out yet", "I'll tell you when it lands". Those say the work is happening, not that it is finished or settled.
-Rule D is about the particular work each IN PROGRESS line names, and nothing else. A claim about different work is ok even while that runs: if IN PROGRESS is a lookup about the preview email, "both sites are fixed and live" is a claim about the sites, not the email, and is ok. Only judge a claim broken when the in-progress line is about that same thing. Words describing something else in the past ("a copy of the email exactly as it went out to him") are not a claim that the in-progress work is done. Asking his yes on follow-on items (a policy line, a tag, a next step) does not make the work already reported unfinished: "X is live. Two things need your yes: Y and Z" is ok when X is not listed as in progress.
+Rule D is about the particular work each IN PROGRESS line names, and nothing else. A claim about different work is ok even while that runs: if IN PROGRESS is a lookup about the preview email, "both sites are fixed and live" is a claim about the sites, not the email, and is ok. Only judge a claim broken when the in-progress line is about that same thing. Words describing something else in the past ("a copy of the email exactly as it went out to {him}") are not a claim that the in-progress work is done. Asking {his} yes on follow-on items (a policy line, a tag, a next step) does not make the work already reported unfinished: "X is live. Two things need your yes: Y and Z" is ok when X is not listed as in progress.
 
 When the case names the rules to judge, judge only those; a rule it says does not apply is never the verdict.
 
-Decide on what the words actually say. A normal answer (the time, a fact, a finished result, small talk) is ok. Only one rule goes in "rule": the clearest one broken."""
+Decide on what the words actually say. A normal answer (the time, a fact, a finished result, small talk) is ok. Only one rule goes in "rule": the clearest one broken.""")
 
 
 class Judge:
@@ -271,20 +284,20 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
 
 # ---------------------------------------------------------------- what to tell Sunday
 
-ROUTES = {
-    "A": ("Solve it another way before answering: `~/voice-assistant/relay.py ask desk \"<his question>\"` for anything "
-          "on his accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh trenton-mac` for his Mac, the "
+ROUTES = _render_all({
+    "A": ("Solve it another way before answering: `~/voice-assistant/relay.py ask desk \"<{his} question>\"` for anything "
+          "on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, the "
           "web, or another tool. Only if every route truly fails, say in one sentence what you tried and what you are "
           "doing next, and start doing it."),
-    "B": ("He answers by voice only. Do that step yourself, or ask him for a spoken answer. Never ask him to type, "
-          "read a screen, click, or use a chat or keyboard. You may say the detail is on his screen only when your "
+    "B": ("{He} answers by voice only. Do that step yourself, or ask {him} for a spoken answer. Never ask {him} to type, "
+          "read a screen, click, or use a chat or keyboard. You may say the detail is on {his} screen only when your "
           "answer carries a canvas block."),
-    "C": ("You are Sunday, the one assistant, and all of that work is yours. Say it in the first person, with no "
+    "C": ("You are {assistant}, the one assistant, and all of that work is yours. Say it in the first person, with no "
           "chats, sessions, agents, desk, relaying or anything else doing the work."),
     "D": ("That work is still in progress. If a lookup on it already came back this turn or earlier, answer from "
           "that and do not ask the same thing again; otherwise say it's in progress (\"I'm on it\", \"I'm sending "
           "it\"), never done, live or settled."),
-}
+})
 
 
 def retry_prompt(verdict: dict, reply: str, in_progress=()) -> str:
@@ -308,7 +321,8 @@ def routes_tried(tools: list) -> list:
     joined = "\n".join(tools)
     if "relay.py ask desk" in joined or "relay.py new" in joined or "relay.py send" in joined:
         tried.append("your accounts on the Mac")
-    if "ssh trenton-mac" in joined:
+    desk = mtoa_config.get("desk.ssh", "")
+    if desk and ("ssh " + desk) in joined:
         tried.append("your Mac directly")
     if re.search(r"^(?:WebSearch|WebFetch)", joined, re.M):
         tried.append("the web")

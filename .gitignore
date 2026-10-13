@@ -9,3 +9,4 @@ __pycache__/
 .venv/
 popup/node_modules/
 popup/dist/
+popup/host.json

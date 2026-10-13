@@ -1,6 +1,6 @@
 // Prints "1" when this Mac is audibly playing sound and "0" when it stops, once per
 // change. The popup app reads it so the speaker can tell sound from the computer apart
-// from Trenton talking. The popup itself makes no sound.
+// from the owner talking. The popup itself makes no sound.
 //
 // It listens to what is actually coming out: a CoreAudio process tap (a stereo mixdown
 // of every process except the popup and everything it started, which includes the

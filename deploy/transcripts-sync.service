@@ -1,8 +1,8 @@
 [Unit]
-Description=Index Claude Code chat transcripts from sunday and the Mac for the voice assistant
+Description=Index Claude Code chat transcripts from this host and the Mac for the voice assistant
 
 [Service]
 Type=oneshot
-User=sunday
-Environment=HOME=/home/sunday
-ExecStart=/usr/bin/python3 /home/sunday/voice-assistant/transcripts.py sync
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=/usr/bin/python3 @HOME@/voice-assistant/transcripts.py sync

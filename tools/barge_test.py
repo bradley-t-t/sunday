@@ -213,10 +213,20 @@ async def case_redirect(args):
     return d
 
 
+def _host_lan():
+    """The voice host's LAN address from the owner's profile (server/mtoa_config.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "mtoa_config", str(Path(__file__).resolve().parent.parent / "server" / "mtoa_config.py"))
+    cfg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg)
+    return cfg.get("host.lan_ip") or cfg.get("host.lan_name") or "localhost", cfg.get("host.voice_port", 8794)
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("case", nargs="?", default="all")
-    ap.add_argument("--url", default="ws://192.0.2.66:8795")
+    ap.add_argument("--url", default="ws://%s:8795" % _host_lan()[0])
     ap.add_argument("--port", type=int, default=8795)
     ap.add_argument("--ear", action="store_true")
     args = ap.parse_args()

@@ -1,6 +1,6 @@
 # Prints "1" when this PC's default output is playing sound and "0" when it stops,
 # once per change. Reads the endpoint's peak meter (IAudioMeterInformation). The popup
-# app reads it so the speaker can tell sound from the computer apart from Trenton
+# app reads it so the speaker can tell sound from the computer apart from the owner
 # talking. The popup itself makes no sound.
 
 $ErrorActionPreference = 'Stop'

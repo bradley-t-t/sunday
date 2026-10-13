@@ -7,16 +7,18 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist:mac": "npm run vendor && npm run build:native && electron-builder --mac zip --arm64",
-    "dist:win": "npm run vendor && electron-builder --win zip --x64",
+    "dist:mac": "npm run vendor && npm run host && npm run build:native && electron-builder --mac zip --arm64",
+    "dist:win": "npm run vendor && npm run host && electron-builder --win zip --x64",
     "build:native": "swiftc -O -target arm64-apple-macos14.2 -o native/audio-playing native/audio-playing.swift && swiftc -O -target arm64-apple-macos14.2 -o native/ear-audio native/ear-audio.swift",
-    "vendor": "node vendor.js"
+    "vendor": "node vendor.js",
+    "host": "node host.js"
   },
   "build": {
     "appId": "com.taylorurl.sunday-popup",
     "productName": "Sunday",
     "files": [
       "main.js",
+      "host.json",
       "preload.js",
       "index.html",
       "canvas.html",

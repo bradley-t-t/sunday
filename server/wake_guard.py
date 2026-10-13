@@ -32,7 +32,7 @@ FRAME = 320                 # 20 ms, as a cube sends it
 PREROLL = RATE * 3 // 2     # the 1.5 s before the wake fired, sent with the wake
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "nonspeech"
 # The brain's own record of each wake it dropped, with its id: what tells this wake's events
-# from those of whatever Trenton is doing at the same time. Without it, every event counts.
+# from those of whatever the owner is doing at the same time. Without it, every event counts.
 SPEECH_LOG = Path(__file__).resolve().parent / "data" / "speech.jsonl"
 SHOWS = {"listening", "partial", "status", "heard", "reply", "speaking"}
 LOUD = {"duck", "speech"}

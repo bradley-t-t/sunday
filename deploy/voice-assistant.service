@@ -5,16 +5,16 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=sunday
-WorkingDirectory=/home/sunday/voice-assistant
-EnvironmentFile=/home/sunday/.claude/machine.env
-Environment=HOME=/home/sunday
-ExecStart=/home/sunday/voice-assistant/voice-start.sh
+User=@USER@
+WorkingDirectory=@HOME@/voice-assistant
+EnvironmentFile=@HOME@/.claude/machine.env
+Environment=HOME=@HOME@
+ExecStart=@HOME@/voice-assistant/voice-start.sh
 Restart=always
 RestartSec=3
 Nice=-5
-StandardOutput=append:/home/sunday/voice-assistant/voice.log
-StandardError=append:/home/sunday/voice-assistant/voice.log
+StandardOutput=append:@HOME@/voice-assistant/voice.log
+StandardError=append:@HOME@/voice-assistant/voice.log
 NoNewPrivileges=yes
 PrivateTmp=yes
 

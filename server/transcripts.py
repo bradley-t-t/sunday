@@ -11,7 +11,7 @@ assistant can answer "where are we at on X" from the actual conversations.
     transcripts.py read <session> [--tail 30]   the end of one conversation
 
 The extractor below runs on each machine as plain Python with no
-dependencies; the Mac is read over `ssh trenton-mac`, so nothing is
+dependencies; the Mac is read over `ssh <desk.ssh>`, so nothing is
 installed there.
 """
 
@@ -28,8 +28,16 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+try:
+    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+except ImportError:  # run from another directory
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("mtoa_config", str(Path(__file__).resolve().parent / "mtoa_config.py"))
+    mtoa_config = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(mtoa_config)
+
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parent / "data" / "transcripts.sqlite3"))
-MAC = "trenton-mac"
+MAC = mtoa_config.get("desk.ssh", "")
 
 EXTRACT = r'''
 import json, os, re, sys, time
@@ -122,7 +130,9 @@ def ingest(c: sqlite3.Connection, machine: str, lines) -> int:
 def sync(args):
     c = db()
     started = time.time()
-    sources = [("sunday", [sys.executable, "-c", EXTRACT]), ("mac", ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, "python3", "-"])]
+    sources = [("sunday", [sys.executable, "-c", EXTRACT])]
+    if MAC:
+        sources.append(("mac", ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, "python3", "-"]))
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
@@ -187,7 +197,12 @@ def machinery(c: sqlite3.Connection, sid: str, cwd: str) -> bool:
 
 
 def where(cwd: str) -> str:
-    return cwd.replace("/Users/owner/", "~/").replace("/home/sunday/", "sunday:~/")
+    desk, host = mtoa_config.get("desk.home", ""), mtoa_config.get("host.home", "")
+    if desk:
+        cwd = cwd.replace(desk.rstrip("/") + "/", "~/")
+    if host:
+        cwd = cwd.replace(host.rstrip("/") + "/", "sunday:~/")
+    return cwd
 
 
 def search(args):

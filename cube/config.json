@@ -1,5 +1,5 @@
 {
-  "server": "ws://192.0.2.66:8794",
+  "server": "@VOICE_SERVER@",
   "volume": 70,
   "wake_word": "sunday",
   "wake_cutoff": 0.94,

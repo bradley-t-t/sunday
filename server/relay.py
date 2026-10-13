@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pass a spoken message to one of Trenton's existing Claude Code chats.
+"""Pass a spoken message to one of the owner's existing Claude Code chats.
 
     relay.py send <session id> "<message>"
     relay.py new <folder on the Mac> "<task>"
@@ -12,7 +12,7 @@
                                               and prints it; a later answer is said on its own
 
 The chat is resumed headless on the machine it lives on (the Mac over
-`ssh trenton-mac`, or this Pi), in its own working directory, and its reply
+`ssh <desk.ssh>`, or this host), in its own working directory, and its reply
 is spoken on the cube when it arrives. Sending returns at once, so the voice
 turn is never held up by the other chat's work.
 
@@ -38,6 +38,19 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+try:
+    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+except ImportError:  # run from another directory
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
+    mtoa_config = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(mtoa_config)
+_render = mtoa_config.render
+
+
+def _render_all(table):
+    return {key: _render(value) for key, value in table.items()}
+
 # A killed relay still says its work has ended: SIGTERM unwinds like an exception,
 # so every `working` block below reports "end" on the way out.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -45,11 +58,12 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 HERE = Path(__file__).resolve().parent
 DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
-MAC = "trenton-mac"
-VOICE = (' You are Sunday. This work is Sunday\'s own, so whatever is read aloud is Sunday telling Trenton about its own work, '
-         'in the first person, from that one point of view.')
-SUFFIX = ("\n\n(Sent by voice through the Sunday speaker. Reply in two or three plain sentences "
-          "that read well aloud; they will be spoken back to Trenton." + VOICE + ")")
+MAC = mtoa_config.get("desk.ssh", "")
+HOST = mtoa_config.get("host.ssh", "")
+VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
+         'in the first person, from that one point of view.'))
+SUFFIX = (_render("\n\n(Sent by voice through the {assistant} speaker. Reply in two or three plain sentences "
+          "that read well aloud; they will be spoken back to {user}." + VOICE + ")"))
 ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")
 
 
@@ -119,8 +133,8 @@ def say(text: str):
 
 
 SPEAK_BACK = (
-    "\n\n(Sent by voice through the Sunday speaker. After you reply, have your reply read aloud by "
-    "running: ssh sunday \"curl -s --get localhost:8794/say --data-urlencode text='<your reply, two or "
+    _render("\n\n(Sent by voice through the {assistant} speaker. After you reply, have your reply read aloud by ")
+    + "running: ssh " + HOST + " \"curl -s --get localhost:8794/say --data-urlencode text='<your reply, two or "
     "three plain sentences>'\")" + VOICE
 )
 
@@ -202,7 +216,7 @@ def run_new(folder: str, task: str):
 
 def _run_new(folder: str, task: str):
     log("new chat in", folder, "|", task)
-    brief = (f"New task from Trenton by voice. Work it in {folder}.\n\n{task}{NEW_SUFFIX}\n\n"
+    brief = (_render("New task from {user} by voice.") + f" Work it in {folder}.\n\n{task}{NEW_SUFFIX}\n\n"
              "(Run it in a background agent with a complete brief, as you do for every task here, and keep "
              "taking messages. When it finishes, or needs his decision, have the answer read aloud as below.)")
     if deliver_live(DESK, brief):
@@ -224,9 +238,9 @@ def _run_new(folder: str, task: str):
 
 
 NEW_SUFFIX = (
-    "\n\n(Started by voice through the Sunday speaker. Do the whole task the way you would in any of his "
-    "chats, following his usual workflow. When you finish, end with two or three plain sentences on what "
-    "you did and anything he needs to decide." + VOICE + ")"
+    _render("\n\n(Started by voice through the {assistant} speaker. Do the whole task the way you would in any of {his} "
+    "chats, following {his} usual workflow. When you finish, end with two or three plain sentences on what "
+    "you did and anything {he} needs to decide." + VOICE + ")")
 )
 
 
@@ -251,7 +265,8 @@ STATUS = re.compile(
 FINISHED = re.compile(
     r"\b(?:released|shipped|merged|deployed|landed|pushed|committed|(?:it'?s|is|are|went|now) live|live as|"
     r"fixed|finished|installed|went out|verified)\b", re.I)
-VOICE_MARKS = ("(Sent by voice through the Sunday speaker", "(Asked by voice through the Sunday speaker")
+VOICE_MARKS = (_render("(Sent by voice through the {assistant} speaker"),
+               _render("(Asked by voice through the {assistant} speaker"))
 
 
 def completion(sid: str) -> str:
@@ -373,8 +388,8 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
     _, machine, cwd, title = row
     asked = time.time()
     f = REPLIES / f"{rid}.txt"
-    back = (f"\n\n(Asked by voice through the Sunday speaker, which is waiting on your answer. Answer in two or "
-            f"three plain sentences, then post that answer back by running: ssh sunday \"cat > "
+    back = (_render("\n\n(Asked by voice through the {assistant} speaker, which") + f" is waiting on your answer. Answer in two or "
+            f"three plain sentences, then post that answer back by running: ssh {HOST} \"cat > "
             f"~/voice-assistant/data/replies/{rid}.txt\" <<'EOF'\n<your answer>\nEOF){VOICE}")
     log("ask ->", title, "|", question)
     answer = ""

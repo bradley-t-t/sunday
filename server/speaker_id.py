@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whose voice it is: Trenton's, or anything else that can say "Sunday" near a mic.
+"""Whose voice it is: the owner's, or anything else that can say "Sunday" near a mic.
 
 The wake word fires on "Sunday" in any audio and the gates after it judge only words, so a
 TV, a phone on speaker, the other computer or Sunday's own voice coming back can all be

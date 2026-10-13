@@ -2,7 +2,7 @@
 """Stand in for the cube: speak a sentence with macOS `say`, stream it to the
 brain as a cube would, save the reply to reply.wav and report the latency.
 
-    tools/fake_cube.py "What's a good name for a cat?" [ws://sunday-pi:8794]
+    tools/fake_cube.py "What's a good name for a cat?" [ws://<host>:8794]
 """
 
 import asyncio
@@ -16,8 +16,19 @@ from pathlib import Path
 
 import websockets
 
+
+def _host_lan():
+    """The voice host's LAN address from the owner's profile (server/mtoa_config.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "mtoa_config", str(Path(__file__).resolve().parent.parent / "server" / "mtoa_config.py"))
+    cfg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg)
+    return cfg.get("host.lan_ip") or cfg.get("host.lan_name") or "localhost", cfg.get("host.voice_port", 8794)
+
+
 text = sys.argv[1] if len(sys.argv) > 1 else "What time is it?"
-url = sys.argv[2] if len(sys.argv) > 2 else "ws://192.0.2.66:8794"
+url = sys.argv[2] if len(sys.argv) > 2 else "ws://%s:%s" % _host_lan()
 
 
 def speech_pcm(sentence: str) -> bytes:

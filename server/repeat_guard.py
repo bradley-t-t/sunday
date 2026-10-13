@@ -61,6 +61,19 @@ from collections import Counter
 import barge
 import speech_gate
 
+try:
+    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+except ImportError:  # run from another directory
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
+    mtoa_config = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(mtoa_config)
+_render = mtoa_config.render
+
+
+def _render_all(table):
+    return {key: _render(value) for key, value in table.items()}
+
 log = logging.getLogger("voice")
 
 JUDGE_MODEL = os.environ.get("VOICE_REPEAT_MODEL", "claude-haiku-4-5-20251001")
@@ -202,7 +215,10 @@ def has_content(heard: str) -> bool:
     return any(w not in _NOT_ASKING for w in words(heard))
 
 
-_GREETING_LEAD = set("yes yeah yep yup hi hey hello sure okay ok oh right alright so well mhm trenton sunday".split())
+_NAMES = tuple(dict.fromkeys(w for w in (str(mtoa_config.get("user.name", "")).split()[:1]
+                                          + str(mtoa_config.get("assistant.name", "Sunday")).split()[:1])
+                              for w in [w.lower()] if w))
+_GREETING_LEAD = set("yes yeah yep yup hi hey hello sure okay ok oh right alright so well mhm".split()) | set(_NAMES)
 _GREETINGS = {" ".join(words(p)) for p in """i'm here|i'm still here|still here|right here|here|i'm listening|listening|
 i'm all ears|all ears|what do you need|what do you need me to do|what can i do for you|what can i help with|
 what can i help you with|how can i help|how can i help you|how can i help you today|what's up|what is it|
@@ -214,7 +230,7 @@ what did you need|what can i do|at your service|talk to me|i'm back|i'm here for
 
 def is_greeting(text: str) -> bool:
     """A line that only says Sunday is here or invites him to talk: "I'm here", "What do you
-    need?", "Yes?", "Hey Trenton, go ahead". "Yes." answering a question is not one."""
+    need?", "Yes?", "Hey, go ahead". "Yes." answering a question is not one."""
     parts = [p for p in re.split(r"[,.;:!?—-]+\s*", text or "") if p.strip()]
     if not parts:
         return False
@@ -223,7 +239,7 @@ def is_greeting(text: str) -> bool:
         lead = []
         while ws and ws[0] in _GREETING_LEAD:
             lead.append(ws.pop(0))
-        while ws and ws[-1] in ("trenton", "sunday"):
+        while ws and ws[-1] in _NAMES:
             ws.pop()
         if ws:
             if " ".join(ws) not in _GREETINGS:
@@ -357,13 +373,13 @@ class Guard:
 
 # ---------------------------------------------------------------- the judge, for restatements
 
-JUDGE_PROMPT = """You stop a voice assistant, Sunday, from telling Trenton again something he has already heard. ALREADY SAID is what Sunday has said aloud to him, oldest first. NEW is numbered sentences Sunday is about to say.
+JUDGE_PROMPT = _render("""You stop a voice assistant, {assistant}, from telling {user} again something {he} has already heard. ALREADY SAID is what {assistant} has said aloud to {him}, oldest first. NEW is numbered sentences {assistant} is about to say.
 
-A NEW sentence is a REPEAT only when every fact in it is already in ALREADY SAID: every claim, figure, name, place, time, status, reason, plan and promise, in the same or different words. A figure that only works out what he already heard counts as heard (if he heard "about thirty in all" and "eight are already built", then "twenty two more" tells him nothing new).
+A NEW sentence is a REPEAT only when every fact in it is already in ALREADY SAID: every claim, figure, name, place, time, status, reason, plan and promise, in the same or different words. A figure that only works out what {he} already heard counts as heard (if {he} heard "about thirty in all" and "eight are already built", then "twenty two more" tells {him} nothing new).
 
-A NEW sentence is NEW when it tells him anything ALREADY SAID does not: a different subject or piece of work, a different number, name, place, time or result, a new reason, detail, explanation or next step. Sharing words, a topic, a device or a feature with an earlier line does not make it a repeat. A short ALREADY SAID line, a test phrase or a line that only names the topic can never make a longer NEW sentence a repeat: "Kitchen lights." does not repeat "The kitchen lights now turn off at eleven on weeknights and at midnight on Fridays". "I am fixing the wake word after I talk" is NEW after "I am fixing coughs waking me", and "plant 410 has no order" is NEW after "plant 401 has no order". When unsure, it is NEW.
+A NEW sentence is NEW when it tells {him} anything ALREADY SAID does not: a different subject or piece of work, a different number, name, place, time or result, a new reason, detail, explanation or next step. Sharing words, a topic, a device or a feature with an earlier line does not make it a repeat. A short ALREADY SAID line, a test phrase or a line that only names the topic can never make a longer NEW sentence a repeat: "Kitchen lights." does not repeat "The kitchen lights now turn off at eleven on weeknights and at midnight on Fridays". "I am fixing the wake word after I talk" is NEW after "I am fixing coughs waking me", and "plant 410 has no order" is NEW after "plant 401 has no order". When unsure, it is NEW.
 
-Reply with one JSON object and nothing else: {"repeats": [{"n": <NEW sentence number>, "of": ["<every ALREADY SAID line that together hold all of it, copied exactly>"]}]}, with an empty list when every sentence is NEW."""
+Reply with one JSON object and nothing else: {"repeats": [{"n": <NEW sentence number>, "of": ["<every ALREADY SAID line that together hold all of it, copied exactly>"]}]}, with an empty list when every sentence is NEW.""")
 
 
 class RepeatJudge(speech_gate.Judge):
@@ -811,7 +827,7 @@ async def selftest(use_judge: bool) -> int:
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  asks for something {expect!s:<5} {heard}")
     for text, expect in (("I'm here.", True), ("What do you need?", True), ("Yes?", True), ("Go ahead.", True),
-                         ("Anything else?", True), ("Hey Trenton, what's up?", True), ("I'm here, what do you need?", True),
+                         ("Anything else?", True), ("Hey %s, what's up?" % _NAMES[0].title(), True), ("I'm here, what do you need?", True),
                          ("Yes.", False), ("Okay.", False), ("Got it.", False), ("It's eleven thirteen.", False),
                          ("Yes, I'm here.", True), ("Here is the plan.", False), ("I'm here at the plant.", False)):
         ok = is_greeting(text) == expect

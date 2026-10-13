@@ -28,8 +28,45 @@ in an SSML phoneme tag rather than saying it, so respelling is the only lever th
 """
 import re
 import sys
+from pathlib import Path
+
+try:
+    import mtoa_config
+except ImportError:
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location(
+        "mtoa_config", str(Path(__file__).resolve().parent / "mtoa_config.py"))
+    mtoa_config = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(mtoa_config)
 
 I = re.I
+
+
+def _own_rules():
+    """The owner's own names, from the profile's voice.pronounce: each a name, a pattern
+    whose group `w` is the word, and what it is said as (one string for both engines, or
+    {"eleven": ..., "kokoro": ...}), with an optional `unless` and `example`."""
+    rows = []
+    for rule in mtoa_config.get("voice.pronounce") or []:
+        try:
+            say = rule["say"]
+            by = dict(say) if isinstance(say, dict) else {"eleven": say, "kokoro": say}
+            re.compile(rule["pattern"])
+            rows.append((rule["name"], rule["pattern"], rule.get("unless"), by))
+        except (KeyError, TypeError, re.error):
+            continue
+    return rows
+
+
+def _own_cases():
+    """Each profile rule's example: the sentence, and what both engines must be given (or
+    a third item for Kokoro where it differs)."""
+    cases = []
+    for rule in mtoa_config.get("voice.pronounce") or []:
+        ex = rule.get("example") if isinstance(rule, dict) else None
+        if isinstance(ex, list) and len(ex) in (2, 3):
+            cases.append((ex[0], ex[1], ex[-1]))
+    return cases
 
 # Words that, standing right before "live", make it the adjective: it is live, went
 # live, put it live. Up to two filler words may sit between ("is now live", "put it live").
@@ -157,8 +194,7 @@ RULES = [
      r"|\b(?P<w2>use)(?=[\s-]+cases?\b)", None, {"eleven": None, "kokoro": "yoose"}),
 
     # ---- names and letters that read wrong as words
-    ("taylorurl", r"\b(?P<w>taylor\s?url)(?=\b|\.)", None,
-     {"eleven": "Taylor U R L", "kokoro": "Taylor U R L"}),
+    *_own_rules(),
     ("URLs", r"\b(?P<w>URLs)\b", None, {"eleven": "U R Ls", "kokoro": None}),
     ("URL", r"\b(?P<w>URL|url)\b", None, {"eleven": "U R L", "kokoro": None}),
     ("UI", r"\b(?P<w>UI)\b", None, {"eleven": "U I", "kokoro": None}),
@@ -241,7 +277,7 @@ CASES = [
     ("Where do you live?", "Where do you live?", "Where do you liv?"),
     ("The live site is up.", "The lyve site is up.", "The lyve site is up."),
     ("We put it live this morning.", "We put it lyve this morning.", "We put it lyve this morning."),
-    ("It's live at taylorurl.com.", "It's lyve at Taylor U R L dot com.", "It's lyve at Taylor U R L dot com."),
+    *_own_cases(),
     ("Switch to live mode.", "Switch to lyve mode.", "Switch to lyve mode."),
     ("Those docs live in the repo.", "Those docs live in the repo.", "Those docs liv in the repo."),
     ("The repos live on GitHub.", "The repos live on GitHub.", "The repos liv on GitHub."),
