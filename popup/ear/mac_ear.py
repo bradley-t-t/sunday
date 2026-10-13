@@ -84,11 +84,30 @@ PLAIN_STALE_S = 0.5          # no plain audio this long: the voice-processed one
 # an afplay started after it), which would put the rest of what he says through voice processing.
 DING_HOLD_S = 3.0
 TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
-# Home is the "Taylor Starlink" network. macOS hides the network name from
-# processes without Location access, so the router's address is the test, with
-# the name used whenever it is readable.
-HOME_SSID = os.environ.get("SUNDAY_HOME_SSID", "Taylor Starlink")
-HOME_GATEWAYS = set(os.environ.get("SUNDAY_HOME_GATEWAYS", "00:00:5e:00:53:01").lower().split(","))
+
+
+def _profile_voice() -> dict:
+    """The `voice` block of the owner's profile (tools/mtoa_config.py), read directly:
+    this file ships inside Sunday.app without the reader beside it."""
+    home = Path.home()
+    explicit = os.environ.get("MTOA_CONFIG")
+    for p in ([Path(explicit)] if explicit else
+              [home / ".claude" / "profile" / "mtoa.json", home / ".config" / "mtoa" / "mtoa.json"]):
+        try:
+            return json.loads(p.read_text()).get("voice") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {}
+
+
+# Home is the network the profile names (voice.home_ssid, voice.home_gateways). macOS
+# hides the network name from processes without Location access, so the router's
+# address is the test, with the name used whenever it is readable. With neither set,
+# the Mac counts as home, and the cube, if there is one, keeps its priority.
+_VOICE = _profile_voice()
+HOME_SSID = os.environ.get("SUNDAY_HOME_SSID", _VOICE.get("home_ssid") or "")
+HOME_GATEWAYS = {g for g in os.environ.get("SUNDAY_HOME_GATEWAYS",
+                                           ",".join(_VOICE.get("home_gateways") or [])).lower().split(",") if g}
 
 
 def log(*a):
@@ -130,6 +149,8 @@ def ding():
 
 def at_home() -> bool:
     """On the home network. Read every half minute; cheap and needs no permission."""
+    if not HOME_SSID and not HOME_GATEWAYS:
+        return True
     try:
         out = subprocess.run(["ipconfig", "getsummary", "en0"], capture_output=True, text=True, timeout=3).stdout
         m = re.search(r"^\s*SSID : (.+)$", out, re.M)

@@ -391,6 +391,23 @@ for f in cube/fixtures/*.raw; do cat $f | ssh cube "cat > /tmp/wake-replay/fixtu
 ssh cube 'cd /tmp/wake-replay && python3 wake_replay.py'
 ```
 
+## Any computer as an ear
+
+`clients/mic_ear.py` makes any machine with a microphone and a speaker one more ear: Linux,
+Windows, a Mac without the app, or a Pi with a USB speakerphone. It is the Mac ear with its
+audio done by PortAudio, so it hears the same wake word, defers to the cube the same way and
+speaks the same protocol. With no echo cancellation it stops listening while it talks;
+`SUNDAY_EAR_DUPLEX=1` keeps it listening on a speakerphone that cancels its own echo.
+
+```bash
+pip install numpy sounddevice websockets pymicro-wakeword
+SUNDAY_EAR_DEVICE=kitchen python3 clients/mic_ear.py
+```
+
+It finds the server from `host.lan_ip` and `host.voice_port` in the profile, or from
+`SUNDAY_EAR_SERVER`. `SUNDAY_EAR_INPUT` and `SUNDAY_EAR_OUTPUT` pick the devices by number
+or name (`python3 -m sounddevice` lists them).
+
 ## Operating it
 
 ```bash
