@@ -1,0 +1,11 @@
+data/
+*.env
+venv/
+__pycache__/
+.idea/
+.vscode/
+*.iml
+.fleet/
+.venv/
+popup/node_modules/
+popup/dist/
