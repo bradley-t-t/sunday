@@ -9,7 +9,8 @@ meant to say ("said": the full intended text, how many sentences played, and whe
 and why it was cut off). This reads the last few hours of both and flags:
 
   repeat       the same or nearly the same line said twice within half an hour,
-               unasked for the second time
+               unasked for the second time - asked again counts however differently
+               the mic wrote the second ask down
   self-heard   a "heard" line the server kept that is Sunday's own recent speech picked
                up by the mic
   double-heard the same words heard twice within a minute, with no answer in between
@@ -82,6 +83,33 @@ def same_line(a: str, b: str) -> bool:
     return long[:len(short)] == short and similar(a, b)
 
 
+# The wake word as it reaches the log, wider than the gate's own SUNDAY_LIKE because the
+# gate fires on the audio and the transcript then spells the name however it likes. Local
+# to the audit on purpose: reading the log more loosely must not widen what the gate wakes
+# on. "Monday, what time is it?" was answered at 10:16:48 PM on 2026-10-08 and read here as
+# a different question from "Sunday, Sunday, what time is it?" twenty-seven seconds before.
+ASK_NOISE = re.compile(r"^(?:sunday|sundays|sunday's|sundae|sundaes|someday|sonday|sundy"
+                       r"|monday|mondays|sunny|hey|ok|okay|yo|um|uh|so|and)$")
+
+
+def ask_core(text: str) -> list:
+    """The questions inside something he said, with the wake word and the order taken out.
+    The same ask reaches the log spelled differently every time he makes it - the name
+    doubled, the name misheard, a complaint about the last answer tacked on the end, the
+    whole question said eight times into one utterance - and every one of those is him
+    asking the one thing again. Fragments shorter than a few words are dropped: "yes" or
+    "thanks" said before two different questions is not the same ask."""
+    parts = []
+    for chunk in re.split(r"[.!?;,]+", text or ""):
+        words = norm(chunk).split()
+        while words and ASK_NOISE.match(words[0]):
+            words.pop(0)
+        k = " ".join(words)
+        if len(k) >= 8 and k not in parts:
+            parts.append(k)
+    return parts
+
+
 def was_echo(rec: dict) -> bool:
     """The server dropped this line because it recognised its own voice in it."""
     return str(rec.get("discarded", "")).startswith("its own voice")
@@ -93,6 +121,21 @@ def spoken_text(rec: dict) -> str:
     return " ".join(sentences[:played])
 
 
+# A harness standing in for the cube names itself for what it is, and its traffic is not
+# his, so none of the rules below should ever see it. tools/ask calls itself "fake-cube",
+# but every other stand-in written since has picked its own name - "test-ear", "test-cube",
+# "overlay-test", "e2e-test", "close-test" - and a prefix match on "fake" let all of them
+# through. A replay harness says the same line twice and disconnects before either answer
+# plays, which is exactly the shape of the double-heard rule: the 10:59:01 AM reading of
+# "This is how you behave?" on 2026-10-09 was a test-ear replay, mailed out as a fault.
+# Any name carrying "test" or "fake" as a word is a stand-in, wherever it sits in the name.
+TEST_DEVICE = re.compile(r"(?:^|[^a-z0-9])(?:test|fake)(?:$|[^a-z0-9])")
+
+
+def is_test_device(name) -> bool:
+    return bool(TEST_DEVICE.search(str(name or "").lower()))
+
+
 def load(paths, since):
     rows = []
     for p in paths:
@@ -102,8 +145,7 @@ def load(paths, since):
                     r = json.loads(line)
                 except ValueError:
                     continue
-                # tools/ask stands in for the cube when testing; its traffic is not his.
-                if r.get("at", 0) >= since and not str(r.get("device", "")).startswith("fake"):
+                if r.get("at", 0) >= since and not is_test_device(r.get("device")):
                     rows.append(r)
         except OSError:
             continue
@@ -149,13 +191,21 @@ def audit(rows, window_start):
     # is untouched by this. The words heard are the test rather than the "question"
     # field, because only a reply carries one: "Sunday, turn the overlay off" twice nine
     # minutes apart, each acknowledged, was reported as a repeat on 2026-10-06.
+    # Whole transcripts are compared first and then their sentences, because two asks of the
+    # same thing almost never reach the log as the same string: the three asks of the time at
+    # 10:16 PM on 2026-10-08 came in as "Sunday. What time is it? Sunday. I don't think you
+    # answered me.", "Sunday, Sunday, what time is it?" and "Monday, what time is it?", which
+    # match each other nowhere near closely enough whole, and all three carry "what time is
+    # it". The answer was the same because the minute was.
     def asked_again(a, b):
         if a.get("qid") == b.get("qid"):
             return False
         qa, qb = asked_for.get(a.get("qid")), asked_for.get(b.get("qid"))
         if not qa or not qb:
             return False
-        return norm(qa) == norm(qb) or similar(qa, qb)
+        if norm(qa) == norm(qb) or similar(qa, qb):
+            return True
+        return any(x == y or similar(x, y) for x in ask_core(qa) for y in ask_core(qb))
 
     # Said twice.
     for i, a in enumerate(said):

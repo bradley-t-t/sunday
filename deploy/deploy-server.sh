@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 ssh sunday 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/speech_audit.py server/system_prompt.md server/requirements.txt sunday:voice-assistant/
+rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt sunday:voice-assistant/
 ssh sunday "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/transcripts.py ~/voice-assistant/voice_server.py"
 ssh sunday 'cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt
 cd models
