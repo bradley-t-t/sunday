@@ -88,6 +88,12 @@ const wantedAt = new Map();     // name -> where the page wants it, relative to 
 const cursorDisplay = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 const isRect = (r) => r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) && r.width > 0 && r.height > 0;
 
+// Every space, and over full-screen apps. Electron makes the app an agent app again with each
+// call, which it already is, except while it is a regular app to hide the bars (see syncBars).
+function allSpaces(w) {
+  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: regular });
+}
+
 function glass() {
   return {
     width: 400,
@@ -132,7 +138,7 @@ function createDeck() {
   });
   // Below the panels and the details on the Mac; on Windows the panels are raised over it.
   deck.setAlwaysOnTop(true, isMac ? "floating" : "screen-saver");
-  deck.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  allSpaces(deck);
   deck.setIgnoreMouseEvents(true);
   deck.webContents.on("will-navigate", (e) => e.preventDefault());
   // A panel's window name is its name, an @ and a mark for the page load that opened it. A load
@@ -150,7 +156,7 @@ function createDeck() {
     panels.set(name, w);
     marks.set(name, mark);
     w.setAlwaysOnTop(true, "screen-saver");
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    allSpaces(w);
     if (settings.pass && !ALWAYS_CLICKABLE.has(name)) w.setIgnoreMouseEvents(true);
     w.webContents.on("will-navigate", (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -237,6 +243,7 @@ ipcMain.on("ui", (_e, s) => {
   settings.pass = !!s.pass;
   if (s.layouts && typeof s.layouts === "object") settings.layouts = s.layouts;
   saveSettings();
+  syncBars();
   updateTray();
 });
 ipcMain.handle("ui-state", () => ({ mode: settings.mode, pass: !!settings.pass, layouts: settings.layouts || {} }));
@@ -311,7 +318,7 @@ function setOverlay(on, by) {
   else if (!rule) settings.overlayOff = true;
   saveSettings();
   logOverlay(`overlay ${on ? "on" : "off"} by ${by}${rule ? ` during ${gaming.game}` : ""}`);
-  applyOverlay();
+  applyOverlay(!on);
   // Turned on, the overlay is always the whole deck; the small bar is for when it is off.
   if (on) sendDeck("toggle-mode", "deck");
   if (on && (by === "hotkey" || by === "tray")) sendDeck("notice", rule ? "Overlay on until the game ends" : "Overlay on");
@@ -337,9 +344,12 @@ function setGaming(g) {
 let clearedAt = 0;
 let holder = null;
 let hideAgain = [];
+let returnTo = null;      // where he was before the deck opened: { front, visible } on the Mac
 function clearDesktop(why) {
   if (Date.now() - clearedAt < 1500) return;
   clearedAt = Date.now();
+  // Noted once for as long as the deck is up, before anything is hidden.
+  if (!returnTo) returnTo = isMac ? presentation?.snapshot() || null : isWindows ? { minimized: true } : null;
   startSettle(isMac ? FRONT_SETTLE_MS : WIN_CLEAR_MAX_MS);
   if (isMac) {
     if (!holder || holder.isDestroyed()) {
@@ -347,7 +357,7 @@ function clearDesktop(why) {
         backgroundColor: "#00000000", hasShadow: false, resizable: false, movable: false, minimizable: false,
         maximizable: false, fullscreenable: false, skipTaskbar: true });
       holder.setIgnoreMouseEvents(true);
-      holder.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      allSpaces(holder);
       holder.loadURL("data:text/html,");
     }
     // macOS lets an app take the front only when it is opened, so Sunday opens itself through
@@ -378,7 +388,61 @@ function clearDesktop(why) {
     });
   }
 }
-if (isMac) app.on("did-resign-active", () => { if (holder && !holder.isDestroyed()) holder.hide(); });
+if (isMac) {
+  app.on("did-become-active", () => { inFront = true; syncBars(); });
+  app.on("did-resign-active", () => {
+    inFront = false;
+    syncBars();
+    if (holder && !holder.isDestroyed()) holder.hide();
+  });
+}
+
+// While the whole deck is up and Sunday has the front on the Mac, the menu bar and the Dock are
+// hidden so the deck has the screen. They are Sunday's own presentation options
+// (native/presentation.m), which macOS applies only while Sunday is the active app: they come
+// back by themselves when another app takes the front, and when Sunday quits or crashes. Focus
+// mode, the overlay off and losing the front give them back here.
+//
+// An agent app never owns the menu bar, so for as long as the bars are hidden Sunday is a regular
+// app, and it is an agent app again once another app has the front: changing back while still in
+// front would make macOS hand the front to the last app he used, so focus mode and the overlay
+// off first hand it to the desktop. Each change adds or takes away Sunday's Dock icon, which moves
+// the work area; the deck keeps its bounds through that, since it is clear where the bars were.
+let presentation = null;
+if (isMac) {
+  try {
+    presentation = require(app.isPackaged ? path.join(process.resourcesPath, "presentation.node")
+      : path.join(__dirname, "native", "presentation.node"));
+  } catch (e) { console.log(`menu bar and Dock stay: ${e.message}`); }
+}
+let inFront = false;      // Sunday is the active app
+let barsHidden = false;
+let regular = false;      // Sunday is a regular app rather than an agent app
+let barsMovedAt = 0;      // when the bars and Sunday's Dock icon last came or went
+
+function syncBars() {
+  if (!presentation) return;
+  const want = inFront && overlayShown() && settings.mode === "deck";
+  if (want && !barsHidden) {
+    // Regular first: options set before Sunday owns the menu bar leave the menu bar up.
+    if (!regular) { app.setActivationPolicy("regular"); regular = true; }
+    barsHidden = presentation.hideBars(true);
+    barsMovedAt = Date.now();
+    console.log("menu bar and Dock hidden");
+  } else if (!want && barsHidden) {
+    barsHidden = presentation.hideBars(false);
+    barsMovedAt = Date.now();
+    console.log("menu bar and Dock shown");
+    // Not when the app he turned to is what turned the overlay off: that app has the front.
+    // Focus mode hands the front to the desktop; the overlay off goes back to where he was (goBack).
+    if (overlayShown() && inFront && (!lastFront || ownApp(lastFront.pid))) presentation.toDesktop();
+  }
+  if (!want && regular && !inFront) {
+    app.dock.hide();
+    regular = false;
+    barsMovedAt = Date.now();
+  }
+}
 
 // When he turns to another app while the overlay is open, the overlay turns off so that app has
 // the screen; the hotkey brings it back. front-watch prints each app (Mac) or window (Windows)
@@ -446,11 +510,30 @@ function frontChanged(line) {
 
 function closeFor(front) {
   if (!front || ownApp(front.pid) || desktopApp(front.what) || !overlayShown()) return;
+  // He turned to that app, so it keeps the front and the rest stay out of the way.
+  returnTo = null;
   setOverlay(false, `${front.what || front.pid} coming to the front`);
 }
 
-function applyOverlay() {
+// Closing the deck himself (the hotkey, the tray, by voice) puts back where he was before it
+// opened: on the Mac the apps that were showing, with the one he was in at the front; on Windows
+// the windows it minimized. A game hiding the overlay puts nothing back.
+function goBack() {
+  const to = returnTo;
+  returnTo = null;
+  if (isWindows && to) {
+    spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command",
+      "(New-Object -ComObject Shell.Application).UndoMinimizeALL()"], { stdio: "ignore", windowsHide: true });
+    logOverlay("put back the windows it minimized");
+  } else if (isMac && presentation) {
+    if (to && presentation.restore(to.visible, to.front)) return;
+    if (inFront && (!lastFront || ownApp(lastFront.pid))) presentation.toDesktop();
+  }
+}
+
+function applyOverlay(back = false) {
   const on = overlayShown();
+  let closed = false;
   if (on !== overlayWas) {
     overlayWas = on;
     if (!on) {
@@ -458,6 +541,7 @@ function applyOverlay() {
       for (const w of panels.values()) if (!w.isDestroyed()) w.hide();
       for (const f of frames) if (!f.isDestroyed()) f.hide();
       holdCanvas();
+      closed = true;
     } else {
       if (deck && !deck.isDestroyed() && !deck.webContents.isLoading()) deck.showInactive();
       placePanels();
@@ -468,6 +552,9 @@ function applyOverlay() {
       canvasHeld = null;
     }
   }
+  syncBars();
+  if (closed && back) goBack();
+  else if (closed) returnTo = null;
   sendDeck("overlay-state", overlayState());
   updateTray();
 }
@@ -564,7 +651,7 @@ function createCanvas() {
   });
   // Over the deck and under the panels on the Mac; on Windows all of them are topmost.
   canvasWin.setAlwaysOnTop(true, isMac ? "pop-up-menu" : "screen-saver");
-  canvasWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  allSpaces(canvasWin);
   canvasWin.webContents.on("will-navigate", (e) => e.preventDefault());
   canvasWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   canvasWin.loadFile("canvas.html");
@@ -805,7 +892,7 @@ function makeFrames() {
     if (isWindows) f.setBounds(d.bounds);
     f.setIgnoreMouseEvents(true);
     f.setAlwaysOnTop(true, "screen-saver");
-    f.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    allSpaces(f);
     f.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(FRAME_HTML));
     f.webContents.once("did-finish-load", () => { if (lit) showFrame(f); });
     frames.push(f);
@@ -1011,6 +1098,7 @@ function updateTray() {
 app.on("before-quit", () => {
   app.isQuitting = true; frontWatch?.kill(); tunnel?.kill(); meter?.kill(); ear?.kill(); watcher?.kill();
   globalShortcut.unregisterAll();
+  if (barsHidden) presentation.hideBars(false);
 });
 
 app.whenReady().then(() => {
@@ -1031,7 +1119,9 @@ app.whenReady().then(() => {
   makeFrames();
   pollStatus();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
-    screen.on(ev, () => {
+    screen.on(ev, (_e, _display, changed) => {
+      // The work area alone moving as the bars hide or come back is no change to the screen.
+      if (changed?.length === 1 && changed[0] === "workArea" && (regular || Date.now() - barsMovedAt < 3000)) return;
       rebuildFrames();
       refitDeck();
     });

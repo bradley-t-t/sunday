@@ -278,7 +278,7 @@ When you ask it to pass something to a specific recent chat, `server/relay.py` r
 
 `popup/` is a small always-on-top glass panel at the top center of the screen your cursor is on. It shows your words as you speak, what Sunday is doing, and its reply. It listens on `ws://sunday:8794/events`.
 
-- **Mac:** installed at `/Applications/Sunday.app`, opens at login, and reaches sunday through an SSH tunnel.
+- **Mac:** installed at `/Applications/Sunday.app`, opens at login, and reaches sunday through an SSH tunnel. While the whole deck is up, the menu bar and the Dock are hidden; they come back in focus mode, with the overlay off, when another app comes forward, and when Sunday quits or crashes, since they are Sunday's own presentation options (`popup/native/presentation.m`) and macOS drops those with the front. Closing the deck with Option+Space puts back the apps that were showing before it opened, with the one you were in at the front; on Windows it restores the windows it minimized.
 - **Windows:** installed at `%LOCALAPPDATA%\Programs\Sunday`, and started at logon by the `Sunday` scheduled task.
 
 While the cube's ring is lit (listening, thinking or speaking), a blue line runs around the edge of every screen. The cube reports its ring to the brain, which passes it to the popup as a `light` event. The line is click-through and sits above everything. A wake with no words never lights the ring (see Words, not sounds), so a cough never shows the line, not even for a moment.
