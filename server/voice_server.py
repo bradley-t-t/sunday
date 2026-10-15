@@ -90,6 +90,7 @@ websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 
 
 import barge as bargein
 import canvas as canvases
+import history
 import nonspeech
 import pronounce
 import repeat_guard as repeats
@@ -732,8 +733,11 @@ async def fold_notes():
     transcript = "\n".join(f"{r}: {t}" for r, t in turns)
     prompt = (
         "You maintain the long-term memory of a household voice assistant. Merge the existing notes with "
-        "the new conversation into one concise list of durable facts: people, preferences, plans, ongoing "
-        "topics, anything the user asked to be remembered. Drop small talk. Return only the notes.\n\n"
+        "the new conversation into one concise list of what lasts: people, preferences, plans, ongoing "
+        "topics, anything the user asked to be remembered. Leave out every count, figure, status and "
+        "state of any work, account or system (how many went out, what is live, what is broken or "
+        "blocked): those change, and the assistant checks them live each time. Drop small talk. Return "
+        "only the notes.\n\n"
         f"Existing notes:\n{notes.text() or '(none)'}\n\nConversation:\n{transcript}"
     )
     proc = await asyncio.create_subprocess_exec(
@@ -769,7 +773,9 @@ class Claude:
         prompt = _render((HERE / "system_prompt.md").read_text())
         remembered = notes.text()
         if remembered:
-            prompt += f"\n\nWhat you remember from earlier conversations:\n{remembered}"
+            prompt += ("\n\nWhat you remember from earlier conversations. History only: it says who and what "
+                       "matters to him, never what is true now; check any fact at its source before you say "
+                       f"it:\n{remembered}")
         return prompt
 
     async def start(self):
@@ -896,38 +902,119 @@ def free_thread() -> Claude:
     return next((c for c in pool if not c.lock.locked()), pool[0])
 
 
+async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, on=None) -> str:
+    """Run one message through a Sunday session and return its final answer. Only the last
+    assistant message of the turn is the answer: text in a message that goes on to call a tool
+    describes the lookup and is never spoken. Every tool it runs goes into `tools` with what it
+    was asked and what came back, marked ERROR when it failed, by its exit or by what it printed
+    (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
+    answered): the caller's view of each event, with the message being written so far."""
+    message, final, answered = "", "", False
+    async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
+        async for kind, delta in deltas:
+            if kind == "text":
+                message += delta
+            elif kind == "tool":
+                message = ""
+            elif kind == "tool_use":
+                inp = delta.get("input") or {}
+                what = inp.get("command") or inp.get("query") or inp.get("url") or inp.get("file_path") \
+                    or inp.get("prompt") or json.dumps(inp)[:300]
+                uses[delta.get("id")] = len(tools)
+                tools.append(f"{delta.get('name', '?')}: {' '.join(str(what).split())[:400]}")
+            elif kind == "tool_result":
+                out = delta.get("content")
+                if isinstance(out, list):
+                    out = " ".join(c.get("text", "") for c in out if isinstance(c, dict))
+                out = str(out or "")
+                i = uses.get(delta.get("tool_use_id"))
+                if i is not None:
+                    tools[i] += (" -> ERROR " if delta.get("is_error") or speech_gate.failed(out) else " -> ") \
+                        + " ".join(out.split())[:400]
+            elif kind == "block_end" and message and not message.endswith(("\n", " ")):
+                message += "\n"
+            elif kind == "message_end":
+                if delta != "tool_use" and message.strip() and not answered:
+                    answered, final = True, message
+                message = ""
+            if on is not None:
+                on(kind, delta, message, answered)
+    if message.strip() and not answered:
+        final = message
+    return final
+
+
+async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, retrying=None) -> tuple:
+    """The speech gate over a reply: nothing is said until it passes. A broken answer goes back
+    to the same session with the rule it broke (again(prompt) returns its new answer), twice at
+    most, and then only one sentence of what was tried and what comes next. One that breaks the
+    rules even then is replaced by a line that claims nothing. Returns (answer, canvas)."""
+    context = just_before(heard)
+    for attempt in range(GATE_RETRIES + 2):
+        if not answer.strip():
+            if attempt:
+                answer = speech_gate.fallback_line()
+            break
+        prog = in_progress() + lookups_out(tools)
+        verdict = await speech_gate.check(voice_rules(answer, True), heard, tools, prog, "reply",
+                                          shown=canvas_brief(visual), context=context)
+        gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
+        if verdict["verdict"] != "broken":
+            break
+        if attempt == GATE_RETRIES + 1:
+            answer, visual = speech_gate.fallback_line(), None
+            gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
+                      "ms": 0}, answer, qid, "reply", attempt + 1, heard, tools, prog)
+            break
+        if retrying is not None:
+            retrying()
+        if attempt < GATE_RETRIES:
+            answer, shown = shown_part(await again(speech_gate.retry_prompt(verdict, answer, prog)), qid)
+        else:
+            answer, shown = shown_part(await again(speech_gate.final_prompt(verdict, answer)), qid)
+            answer = speech_gate.first_sentence(answer)
+        visual = shown or visual
+    return answer, visual
+
+
+async def ask_text(heard: str) -> dict:
+    """The whole answer to `heard`, as text and with no sound: a session of its own with the same
+    prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
+    shown or written into the conversation, so checking the answer path end to end touches
+    nothing he hears."""
+    thread = Claude()
+    thread.folds = False
+    qid = new_qid()
+    tools, uses = [], {}
+
+    async def again(prompt: str) -> str:
+        return await brain(thread, prompt, qid, tools, uses)
+    try:
+        answer, visual = shown_part(await again(shared_context(heard)), qid)
+        answer, visual = await gated(answer, visual, heard, tools, qid, again)
+    finally:
+        if thread.proc and thread.proc.returncode is None:
+            thread.proc.kill()
+    said, unsaid = brief(answer.strip(), heard)
+    return {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
+            "canvas": (visual or {}).get("title"), "tools": tools}
+
+
+def turns_since(seconds: float) -> list:
+    """The turns table's rows of the last `seconds`, oldest first, as (when, role, text)."""
+    return notes.db.execute("select at, role, text from turns where at > ? order by id",
+                            (time.time() - seconds,)).fetchall()
+
+
 def shared_context(heard: str) -> str:
     """His new question, after what the other threads have heard and said, so each one
-    follows the whole conversation. Earlier exchanges go in a block marked as answered,
-    each of his lines with the reply it got; a line of his that never got a reply is
-    left out, so nothing older reads as a question still waiting."""
-    rows = notes.db.execute("select role, text from turns where at > ? order by id desc limit 16",
-                            (time.time() - 1800,)).fetchall()[::-1]
-    pairs, asked = [], None
-    for role, text in rows:
-        text = (text or "").strip()
-        if role == "late":
-            # A lookup that came back after its question and was said on its own.
-            about, _, said = text.partition(" -> ")
-            pairs.append((f"(a lookup you were still checking came back) {about}", said))
-            asked = None
-            continue
-        if role == "user":
-            asked = text if text and text != heard else None
-            continue
-        said = text.replace("[interrupted]", "").strip()
-        if asked and said and not said.startswith("[superseded"):
-            pairs.append((asked, said + (" (cut off)" if "[interrupted]" in text else "")))
-        asked = None
-    parts = []
-    if pairs:
-        parts.append("EARLIER EXCHANGES, ALREADY ANSWERED. History only: do not answer, repeat or follow up on "
-                     "any of these.\n" + "\n".join(f"- He said: {q}\n  You said: {a}" for q, a in pairs[-6:]))
-    pending = [q for q in inflight if q != heard]
-    if pending:
-        parts.append("BEING ANSWERED RIGHT NOW BY ANOTHER COPY OF YOU. Do not answer these: " + "; ".join(pending))
-    parts.append("HIS NEW QUESTION, the only thing to answer:\n" + heard)
-    return "\n\n".join(parts)
+    follows the whole conversation (history.context)."""
+    return history.context(turns_since(1800)[-24:], heard, list(inflight))
+
+
+def just_before(heard: str) -> str:
+    """The exchanges just before his question, for the speech gate."""
+    return history.just_before(turns_since(1800)[-24:], heard)
 
 
 class Acknowledger(Claude):
@@ -990,8 +1077,8 @@ class Gatekeeper(Acknowledger):
     a computer is playing sound, and before the words of a wake chime, light or show anything."""
 
     PROMPT = (
-        "You screen what a home voice assistant's microphone picked up without its name: right after it "
-        "spoke, or while a nearby computer was playing audio (videos, stories, music, calls). Answer "
+        "You screen what a home voice assistant's microphone picked up: right after it spoke, or while a "
+        "nearby computer was playing audio (videos, stories, music, calls). Answer "
         "DIRECTED if the transcript reads like a "
         "person talking to their assistant: a question, a request, an instruction, an answer, or a "
         "correction in a conversation with it. A question or an instruction put to \"you\" about work "
@@ -1005,20 +1092,28 @@ class Gatekeeper(Acknowledger):
     )
 
     async def directed(self, text: str, said_last: str = ""):
-        """True, False, or None when it can't say in time."""
-        self.turns = getattr(self, "turns", 0) + 1
-        if self.turns > 40 and not self.lock.locked():
-            await self.retire_quietly()
+        """True, False, or None when it can't say in time. Every verdict is made fresh: the
+        process that gave it is replaced straight after, so no earlier verdict leans on the next."""
         out = ""
         asked = f"The assistant just said: {said_last}\n\nTranscript: {text}" if said_last else f"Transcript: {text}"
-        async with contextlib.aclosing(self.ask(asked)) as deltas:
-            async for kind, delta in deltas:
-                if kind == "text":
-                    out += delta
+        try:
+            async with contextlib.aclosing(self.ask(asked)) as deltas:
+                async for kind, delta in deltas:
+                    if kind == "text":
+                        out += delta
+        finally:
+            asyncio.get_running_loop().create_task(self.renew())
         verdict = True if "OVERHEARD" not in out.upper() and "DIRECTED" in out.upper() else \
             False if "OVERHEARD" in out.upper() else None
         log.info("audio gate verdict %s (%r) for: %s", verdict, out.strip()[:40], text[:80])
         return verdict
+
+    async def renew(self):
+        """A new process in place of the one just used, started now so it is warm for the next."""
+        async with self.lock:
+            if self.proc and self.proc.returncode is None:
+                self.proc.kill()
+            await self.start()
 
 
 gatekeeper = Gatekeeper()
@@ -1046,7 +1141,7 @@ class LateTeller(Acknowledger):
         self.turns = getattr(self, "turns", 0) + 1
         if self.turns > 20 and not self.lock.locked():
             await self.retire_quietly()
-        since = notes.db.execute("select role, text from turns where at > ? order by id",
+        since = notes.db.execute("select role, text from turns where at > ? and role != 'dropped' order by id",
                                  (asked - 5,)).fetchall()
         talk = "\n".join(f"- {'He' if r == 'user' else 'You'}: {(t or '').strip()[:300]}" for r, t in since[-10:])
         out = ""
@@ -1120,13 +1215,11 @@ async def tell_late(about: str, answer: str, asked: float):
 
 
 def last_said(within: float = 150.0) -> str:
-    """Sunday's own last words, while they are recent enough that the next thing the mic
-    picks up is probably an answer to them. The gate judges a lone transcript, and a
-    short answer to a question Sunday asked reads like a fragment without it."""
-    row = notes.db.execute("select text from turns where role = 'assistant' and at > ? order by id desc limit 1",
-                           (time.time() - within,)).fetchone()
-    text = (row[0] or "").replace("[interrupted]", "").strip() if row else ""
-    return "" if text.startswith("[superseded") else text[-500:]
+    """Sunday's own last words, a reply or something said on its own, while they are recent
+    enough that the next thing the mic picks up is probably an answer to them. The gate
+    judges a lone transcript, and a short answer to a question Sunday asked reads like a
+    fragment without it."""
+    return history.last_said(turns_since(within))
 
 
 async def not_for_sunday(heard: str, followup: bool, playing: bool) -> str:
@@ -3096,10 +3189,13 @@ class CubeSession:
         # the computer is playing.
         why = "" if ((wake or {}).get("named") and not followup) else \
             await not_for_sunday(heard, followup, playing or computer_playing())
-        if not why and followup and not (wake or {}).get("judged") and await directed(heard) is False:
+        if not why and followup and not (wake or {}).get("judged") and not nonspeech.opens_with_name(heard) \
+                and await directed(heard) is False:
             # After a reply it listens without its name, so what it heard there is a decision: put
             # to the judge with what it just said, an answer to it or more for it is answered, and
-            # him talking to someone else, or the room, is not.
+            # him talking to someone else, or the room, is not. Words that open with its name
+            # ("Someday, you told me differently", as the recognizer wrote "Sunday") are said to
+            # it, and are never put to the judge.
             why = "not said to Sunday: the follow-up read as overheard"
         if not why and not words and wake and wake.get("by_word") and not barge \
                 and spk.get("score") is not None and spk["score"] < SPEAKER_NOT_HIS \
@@ -3113,6 +3209,10 @@ class CubeSession:
                     "computer_audio": playing or computer_playing(), "discarded": why or None, "speaker": spk_rec})
         if why:
             log.info("discarded (%s): %s", why, heard)
+            if len(nonspeech.real_words(heard)) >= 3:
+                # Into the conversation as heard and set aside, so "did you hear me?" gets the
+                # truth and the words can still be answered.
+                notes.log("dropped", heard)
             broadcast(type="idle", id=qid)
             if not self.turns - {asyncio.current_task()} and self.vad is None:
                 await self.send(type="idle")
@@ -3155,11 +3255,12 @@ class CubeSession:
             """Speak the final answer, sentence by sentence, exactly once."""
             nonlocal held
             first = True
+            utt["_answered"] = True       # a filler that has made no sound yet is never said now
             text, unsaid = text.strip(), ""
             if not spoken and held is None:
-                # A yes or no is said as the word and a few words at most. The rest goes
-                # to his screen with it and is never read out; he asks if he wants it.
-                text, unsaid = brief(text)
+                # The answer to a yes or no question is said as the word and a few words at most.
+                # The rest goes to his screen with it and is never read out; he asks if he wants it.
+                text, unsaid = brief(text, heard)
             # The first chunk goes at the earliest clause, since time to first audio is
             # the latency people hear; the rest one sentence at a time.
             lead, rest = take_speakable(text, True)
@@ -3188,19 +3289,29 @@ class CubeSession:
             if unsaid and (shown := voice_rules(unsaid, False)):
                 broadcast(type="reply", id=qid, text=" " + shown)
 
+        looking = asyncio.Event()      # set once the agent goes to a tool: it is looking something up
+
         async def filler():
-            # The main agent stays quiet until it knows. If it hasn't started its answer
-            # shortly, the acknowledger's line covers the gap, once. It never says
-            # anything the agent hasn't found.
+            # The main agent stays quiet until it knows. Once it goes to look something up and
+            # hasn't started its answer shortly, the acknowledger's line covers the wait, once.
+            # An answer written from what it already has is never covered: "I'm checking into
+            # that now." in front of "No." is longer than the answer. It never says anything
+            # the agent hasn't found.
             ack = asyncio.create_task(acknowledger.line(heard))
-            await asyncio.sleep(FILLER_AFTER)
+            began = time.monotonic()
+            try:
+                await looking.wait()
+            except asyncio.CancelledError:
+                ack.cancel()
+                raise
+            await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
             # A short answer already being written is usually done in a moment; give it
             # that moment rather than covering it with a line.
             for _ in range(20):
                 if spoken or not message:
                     break
                 await asyncio.sleep(0.1)
-            if not spoken:
+            if not spoken and not utt.get("_answered"):
                 try:
                     text = await asyncio.wait_for(ack, 1.5)
                 except (asyncio.TimeoutError, Exception):
@@ -3228,47 +3339,23 @@ class CubeSession:
             uses: dict = {}
 
             async def collect(prompt: str, watch: dict | None = None) -> str:
-                """Run one message through the Sunday session and return its final answer.
-                Only the last assistant message of the turn is the answer. Text in a message
-                that goes on to call a tool describes the lookup and is never spoken.
+                """Run one message through the Sunday session and return its final answer (brain).
                 watch: the answer's canvas, followed as it is written (watch_canvas)."""
                 nonlocal message
-                final, answered = "", False
-                async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
-                    async for kind, delta in deltas:
-                        if kind == "text":
-                            message += delta
-                            if watch is not None and not answered:
-                                watch_canvas(watch, message, qid, heard)
-                        elif kind == "tool":
-                            broadcast(type="status", id=qid, text=TOOL_LABELS.get(delta, "Working"), kind="tool")
-                            task("update", "q-" + qid, status=TOOL_LABELS.get(delta, "Working"))
-                            message = ""
-                        elif kind == "tool_use":
-                            inp = delta.get("input") or {}
-                            what = inp.get("command") or inp.get("query") or inp.get("url") or inp.get("file_path") \
-                                or inp.get("prompt") or json.dumps(inp)[:300]
-                            uses[delta.get("id")] = len(tools)
-                            tools.append(f"{delta.get('name', '?')}: {' '.join(str(what).split())[:400]}")
-                        elif kind == "tool_result":
-                            out = delta.get("content")
-                            if isinstance(out, list):
-                                out = " ".join(c.get("text", "") for c in out if isinstance(c, dict))
-                            i = uses.get(delta.get("tool_use_id"))
-                            if i is not None:
-                                tools[i] += (" -> ERROR " if delta.get("is_error") else " -> ") \
-                                    + " ".join(str(out or "").split())[:400]
-                        elif kind == "block_end" and message and not message.endswith(("\n", " ")):
-                            message += "\n"
-                        elif kind == "message_end":
-                            if delta != "tool_use" and message.strip() and not answered:
-                                answered = True
-                                final = message
-                            message = ""
-                if message.strip() and not answered:
-                    final = message
-                message = ""
-                return final
+
+                def follow(kind, delta, writing, answered):
+                    nonlocal message
+                    message = writing
+                    if kind == "text" and watch is not None and not answered:
+                        watch_canvas(watch, message, qid, heard)
+                    elif kind == "tool":
+                        looking.set()
+                        broadcast(type="status", id=qid, text=TOOL_LABELS.get(delta, "Working"), kind="tool")
+                        task("update", "q-" + qid, status=TOOL_LABELS.get(delta, "Working"))
+                try:
+                    return await brain(thread, prompt, qid, tools, uses, follow)
+                finally:
+                    message = ""
 
             # Once a canvas starts, the sentences before it are the whole spoken answer: they are
             # checked and said while the rest is still being written, and the canvas fills in on
@@ -3284,7 +3371,8 @@ class CubeSession:
                     first = canvases.trim_spoken(early["text"])
                     prog = in_progress() + lookups_out(tools)
                     verdict = await speech_gate.check(voice_rules(first, True), heard, tools, prog, "reply",
-                                                      shown="a canvas, being written as this is said")
+                                                      shown="a canvas, being written as this is said",
+                                                      context=just_before(heard))
                     gate_log(verdict, first, qid, "reply", 0, heard, tools, prog)
                     if verdict["verdict"] != "broken" and first.strip():
                         said_early = first
@@ -3305,35 +3393,16 @@ class CubeSession:
                                 qid, said_early[:160])
             elif early["sent"] and not visual:
                 close_canvas("not part of the answer")
-            # The speech gate: nothing is said until it passes. A broken answer goes back
-            # to the same session with the rule it broke, twice at most, and then only one
-            # sentence of what was tried and what comes next is said.
-            for attempt in range(GATE_RETRIES + 2):
-                if not answer.strip():
-                    if attempt:
-                        answer = speech_gate.fallback_line(tools)
-                    break
-                prog = in_progress() + lookups_out(tools)
-                verdict = await speech_gate.check(voice_rules(answer, True), heard, tools, prog, "reply",
-                                                  shown=canvas_brief(visual))
-                gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
-                if verdict["verdict"] != "broken":
-                    break
-                if attempt == GATE_RETRIES + 1:
-                    answer, visual = speech_gate.fallback_line(tools), None
-                    gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
-                              "ms": 0}, answer, qid, "reply", attempt + 1, heard, tools, prog)
-                    break
+
+            def retrying():
                 # Quiet while it works it out again: no filler, but the popup keeps showing work.
                 hold.cancel()
                 broadcast(type="status", id=qid, text="Rewriting the answer", kind="retry")
                 task("update", "q-" + qid, status="Working")
-                if attempt < GATE_RETRIES:
-                    answer, again = shown_part(await collect(speech_gate.retry_prompt(verdict, answer, prog)), qid)
-                else:
-                    answer, again = shown_part(await collect(speech_gate.final_prompt(verdict, answer)), qid)
-                    answer = speech_gate.first_sentence(answer)
-                visual = again or visual
+
+            answer, visual = await gated(answer, visual, heard, tools, qid, collect, retrying)
+            # The answer is decided: no filler goes in front of it from here.
+            hold.cancel()
             if visual and (answer.strip() or said_early):
                 # On his screen as the first words of it are said, so "it's on your screen" is true.
                 show_canvas(visual, qid, "reply", heard, voice_rules(answer or said_early, True))
@@ -3558,6 +3627,12 @@ class CubeSession:
                                                               time.monotonic() - since < OTHER_MIC_WAIT) \
                                 or (utt is not None and "_wait" in utt and utt["_wait"]()):
                             await asyncio.sleep(0.2)
+                        if utt is not None and chunk in utt.get("filler", ()) and utt.get("_answered"):
+                            # The answer was ready before the filler made a sound: it is never said.
+                            with contextlib.suppress(Exception):
+                                await audio.aclose()
+                            refused = True
+                            break
                         await self.voice.acquire()
                         holding = True     # from here a cancel gives the speaker back (finally)
                         # Then the deciding check, with the speaker held and just before the
@@ -4084,6 +4159,18 @@ def log_said(utt: dict, cause: str = "", unheard: bool = False):
     speech_log(rec)
     # What never finished playing was not heard, so it no longer counts as said.
     guard.settle(utt["qid"], utt.get("device"), [t for t, _, end in sent if not cause or end <= now])
+    if utt.get("source") not in ("reply", "followup", "late") and played and utt["qid"] not in recorded:
+        # Said on its own - an announcement, finished work, a command's line - and heard: into
+        # the conversation, so "what did you say?" finds it. A reply is written by its turn, with
+        # what it answered; a late lookup by late_play. Once per announcement, however many
+        # speakers played it.
+        recorded[utt["qid"]] = time.time()
+        for q in [q for q, at in recorded.items() if time.time() - at > 3600]:
+            del recorded[q]
+        notes.log("said", " ".join(played))
+
+
+recorded: dict = {}      # announcements already written into the conversation: qid -> when
 
 
 # ---------------------------------------------------------------- the repeat guard
@@ -4180,6 +4267,11 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
     question counts against it - his latest request, or `asked` when the caller gives it. It is
     a late answer then: it waits for him in the late answers (late_worker) rather than going
     out at once, and the same answer handed on through /late as well is said once."""
+    if (said := spoken.machine(text)):
+        # Machine text is never said, whoever sent it and whatever checked it before.
+        log.warning("announcement not said: it holds machine text (%s): %s", said[:80], text[:160])
+        return "", (f"refused: rule F, {speech_gate.RULES['F']}: \"{said[:120]}\". Say what happened in plain "
+                    f"words and send it again.")
     if answer and (item := late_find(text)) is not None:
         return late_join(item, "/say")
     raw = text
@@ -4677,13 +4769,23 @@ def is_home(addr: str) -> bool:
     return addr in ("127.0.0.1", "::1") or addr.startswith(("192.168.", "10.", "100.", "::ffff:192.168."))
 
 
+def desk_status() -> dict:
+    """The chat voice work goes to, found by its id: {"found": bool, "id", "title"}."""
+    try:
+        import transcripts
+        row = transcripts.desk_row(sqlite3.connect(transcripts.DB))
+    except Exception as e:
+        return {"found": False, "error": str(e)[:120]}
+    return {"found": bool(row), "id": row[0] if row else None, "title": row[3] if row else None}
+
+
 async def health(connection, request):
     path, _, query = request.path.partition("?")
     if path == "/say" and connection.remote_address[0] in ("127.0.0.1", "::1"):
         # Announcements from other services on this machine: GET /say?text=...
         from urllib.parse import parse_qs
-        # A yes or no is said as the word and a few words at most, from a desk session too.
-        text = voice_rules(brief(parse_qs(query).get("text", [""])[0].strip())[0], True)
+        # Said whole: an announcement answers no question, so nothing cuts it to a yes or no.
+        text = voice_rules(parse_qs(query).get("text", [""])[0].strip(), True)
         # Announcements, and answers (answer=1, said as late answers), are said where he is
         # (late_targets): the cubes, unless he is at a computer or away from home.
         # A cube whose link has just dropped still gets it once it is back.
@@ -4711,6 +4813,16 @@ async def health(connection, request):
                         json.dumps({"ok": bool(spoken), "spoken": spoken, "reason": reason, "cubes": len(targets),
                                     "repeat": reason.startswith("repeat"),
                                     "trimmed": bool(spoken) and spoken != text}).encode())
+    if path == "/ask" and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # The answer path end to end, as text and with no sound: GET /ask?text=<his question>
+        # (ask_text). For checking that what he would hear comes from a live source.
+        from urllib.parse import parse_qs
+        text = parse_qs(query).get("text", [""])[0].strip()
+        try:
+            out = await asyncio.wait_for(ask_text(text), 85) if text else {"error": "no text"}
+        except Exception as e:
+            out = {"error": f"{type(e).__name__}: {e}"[:300]}
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps(out).encode())
     if path == "/show" and connection.remote_address[0] in ("127.0.0.1", "::1"):
         # A canvas on his screen from any of his sessions, the way /say speaks: ?spec=<canvas JSON>
         # (canvas.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
@@ -4830,6 +4942,7 @@ async def health(connection, request):
                      for x in late_items if x.state in ("waiting", "playing")],
             "speaker": {**voiceprint.status(), "on": SPEAKER,
                         "last": {k: v for k, v in speaker_last.items() if k not in ("echo",)}},
+            "desk": desk_status(),
         }, default=str).encode()
         return Response(200, "OK", Headers({"Content-Type": "application/json"}), body)
     return None

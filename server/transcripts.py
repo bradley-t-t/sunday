@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Searchable memory of every Claude Code chat on this machine and the Mac.
+"""Searchable record of every Claude Code chat on this machine and the Mac.
 
 Keeps a compact full-text index of what was said in each session - the
 person's messages and Claude's replies, without tool output - so the voice
-assistant can answer "where are we at on X" from the actual conversations.
+assistant can answer what was said: what he asked for, what a chat reported,
+what was decided. It is a record of words, each with when it was written, and
+never a source for what is true now: a fact found here is checked at its source
+before it is said, and nothing here decides where that source is.
 
     transcripts.py sync                 pull new and changed sessions from both machines
-    transcripts.py search "query"       sessions that best match, newest weighted up
+    transcripts.py search "query"       the lines that best match, each dated, newest weighted up
     transcripts.py recent [--days 3]    sessions touched lately, with titles
     transcripts.py read <session> [--tail 30]   the end of one conversation
+    transcripts.py desk                 the chat that takes voice work: its id, title and machine
 
 The extractor below runs on each machine as plain Python with no
 dependencies; the Mac is read over `ssh <desk.ssh>`, so nothing is
@@ -16,6 +20,7 @@ installed there.
 """
 
 import argparse
+import calendar
 import contextlib
 import json
 import os
@@ -196,6 +201,45 @@ def machinery(c: sqlite3.Connection, sid: str, cwd: str) -> bool:
     return first.startswith(MACHINERY_OPENERS) or first.startswith(("EARLIER EXCHANGES", "HIS NEW QUESTION", "(Context only.", "(The conversation so far"))
 
 
+# The standing chat on the Mac that takes voice work. It is found by its session id, set in the
+# profile as desk.session, so renaming it changes nothing; the title is the fallback for a
+# profile without one.
+DESK_TITLE = "Sunday Desk"
+
+
+def desk_row(c: sqlite3.Connection):
+    """(id, machine, cwd, title) of the desk chat, or None when it can't be found."""
+    sid = mtoa_config.get("desk.session", "")
+    if sid:
+        row = c.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
+        if row:
+            return row
+    return c.execute("select id, machine, cwd, title from sessions where title = ? order by rowid desc",
+                     (DESK_TITLE,)).fetchone()
+
+
+def desk(args):
+    row = desk_row(db())
+    if not row:
+        sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+    print(f"{row[0]}  {row[3] or '(untitled)'}  [{row[1]} {where(row[2])}]")
+
+
+def when(iso: str) -> str:
+    """A message's own time, said as a person would: "Thursday October 8 at 10:43 PM"."""
+    try:
+        t = calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))     # written in UTC
+    except ValueError:
+        return iso or "an unknown time"
+    lt = time.localtime(t)
+    return time.strftime("%A %B %-d at %-I:%M %p", lt) + ("" if lt.tm_year == time.localtime().tm_year
+                                                          else time.strftime(", %Y", lt))
+
+
+RECORD = ("Records of what was said in chats, each with when it was written. A record is not a source: "
+          "check any fact in it at its source before saying it.")
+
+
 def where(cwd: str) -> str:
     desk, host = mtoa_config.get("desk.home", ""), mtoa_config.get("host.home", "")
     if desk:
@@ -206,22 +250,31 @@ def where(cwd: str) -> str:
 
 
 def search(args):
+    """The sessions whose lines best match, each shown by its best line with when that line was
+    written and who wrote it. Ranked by the line's own age, never the session's: a chat still
+    open today holds lines from last week, and those read as last week's."""
     c = db()
     q = " OR ".join(f'"{w}"' for w in args.query.replace('"', " ").split() if len(w) > 2) or '""'
     rows = c.execute("""
         with hits as (
-            select session, bm25(messages) score, snippet(messages, 3, '[', ']', ' ... ', 24) snip
-            from messages where messages match ?)
-        select h.session, s.title, s.machine, s.cwd, s.updated, count(*), min(h.score),
-               (select snip from hits h2 where h2.session = h.session order by h2.score limit 1)
-        from hits h join sessions s on s.id = h.session
-        group by h.session
-        order by min(h.score) + (julianday('now') - julianday(substr(s.updated, 1, 19))) * 0.6
+            select session, ts, role, bm25(messages) score, snippet(messages, 3, '[', ']', ' ... ', 24) snip
+            from messages where messages match ?),
+        best as (
+            select session, ts, role, score, snip,
+                   row_number() over (partition by session order by score) n,
+                   count(*) over (partition by session) hits
+            from hits)
+        select b.session, s.title, s.machine, s.cwd, b.ts, b.role, b.hits, b.snip
+        from best b join sessions s on s.id = b.session
+        where b.n = 1
+        order by b.score + (julianday('now') - julianday(substr(b.ts, 1, 19))) * 0.6
         limit ?""", (q, args.limit * 6)).fetchall()
     rows = [r for r in rows if not machinery(c, r[0], r[3])][:args.limit]
-    for sid, title, machine, cwd, updated, hits, best, snip in rows:
-        print(f"{sid}  {title or '(untitled)'}  [{machine} {where(cwd)}, {ago(updated)}, {hits} matching messages]")
-        print(f"    {snip}")
+    if rows:
+        print(RECORD)
+    for sid, title, machine, cwd, ts, role, hits, snip in rows:
+        print(f"{sid}  {title or '(untitled)'}  [{machine} {where(cwd)}, {hits} matching messages]")
+        print(f"    written {when(ts)} by {'him' if role == 'user' else 'the chat'}: {snip}")
     if not rows:
         print("no matching sessions")
 
@@ -241,10 +294,11 @@ def read(args):
     s = c.execute("select id, title, machine, cwd from sessions where id like ?", (args.session + "%",)).fetchone()
     if not s:
         sys.exit("no such session")
+    print(RECORD)
     print(f"{s[1]}  [{s[2]} {where(s[3])}]")
     rows = c.execute("select ts, role, text from messages where session = ? order by rowid", (s[0],)).fetchall()
     for ts, role, text in rows[-args.tail:]:
-        print(f"\n--- {role} {ts[:16]}\n{text[:args.chars]}")
+        print(f"\n--- written {when(ts)} by {'him' if role == 'user' else 'the chat'}\n{text[:args.chars]}")
 
 
 @contextlib.contextmanager
@@ -273,8 +327,9 @@ def main():
     p = sub.add_parser("recent"); p.add_argument("--days", type=float, default=3); p.add_argument("--limit", type=int, default=25); p.set_defaults(fn=recent)
     p = sub.add_parser("read"); p.add_argument("session"); p.add_argument("--tail", type=int, default=30)
     p.add_argument("--chars", type=int, default=1500); p.set_defaults(fn=read)
+    sub.add_parser("desk").set_defaults(fn=desk)
     a = ap.parse_args()
-    if a.cmd == "sync":
+    if a.cmd in ("sync", "desk"):
         a.fn(a)      # the five-minute refresh is housekeeping, not something he is waiting on
         return
     label = {"search": lambda: f"Searching Chats: {a.query}", "recent": lambda: "Listing Recent Chats",

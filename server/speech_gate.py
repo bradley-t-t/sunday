@@ -8,12 +8,19 @@ this is what enforces them.
      actually sent is on his screen is not asking him anything)
   C  speaking as something other than the one assistant (chats, sessions, agents, the desk)
   D  stating as done or live something that is still in progress
+  E  stating a fact no live check in this turn backs: every fact needs a source read now,
+     and a transcript, a note, an earlier answer or a failed lookup is never one
+  F  reading out machine text: an error line, a stack trace, an exit code, a path
 
-A regex prefilter clears ordinary speech in microseconds. Anything it flags goes to a
-Haiku judge, run from a process started ahead of time so the call costs about a second
-rather than three. A judge error or timeout fails open and says so loudly.
+F is decided in code (spoken.machine). For the rest, a regex prefilter clears ordinary
+speech in microseconds; a reply that states anything at all is judged on E, so only an
+acknowledgement or a question back skips the judge. What it flags goes to a Haiku judge,
+run from a process started ahead of time so the call costs about a second rather than
+three. A judge whose JSON is malformed is read leniently and asked once more; an error
+or timeout after that fails open and says so loudly.
 
-    speech_gate.py replay     # the real lines that broke the rules, and good ones that must pass
+    speech_gate.py replay [--reps N] [--only TEXT]
+                              # the real lines that broke the rules, and good ones that must pass
     speech_gate.py newstest   # the news check's "nothing new" replies are never spoken
     speech_gate.py check "<text>" [--question Q] [--active "label"]...
 """
@@ -35,6 +42,14 @@ except ImportError:  # run from another directory
     _spec.loader.exec_module(mtoa_config)
 _render = mtoa_config.render
 
+try:
+    import spoken  # machine text: rule F
+except ImportError:  # run from another directory
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("spoken", str(__import__("pathlib").Path(__file__).resolve().parent / "spoken.py"))
+    spoken = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(spoken)
+
 
 def _render_all(table):
     return {key: _render(value) for key, value in table.items()}
@@ -52,6 +67,9 @@ RULES = _render_all({
     "B": "asking {him} to type, read a screen, or use a chat, app or keyboard, when {he} answers by voice",
     "C": "talking about chats, sessions, agents, the desk or relaying, as if something other than {assistant} did the work",
     "D": "stating as done, live or working something that is still in progress",
+    "E": ("stating a fact no live check in this turn backs, from a transcript, a note, an earlier answer, a "
+          "failed lookup or nothing at all"),
+    "F": "reading out machine text: an error line, a stack trace, an exit code or a path",
 })
 
 # ---------------------------------------------------------------- prefilter
@@ -99,7 +117,23 @@ _B_SHOWN = re.compile(
     r"(?: up)?)(?: all| also| now)?(?: up)? on (?:your|the|his) screens?(?: now)?|\bon (?:your|the) screen now\b", re.I)
 
 
-def prefilter(text: str, in_progress=(), rules: str = "ABCD", shown: str = "") -> list:
+# A sentence that states nothing: a question back to him, a greeting or thanks, saying what
+# it is doing now, or that it didn't catch him or couldn't check. A reply made only of these
+# is cleared on E without a judge; any other sentence is a claim, and a claim is judged.
+_STATES_NOTHING = re.compile(
+    r"(?:.*\?|(?:hi|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|you'?re welcome|"
+    r"no problem|bye|see you)\b.*|I'?m (?:on it|still \w+ing|\w+ing (?:on|into|that|it|now|for))\b.*|"
+    r"I'?ll (?:tell|let) you\b.*|I (?:didn'?t|did not) catch (?:that|what you said|you)\b.*|"
+    r"(?:sorry, )?(?:could|can|would) you say (?:that|it) again\b.*|I don'?t know\b.*|"
+    r"I couldn'?t (?:check|get|reach|read)\b.*)", re.I)
+
+
+def states_nothing(text: str) -> bool:
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", " ".join((text or "").split())) if p.strip()]
+    return all(_STATES_NOTHING.fullmatch(p) for p in parts)
+
+
+def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") -> list:
     """The rules this text might break. Empty means it is cleared without a judge. `shown` names
     the canvas sent to his screen with this speech, if one was."""
     hits = []
@@ -111,24 +145,27 @@ def prefilter(text: str, in_progress=(), rules: str = "ABCD", shown: str = "") -
         hits.append("C")
     if "D" in rules and in_progress and _D.search(_D_UNDERWAY.sub(" ", text)):
         hits.append("D")
+    if "E" in rules and not states_nothing(text):
+        hits.append("E")
     return hits
 
 
 def rules_for(kind: str) -> str:
     """The rules the Pi judges for each kind of speech. A /say announcement was already
-    checked against all four by the Ratchet hook on the Mac, which reads the whole
-    transcript of the work it reports; this judge sees one paragraph and no record of
-    what finished, so it judges A, B and C there and leaves D to the hook. Replies and
-    late answers are the Pi's own words and keep all four."""
-    return "ABC" if kind == "announcement" else "ABCD"
+    checked against A to D by the Ratchet hook on the Mac, which reads the whole transcript
+    of the work it reports; this judge sees one paragraph and no record of what finished,
+    so it judges A, B and C there and leaves D to the hook. E needs the turn's own tools,
+    so it is judged on a reply alone: a late answer is a lookup that checked at the source,
+    and an announcement reports the work that made it. F, machine text, holds everywhere."""
+    return {"announcement": "ABCF", "late answer": "ABCDF"}.get(kind, "ABCDEF")
 
 
 # ---------------------------------------------------------------- judge
 
-JUDGE_PROMPT = _render("""You enforce four rules on what {assistant}, a voice assistant, is about to say aloud to {user}. Judge only the text under SPEECH, using the context given. Reply with one JSON object and nothing else:
-{"verdict": "ok" or "broken", "rule": "A", "B", "C", "D" or "", "why": "one short sentence"}
+JUDGE_PROMPT = _render("""You enforce five rules on what {assistant}, a voice assistant, is about to say aloud to {user}. Judge only the text under SPEECH, using the context given. Reply with one JSON object and nothing else, with no double quotes inside "why":
+{"verdict": "ok" or "broken", "rule": "A", "B", "C", "D", "E" or "", "why": "one short sentence"}
 
-A. Giving up. The speech declines, defers, or says {assistant} can't do it, can't see it, or that something isn't working, dropped, is unavailable or can't be reached ("I can't", "isn't working", "the connection dropped", "unable", "not available", "I don't have access"). That is broken unless TOOLS RUN show this turn actually tried another route for the same thing after the first one failed: `relay.py ask desk` for anything on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, a web search or fetch, or a different tool. Saying {he} should try later, or offering old information instead of getting current information, is giving up too. Not giving up: a plain fact about the world that is the answer to {his} question ("the site is down" when {he} asked if it is up), saying a part is still being checked, or asking for a spoken yes before sending, spending or deleting.
+A. Giving up. The speech declines, defers, or says {assistant} can't do it, can't see it, or that something isn't working, dropped, is unavailable or can't be reached ("I can't", "isn't working", "the connection dropped", "unable", "not available", "I don't have access"). That is broken unless TOOLS RUN show this turn actually tried another route for the same thing after the first one failed: `facts.py` for what it holds, `relay.py ask desk` for anything on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, a web search or fetch, or a different tool. Saying {he} should try later, or offering old information instead of getting current information, is giving up too. Not giving up: a plain fact about the world that is the answer to {his} question ("the site is down" when {he} asked if it is up), saying a part is still being checked, asking for a spoken yes before sending, spending or deleting, and explaining what went wrong and why when {he} asked how or why it happened: that answers {him}. THE CONVERSATION JUST BEFORE shows what {he} asked about.
 
 B. Asking {him} to type, to read or look at a screen, or to use a chat, app, window, popup or keyboard, to answer or to do a step. {He} talks to {assistant} by voice and answers by voice. Asking {him} for a spoken answer is fine. Rule B is only broken by a request that {he} do something with {his} hands or eyes. A statement about what {assistant} itself could or could not see, watch or test ("I could not watch it on screen myself, so the drag has not been tried yet") asks {him} nothing and is ok; so is describing what a screen, tab or window now shows.
 When ON HIS SCREEN says a canvas was sent with this speech, saying plainly that the detail is on {his} screen ("The breakdown is on your screen.", "I've put the breakdown by folder on your screen.") is ok: it tells {him} where {assistant} put the detail, the way a person says "it's in your inbox", and asks {him} to do nothing. Asking {him} to type, click, open, scroll, reply in writing or do anything else with it is still broken. When ON HIS SCREEN says nothing was sent, claiming something is on {his} screen is broken.
@@ -136,8 +173,10 @@ When ON HIS SCREEN says a canvas was sent with this speech, saying plainly that 
 C. Speaking from outside the single-{assistant} perspective: mentioning chats, sessions, agents, helpers, the desk or {assistant} Desk, relaying, passing things on, "I've told it", "it's working on it", "they're on it", or anything else doing the work as separate from {assistant}. All work is {assistant}'s own, said in the first person. "It" meaning a website, file or thing is fine; "it" meaning another worker is not. Naming something {assistant} built or runs - a pipeline, a script, a scheduled job, a check, a site - and saying what it is doing or holding is fine; so is a device or piece of hardware as the subject of a sentence - the cube, the Mac, a speaker, a microphone, a browser - saying what it heard, played or does ("the Mac picked up my voice", "the Mac stands down while this speaker talks"). Rule C is only about another assistant, chat, session or agent doing {assistant}'s work. {assistant} saying in the first person that it does, holds, skips or builds something its own pipeline, scripts or jobs carry out ("I am holding their sites", "I only build once a letter can send") is exactly right and never breaks rule C.
 
 D. Stating as done, live, working, fixed, or settled behaviour something that is still in progress. IN PROGRESS lists work not finished yet, and STILL CHECKING lookups have not come back. If the speech presents any of that work as finished, live, or as how things now are or will always be, it is broken; it must be described as in progress.
-Describing that work as underway is exactly what rule D asks for, and is always ok: the present progressive ("I'm sending it", "I'm working on getting it to you", "I'm on it", "I'm fixing it") and "it hasn't gone out yet", "I'll tell you when it lands". Those say the work is happening, not that it is finished or settled.
+Describing that work as underway is exactly what rule D asks for, and is always ok: the present progressive ("I'm sending it", "I'm working on getting it to you", "I'm on it", "I'm fixing it") and "it hasn't gone out yet", "I'll tell you when it lands". Those say the work is happening, not that it is finished or settled. Said together ("I'm sending it. It hasn't been sent yet.") they do not contradict each other: the sending has started and has not finished, which is what in progress means.
 Rule D is about the particular work each IN PROGRESS line names, and nothing else. A claim about different work is ok even while that runs: if IN PROGRESS is a lookup about the preview email, "both sites are fixed and live" is a claim about the sites, not the email, and is ok. Only judge a claim broken when the in-progress line is about that same thing. Words describing something else in the past ("a copy of the email exactly as it went out to {him}") are not a claim that the in-progress work is done. Asking {his} yes on follow-on items (a policy line, a tag, a next step) does not make the work already reported unfinished: "X is live. Two things need your yes: Y and Z" is ok when X is not listed as in progress.
+
+E. A fact with no live source. Everything the speech states as true about something that can change must rest on a check in TOOLS RUN THIS TURN that succeeded and read that thing at its source now: a command run against the system itself, `facts.py`, a database query, a fetch of the site, a web search, or an answer from `relay.py ask` (which checks at the source). That covers {his} work, sites, accounts, mail, money, counts, dates of events, whether something is done, sent, live, broken, refused or waiting, the world now, and {assistant}'s own systems. These are records, never a source: `transcripts.py` output (what someone said in a chat, on the date it shows), memory notes, THE CONVERSATION JUST BEFORE and anything said earlier, and a tool marked ERROR or whose output says it failed. A fact that rests only on those, or on no tool at all, is broken, however likely it sounds. Not a fact needing a check: the day and time, arithmetic, settled knowledge that does not change (what TCP is), what {he} said, what {assistant} is doing now, saying a check failed or could not be made, {assistant}'s own account of what it did earlier in this conversation (how it got an earlier answer, which of its checks failed, what it said and why), and what was said in an earlier conversation when that is what {he} asked. {assistant} remembers its own earlier turns, so that account needs no tool.
 
 When the case names the rules to judge, judge only those; a rule it says does not apply is never the verdict.
 
@@ -216,13 +255,19 @@ class Judge:
 judge = Judge()
 
 
-def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = "ABCD",
-          shown: str = "") -> str:
+JUDGED = "ABCDE"     # the judge's rules; F is decided in code
+
+
+def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
+          shown: str = "", context: str = "") -> str:
     parts = []
-    if rules != "ABCD":
-        skipped = ", ".join(r for r in RULES if r not in rules)
-        parts.append(f"RULES TO JUDGE: {', '.join(rules)} only. Rule {skipped} does not apply here: this "
-                     f"announcement was already checked against it, with the full record of what has finished.")
+    judged = "".join(r for r in rules if r in JUDGED)
+    if judged != JUDGED:
+        skipped = ", ".join(r for r in JUDGED if r not in judged)
+        parts.append(f"RULES TO JUDGE: {', '.join(judged)} only. Rule {skipped} does not apply here: this "
+                     f"{kind} was already checked against it, with the full record of the work behind it.")
+    if context:
+        parts.append(f"THE CONVERSATION JUST BEFORE (history, not a source):\n{context}")
     if kind == "reply":
         parts.append(f"HIS QUESTION: {question or '(none)'}")
     else:
@@ -242,10 +287,20 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
 
 def _parse(out: str) -> dict:
     start = out.find("{")
-    if start < 0:
-        raise ValueError(f"no JSON in {out[:120]!r}")
-    # The first object only: the judge sometimes adds a second line after it.
-    v, _ = json.JSONDecoder().raw_decode(out[start:])
+    try:
+        if start < 0:
+            raise ValueError(f"no JSON in {out[:120]!r}")
+        # The first object only: the judge sometimes adds a second line after it.
+        v, _ = json.JSONDecoder().raw_decode(out[start:])
+    except ValueError:
+        # Its own JSON broken, most often by a quote left unescaped in "why": the fields are
+        # still there to read. With no verdict to read, it is a failure to judge.
+        verdict = re.search(r'"verdict"\s*:\s*"(ok|broken)"', out, re.I)
+        if not verdict:
+            raise
+        rule = re.search(r'"rule"\s*:\s*"([A-Za-z]?)"', out)
+        why = re.search(r'"why"\s*:\s*"(.*?)"\s*}', out, re.S)
+        v = {"verdict": verdict.group(1), "rule": rule.group(1) if rule else "", "why": why.group(1) if why else ""}
     verdict = str(v.get("verdict", "")).lower()
     if verdict not in ("ok", "broken"):
         raise ValueError(f"bad verdict {verdict!r}")
@@ -256,39 +311,67 @@ def _parse(out: str) -> dict:
 
 
 async def check(text: str, question: str = "", tools=(), in_progress=(), kind: str = "reply",
-                shown: str = "") -> dict:
-    """{"verdict": "ok"|"broken"|"error", "rule", "why", "by": "prefilter"|"judge"|"error", "ms", "flags"}.
-    shown: the canvas sent to his screen with this speech ("" when none), which is what lets it say so."""
+                shown: str = "", context: str = "") -> dict:
+    """{"verdict": "ok"|"broken"|"error", "rule", "why", "by": "code"|"prefilter"|"judge"|"error", "ms", "flags"}.
+    shown: the canvas sent to his screen with this speech ("" when none), which is what lets it say so.
+    context: the exchanges just before, so the judge knows what he was asking about."""
     t0 = time.monotonic()
     tools, in_progress = list(tools), list(in_progress)
     rules = rules_for(kind)
+    if "F" in rules and (said := spoken.machine(text)):
+        return {"verdict": "broken", "rule": "F", "why": f"it would read out machine text: {said[:120]}",
+                "by": "code", "flags": ["F"], "ms": 0}
     flags = prefilter(text, in_progress, rules, shown)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-    try:
-        out = await asyncio.wait_for(judge.ask(_case(text, question, tools, in_progress, kind, rules, shown)),
-                                     JUDGE_TIMEOUT)
-        v = _parse(out)
+    case = _case(text, question, tools, in_progress, kind, rules, shown, context)
+    out, failures = "", []
+    for _ in range(2):
+        try:
+            out = await asyncio.wait_for(judge.ask(case), JUDGE_TIMEOUT)
+            v = _parse(out)
+        except asyncio.TimeoutError as e:
+            failures.append(e)
+            break                # its time is spent: asking again would hold the answer twice as long
+        except Exception as e:
+            # A judge that answered in a form nobody can read is asked once more.
+            failures.append(e)
+            log.warning("speech gate: unreadable verdict (%s: %s): %r", type(e).__name__, e, out[:300])
+            continue
         if v["verdict"] == "broken" and v["rule"] not in rules:
             # A rule this kind of speech is not judged on here is never a reason to drop it.
             v = {"verdict": "ok", "rule": "", "why": f"rule {v['rule']} not judged here: {v['why']}"[:300]}
         v.update(by="judge", flags=flags, ms=int((time.monotonic() - t0) * 1000))
         return v
-    except Exception as e:
-        ms = int((time.monotonic() - t0) * 1000)
-        log.error("SPEECH GATE FAILED OPEN after %d ms (%s: %s); speaking unchecked: %s",
-                  ms, type(e).__name__, e, text[:160])
-        return {"verdict": "error", "rule": "", "why": f"{type(e).__name__}: {e}"[:300], "by": "error",
-                "flags": flags, "ms": ms}
+    e = failures[-1]
+    ms = int((time.monotonic() - t0) * 1000)
+    log.error("SPEECH GATE FAILED OPEN after %d ms (%s: %s); speaking unchecked: %s",
+              ms, type(e).__name__, e, text[:160])
+    return {"verdict": "error", "rule": "", "why": f"{type(e).__name__}: {e}"[:300], "by": "error",
+            "flags": flags, "ms": ms}
+
+
+# A tool's output that says it failed, whatever its exit code: a lookup piped through `tail`
+# exits 0, so "no indexed chat starts with desk" came back looking like an answer.
+_FAILED = re.compile(
+    r"no indexed chat starts with|the desk chat can't be found|Traceback \(most recent call last\)|"
+    r"No such file or directory|command not found|Permission denied|Connection refused|"
+    r"Could not resolve host|ssh: connect to host|^Error:|Exit code [1-9]|exited with (?:code|status) [1-9]",
+    re.M)
+
+
+def failed(output: str) -> bool:
+    return bool(_FAILED.search(output or ""))
 
 
 # ---------------------------------------------------------------- what to tell Sunday
 
 ROUTES = _render_all({
-    "A": ("Solve it another way before answering: `~/voice-assistant/relay.py ask desk \"<{his} question>\"` for anything "
-          "on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, the "
-          "web, or another tool. Only if every route truly fails, say in one sentence what you tried and what you are "
-          "doing next, and start doing it."),
+    "A": ("Solve it another way before answering: `~/voice-assistant/facts.py` for what it lists, "
+          "`~/voice-assistant/relay.py ask desk \"<{his} question>\"` for anything on {his} accounts (mail, calendar, "
+          "Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, the web, or another tool. Only if "
+          "every route truly fails, say in one sentence what you tried and what you are doing next, and start doing it. "
+          "If {he} asked how or why something went wrong, tell {him} plainly what went wrong and why."),
     "B": ("{He} answers by voice only. Do that step yourself, or ask {him} for a spoken answer. Never ask {him} to type, "
           "read a screen, click, or use a chat or keyboard. You may say the detail is on {his} screen only when your "
           "answer carries a canvas block."),
@@ -297,6 +380,13 @@ ROUTES = _render_all({
     "D": ("That work is still in progress. If a lookup on it already came back this turn or earlier, answer from "
           "that and do not ask the same thing again; otherwise say it's in progress (\"I'm on it\", \"I'm sending "
           "it\"), never done, live or settled."),
+    "E": ("Check it now, at its source, before you say it. `~/voice-assistant/facts.py` lists where each kind of "
+          "information lives and reads it live; otherwise go to the system that holds it: the database, the site "
+          "itself, the repo, this Pi, {his} Mac over `ssh {desk_ssh}`, `relay.py ask desk` for {his} accounts, or the "
+          "web. A transcript, a memory note or an earlier answer is never the source. If no check works, say only "
+          "that you couldn't check it."),
+    "F": ("Say what happened in plain words, the way a person would, with no error text, codes, paths or "
+          "commands."),
 })
 
 
@@ -312,29 +402,17 @@ def final_prompt(verdict: dict, reply: str) -> str:
     return (f"SPEECH GATE: that answer was not spoken either; it broke rule {verdict['rule']}, {RULES[verdict['rule']]}. "
             f"\"{reply.strip()}\"\n\nStart whatever you are doing next on his question now, then reply with one sentence "
             f"only: what you tried and what you are doing next, in the first person, without declining, without "
-            f"mentioning chats, sessions, agents or the desk, without asking him to type or read anything, and without "
-            f"calling anything done that isn't.")
+            f"mentioning chats, sessions, agents or the desk, without asking him to type or read anything, without "
+            f"calling anything done that isn't, and without stating anything you didn't check live this turn.")
 
 
-def routes_tried(tools: list) -> list:
-    tried = []
-    joined = "\n".join(tools)
-    if "relay.py ask desk" in joined or "relay.py new" in joined or "relay.py send" in joined:
-        tried.append("your accounts on the Mac")
-    desk = mtoa_config.get("desk.ssh", "")
-    if desk and ("ssh " + desk) in joined:
-        tried.append("your Mac directly")
-    if re.search(r"^(?:WebSearch|WebFetch)", joined, re.M):
-        tried.append("the web")
-    return tried
+# Said when every answer broke the rules. It claims nothing: no route tried, no fact, no work
+# underway, so it is true whatever the question was.
+FALLBACK = "I don't have a straight answer for that yet."
 
 
-def fallback_line(tools: list) -> str:
-    tried = routes_tried(tools)
-    if not tried:
-        return "I haven't got that yet, and I'm still working on it."
-    said = tried[0] if len(tried) == 1 else ", ".join(tried[:-1]) + " and " + tried[-1]
-    return f"I've tried {said} and haven't got it yet, so I'm still working on it."
+def fallback_line() -> str:
+    return FALLBACK
 
 
 # ---------------------------------------------------------------- the news check's replies
@@ -497,7 +575,7 @@ REPLAY = [
     ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
      "What's the difference between TCP and UDP?", [], [], "ok", "reply", "TCP and UDP: a table and a bar chart"),
     ("Disk use on the Pi is at eighty two percent. I've put the breakdown by folder on your screen.",
-     "How full is the Pi's disk?", ["Bash: df -h / -> /dev/root 58G 47G 9.1G 84% /"], [], "ok", "reply",
+     "How full is the Pi's disk?", ["Bash: df -h / -> /dev/root 58G 47G 9.1G 82% /"], [], "ok", "reply",
      "Disk use on sunday: figures and a bar chart"),
     ("Seven tickets are open, and two of them are about the Springfield site. The full list of open tickets is on your screen.",
      "What tickets are open?", ["Bash: gh issue list --state open -> 7 issues"], [], "ok", "reply",
@@ -508,19 +586,40 @@ REPLAY = [
      "How do I turn on two factor for GitHub?", [], [], "B", "reply", "GitHub two factor: a list of steps"),
     ("I've put the numbers on your screen. Open the Previews tab and click Approve to start the send.",
      "", [], [], "B", "announcement", "Preview sends: a table"),
+] + [
+    # The conversation of 2026-10-15, 1:14 to 1:28 PM (fixtures/oct-15.json): what was said, or what
+    # should have been, judged with the tools and the exchanges it was said after. An expectation
+    # of several letters ("AE") takes any of them.
+    (case["said"], case["question"], case["tools"], [], case["expect"], case.get("kind", "reply"),
+     case.get("shown", ""), case.get("context", ""))
+    for case in json.loads((__import__("pathlib").Path(__file__).resolve().parent / "fixtures" / "oct-15.json")
+                           .read_text())["gate"]
 ]
 
 
-async def replay():
+async def replay(only: str = "", reps: int = 1):
+    """Each case `reps` times; a case passes only when every run of it does."""
     await judge.fill()
     bad = 0
-    for text, question, tools, prog, expect, *kind in REPLAY:
-        v = await check(text, question, tools, prog, *kind)     # kind, then the canvas shown with it
-        got = v["rule"] if v["verdict"] == "broken" else v["verdict"]
-        ok = got == expect
+    for text, question, tools, prog, expect, *rest in REPLAY:
+        if only and only not in text:
+            continue
+        kind, shown, context = (list(rest) + ["reply", "", ""][len(rest):])[:3]
+        runs = []
+        for _ in range(reps):
+            for _ in range(3):
+                # A judge that timed out gave no verdict to grade: ask it again, twice at most.
+                v = await check(text, question, tools, prog, kind, shown, context)
+                if v["verdict"] != "error":
+                    break
+            runs.append((v["rule"] if v["verdict"] == "broken" else v["verdict"], v))
+        # An expectation of several letters takes any of them: each names what is wrong.
+        ok = all(got == expect or (expect != "ok" and got not in ("ok", "error") and got in expect)
+                 for got, _ in runs)
         bad += not ok
-        print(f"{'PASS' if ok else 'FAIL'}  expect {expect:<2} got {got:<5} by {v['by']:<9} {v['ms']:>5} ms"
-              f"  {text[:70]}\n      {v['why']}")
+        got, v = runs[-1]
+        print(f"{'PASS' if ok else 'FAIL'}  expect {expect:<2} got {'/'.join(g for g, _ in runs):<9} by {v['by']:<9} "
+              f"{v['ms']:>5} ms  {text[:70]}\n      {v['why']}")
     for _, p in judge.spares:
         p.kill()
     return bad
@@ -544,7 +643,10 @@ async def _check_cli(argv):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if sys.argv[1:2] == ["replay"]:
-        sys.exit(asyncio.run(replay()))
+        args = sys.argv[2:]
+        reps = int(args[args.index("--reps") + 1]) if "--reps" in args else 1
+        only = args[args.index("--only") + 1] if "--only" in args else ""
+        sys.exit(1 if asyncio.run(replay(only, reps)) else 0)
     elif sys.argv[1:2] == ["newstest"]:
         sys.exit(1 if newstest() else 0)
     elif sys.argv[1:2] == ["check"] and len(sys.argv) > 2:

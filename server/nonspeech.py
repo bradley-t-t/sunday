@@ -132,6 +132,13 @@ def _joined(pairs: list) -> list:
     return out
 
 
+def opens_with_name(text: str) -> bool:
+    """His words open with Sunday's name, as the recognizer writes it ("Someday, you told me
+    differently"): said to Sunday, in a follow-up window or anywhere else."""
+    ws = words(text)
+    return bool(ws) and bool(SUNDAY_LIKE.match(ws[0]))
+
+
 def wake_word_heard(text: str, scored: list | None = None) -> bool:
     """The wake word itself is in this audio, and the recognizer was sure of it: a real
     "Sunday", not a cough the wake word took for one."""

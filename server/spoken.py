@@ -13,12 +13,17 @@ It never adds a fact. A year is dropped only when it is this year, a time zone o
 when it follows a clock time, and a written aside in brackets becomes a spoken one
 between commas.
 
-A yes or no is said as the word and a few words at most (brief): "Yes, every two hours."
-What else was written goes to his screen and is never read out; he asks if he wants it.
+The answer to a yes or no question is said as the word and a few words at most (brief):
+"Yes, every two hours." What else was written goes to his screen and is never read out; he
+asks if he wants it. An answer to anything else, and an announcement, is said whole.
 
-    python3 spoken.py check              # the table against its expected outputs
+Machine text - a shell's error line, a stack trace, an exit code, a path - is never said
+(machine): the speech gate refuses a reply that holds it, and /say an announcement.
+
+    python3 spoken.py check              # the tables against their expected outputs
     python3 spoken.py say "Oct 1 2026 00:00 CDT"
-    python3 spoken.py brief "Yes, it's live, and the letters go out at seven."
+    python3 spoken.py brief "Is it live?" "Yes, it's live, and the letters go out at seven."
+    python3 spoken.py machine "That one failed on me: zsh:cd:1: no such file or directory"
 """
 import re
 import sys
@@ -312,16 +317,46 @@ def _opening(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def brief(text: str, most: int = BRIEF_WORDS) -> tuple:
-    """(said, unsaid): an answer that opens with a yes or no, cut to the word and a few words.
+# What he asked, read for whether a yes or no answers it: a question that opens on a verb
+# like "is", "did" or "can", or a statement asked as one ("You tried my accounts?"). A what,
+# why or how anywhere in it asks for more than the word, and so does a request.
+_ASKS_MORE = re.compile(r"\b(?:what|what's|whats|why|how|how's|when|where|where's|who|who's|whom|whose|which|"
+                        r"explain|describe|tell me|walk me|talk me|show me)\b", re.I)
+_AUXILIARY = re.compile(
+    r"(?:is|isn't|are|aren't|was|wasn't|were|weren't|am|do|don't|does|doesn't|did|didn't|can|can't|could|"
+    r"couldn't|will|won't|would|wouldn't|should|shouldn't|shall|has|hasn't|have|haven't|had|hadn't|may|might|"
+    r"must)\b", re.I)
+_ADDRESS = re.compile(r"^\W*(?:(?:sunday|someday|sundae|hey|okay|ok|so|and|but|well|then|now|alright|right)\W+)*",
+                      re.I)
 
-    Whole when it is that short already. Otherwise its first sentence, if that is short
+
+def yes_no(question: str) -> bool:
+    """A yes or no answers this: he said "yes or no", or every question in it is one that a
+    yes or no answers and none asks what, why or how."""
+    q = " ".join((question or "").replace("’", "'").split())
+    if re.search(r"\byes or no\b", q, re.I):
+        return True
+    if not q or _ASKS_MORE.search(q):
+        return False
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", q) if p.strip()]
+    asked = [p for p in parts if p.rstrip().endswith("?")]
+    if asked:
+        return True
+    return bool(parts) and bool(_AUXILIARY.match(_ADDRESS.sub("", parts[-1])))
+
+
+def brief(text: str, question: str = "", most: int = BRIEF_WORDS) -> tuple:
+    """(said, unsaid): the answer to a yes or no question, cut to the word and a few words.
+
+    Only when what he asked is a yes or no question (yes_no) and the answer opens with the
+    word. Whole when it is that short already. Otherwise its first sentence, if that is short
     enough; otherwise that sentence up to its first clause ("Yes, the overlay is running
     on both machines" out of "... on both machines and the small bar matches"); and when
-    no clause fits, the word alone. Anything else comes back whole, with nothing unsaid."""
+    no clause fits, the word alone. Anything else comes back whole, with nothing unsaid:
+    "No. I didn't touch your accounts." answers "What are you talking about?" and is said whole."""
     text = text.strip()
     m = _VERDICT.match(text)
-    if not m or _count(text) <= most:
+    if not m or _count(text) <= most or not yes_no(question):
         return text, ""
     parts = _SENTENCE.split(text, 1)
     first, rest = parts[0], (parts[1] if len(parts) > 1 else "")
@@ -338,23 +373,82 @@ def brief(text: str, most: int = BRIEF_WORDS) -> tuple:
     return verdict[:1].upper() + verdict[1:] + ".", _opening(text[m.end():])
 
 
-# Each answer, and what of it is said aloud.
+# What he asked, the answer, and what of it is said aloud.
 BRIEF_CASES = [
-    ("Yes, every two hours.", "Yes, every two hours."),
-    ("No. The release on Tuesday carried that commit.", "No. The release on Tuesday carried that commit."),
-    ("No one replied to the letters yet, so I'm sending the second round tomorrow.",
+    ("Does the backup still run?", "Yes, every two hours.", "Yes, every two hours."),
+    ("Is that commit still waiting?", "No. The release on Tuesday carried that commit.",
+     "No. The release on Tuesday carried that commit."),
+    ("Did anyone reply?", "No one replied to the letters yet, so I'm sending the second round tomorrow.",
      "No one replied to the letters yet, so I'm sending the second round tomorrow."),
-    ("Yes, the overlay is running on both machines and the small bar now matches the caption design.",
+    ("Is the overlay running?",
+     "Yes, the overlay is running on both machines and the small bar now matches the caption design.",
      "Yes, the overlay is running on both machines."),
-    ("No. The deploy stopped before the restart, so the old server kept running all night.", "No."),
-    ("Yes, they're live. I checked all eight on a phone and every form reached your inbox.", "Yes, they're live."),
-    ("Not yet, the letters are still going out and the last batch lands around nine tonight.",
-     "Not yet, the letters are still going out."),
-    ("No, the deploy failed because the Pi ran out of disk space during the image build.",
+    ("Did the new server come up last night?",
+     "No. The deploy stopped before the restart, so the old server kept running all night.", "No."),
+    ("Sunday, are the sites live?", "Yes, they're live. I checked all eight on a phone and every form reached "
+     "your inbox.", "Yes, they're live."),
+    ("Are the letters out?", "Not yet, the letters are still going out and the last batch lands around nine "
+     "tonight.", "Not yet, the letters are still going out."),
+    ("Did the deploy work", "No, the deploy failed because the Pi ran out of disk space during the image build.",
      "No, the deploy failed."),
-    ("Yes, it reached every one of the thirteen previews that went out on the phone this morning.", "Yes."),
-    ("The site is live, and the letters go out at seven tomorrow morning with the new previews.",
+    ("It reached the previews?", "Yes, it reached every one of the thirteen previews that went out on the phone "
+     "this morning.", "Yes."),
+    ("Where are we on the letters?",
+     "The site is live, and the letters go out at seven tomorrow morning with the new previews.",
      "The site is live, and the letters go out at seven tomorrow morning with the new previews."),
+    # 2026-10-15 1:16 PM: a yes or no asked for in so many words.
+    ("Sunday. Did you not hear me say you told me differently yesterday? Yes or no?",
+     "Yes, I heard it, and I set it aside as not said to me, which was wrong.", "Yes, I heard it."),
+    # 2026-10-15 1:27 PM: cut to "No." although he asked what it was talking about.
+    ("Sunday, what are you talking about? You tried my accounts?",
+     "No. I didn't touch your accounts. I read today's send records directly, and that's where the "
+     "twenty-three came from.",
+     "No. I didn't touch your accounts. I read today's send records directly, and that's where the "
+     "twenty-three came from."),
+    ("Sunday, how did you give me an old answer? Explain.",
+     "No lookup worked, so I gave you the desk's answer from last Thursday without checking it.",
+     "No lookup worked, so I gave you the desk's answer from last Thursday without checking it."),
+    ("Send the letter to Alex.", "Yes, it's on its way to him now and should land in a minute or two.",
+     "Yes, it's on its way to him now and should land in a minute or two."),
+    # An announcement answers no question, so it is never cut.
+    ("", "No, the backup didn't run last night, because the disk was full when it started.",
+     "No, the backup didn't run last night, because the disk was full when it started."),
+]
+
+
+# Text a person never says: a shell's error line, a stack trace, an error number or class, an
+# exit code, a file path. Nothing that holds one is spoken, whichever path it came by.
+_MACHINE = re.compile(
+    r"\b(?:zsh|bash|sh|fish|ssh|scp|rsync|curl|git|python3?|node|npm|sudo|systemctl|claude):\s*"
+    r"(?:[\w.\-]+:\s*)?(?:\d+:|line \d+|[\w ]{0,40}(?:not found|denied|refused|no such|error|failed|fatal))|"
+    r"\b[\w.\-]+:\d+:|Traceback \(most recent call last\)|\bline \d+, in \w|\[Errno \d+\]|\berrno\b|"
+    r"(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|\bno such file or directory\b|\bcommand not found\b|"
+    r"\bpermission denied\b|\bconnection refused\b|\bexit (?:code|status) \d+|\bstderr\b|\bstdout\b|"
+    r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@-]+/)+[\w.@-]*", re.I)
+
+
+def machine(text: str) -> str:
+    """The first stretch of machine text in what would be said, or "" when there is none."""
+    m = _MACHINE.search(text or "")
+    return m.group(0).strip() if m else ""
+
+
+# Each line, and whether it holds machine text.
+MACHINE_CASES = [
+    ("That one failed on me: zsh:cd:1: no such file or directory:", True),
+    ("That one failed on me: zsh:cd:1: no such file or directory: /home/sunday/Development/sunday-voice", True),
+    ("It stopped with a JSONDecodeError on the second line.", True),
+    ("bash: line 1: sqlite3: command not found", True),
+    ("Traceback (most recent call last): File relay.py", True),
+    ("The script exited with exit code 1.", True),
+    ("ssh: connect to host trenton-mac port 22: Connection refused", True),
+    ("It's in ~/Development/sunday-voice now.", True),
+    ("I couldn't start that one, because its folder isn't on your Mac.", False),
+    ("The deploy failed because the Pi ran out of disk space.", False),
+    ("Twenty-three previews have gone out today.", False),
+    ("The error rate on the site is down to zero.", False),
+    ("Mail hello at example.com today.", False),
+    ("It's 1:15 now.", False),
 ]
 
 
@@ -416,12 +510,17 @@ def check() -> int:
         if got != want:
             bad += 1
             print(f"FAIL  {written!r}\n      got  {got!r}\n      want {want!r}")
-    for written, want in BRIEF_CASES:
-        got = brief(written)[0]
+    for asked, written, want in BRIEF_CASES:
+        got = brief(written, asked)[0]
         if got != want:
             bad += 1
-            print(f"FAIL  brief {written!r}\n      got  {got!r}\n      want {want!r}")
-    total = len(CASES) + len(BRIEF_CASES)
+            print(f"FAIL  brief {written!r} for {asked!r}\n      got  {got!r}\n      want {want!r}")
+    for line, want in MACHINE_CASES:
+        got = machine(line)
+        if bool(got) != want:
+            bad += 1
+            print(f"FAIL  machine {line!r}: got {got!r}, want {'machine text' if want else 'none'}")
+    total = len(CASES) + len(BRIEF_CASES) + len(MACHINE_CASES)
     print(f"{total - bad}/{total} cases pass")
     return 1 if bad else 0
 
@@ -429,9 +528,12 @@ def check() -> int:
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "check":
         sys.exit(check())
-    if len(sys.argv) > 2 and sys.argv[1] == "brief":
-        said, unsaid = brief(" ".join(sys.argv[2:]))
+    if len(sys.argv) > 3 and sys.argv[1] == "brief":
+        said, unsaid = brief(" ".join(sys.argv[3:]), sys.argv[2])
         print(f"said:   {said}\nunsaid: {unsaid}")
+        sys.exit(0)
+    if len(sys.argv) > 2 and sys.argv[1] == "machine":
+        print(machine(" ".join(sys.argv[2:])) or "(none)")
         sys.exit(0)
     if len(sys.argv) > 2 and sys.argv[1] == "say":
         print(form(" ".join(sys.argv[2:])))

@@ -6,6 +6,9 @@
 set -e
 cd "$(dirname "$0")/.."
 profile() { python3 server/mtoa_config.py get "$@"; }
+# Nothing is copied until the replay of 2026-10-15 passes here: the code checks, and the
+# speech gate's judge on every case three times (server/selftest_replay.py).
+python3 server/selftest_replay.py || { echo "the replay failed, so nothing was deployed" >&2; exit 1; }
 HOST=${VOICE_HOST:-$(profile host.ssh)}
 [ -n "$HOST" ] || { echo "no host: set host.ssh in the profile or VOICE_HOST" >&2; exit 1; }
 RUSER=$(profile host.user "$(ssh "$HOST" 'id -un')")
@@ -16,8 +19,12 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt "$HOST":voice-assistant/
-ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/transcripts.py ~/voice-assistant/voice_server.py"
+rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt "$HOST":voice-assistant/
+ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py"
+# Voice work needs a desk to go to, and the probes a database to read: neither missing is
+# found out by a question. Checked before the restart, so a failure leaves the running server alone.
+ssh "$HOST" 'cd ~/voice-assistant && ./relay.py doctor && ./facts.py mailbox >/dev/null' \
+  || { echo "the desk or the database can't be reached from the host, so the server was not restarted" >&2; exit 1; }
 ssh "$HOST" 'cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt
 cd models
 R=https://github.com/k2-fsa/sherpa-onnx/releases/download
@@ -29,8 +36,13 @@ done
 mkdir -p speaker && [ -e speaker/nemo_en_titanet_small.onnx ] || curl -sfL -o speaker/nemo_en_titanet_small.onnx $R/speaker-recongition-models/nemo_en_titanet_small.onnx'
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
 ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sync.service /tmp/transcripts-sync.timer /etc/systemd/system/ && sudo install -D -m644 /tmp/voice.conf /etc/systemd/system/voice-assistant.service.d/voice.conf && sudo systemctl daemon-reload && sudo systemctl enable -q voice-assistant && sudo systemctl enable -q --now transcripts-sync.timer && sudo systemctl restart voice-assistant'
-sleep 8
-ssh "$HOST" 'curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log'
+# The models take about half a minute to load before the server answers.
+ssh "$HOST" 'for i in $(seq 1 45); do curl -sf -m 3 -o /dev/null localhost:8794/health && break; sleep 2; done
+curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log'
+# The running server, end to end: the 1:14 question asked as text comes back with the number
+# the database holds, read live (selftest_replay.py --live).
+ssh "$HOST" 'cd ~/voice-assistant && python3 selftest_replay.py --offline --live' \
+  || { echo "the deployed server failed the live replay" >&2; exit 1; }
 # The hourly speech audit: reports repeats and stale answers through the routine attention path.
 scp -q deploy/speech-audit-run.sh "$HOST":bin/speech-audit-run.sh
 ssh "$HOST" 'chmod +x ~/bin/speech-audit-run.sh; crontab -l | grep -q speech-audit-run || { crontab -l; echo "17 * * * *    flock -n $HOME/routine-logs/speech-audit.lock $HOME/bin/speech-audit-run.sh"; } | crontab -'

@@ -17,23 +17,32 @@ There's no Home Assistant and no cloud speech service.
   - Silero VAD detects when you stop talking.
   - Parakeet TDT 0.6B (int8, sherpa-onnx) transcribes on the Pi.
   - Claude answers through a long-lived Claude Code session on the Pi's own login,
-    which keeps short-term memory.
+    which keeps short-term memory. A short line covers the wait only once it starts a tool,
+    and one still queued when the answer passes the gate is dropped, so a one-word answer is
+    never said after "Let me check".
+  - Every turn is given the last half hour as history: what he asked and what was said,
+    what Sunday said on its own (`/say` and relayed replies), and what he said in the last
+    ten minutes that it set aside as not said to it, so "what did you say?" and "did you hear
+    me?" are answered from what happened. The history is labelled as never a source of facts.
   - Kokoro (af_heart) speaks each sentence as soon as Claude writes it, a clause at a time; Piper is the fallback voice, chosen by `VOICE_TTS` in the systemd drop-in `/etc/systemd/system/voice-assistant.service.d/voice.conf`.
   - ElevenLabs mode swaps in a cloud voice (Emma, `eleven_flash_v2_5`), streamed to the cube as it arrives. Any clause it can't start within 1.5 seconds, or can't say at all, is spoken by Kokoro instead, and three failures in a row put ElevenLabs aside for five minutes. The voice id, model and level are set in `deploy/voice.conf`, which the deploy installs as the drop-in. The key comes from the vault at start through `deploy/voice-start.sh`.
   - Older conversations are condensed into long-term notes in `data/memory.sqlite3`.
 
 ## The speech gate
 
-`server/speech_gate.py` checks every answer and announcement before a word of it is spoken. It holds four rules: Sunday never gives up without trying another route (A), never asks Trenton to type, read a screen or use a chat (B), never talks about chats, sessions, agents or the desk as if something other than Sunday did the work (C), and never calls work in progress done (D). The prompt describes the same rules, but the gate is what enforces them.
+`server/speech_gate.py` checks every answer and announcement before a word of it is spoken. It holds six rules: Sunday never gives up without trying another route (A), never asks Trenton to type, read a screen or use a chat (B), never talks about chats, sessions, agents or the desk as if something other than Sunday did the work (C), never calls work in progress done (D), never states a fact no live check in the same turn backs (E), and never reads machine text aloud (F). The prompt describes the same rules, but the gate is what enforces them.
 
-- A regex prefilter clears ordinary speech at no cost. Anything it flags goes to a Haiku judge. The judge is given his question, every tool the turn ran with what came back, and the queue of work in progress. Judge processes are started ahead of time, so a verdict takes about a second.
-- A broken answer isn't spoken. It goes back to the same Sunday session with the rule it broke, and only the new answer is spoken once it passes. Sunday says nothing while it retries, and the popup keeps showing the work. After two retries Sunday says one sentence on what it tried and what it is doing next.
+- A regex prefilter clears ordinary speech at no cost. Anything it flags goes to a Haiku judge. The judge is given his question, every tool the turn ran with what came back, the queue of work in progress, and the last two exchanges as history, so "how did that happen?" is judged with what it asks about. Judge processes are started ahead of time, so a verdict takes about a second.
+- **E: a live source.** A fact is said only when a tool this turn read it at its source and came back without failing. A transcript line, a memory note, an earlier answer or a lookup that failed backs nothing, for any day and any subject. A tool counts as failed when it errored or printed a failure while exiting 0 (`speech_gate.failed`: "no indexed chat starts with", a traceback, "No such file", "Connection refused" and the like), so a failure piped through `tail` no longer reads as an answer. Sunday's own account of what it did earlier in the conversation needs no tool, and neither does a line that states nothing: a question, a greeting, "I'm on it", "I couldn't check". Since every reply that states something goes to the judge, a factual answer always waits on its verdict.
+- **F: machine text.** Shell prefixes (`zsh:cd:1:`), tracebacks, error class names, exit codes, `stderr` and file paths are refused in code by `spoken.machine`, before any judge, for every kind of line. A failure is said in words or not at all.
+- Rule A treats an account of what went wrong as the answer when he asks how or why it happened; it is not giving up.
+- A broken answer isn't spoken. It goes back to the same Sunday session with the rule it broke, and only the new answer is spoken once it passes. Sunday says nothing while it retries, and the popup keeps showing the work. After two retries Sunday says one sentence on what it tried and what it is doing next, and if that sentence breaks the rules too it says "I don't have a straight answer for that yet.", which claims nothing.
 - Rule B allows one thing about his screen: saying the detail is on it, and only when a canvas went there with that speech (see The canvas). The code half strips that sentence before it looks for screen words, and the judge is told what was sent. Without a canvas, "it's on your screen" is broken, and asking him to click, type or scroll is broken either way.
-- `/say?checked=1` skips the Pi's judge: it is for announcements the Ratchet hook on the Mac already judged against all four rules with the transcript of the work. Announcements without it, such as relay.py's, are judged here as before.
+- `/say?checked=1` skips the Pi's judge: it is for announcements the Ratchet hook on the Mac already judged against all four rules with the transcript of the work. Machine text is still refused, since rule F is code. Announcements without it, such as relay.py's, are judged here as before.
 - `/say?answer=1` marks the text as the answer to a question he has just asked. Him asking again is never a reason to say less, so only what was said aloud since that question counts against it (see Never twice): since his latest request, or since `asked=<epoch seconds>` when the caller knows when he asked. It is a late answer, so it waits until he can hear it (see Late answers).
-- A `/say` waits for the verdict and answers with what was spoken: `{"ok": true, "spoken": ..., "trimmed": ...}`, or `{"ok": false, "reason": ..., "repeat": true}` when the gate refused it or he had already heard all of it, so the caller rewords and resends instead of believing it was heard. A `/late` answer is never dropped as old news, since it answers his question: a gate refusal is reworded once, and only a second refusal leaves it unsaid, logged as an error. It is dropped only when the same answer already reached him since he asked; the same answer still waiting or playing as a `/say?answer=1` is joined to it and said once. A `/say` announcement is judged here on A, B and C only: the Ratchet hook on the Mac has already checked it against all four with the full transcript of the work, and this judge sees one paragraph with no record of what finished. Replies and `/late` answers keep all four.
-- When the judge errors or times out, the answer is spoken unchecked and the failure is logged as an error.
-- Every verdict is a `"kind": "gate"` line in `data/speech.jsonl`. `speech_gate.py replay` runs the real lines that broke the rules, plus good ones that must pass.
+- A `/say` waits for the verdict and answers with what was spoken: `{"ok": true, "spoken": ..., "trimmed": ...}`, or `{"ok": false, "reason": ..., "repeat": true}` when the gate refused it or he had already heard all of it, so the caller rewords and resends instead of believing it was heard. A `/late` answer is never dropped as old news, since it answers his question: a gate refusal is reworded once, and only a second refusal leaves it unsaid, logged as an error. It is dropped only when the same answer already reached him since he asked; the same answer still waiting or playing as a `/say?answer=1` is joined to it and said once. A `/say` announcement is judged here on A, B, C and F only: the Ratchet hook on the Mac has already checked it against all four with the full transcript of the work, and this judge sees one paragraph with no record of what finished. A late answer (`/late` or `/say?answer=1`) is judged on every rule but E, since the chat that sends it read its facts in its own turn, and replies on all six.
+- A verdict the gate can't read is asked for again once, and one whose reason holds a quote that broke its JSON is still read. When the judge errors or times out, the answer is spoken unchecked and the failure is logged as an error.
+- Every verdict is a `"kind": "gate"` line in `data/speech.jsonl`. `speech_gate.py replay [--reps N] [--only TEXT]` runs the real lines that broke the rules, plus good ones that must pass, N times each; the October 15 cases come from `server/fixtures/oct-15.json`.
 
 ## Never twice
 
@@ -177,7 +186,11 @@ name alone is not enough, and a wake with none is never answered.
   conversation, and him talking to someone else in the room or on a call, or the room itself,
   is dropped without a sound (`discarded (not said to Sunday: the follow-up read as
   overheard)`). Words the judge already read as said to Sunday while he spoke are not judged
-  again. Its answer opens the next window, so the conversation goes on until he stops.
+  again. Its answer opens the next window, so the conversation goes on until he stops. A follow-up
+  that opens with its name, as the recognizer wrote it ("Someday, ..."), is said to Sunday and
+  never put to the judge, and the judge is restarted after every verdict so one call never
+  colours the next. A line of three words or more that is dropped is kept for the next turn's
+  history.
 - **His name alone at the Mac.** His "Sunday" at the Mac reads back as "Hmm." or nothing more
   often than not (2026-10-08 evening: every attempt but one). So a Mac wake at least -22 dBFS
   whose next second, 0.45 to 1.05 s after the mic opened, is 12 dB quieter is its name said
@@ -274,17 +287,28 @@ A voice reads exactly what it is given, so every line goes through three passes 
 
 The writing itself is the first pass: `system_prompt.md` and every brief `relay.py` sends ask for dates, times and amounts in words, no abbreviations, symbols or labels, and short sentences with the word that matters last. On the Mac, the Ratchet hook refuses a `/say` written for the eye before it is sent (`~/.claude/ratchet/ear.py`).
 
-A yes or no is said as the word and a few words at most: "Yes, every two hours." The prompt and the briefs ask for that, the Ratchet hook refuses a `/say` that opens with a yes or no and runs past ten words, and `spoken.brief` cuts whatever still runs on, both for an answer and for a `/say`. It keeps the first sentence if that is short enough, else that sentence up to its first clause, else the word alone. What it cuts goes to the popup with the answer and is never read out.
+A yes or no is said as the word and a few words at most: "Yes, every two hours." The prompt and the briefs ask for that, the Ratchet hook refuses a `/say` that opens with a yes or no and runs past ten words, and `spoken.brief` cuts an answer that still runs on, only when his question asked for a yes or no: it says "yes or no", or asks no what, why or how and opens with a verb like "did" or "is". An explanation he asked for is never cut, and a `/say` is left to the Ratchet hook. It keeps the first sentence if that is short enough, else that sentence up to its first clause, else the word alone. What it cuts goes to the popup with the answer and is never read out.
 
 ## Pronunciation
 
 `server/pronounce.py` is the last pass before a clause is spoken. It reads each heteronym's sense from the sentence around it (the site is live, where you live; I read it a minute ago) and respells the word for the voice that will say it, so "live" meaning online goes out as "lyve" and the past tense of "read" as "red". The respelling reaches the voice alone; the popup, the logs and the speech gate see the words as written. The table is `RULES`, one row per sense with a respelling for ElevenLabs and one for Kokoro, and `python3 server/pronounce.py check` runs it against `CASES`. Kokoro's respellings were checked against the phonemes sherpa-onnx gives it through espeak-ng. ElevenLabs flash v2.5 drops a word in an SSML phoneme tag instead of saying it, so respelling is the only way to steer it.
 
+## Where facts come from
+
+`server/facts.py` is the map of where each kind of information lives, and `system_prompt.md` sends Sunday to it. The outreach figures are read straight from the database, through the preview routine's own helpers, with the service-role key put in that one run's environment by `with-credential.py`:
+
+- `facts.py previews [DAY]`: preview letters and texted previews sent that day.
+- `facts.py texts [DAY]`: outreach texts sent.
+- `facts.py waiting`: prospects due a preview site now.
+- `facts.py mailbox`: whether outreach mail is sending, any rest or ramp halt, and the last letter out.
+
+DAY is today, yesterday, a weekday name (the last one before today), "last" and a weekday, or a date, as Houston's day. His accounts (mail, calendar, Teams, GitHub, Stripe) are asked of the desk with `relay.py ask desk`, which checks them now; a site is read from the site, code from git on the Mac, the Pi from its own services.
+
 ## Memory of other chats
 
-`server/transcripts.py` indexes every Claude Code chat on this Mac and on sunday, keeping only what was said. `transcripts-sync.timer` refreshes the index every 5 minutes. The speaker searches it when you ask where some piece of work stands.
+`server/transcripts.py` indexes every Claude Code chat on this Mac and on sunday, keeping only what was said. `transcripts-sync.timer` refreshes the index every 5 minutes. It answers what was said in a conversation and nothing else, and never decides where to look: every hit says when its line was written and by whom, under a header that says a record is not a source, and results rank by the age of the line, not the chat. A fact whose only backing is a transcript is refused by the speech gate (rule E).
 
-When you ask it to pass something to a specific recent chat, `server/relay.py` resumes that chat headless on its own machine and speaks the chat's reply. It won't touch a chat that was active in the last two minutes. A copy of every change of course also goes to the Sunday Desk chat, which passes it to any background agent of its own that the change touches.
+When you ask it to pass something to a specific recent chat, `server/relay.py` resumes that chat headless on its own machine and speaks the chat's reply. It won't touch a chat that was active in the last two minutes. A copy of every change of course also goes to the desk chat, which passes it to any background agent of its own that the change touches. The desk is found by its session id, `desk.session` in the profile, so renaming the chat never loses it; `relay.py doctor` and `/health` under `"desk"` say whether it is found. A new chat's folder named with the Pi's home is mapped to the Mac's and checked before anything starts, and a start that fails is said in words ("I couldn't start that one, because its folder isn't on your Mac."), with the error itself in the log only.
 
 ## Popup
 
@@ -451,6 +475,10 @@ ssh sunday 'curl -s "localhost:8794/say?text=Dinner%20is%20ready"'   # announce 
 ssh sunday '~/voice-assistant/venv/bin/python ~/voice-assistant/canvas.py show /tmp/plan.md --title "The plan"'   # a canvas on his screen
 ssh sunday 'curl -s "localhost:8794/show?close=1"'   # take it down
 ssh sunday '~/voice-assistant/venv/bin/python ~/voice-assistant/repeat_guard.py selftest --judge'
+ssh sunday '~/voice-assistant/facts.py previews yesterday'   # a count read from the database now
+ssh sunday '~/voice-assistant/relay.py doctor'                # whether the desk chat is found
+ssh sunday 'curl -s "localhost:8794/ask?text=How%20many%20previews%20today%3F"'   # the whole answer path as text, nothing said
+python3 server/selftest_replay.py --offline   # October 15 as a test, without the judge
 curl -s sunday-pi:8794/unmute                 # turn the microphone back on (also /mute)
 ```
 
@@ -469,6 +497,11 @@ curl -s sunday-pi:8794/unmute                 # turn the microphone back on (als
   confirm in a few words. So do `/voice/elevenlabs` and `/voice/local`, and the ElevenLabs button
   in the popup or its tray menu. `/voice` shows the mode, the fallbacks and the quota left. The
   mode survives a restart.
+- `deploy-server.sh` copies nothing until `server/selftest_replay.py` passes on the Mac: the
+  code checks and the speech gate's judge on every October 15 case, three runs each. On sunday
+  it checks the desk and the database before the restart, and after it asks the running
+  server, through `/ask`, the question answered wrong at 1:14 that day; the answer must carry
+  the number the database holds and its first tool must be a live probe.
 - The personality is `server/system_prompt.md`.
 - The voice, model and timings are set by environment variables at the top of
   `server/voice_server.py`.

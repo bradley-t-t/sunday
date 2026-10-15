@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Thursday's conversation as a test. Every promise of the fix for what went wrong on
+2026-10-15 between 1:14 and 1:28 PM is checked against what happened then
+(fixtures/oct-15.json). It exits 0 only when every check passes, and deploy-server.sh
+copies nothing while it doesn't.
+
+    selftest_replay.py            the code checks, then the speech gate's judge on each case, three times
+    selftest_replay.py --offline  the code checks alone: no judge, no network
+    selftest_replay.py --live     on the host, after a deploy: the desk is found, the probes read the
+                                  database, and the 1:14 question asked of the running server comes
+                                  back with the number the database holds
+"""
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import history       # noqa: E402
+import mtoa_config   # noqa: E402
+import nonspeech     # noqa: E402
+import spoken        # noqa: E402
+
+DAY = json.loads((HERE / "fixtures" / "oct-15.json").read_text())
+failures = []
+
+
+def check(name: str, ok: bool, detail: str = ""):
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"\n      {detail}" if detail and not ok else ""))
+    if not ok:
+        failures.append(name)
+
+
+def homes(text: str) -> str:
+    return (text.replace("{desk_home}", mtoa_config.get("desk.home", "").rstrip("/"))
+                .replace("{host_home}", mtoa_config.get("host.home", "").rstrip("/")))
+
+
+def offline():
+    # The spoken form, the cut to a yes or no (1:16 and 1:27 among its cases) and machine text (1:17).
+    out = subprocess.run([sys.executable, str(HERE / "spoken.py"), "check"], capture_output=True, text=True)
+    check("spoken.py check: the yes-or-no cut, machine text and the spoken form", out.returncode == 0,
+          out.stdout.strip()[-600:])
+
+    # 1:15: a follow-up that opens with its name, as the recognizer wrote it, is never put to the judge.
+    for case in DAY["followups"]:
+        got = nonspeech.opens_with_name(case["heard"])
+        check(f"opens with its name = {case['named']}: {case['heard'][:60]}", got == case["named"])
+
+    # 1:16 and 1:24: what was set aside and what was said on its own are in front of the next question.
+    h = DAY["history"]
+    base = time.time() - 200
+    rows = [(base + at, role, text) for at, role, text in h["rows"]]
+    ctx = history.context(rows, h["heard"])
+    for want in h["context_has"]:
+        check(f"the conversation carries: {want.splitlines()[0][:70]}", want in ctx, ctx)
+    check("\"what did you say?\" finds the last thing said, a line said on its own",
+          history.last_said(rows) == h["last_said"], history.last_said(rows))
+
+    # 1:17: the folder as the Mac names it, and a failure said in words.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("relay", str(HERE / "relay.py"))
+    relay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(relay)
+    with tempfile.TemporaryDirectory() as tmp:
+        relay.LOG = Path(tmp) / "relay.log"
+        for case in DAY["folders"]:
+            given, want = homes(case["given"]), homes(case["mac"])
+            check(f"relay maps {case['given']} to the Mac's folder", relay.on_mac(given) == want, relay.on_mac(given))
+        for case in DAY["failures"]:
+            got = relay.failure(case["stderr"], "test")
+            check(f"a failure is said in words: {case['stderr'][:50]}", got == case["said"] and not spoken.machine(got),
+                  got)
+
+        # 1:14: the desk is found by its id after its chat was renamed, and a transcript line says
+        # when it was written and that it is a record.
+        import transcripts
+        t = DAY["transcript"]
+        db = Path(tmp) / "transcripts.sqlite3"
+        transcripts.DB = db
+        c = transcripts.db()
+        # The desk chat as the index held it that day: renamed from "Sunday Desk" to "Sunday".
+        desk = mtoa_config.get("desk.session", "") or t["session"]
+        c.execute("insert into sessions values (?, 'mac', ?, ?, ?, ?, 0, 1)",
+                  (desk, t["title"], homes("{desk_home}/Development/sunday-voice"), t["ts"], t["ts"]))
+        c.execute("insert into messages (session, ts, role, text) values (?, ?, 'assistant', ?)",
+                  (desk, t["ts"], t["text"]))
+        c.commit()
+        row = transcripts.desk_row(c)
+        check("the desk is found by its id though its chat is titled \"Sunday\"",
+              bool(mtoa_config.get("desk.session", "")) and bool(row) and row[0] == desk,
+              f"desk.session={mtoa_config.get('desk.session', '')!r}, found {row!r}")
+        out = subprocess.run([sys.executable, str(HERE / "transcripts.py"), "search", t["query"]],
+                             capture_output=True, text=True, env={**os.environ, "TRANSCRIPTS_DB": str(db)})
+        check("a transcript hit says when it was written, by whom, and that it is no source",
+              t["shows"] in out.stdout and transcripts.RECORD in out.stdout, out.stdout[-400:] + out.stderr[-300:])
+
+    # The speech gate's code rules: machine text (F) and a fact with nothing behind it goes to the judge (E).
+    import speech_gate
+    for case in DAY["gate"]:
+        if case["expect"] == "F":
+            v = asyncio.run(speech_gate.check(case["said"], case["question"], case["tools"], [],
+                                              case.get("kind", "reply")))
+            check(f"refused as machine text: {case['said'][:60]}", v["rule"] == "F" and v["by"] == "code", str(v))
+    check("a fact with no source is never cleared without the judge",
+          "E" in speech_gate.prefilter("None so far today. Google is still refusing the outreach mailbox.",
+                                       rules=speech_gate.rules_for("reply")))
+    check("an acknowledgement alone is cleared without the judge",
+          speech_gate.prefilter("I'm on it, and I'll tell you when it's done.",
+                                rules=speech_gate.rules_for("reply")) == [])
+    check("a lookup that printed its failure is marked failed though it exited 0",
+          speech_gate.failed("no indexed chat starts with desk"))
+    check("the gate reads a verdict whose JSON broke on a quote in its reason",
+          speech_gate._parse('{"verdict": "broken", "rule": "A", "why": "it says "fixing that" without trying"}')
+          ["rule"] == "A")
+    check("the fallback claims nothing", not re.search(r"\b(?:tried|accounts|working on)\b",
+                                                         speech_gate.fallback_line(), re.I))
+
+
+def judged(reps: int):
+    import speech_gate
+    out = subprocess.run([sys.executable, str(HERE / "speech_gate.py"), "replay", "--reps", str(reps)],
+                         capture_output=True, text=True, timeout=1800)
+    lines = [ln for ln in out.stdout.splitlines() if ln.startswith(("PASS", "FAIL"))]
+    check(f"the speech gate's judge on every case, {reps} runs each ({len(lines)} cases)", out.returncode == 0,
+          "\n      ".join(ln for ln in out.stdout.splitlines() if ln.startswith("FAIL") or ln.startswith("      "))[-3000:])
+
+
+def live():
+    out = subprocess.run([sys.executable, str(HERE / "relay.py"), "doctor"], capture_output=True, text=True)
+    check("the desk is found on the host", out.returncode == 0, (out.stdout + out.stderr).strip())
+    probe = subprocess.run([sys.executable, str(HERE / "facts.py"), "previews"], capture_output=True, text=True,
+                           timeout=120)
+    m = re.match(r"(\d+) preview letters went out by email today", probe.stdout)
+    check("facts.py reads today's previews from the database", bool(m), (probe.stdout + probe.stderr)[-400:])
+    if not m:
+        return
+    q = urllib.parse.urlencode({"text": DAY["conversation"][0]["he"]})
+    try:
+        got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:8794/ask?{q}", timeout=100).read())
+    except OSError as e:
+        got = {"error": str(e)}
+    said = got.get("said", "")
+    n = int(m.group(1))
+    number_said = re.search(rf"\b{n}\b", said) or spoken.words(n).lower() in said.lower() \
+        or (n == 0 and re.search(r"\b(?:none|no|zero)\b", said, re.I))
+    check(f"the 1:14 question comes back with the database's number ({n})", bool(number_said), json.dumps(got)[:900])
+    check("and its first tool is a live probe, not a transcript search",
+          bool(got.get("tools")) and "transcripts.py" not in got["tools"][0], json.dumps(got.get("tools"))[:600])
+
+
+def main(argv):
+    offline()
+    if "--offline" not in argv:
+        judged(3)
+    if "--live" in argv:
+        live()
+    print(f"\n{'all pass' if not failures else str(len(failures)) + ' failed: ' + '; '.join(failures)}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

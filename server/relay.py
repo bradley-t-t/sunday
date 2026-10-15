@@ -10,6 +10,14 @@
     relay.py ask desk "<question>"            the same, put to the desk on his Mac, which has his
                                               accounts: mail, calendar, Teams, GitHub, Figma, Vercel
                                               and prints it; a later answer is said on its own
+    relay.py doctor                           exit 0 when the desk chat can be found, and say which
+
+Every question carries the rule that its answer comes from a check made now, at the
+source, never from the chat's memory, a transcript or an earlier answer. The desk is
+found by its session id (desk.session in the profile), so renaming it changes nothing.
+`new` maps a folder written as this host's path, or as ~/..., to the Mac's, and refuses
+one the Mac doesn't have before anything starts, so the turn that asked can try again.
+A failure is said in plain words; the error text stays in relay.log.
 
 The chat is resumed headless on the machine it lives on (the Mac over
 `ssh <desk.ssh>`, or this host), in its own working directory, and its reply
@@ -69,7 +77,11 @@ VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so what
 SUFFIX = (_render("\n\n(Sent by voice through the {assistant} speaker. Reply in as few plain words as the answer "
           "takes, two or three sentences at most, that read well aloud. A yes or no is \"Yes.\" or \"No.\" and a "
           "few words at most. They will be spoken back to {user}." + VOICE + ")"))
-ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")
+# Every question is answered from the thing itself, checked now.
+LIVE = (" Answer from a check you make now, at the source - the site, the repo, the database, the account, the "
+        "machine - never from your memory of this chat, a transcript or an earlier answer. If you can't check it, "
+        "say you couldn't.")
+ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")[:-1] + LIVE + ")"
 
 
 @contextlib.contextmanager
@@ -99,13 +111,35 @@ def session(sid: str):
     db = sqlite3.connect(DB)
     if sid == "desk":
         # The desk on his Mac holds his app connectors: Outlook, Teams, GitHub, Figma and the rest.
-        row = db.execute("select id, machine, cwd, title from sessions where title = ? order by rowid desc",
-                         (DESK,)).fetchone()
-    else:
-        row = db.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
+        row = transcripts().desk_row(db)
+        if not row:
+            sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+        return row
+    row = db.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
     if not row:
         sys.exit(f"no indexed chat starts with {sid}")
     return row
+
+
+def transcripts():
+    sys.path.insert(0, str(HERE))
+    import transcripts as t
+    return t
+
+
+def desk_or_none():
+    return transcripts().desk_row(sqlite3.connect(DB))
+
+
+def is_desk(row) -> bool:
+    desk = desk_or_none()
+    return bool(desk) and row[0] == desk[0]
+
+
+def desk_title() -> str:
+    """The desk chat's title as it stands now: what a live delivery looks it up by."""
+    desk = desk_or_none()
+    return desk[3] if desk else ""
 
 
 def machine_token() -> str:
@@ -132,9 +166,32 @@ def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
 def say(text: str):
     url = "http://127.0.0.1:8794/say?text=" + urllib.parse.quote(text[:1500])
     try:
-        urllib.request.urlopen(url, timeout=10).read()
-    except OSError as e:
+        out = json.loads(urllib.request.urlopen(url, timeout=70).read() or b"{}")
+        if not out.get("ok") and out.get("reason"):
+            log("not spoken:", out["reason"], "|", text[:200])
+    except (OSError, ValueError) as e:
         log("could not speak the reply:", e)
+
+
+# What a failure is said as. The error text itself goes to relay.log, never to a speaker.
+FAILURES = [
+    (re.compile(r"no such file or directory|not a directory", re.I),
+     "I couldn't start that one, because its folder isn't on your Mac."),
+    (re.compile(r"could not resolve|connection (?:refused|timed out|closed)|connect to host|operation timed out|"
+                r"no route to host|host is down", re.I),
+     "I couldn't reach your Mac for that one."),
+    (re.compile(r"not logged in|login|oauth|unauthori[sz]ed|401|invalid api key|authentication", re.I),
+     "I couldn't sign in on your Mac for that one."),
+]
+
+
+def failure(stderr: str, what: str = "") -> str:
+    """The plain line said for a run that failed, with the error logged instead."""
+    log("failed", what, "|", " ".join((stderr or "").split())[:500])
+    for pattern, line in FAILURES:
+        if pattern.search(stderr or ""):
+            return line
+    return "That one stopped before it got going."
 
 
 SPEAK_BACK = (
@@ -156,15 +213,16 @@ def send(sid: str, message: str):
         log("send refused, nothing to send, was for", sid)
         sys.exit("nothing to send")
     row = session(sid)
-    if row[3] != DESK and machinery(row):
+    if not is_desk(row) and machinery(row):
         # A judge or a delivery run never did the work, so a change of course goes to the desk.
-        log("send rerouted to", DESK, "(never did any work), was for", row[3], "|", message)
+        log("send rerouted to the desk (never did any work), was for", row[3], "|", message)
         message += f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
         row = session("desk")
+    desk = is_desk(row)
     sid, machine, cwd, title = row
-    subprocess.Popen([sys.executable, __file__, "_run", sid, message + (ADAPT if title == DESK else "")],
+    subprocess.Popen([sys.executable, __file__, "_run", sid, message + (ADAPT if desk else "")],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    if title != DESK:
+    if not desk:
         # The desk may be running this same work in an agent of its own, so the change reaches it too.
         subprocess.Popen([sys.executable, __file__, "_copy", title or "untitled", message],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -178,8 +236,8 @@ def copy_to_desk(title: str, message: str):
             + _render(", which answers {him}. If it touches nothing you are running, do nothing and have nothing "
                       "read aloud. If you changed or stopped work for it, say so in one plain sentence by running: ")
             + "ssh " + HOST + " \"curl -s --get localhost:8794/say --data-urlencode text='<that sentence>'\")" + VOICE)
-    log("copy ->", DESK, "| was for", title, "|", message)
-    deliver_live(DESK, message + ADAPT, note)
+    log("copy -> the desk | was for", title, "|", message)
+    deliver_live(desk_title(), message + ADAPT, note)
 
 
 def deliver_live(title: str, message: str, back: str = SPEAK_BACK) -> bool:
@@ -217,7 +275,7 @@ def _run(sid, machine, cwd, title, message):
         p = on(machine, script, 1800)
         reply = json.loads(p.stdout.strip().splitlines()[-1]).get("result", "") if p.stdout.strip() else ""
         if not reply:
-            reply = "I didn't get an answer on that one." if p.returncode == 0 else "That one failed on me: " + p.stderr.strip()[:200]
+            reply = "I didn't get an answer on that one." if p.returncode == 0 else failure(p.stderr, title)
     except subprocess.TimeoutExpired:
         reply = "That's taking longer than half an hour, so I've stopped waiting on it."
     except (ValueError, IndexError) as e:
@@ -226,13 +284,45 @@ def _run(sid, machine, cwd, title, message):
     return reply
 
 
+def on_mac(folder: str) -> str:
+    """The folder as the Mac names it. The voice's shell runs here, so ~/Development/x arrives
+    already expanded to this host's home, which the Mac doesn't have: that home, or a ~, becomes
+    the Mac's."""
+    mac, host = mtoa_config.get("desk.home", "").rstrip("/"), mtoa_config.get("host.home", "").rstrip("/")
+    folder = folder.strip()
+    if mac and folder in ("~", "$HOME"):
+        return mac
+    if mac and folder.startswith(("~/", "$HOME/")):
+        return mac + "/" + folder.split("/", 1)[1]
+    if mac and host and (folder == host or folder.startswith(host + "/")):
+        return mac + folder[len(host):]
+    return folder
+
+
 def new(folder: str, task: str):
+    folder = on_mac(folder)
+    try:
+        p = on("mac", f"test -d {shlex.quote(folder)}", 20)
+    except subprocess.TimeoutExpired:
+        p = None
+    if p is None or p.returncode not in (0, 1):
+        log("new refused, the Mac can't be reached |", folder, "|", (p.stderr.strip()[-200:] if p else "timed out"))
+        sys.exit("the Mac can't be reached, so nothing was started")
+    if p.returncode == 1:
+        log("new refused, no such folder on the Mac |", folder, "|", task)
+        sys.exit(f"there is no folder {folder} on the Mac, so nothing was started. The projects are under "
+                 f"{mtoa_config.get('desk.home', '~')}/Development; list it with ssh {MAC} ls and pass the absolute path")
     subprocess.Popen([sys.executable, __file__, "_new", folder, task],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     print(f"started a new chat in {folder} on the Mac; its result will be spoken when it finishes")
 
 
-DESK = "Sunday Desk"   # standing desktop chat that takes new work; messages reach it with no clicks
+def doctor():
+    """Whether voice work has somewhere to go: the desk chat found, and which one it is."""
+    row = desk_or_none()
+    if not row:
+        sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+    print(f"desk: {row[0]}  {row[3] or '(untitled)'}  [{row[1]} {row[2]}]")
 
 
 def run_new(folder: str, task: str):
@@ -251,7 +341,7 @@ def _run_new(folder: str, task: str):
              "taking messages. Whatever is said by voice about this work later reaches you here: pass it to that "
              "agent before anything else, or stop the agent and brief a new one. When it finishes, or needs his "
              "decision, have the answer read aloud as below.)")
-    if deliver_live(DESK, brief):
+    if deliver_live(desk_title(), brief):
         return ""   # the desk speaks the result itself
     log("desk not live; running headless, which lacks his app connectors")
     script = (f"cd {shlex.quote(folder)} && claude -p --permission-mode bypassPermissions "
@@ -259,7 +349,7 @@ def _run_new(folder: str, task: str):
     try:
         p = on("mac", script, 4 * 3600)
         out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
-        reply = out.get("result", "") or ("That one failed on me: " + p.stderr.strip()[:200])
+        reply = out.get("result", "") or failure(p.stderr, folder)
         log("new chat", out.get("session_id", "?"), "finished |", reply)
     except subprocess.TimeoutExpired:
         reply = "That's been going for four hours, so I've stopped it."
@@ -293,50 +383,29 @@ STATUS = re.compile(
     r"\b(?:status|ship(?:ped)?|live|deploy(?:ed)?|releas(?:e|ed)|merged?|land(?:ed)?|done|finish(?:ed)?|"
     r"complete[d]?|sent|fixed|progress|yet|still|ready|verified|working|went out|gone out|how(?:'s| is| are| did)|"
     r"where (?:are|is|does|do) (?:we|it|things|that))\b", re.I)
-# What a chat says when it has finished something.
-FINISHED = re.compile(
-    r"\b(?:released|shipped|merged|deployed|landed|pushed|committed|(?:it'?s|is|are|went|now) live|live as|"
-    r"fixed|finished|installed|went out|verified)\b", re.I)
-VOICE_MARKS = (_render("(Sent by voice through the {assistant} speaker"),
-               _render("(Asked by voice through the {assistant} speaker"))
-
-
-def completion(sid: str) -> str:
-    """The chat's own last report of finishing work, or "" if it never made one. A reply to a
-    status question relayed to it is not evidence: that is what a chat that never did the
-    work says too, from whatever brief it was shown."""
-    db = sqlite3.connect(DB)
-    last, skip = "", False
-    for role, text in db.execute("select role, text from messages where session = ? order by rowid", (sid,)):
-        if role == "user":
-            skip = any(m in text for m in VOICE_MARKS) and bool(STATUS.search(text.split("\n\n(")[0]))
-        elif not skip and FINISHED.search(text):
-            last = text
-    return " ".join(last.split())[:500]
-
-
 def route(sid: str, question: str):
     """Where a question really goes: (row, question to put, why it was moved or "").
 
-    The desk keeps the record of every task started by voice and how it ended, so a
-    question about where work stands goes there, whichever chat it was aimed at. A chat
-    is evidence on status only if it did the work, and then its own report of finishing
-    goes to the desk with the question. A session that never did any work - a judge, a
-    delivery run, a test bench - answers nothing at all; whatever is asked of it goes to
-    the desk. Its "not yet" can never be heard over the desk's record, because it is
-    never asked."""
+    A question about where work stands goes to the desk, which holds his accounts and checks
+    the work itself, whichever chat it was aimed at. A session that never did any work - a
+    judge, a delivery run, a test bench - answers nothing at all, so whatever is asked of it
+    goes to the desk too. No chat's report, of finishing or of anything else, is carried as
+    evidence: the answer is checked at the source now (LIVE). With no desk to be found, a
+    status question stays with the chat it was asked of rather than dying."""
     row = session(sid)
-    if row[3] == DESK:
+    if is_desk(row):
         return row, question, ""
     junk = machinery(row)
     if not junk and not STATUS.search(question):
         return row, question, ""
-    done = "" if junk else completion(row[0])
-    context = (f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}. Answer from your record of "
-               "what was asked by voice and how each task ended, checking the live result where it can be checked. "
-               "A chat with that title that never did the work is no evidence either way."
-               + (f" When the work finished, the chat that did it reported: {json.dumps(done)}" if done else "") + ")")
-    return session("desk"), question + context, "never did any work" if junk else "status goes to the desk"
+    desk = desk_or_none()
+    if not desk:
+        if junk:
+            sys.exit("the desk chat can't be found, and that chat never did any work to ask about")
+        log("ask kept with", row[3], "(the desk can't be found) |", question)
+        return row, question, ""
+    context = f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
+    return desk, question + context, "never did any work" if junk else "status goes to the desk"
 
 
 def machinery(row) -> bool:
@@ -420,8 +489,8 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
     _, machine, cwd, title = row
     asked = time.time()
     f = REPLIES / f"{rid}.txt"
-    back = (_render("\n\n(Asked by voice through the {assistant} speaker, which") + f" is waiting on your answer. Answer in two or "
-            f"three plain sentences, then post that answer back by running: ssh {HOST} \"cat > "
+    back = (_render("\n\n(Asked by voice through the {assistant} speaker, which") + f" is waiting on your answer.{LIVE} "
+            f"Answer in two or three plain sentences, then post that answer back by running: ssh {HOST} \"cat > "
             f"~/voice-assistant/data/replies/{rid}.txt\" <<'EOF'\n<your answer>\nEOF){VOICE}")
     log("ask ->", title, "|", question)
     answer = ""
@@ -484,5 +553,7 @@ if __name__ == "__main__":
         new(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 4 and sys.argv[1] == "_new":
         run_new(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:] == ["doctor"]:
+        doctor()
     else:
         sys.exit(__doc__)
