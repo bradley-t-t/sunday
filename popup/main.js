@@ -197,7 +197,7 @@ function placePanel(name) {
   const b = deck.getBounds();
   w.setBounds({ x: Math.round(b.x + r.x), y: Math.round(b.y + r.y), width: Math.round(r.width), height: Math.round(r.height) });
   if (!w.isVisible()) {
-    w.setOpacity(overlayShown() ? overlayAlpha : 1);
+    w.setOpacity(overlayShown() || closing ? overlayAlpha : 1);
     w.showInactive();
     raise(w);
   }
@@ -616,6 +616,9 @@ function closeOverlay(back) {
     closing = false;
     for (const [name, w] of panels) if (name !== "head" && !w.isDestroyed()) w.hide();
     placePanel("head");
+    // While he is still talking to Sunday the head stays on as the small bar, so it comes back up.
+    const head = panels.get("head");
+    if (head && !head.isDestroyed() && head.isVisible()) riseHead(task, head, quick ? 0 : RISE_MS);
     const gone = () => { if (deck && !deck.isDestroyed()) deck.hide(); };
     if (!veil) return gone();
     goBack();
@@ -624,6 +627,17 @@ function closeOverlay(back) {
       later(task, quick ? 0 : RISE_MS, gone);
     });
   });
+}
+
+function riseHead(task, w, ms) {
+  const start = Date.now();
+  const step = () => {
+    if (task !== motion || w.isDestroyed()) return;
+    const k = ms > 0 ? Math.min(1, (Date.now() - start) / ms) : 1;
+    w.setOpacity(1 - Math.pow(1 - k, 3));
+    if (k < 1) setTimeout(step, 16);
+  };
+  step();
 }
 
 const reducedMotion = () => {

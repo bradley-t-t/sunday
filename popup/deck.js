@@ -276,20 +276,30 @@ dockButton("settings", "sliders", "Settings", () => api.settingsMenu());
 dockButtons.voice.b.title = "ElevenLabs Voice";
 dockButtons.pass.b.title = "Pass Clicks";
 
-// ---- the head: the live exchange in one line, over the details or as the focus bar
+// ---- the head: the live exchange as a small caption, over the details, as the focus bar, or
+// at the top of the screen while the overlay is off
 
 const head = openPanel("head", "minibar");
 const headMini = make(head.d, "div", "mini reactor idle");
 headMini.innerHTML = reactorSVG(true);
 const headText = make(head.d, "div", "text");
 const headLine = make(head.d, "div", "line");
-const headLabel = make(head.d, "span", "label");
-const headTime = make(head.d, "span", "mono t-faint");
-headLine.append(headLabel, headTime);
+const headLabel = make(head.d, "span", "state-label");
+const headAsked = make(head.d, "span", "asked");
+const headTime = make(head.d, "span", "meta");
+headLine.append(headLabel, headAsked, headTime);
 const headSaid = make(head.d, "div", "said");
 headText.append(headLine, headSaid);
+// Its wave moves by itself (deck.css), since the deck page is hidden while the overlay is off.
+const headWave = make(head.d, "div", "wave");
+for (let i = 0; i < 14; i++) {
+  const bar = make(head.d, "i");
+  bar.style.setProperty("--i", i);
+  bar.style.setProperty("--env", (0.35 + 0.65 * Math.sin((Math.PI * (i + 0.5)) / 14)).toFixed(2));
+  headWave.append(bar);
+}
 const headBack = roundButton(head.d, "deck", "Open the Deck", () => setMode("deck"));
-head.root.append(headMini, headText, headBack);
+head.root.append(headMini, headText, headWave, headBack);
 
 // ---- toasts, in focus mode
 
@@ -553,7 +563,8 @@ function layout() {
     details = { x: sx, y: dy, width: sw, height: H - m - dy };
     at.toasts = null;
   } else {
-    const hs = measure(head, null);
+    // One width whatever it says, so it holds still while his words and the answer come in.
+    const hs = measure(head, Math.min(720, W - 2 * m));
     const headOn = headWanted();
     if (headOn) at.head = { x: (W - hs.width) / 2, y: 22, width: hs.width, height: hs.height };
     const ts = measure(toastPanel, 360);
@@ -814,29 +825,38 @@ function renderLive() {
     capChips.append(chip);
   });
 
-  // The head: the same, in one line.
+  // The head: the same, smaller.
   headMini.className = `mini reactor ${look}`;
   setText(headLabel, view.label);
-  headLabel.className = `label tone-${view.tone} t-${view.tone === "idle" ? "faint" : view.tone}`;
+  headLabel.className = `state-label tone-${view.tone}`;
   const compactIdle = ui.mode === "deck" && live.kind === "idle" && current && current.reply;
   const heard = ui.mode === "focus" && live.kind === "idle" ? lastHeard() : null;
   if (heard) {
     setText(headLabel, "You Said");
-    headLabel.className = "label t-cyan";
+    headLabel.className = "state-label tone-cyan";
+    setText(headAsked, "");
+    headAsked.classList.remove("step");
     setText(headSaid, `\u201c${heard.you}\u201d`);
     setText(headTime, timeOf(heard.at));
   } else if (compactIdle) {
     setText(headLabel, current.label);
-    headLabel.className = "label t-mint";
+    headLabel.className = "state-label tone-mint";
+    setText(headAsked, current.you || "");
+    headAsked.classList.remove("step");
     setText(headSaid, current.reply);
     setText(headTime, timeOf(current.at));
   } else {
+    // While it works, the step it is on stands where the question goes.
+    const step = view.steps?.length ? view.steps[view.steps.length - 1] : "";
+    setText(headAsked, step || view.asked || "");
+    headAsked.classList.toggle("step", !!step);
     setText(headSaid, view.said || "");
-    setText(headTime, live.card ? timeOf(live.card.at) : "");
+    setText(headTime, live.card && !view.quiet ? timeOf(live.card.at) : "");
   }
-  headSaid.classList.toggle("t-faint", !!view.quiet && !compactIdle && !heard);
+  headSaid.classList.toggle("quiet", !!view.quiet && !compactIdle && !heard);
+  headSaid.classList.toggle("tail", !!view.partial && !heard);
+  headWave.className = `wave tone-${view.tone}${live.kind === "listening" || live.kind === "speaking" ? " on" : ""}`;
   headBack.hidden = ui.mode !== "focus";
-  head.d.body.classList.toggle("wide", ui.mode === "deck" && overlayOn);
   animate();
 }
 
@@ -1183,14 +1203,22 @@ api.onOverlayAnim((step) => {
   if (step === "veil") body.classList.add("veiled");
   if (step === "rise") body.classList.remove("away", "veiled");
   if (step === "lift") body.classList.remove("veiled");
-  for (const p of panels.values()) p.d.body.classList.toggle("away", body.classList.contains("away"));
+  sinkPanels();
 });
+
+// The deck stays sunk while the overlay is off, but the head shows then as the small bar, so it
+// sinks only with the overlay.
+function sinkPanels() {
+  const away = document.body.classList.contains("away");
+  for (const p of panels.values()) p.d.body.classList.toggle("away", away && (overlayOn || p !== head));
+}
 
 api.onOverlayState((state) => {
   overlay = state;
   reportOverlay();
   if (!!state.shown === overlayOn) return;
   overlayOn = !!state.shown;
+  sinkPanels();
   // The switch hides or shows every panel itself, so each one is placed afresh.
   for (const p of panels.values()) p.placed = null;
   render();
