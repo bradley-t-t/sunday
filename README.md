@@ -275,7 +275,7 @@ When you ask it to pass something to a specific recent chat, `server/relay.py` r
 
 ## Popup
 
-`popup/` is a small always-on-top glass panel at the top center of the screen your cursor is on. It shows your words as you speak, what Sunday is doing, and its reply. It listens on `ws://sunday:8794/events`.
+`popup/` is one piece of always-on-top glass at the top center of the screen your cursor is on: a pill while Sunday listens, growing into a card as your words, what Sunday is doing and its reply arrive, then shrinking away. Color carries the state: blue listens, amber works, green answers, red can't reach. It listens on `ws://sunday:8794/events`.
 
 - **Mac:** installed at `/Applications/Sunday.app`, opens at login, and reaches sunday through an SSH tunnel.
 - **Windows:** installed at `%LOCALAPPDATA%\Programs\Sunday`, and started at logon by the `Sunday` scheduled task.
@@ -295,11 +295,11 @@ Each card has one label for where the exchange stands, your words as the recogni
 | Announcement | something Sunday says without being asked (`/say`) |
 | Follow-Up | a late answer to an earlier question, with that question quoted above it |
 | Stopped, Closed, Skipped | "stop", "close that", or a question replaced by the next one |
-| Muted | the microphone is off; it stays until you unmute |
+| Mic Off | the microphone is off; the card folds to a small Mic Off pill that stays until you unmute |
 | Couldn't Answer | the turn failed; ask again |
 | Can't Reach Sunday | the popup lost the brain and is reconnecting |
 
-When a Mac ear rather than the cube heard you, the card says "This Mac". The bar under the cards counts work still in progress, or warns when the speaker is offline or its microphone button is off. A question's own lookup is shown once, on its card, not again in the list.
+When a Mac ear rather than the cube heard you, the card says "This Mac". On a screen at least 1800 points wide, the last three exchanges and any work still in progress stack under the capsule; they fold away when you switch to another app and come back the next time Sunday listens. A question's own lookup is shown once, in the capsule, not again in the list.
 
 ### The canvas
 
@@ -319,7 +319,7 @@ The schema is at the top of `server/canvas.py`: `{"title", "subtitle", "blocks":
 On Windows the panel and the blue line together are the overlay, and it stays off while a game is running. Sunday still hears you and answers through its speakers; only the Windows screen holds back.
 
 - **By voice:** "Sunday, turn the overlay off" and "Sunday, turn the overlay on" (also "overlay off", "overlay on", "hide the overlay", "show the overlay"). Sunday confirms in a few words.
-- **Hotkey:** Alt+Space flips it, from anywhere, games included (Option+Space on the Mac, where it shows and hides the overlay the same way). Turning it on shows "Overlay on" for two seconds.
+- **Hotkey:** Alt+Space flips it, from anywhere, games included (Option+Space on the Mac, where it shows and hides the overlay the same way). Turning it on shows "Overlay On" for two seconds.
 - **Tray:** Show Overlay in the Sunday tray menu. While a game is running the menu also names it.
 
 The game rule. `popup/native/game-watch.ps1` checks every two seconds, and a game is any of these for as long as its process runs:
