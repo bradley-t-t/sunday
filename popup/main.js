@@ -333,9 +333,11 @@ function setGaming(g) {
 // which would show that app again; the window goes once he picks something else.
 let clearedAt = 0;
 let holder = null;
+let hideAgain = [];
 function clearDesktop(why) {
   if (Date.now() - clearedAt < 1500) return;
   clearedAt = Date.now();
+  startSettle(isMac ? FRONT_SETTLE_MS : WIN_CLEAR_MAX_MS);
   if (isMac) {
     if (!holder || holder.isDestroyed()) {
       holder = new BrowserWindow({ x: 0, y: 0, width: 1, height: 1, show: false, frame: false, transparent: true,
@@ -354,7 +356,7 @@ function clearDesktop(why) {
       holder.focus();
       Menu.sendActionToFirstResponder("hideOtherApplications:");
       // An app that only just lost the front can take a moment to accept being hidden.
-      for (const ms of [250, 700]) setTimeout(() => Menu.sendActionToFirstResponder("hideOtherApplications:"), ms);
+      hideAgain = [250, 700].map((ms) => setTimeout(() => Menu.sendActionToFirstResponder("hideOtherApplications:"), ms));
     };
     // Everything but the app in front goes first, so whichever app macOS hands the front to
     // afterwards is already hidden and stays that way.
@@ -369,6 +371,7 @@ function clearDesktop(why) {
       logOverlay(`minimized every other app (${why}, exit ${code})`);
       // The overlay's own windows never minimize, but they take the top again after.
       if (overlayShown() && deck && !deck.isDestroyed()) { deck.showInactive(); raisePanels(); }
+      if (settling) startSettle(FRONT_SETTLE_MS);
     });
   }
 }
@@ -377,11 +380,38 @@ if (isMac) app.on("did-resign-active", () => { if (holder && !holder.isDestroyed
 // When he turns to another app while the deck is open, the deck folds down to the transcript
 // strip so that app has the screen; the hotkey brings it back. front-watch prints each app (Mac)
 // or window (Windows) that comes to the front. Sunday's own windows, the desktop and the taskbar
-// never count, and neither does anything in the moment after the overlay clears the desktop,
-// which moves the front around itself.
-const FRONT_SETTLE_MS = 2500;
+// never count.
+//
+// Clearing the desktop moves the front itself (on the Mac, Sunday takes it and then the desktop
+// does), so while it settles nothing folds at once: whatever is in front when it has settled is
+// judged then, so an app he opens in that moment still folds the deck. On the Mac, once Sunday
+// has had the front, any other app that comes forward is his pick, and the clear stops there
+// rather than hiding it again.
+const FRONT_SETTLE_MS = 1500;
+const WIN_CLEAR_MAX_MS = 10000;   // Windows: settles FRONT_SETTLE_MS after the minimize, or by this
 const DESKTOP_CLASSES = new Set(["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]);
 let frontWatch = null;
+let lastFront = null;     // { pid, what }: the last app or window to come to the front
+let settling = null;      // the timer that ends the settle after the desktop is cleared
+let tookFront = false;    // Sunday has had the front since the clear began
+
+function startSettle(ms) {
+  if (!settling) { lastFront = null; tookFront = false; }
+  clearTimeout(settling);
+  settling = setTimeout(endSettle, ms);
+}
+
+function endSettle() {
+  clearTimeout(settling);
+  settling = null;
+  for (const t of hideAgain) clearTimeout(t);
+  hideAgain = [];
+  foldFor(lastFront);
+}
+
+const ownApp = (pid) => pid === process.pid || app.getAppMetrics().some((m) => m.pid === pid);
+const desktopApp = (what) => isMac ? what === "com.apple.finder" || what === "com.taylorurl.sunday-popup"
+  : DESKTOP_CLASSES.has(what);
 
 function startFrontWatch() {
   if (app.isQuitting || (!isMac && !isWindows)) return;
@@ -405,11 +435,17 @@ function startFrontWatch() {
 function frontChanged(line) {
   const [pidText, what = ""] = line.split("\t");
   const pid = Number(pidText);
-  if (!pid || pid === process.pid || app.getAppMetrics().some((m) => m.pid === pid)) return;
-  if (isMac ? what === "com.apple.finder" || what === "com.taylorurl.sunday-popup" : DESKTOP_CLASSES.has(what)) return;
-  if (Date.now() - clearedAt < FRONT_SETTLE_MS) return;
+  if (!pid) return;
+  lastFront = { pid, what };
+  if (!settling) return foldFor(lastFront);
+  if (ownApp(pid)) tookFront = true;
+  else if (isMac && tookFront && !desktopApp(what)) endSettle();
+}
+
+function foldFor(front) {
+  if (!front || ownApp(front.pid) || desktopApp(front.what)) return;
   if (!overlayShown() || settings.mode !== "deck") return;
-  logOverlay(`folded to the strip: ${what || pid} came to the front`);
+  logOverlay(`folded to the strip: ${front.what || front.pid} came to the front`);
   sendDeck("toggle-mode", "focus");
 }
 
