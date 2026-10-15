@@ -13,8 +13,12 @@ It never adds a fact. A year is dropped only when it is this year, a time zone o
 when it follows a clock time, and a written aside in brackets becomes a spoken one
 between commas.
 
+A yes or no is said as the word and a few words at most (brief): "Yes, every two hours."
+What else was written goes to his screen and is never read out; he asks if he wants it.
+
     python3 spoken.py check              # the table against its expected outputs
     python3 spoken.py say "Oct 1 2026 00:00 CDT"
+    python3 spoken.py brief "Yes, it's live, and the letters go out at seven."
 """
 import re
 import sys
@@ -291,6 +295,69 @@ def form(text: str, this_year: int | None = None) -> str:
     return t
 
 
+# A yes or no, said: the word and this many words at most.
+BRIEF_WORDS = 10
+_VERDICT = re.compile(r"\s*(?:yes|no|yeah|yep|nope|not yet)(?=[.,;:!\u2014\u2013-]|\s*$)", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])")
+# Where a sentence can stop early and still be one: before "and", "because", a dash.
+_CLAUSE = re.compile(r"\s*(?:;|\s[\u2014\u2013-]\s|,?\s(?:and|but|so|because|since|which|while|though|although)\s)", re.I)
+
+
+def _count(text: str) -> int:
+    return len(re.findall(r"[\w'\u2019-]+", text))
+
+
+def _opening(text: str) -> str:
+    text = text.strip().lstrip(".,;:!\u2014\u2013- ")
+    return text[:1].upper() + text[1:]
+
+
+def brief(text: str, most: int = BRIEF_WORDS) -> tuple:
+    """(said, unsaid): an answer that opens with a yes or no, cut to the word and a few words.
+
+    Whole when it is that short already. Otherwise its first sentence, if that is short
+    enough; otherwise that sentence up to its first clause ("Yes, the overlay is running
+    on both machines" out of "... on both machines and the small bar matches"); and when
+    no clause fits, the word alone. Anything else comes back whole, with nothing unsaid."""
+    text = text.strip()
+    m = _VERDICT.match(text)
+    if not m or _count(text) <= most:
+        return text, ""
+    parts = _SENTENCE.split(text, 1)
+    first, rest = parts[0], (parts[1] if len(parts) > 1 else "")
+    if _count(first) <= most:
+        return first, rest
+    word = _count(m.group(0))
+    for c in _CLAUSE.finditer(first, m.end() + 1):
+        said = first[:c.start()].rstrip(",;: ")
+        if _count(said) > most:
+            break
+        if _count(said) - word >= 2:
+            return said + ".", (_opening(first[c.end():]) + " " + rest).strip()
+    verdict = m.group(0).strip()
+    return verdict[:1].upper() + verdict[1:] + ".", _opening(text[m.end():])
+
+
+# Each answer, and what of it is said aloud.
+BRIEF_CASES = [
+    ("Yes, every two hours.", "Yes, every two hours."),
+    ("No. The release on Tuesday carried that commit.", "No. The release on Tuesday carried that commit."),
+    ("No one replied to the letters yet, so I'm sending the second round tomorrow.",
+     "No one replied to the letters yet, so I'm sending the second round tomorrow."),
+    ("Yes, the overlay is running on both machines and the small bar now matches the caption design.",
+     "Yes, the overlay is running on both machines."),
+    ("No. The deploy stopped before the restart, so the old server kept running all night.", "No."),
+    ("Yes, they're live. I checked all eight on a phone and every form reached your inbox.", "Yes, they're live."),
+    ("Not yet, the letters are still going out and the last batch lands around nine tonight.",
+     "Not yet, the letters are still going out."),
+    ("No, the deploy failed because the Pi ran out of disk space during the image build.",
+     "No, the deploy failed."),
+    ("Yes, it reached every one of the thirteen previews that went out on the phone this morning.", "Yes."),
+    ("The site is live, and the letters go out at seven tomorrow morning with the new previews.",
+     "The site is live, and the letters go out at seven tomorrow morning with the new previews."),
+]
+
+
 # The written line, and what the voice is given. Each is checked by `spoken.py check` with this
 # year fixed at 2026.
 CASES = [
@@ -349,13 +416,23 @@ def check() -> int:
         if got != want:
             bad += 1
             print(f"FAIL  {written!r}\n      got  {got!r}\n      want {want!r}")
-    print(f"{len(CASES) - bad}/{len(CASES)} cases pass")
+    for written, want in BRIEF_CASES:
+        got = brief(written)[0]
+        if got != want:
+            bad += 1
+            print(f"FAIL  brief {written!r}\n      got  {got!r}\n      want {want!r}")
+    total = len(CASES) + len(BRIEF_CASES)
+    print(f"{total - bad}/{total} cases pass")
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "check":
         sys.exit(check())
+    if len(sys.argv) > 2 and sys.argv[1] == "brief":
+        said, unsaid = brief(" ".join(sys.argv[2:]))
+        print(f"said:   {said}\nunsaid: {unsaid}")
+        sys.exit(0)
     if len(sys.argv) > 2 and sys.argv[1] == "say":
         print(form(" ".join(sys.argv[2:])))
         sys.exit(0)

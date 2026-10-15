@@ -274,6 +274,8 @@ A voice reads exactly what it is given, so every line goes through three passes 
 
 The writing itself is the first pass: `system_prompt.md` and every brief `relay.py` sends ask for dates, times and amounts in words, no abbreviations, symbols or labels, and short sentences with the word that matters last. On the Mac, the Ratchet hook refuses a `/say` written for the eye before it is sent (`~/.claude/ratchet/ear.py`).
 
+A yes or no is said as the word and a few words at most: "Yes, every two hours." The prompt and the briefs ask for that, the Ratchet hook refuses a `/say` that opens with a yes or no and runs past ten words, and `spoken.brief` cuts whatever still runs on, both for an answer and for a `/say`. It keeps the first sentence if that is short enough, else that sentence up to its first clause, else the word alone. What it cuts goes to the popup with the answer and is never read out.
+
 ## Pronunciation
 
 `server/pronounce.py` is the last pass before a clause is spoken. It reads each heteronym's sense from the sentence around it (the site is live, where you live; I read it a minute ago) and respells the word for the voice that will say it, so "live" meaning online goes out as "lyve" and the past tense of "read" as "red". The respelling reaches the voice alone; the popup, the logs and the speech gate see the words as written. The table is `RULES`, one row per sense with a respelling for ElevenLabs and one for Kokoro, and `python3 server/pronounce.py check` runs it against `CASES`. Kokoro's respellings were checked against the phonemes sherpa-onnx gives it through espeak-ng. ElevenLabs flash v2.5 drops a word in an SSML phoneme tag instead of saying it, so respelling is the only way to steer it.

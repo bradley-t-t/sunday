@@ -97,6 +97,7 @@ import mtoa_config
 import speaker_id
 import speech_gate
 import spoken
+from spoken import brief
 
 _render = mtoa_config.render
 
@@ -3154,11 +3155,16 @@ class CubeSession:
             """Speak the final answer, sentence by sentence, exactly once."""
             nonlocal held
             first = True
+            text, unsaid = text.strip(), ""
+            if not spoken and held is None:
+                # A yes or no is said as the word and a few words at most. The rest goes
+                # to his screen with it and is never read out; he asks if he wants it.
+                text, unsaid = brief(text)
             # The first chunk goes at the earliest clause, since time to first audio is
             # the latency people hear; the rest one sentence at a time.
-            lead, rest = take_speakable(text.strip(), True)
+            lead, rest = take_speakable(text, True)
             chunks = ([lead] if lead else []) + [c for c in re.split(r"(?<=[.!?])\s+|\n+", rest) if c.strip()]
-            utt["intended"] = (utt["intended"] + " " + text.strip()).strip()
+            utt["intended"] = (utt["intended"] + " " + text).strip()
             for chunk in chunks:
                 chunk = voice_rules(chunk, first)
                 if not chunk:
@@ -3179,6 +3185,8 @@ class CubeSession:
                     # Long enough to stop being a conversation: finish this sentence,
                     # keep the rest, and offer it instead of reading it all out.
                     held = []
+            if unsaid and (shown := voice_rules(unsaid, False)):
+                broadcast(type="reply", id=qid, text=" " + shown)
 
         async def filler():
             # The main agent stays quiet until it knows. If it hasn't started its answer
@@ -4674,7 +4682,8 @@ async def health(connection, request):
     if path == "/say" and connection.remote_address[0] in ("127.0.0.1", "::1"):
         # Announcements from other services on this machine: GET /say?text=...
         from urllib.parse import parse_qs
-        text = voice_rules(parse_qs(query).get("text", [""])[0].strip(), True)
+        # A yes or no is said as the word and a few words at most, from a desk session too.
+        text = voice_rules(brief(parse_qs(query).get("text", [""])[0].strip())[0], True)
         # Announcements, and answers (answer=1, said as late answers), are said where he is
         # (late_targets): the cubes, unless he is at a computer or away from home.
         # A cube whose link has just dropped still gets it once it is back.
