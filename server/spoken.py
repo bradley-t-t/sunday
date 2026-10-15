@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""The spoken form: a line rewritten the way a person says it, before a voice reads it.
+
+A voice reads exactly what is written. Kokoro's front end (espeak-ng) says "Oct 2" as
+"oct two", "CDT" as three letters, "$792.30" as "dollar seven hundred ninety two point
+three zero" and "00:00" as four zeros, and ElevenLabs Flash, a small model, does not
+normalize numbers reliably either. So dates, times, money, units, symbols and the
+written shorthand are turned into words here, the way someone would say them across
+the room. This goes to the voice alone: the popup, the logs and the speech gate see the
+line as written, and pronounce.py respells the result for each engine after this.
+
+It never adds a fact. A year is dropped only when it is this year, a time zone only
+when it follows a clock time, and a written aside in brackets becomes a spoken one
+between commas.
+
+    python3 spoken.py check              # the table against its expected outputs
+    python3 spoken.py say "Oct 1 2026 00:00 CDT"
+"""
+import re
+import sys
+import time
+
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen").split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+ORDINAL = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth",
+           "nine": "ninth", "twelve": "twelfth"}
+
+
+def words(n: int) -> str:
+    """A whole number in words: 1204 -> one thousand two hundred four."""
+    if n < 0:
+        return "minus " + words(-n)
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("-" + ONES[n % 10] if n % 10 else "")
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + (" " + words(n % 100) if n % 100 else "")
+    for size, name in ((10 ** 12, "trillion"), (10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand")):
+        if n >= size:
+            return words(n // size) + " " + name + (" " + words(n % size) if n % size else "")
+    return str(n)
+
+
+def ordinal(n: int) -> str:
+    """first, second, twenty-third."""
+    w = words(n)
+    head, sep, last = w.rpartition("-") if "-" in w.split(" ")[-1] else w.rpartition(" ")
+    if last in ORDINAL:
+        last = ORDINAL[last]
+    elif last.endswith("y"):
+        last = last[:-1] + "ieth"
+    else:
+        last += "th"
+    return head + sep + last
+
+
+def year(y: int) -> str:
+    """2026 -> twenty twenty-six, 2005 -> two thousand five, 1999 -> nineteen ninety-nine."""
+    if 2000 <= y < 2010:
+        return "two thousand" + (" " + words(y % 100) if y % 100 else "")
+    hi, lo = divmod(y, 100)
+    if lo == 0:
+        return words(hi) + " hundred"
+    return words(hi) + " " + ("oh " + words(lo) if lo < 10 else words(lo))
+
+
+def decimal(text: str) -> str:
+    """12.5 -> twelve point five; 1,204 -> one thousand two hundred four."""
+    whole, _, frac = text.replace(",", "").partition(".")
+    out = words(int(whole or "0"))
+    return out + (" point " + " ".join(ONES[int(d)] for d in frac) if frac else "")
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+          "October", "November", "December"]
+MONTH = {m.lower(): i + 1 for i, m in enumerate(MONTHS)}
+MONTH.update({"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "sept": 9,
+              "oct": 10, "nov": 11, "dec": 12})
+DAYS = {"mon": "Monday", "tue": "Tuesday", "tues": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
+        "thur": "Thursday", "thurs": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
+ZONES = {"C": "Central", "E": "Eastern", "P": "Pacific", "M": "Mountain"}
+
+# Months are matched with their capital, so "may" the verb and "mar" the word stay as they are.
+_MON = r"(?:January|February|March|April|May|June|July|August|September|October|November|December|" \
+       r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)"
+_ZONE = r"(?:[CEPM][SD]?T|AK[SD]T|HST|UTC|GMT|Z)"
+# A clock time: 10:52, 9:05 p.m., 13:45:10 CDT, 10 AM. The minutes are required unless a.m. or p.m. follows.
+_TIME = (r"(?:(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?"
+         r"|(?P<h2>1[0-2]|0?[1-9])(?=\s?[AaPp]\.?[Mm]\b))"
+         r"(?:\s?(?P<ap>[AaPp])(?:\.[Mm]\.?|[Mm])(?![A-Za-z]))?"
+         rf"(?:\s?(?P<tz>{_ZONE})\b)?")
+
+
+def clock(h: int, m: int, ap: str | None) -> str:
+    """A time the way it is said: ten fifty-two p.m., ten o'clock, midnight, noon."""
+    if ap is None and h > 12:
+        h, ap = h - 12, "p"
+    elif ap is None and h == 0:
+        if m == 0:
+            return "midnight"
+        h, ap = 12, "a"
+    if ap is not None and h == 12 and m == 0:
+        return "noon" if ap.lower() == "p" else "midnight"
+    if ap is not None and h == 0:
+        h = 12
+    said = words(h) + (" oh " + words(m) if 0 < m < 10 else " " + words(m) if m else "")
+    if ap is not None:
+        return said + (" p.m." if ap.lower() == "p" else " a.m.")
+    return said if m else said + " o'clock"
+
+
+def _time(match, prefix="") -> str:
+    g = match.groupdict()
+    if g.get(prefix + "h2"):
+        return clock(int(g[prefix + "h2"]), 0, g[prefix + "ap"])
+    return clock(int(g[prefix + "h"]), int(g[prefix + "m"]), g[prefix + "ap"])
+
+
+def _date(month: int, day: int | None, yr: int | None, this_year: int) -> str:
+    out = MONTHS[month - 1] + (" " + ordinal(day) if day else "")
+    if yr and yr != this_year:
+        out += (", " if day else " ") + year(yr)
+    return out
+
+
+def _dated(text: str, this_year: int) -> str:
+    timed = _TIME.replace("?P<", "?P<t_")
+    after = rf"(?:,?\s+(?:at\s+)?(?:{timed}))?"
+
+    def with_time(m, said):
+        if m.group("t_h") or m.group("t_h2"):
+            said += " at " + _time(m, "t_")
+        return said
+
+    # 2026-10-15, 2026-10-15T10:52:00Z
+    def iso(m):
+        said = _date(int(m.group("mo")), int(m.group("d")), int(m.group("y")), this_year)
+        if m.group("hh"):
+            said += " at " + clock(int(m.group("hh")), int(m.group("mm")), None)
+        return said
+    text = re.sub(r"\b(?P<y>(?:19|20)\d\d)-(?P<mo>0[1-9]|1[0-2])-(?P<d>0[1-9]|[12]\d|3[01])"
+                  r"(?:[T ](?P<hh>[01]\d|2[0-3]):(?P<mm>[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?\b",
+                  iso, text)
+
+    # Thu, Oct 15 -> Thursday, October fifteenth
+    text = re.sub(r"\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b\.?(?=,?\s+(?:" + _MON + r"\b|\d))",
+                  lambda m: DAYS[m.group(1).lower()], text)
+
+    # Oct 1 2026 00:00 CDT, October 2nd, Oct. 15, 2026 at 3 PM
+    def month_first(m):
+        day = int(m.group("d"))
+        if not 1 <= day <= 31:
+            return m.group(0)
+        yr = int(m.group("y")) if m.group("y") else None
+        return with_time(m, _date(MONTH[m.group("mon").lower()], day, yr, this_year))
+    text = re.sub(rf"\b(?P<mon>{_MON})\.?\s+(?P<d>[0-3]?\d)(?:st|nd|rd|th)?\b(?!:)"
+                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", month_first, text)
+
+    # 15 Oct 2026, 1st of October
+    def day_first(m):
+        day = int(m.group("d"))
+        if not 1 <= day <= 31:
+            return m.group(0)
+        yr = int(m.group("y")) if m.group("y") else None
+        return with_time(m, _date(MONTH[m.group("mon").lower()], day, yr, this_year))
+    text = re.sub(rf"\b(?P<d>[0-3]?\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<mon>{_MON})\b\.?"
+                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", day_first, text)
+
+    # October 2026, Oct. -> October
+    text = re.sub(rf"\b(?P<mon>{_MON})\.?\s+(?P<y>(?:19|20)\d\d)\b",
+                  lambda m: _date(MONTH[m.group("mon").lower()], None, int(m.group("y")), this_year)
+                  if int(m.group("y")) != this_year else MONTHS[MONTH[m.group("mon").lower()] - 1], text)
+    text = re.sub(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.(?=\s)",
+                  lambda m: MONTHS[MONTH[m.group(1).lower()] - 1], text)
+
+    # 10/15/2026, 10/15/26, and 10/15 after "on"
+    def slashed(m):
+        mo, day = int(m.group("mo")), int(m.group("d"))
+        yr = m.group("y")
+        yr = (int(yr) + (2000 if len(yr) == 2 else 0)) if yr else None
+        return _date(mo, day, yr, this_year)
+    text = re.sub(r"\b(?P<mo>1[0-2]|0?[1-9])/(?P<d>3[01]|[12]\d|0?[1-9])/(?P<y>(?:19|20)?\d\d)\b", slashed, text)
+    text = re.sub(r"(?<=\bon )(?P<mo>1[0-2]|0?[1-9])/(?P<d>3[01]|[12]\d|0?[1-9])(?P<y>)\b(?!/)", slashed, text)
+    return text
+
+
+def _money(m) -> str:
+    sign = "minus " if m.group("neg") else ""
+    whole, cents, scale = m.group("n").replace(",", ""), m.group("c"), m.group("scale")
+    if scale:
+        size = {"k": "thousand", "m": "million", "mm": "million", "b": "billion", "bn": "billion"}.get(
+            scale.lower(), scale.lower())
+        return sign + decimal(whole + ("." + cents if cents else "")) + " " + size + " dollars"
+    dollars = int(whole)
+    c = int((cents or "0").ljust(2, "0"))
+    parts = []
+    if dollars or not c:
+        parts.append(words(dollars) + (" dollar" if dollars == 1 else " dollars"))
+    if c:
+        parts.append(words(c) + (" cent" if c == 1 else " cents"))
+    return sign + " and ".join(parts)
+
+
+UNITS = [("ms", "millisecond"), ("msec", "millisecond"), ("secs?", "second"), ("mins?", "minute"),
+         ("hrs?", "hour"), ("GB", "gigabyte"), ("MB", "megabyte"), ("KB", "kilobyte"), ("TB", "terabyte"),
+         ("GHz", "gigahertz"), ("MHz", "megahertz"), ("kHz", "kilohertz"), ("Mbps", "megabit per second"),
+         ("Gbps", "gigabit per second"), ("kbps", "kilobit per second"), ("fps", "frame per second"),
+         ("px", "pixel"), ("kg", "kilogram"), ("km", "kilometer"), ("lbs?", "pound"), ("ft", "foot")]
+
+SHORTHAND = [
+    (r"\be\.g\.,?", "for example,"), (r"\bi\.e\.,?", "that is,"), (r"\betc\.", "and so on."),
+    (r"\betc\b", "and so on"), (r"\bvs\.?(?=\s)", "versus"), (r"\bapprox\.?(?=\s)", "about"),
+    (r"\bincl\.(?=\s)", "including"), (r"\bN/A\b", "not available"), (r"\bw/o\b", "without"),
+    (r"\bw/(?=\s|\w)", "with "), (r"\band/or\b", "and or"), (r"\b24/7\b", "twenty-four seven"),
+]
+
+
+def form(text: str, this_year: int | None = None) -> str:
+    """The line as it is said."""
+    if not text or not text.strip():
+        return text
+    this_year = this_year or time.localtime().tm_year
+    t = text
+
+    # The written reply's layout: its labels are for the eye.
+    t = re.sub(r"(?:(?<=^)|(?<=[.!?]\s))(?:Why|What|Touched|Proof|Note|Summary|Status|Result)\s*:\s+", "", t)
+    # A web address is said as its domain; an email address with "at".
+    t = re.sub(r"\bhttps?://(?:www\.)?([\w-]+(?:\.[\w-]+)+)[^\s,;)]*", r"\1", t)
+    t = re.sub(r"\bwww\.([\w-]+(?:\.[\w-]+)+)[^\s,;)]*", r"\1", t)
+    t = re.sub(r"\b([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)\b", r"\1 at \2", t)
+
+    t = _dated(t, this_year)
+    # Clock times left over, with any time zone after them dropped.
+    t = re.sub(r"\b" + _TIME + r"(?![\d:])", lambda m: _time(m), t)
+    # A time zone on its own: "between 7 and 5 CST" -> Central time.
+    t = re.sub(r"\b([CEPM])[SD]T\b", lambda m: ZONES[m.group(1)] + " time", t)
+
+    t = re.sub(r"(?P<neg>[-−]\s?)?\$(?P<n>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<c>\d{1,2}))?"
+               r"(?:\s?(?P<scale>[kKmMbB]n?|MM|thousand|million|billion)\b)?", _money, t)
+    t = re.sub(r"\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b", lambda m: decimal(m.group(0)), t)
+
+    for short, unit in UNITS:
+        def unit_word(m, unit=unit):
+            n = m.group(1)
+            one = n in ("1", "1.0")
+            if " per " in unit:
+                head, _, tail = unit.partition(" per ")
+                return f"{n} {head}{'' if one else 's'} per {tail}"
+            return f"{n} {unit if one else 'feet' if unit == 'foot' else unit + 's'}"
+        t = re.sub(rf"(?<![\w.])(\d+(?:\.\d+)?)\s?(?:{short})\b", unit_word, t)
+    t = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)[kK]\b", r"\1 thousand", t)
+    t = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s?°\s?([FC])\b",
+               lambda m: m.group(1) + " degrees" + (" Fahrenheit" if m.group(2) == "F" else " Celsius"), t)
+    t = t.replace("°", " degrees")
+
+    for written, said in SHORTHAND:
+        t = re.sub(written, said, t, flags=re.I)
+
+    # Symbols between numbers and words.
+    t = re.sub(r"(?<=\d)\s?[x×](?=[\s.,;:!?]|$)", " times", t)
+    t = re.sub(r"(?<=[\d\w)])\s?×\s?(?=[\d\w(])", " times ", t)
+    t = re.sub(r"(?<=[\d)])\s*\+\s*(?=[\d($])|\s\+\s", " plus ", t)
+    t = re.sub(r"(?<=[\d)])\s*[−]\s*(?=[\d($])|\s[−]\s", " minus ", t)
+    t = re.sub(r"(?<=[\d)])\s*=\s*(?=[\d($a-z])|\s=\s", " equals ", t)
+    t = re.sub(r"\s?(?:→|->|=>)\s?", " to ", t)
+    t = re.sub(r"[~≈]\s?(?=[\d$])", "about ", t)
+    t = re.sub(r"#(?=\d)", "number ", t)
+    t = re.sub(r"\s?&\s?", " and ", t)
+    # Ranges: 9-5, 2-3 days, 10–15.
+    t = re.sub(r"(?<![\d-])(\d{1,4})\s?[–—]\s?(\d{1,4})(?![\d-])", r"\1 to \2", t)
+    t = re.sub(r"(?<![\d.\-/])(\d{1,3})-(\d{1,3})(?![\d\-/])", r"\1 to \2", t)
+    t = re.sub(r"(?<=[A-Za-z])–(?=[A-Za-z])", " to ", t)
+    # Two words with a slash between them: Mac/PC -> Mac or PC.
+    t = re.sub(r"(?<=[A-Za-z])/(?=[A-Za-z])", " or ", t)
+
+    # A written aside in brackets is said between commas.
+    t = re.sub(r"\s*\(([^()]{1,240})\)", r", \1,", t)
+    t = re.sub(r"[\[\]{}<>]", "", t)
+
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([,.;:!?])", r"\1", t)
+    t = re.sub(r",\s*(?=[,.;:!?])", "", t)
+    t = re.sub(r"^,\s*", "", t)
+    t = re.sub(r"(?<=[ap]\.m\.)\.(?!\.)", "", t)
+    t = re.sub(r",$", ".", t)
+    # A sentence that opened on a figure opens on its word.
+    if t and text.lstrip()[:1] in "$0123456789":
+        t = t[:1].upper() + t[1:]
+    return t
+
+
+# The written line, and what the voice is given. Each is checked by `spoken.py check` with this
+# year fixed at 2026.
+CASES = [
+    ("The window is Oct 1 2026 00:00 CDT to Oct 15 10:52 CDT.",
+     "The window is October first at midnight to October fifteenth at ten fifty-two."),
+    ("We should only send between 7 and 5 p.m. CST.", "We should only send between 7 and five p.m."),
+    ("It's 10:34 PM.", "It's ten thirty-four p.m."),
+    ("It's 10:05 AM.", "It's ten oh five a.m."),
+    ("The build finished at 10:13 with thirty nine previews.", "The build finished at ten thirteen with thirty nine previews."),
+    ("It runs at 13:45.", "It runs at one forty-five p.m."),
+    ("Meet at 12:00 PM.", "Meet at noon."),
+    ("The call is at 9 AM on Friday.", "The call is at nine a.m. on Friday."),
+    ("Your $147.57 payout lands Thursday.",
+     "Your one hundred forty-seven dollars and fifty-seven cents payout lands Thursday."),
+    ("You kept $243.79 net.", "You kept two hundred forty-three dollars and seventy-nine cents net."),
+    ("That's $1,800 for the build.", "That's one thousand eight hundred dollars for the build."),
+    ("Fees were $0.50.", "Fees were fifty cents."),
+    ("Revenue hit $1.5M.", "Revenue hit one point five million dollars."),
+    ("The numbers add up: 792.30 − 24.77 = 767.53.", "The numbers add up: 792.30 minus 24.77 equals 767.53."),
+    ("It's due Oct 2.", "It's due October second."),
+    ("It shipped on Thu, Oct 15.", "It shipped on Thursday, October fifteenth."),
+    ("Renewal is on 2026-10-27.", "Renewal is on October twenty-seventh."),
+    ("The cert expires 2027-01-03.", "The cert expires January third, twenty twenty-seven."),
+    ("It renews on 11/3.", "It renews on November third."),
+    ("It started 3/14/2025.", "It started March fourteenth, twenty twenty-five."),
+    ("Copied 1,204 files.", "Copied one thousand two hundred four files."),
+    ("It answered in 250 ms.", "It answered in 250 milliseconds."),
+    ("The disk has 64 GB free.", "The disk has 64 gigabytes free."),
+    ("Wait 5 min and try.", "Wait 5 minutes and try."),
+    ("About 2-3 days.", "About 2 to 3 days."),
+    ("Open 9–5 on weekdays.", "Open 9 to 5 on weekdays."),
+    ("Either Mac/PC works.", "Either Mac or PC works."),
+    ("Mail hello@example.com today.", "Mail hello at example.com today."),
+    ("It's live at https://www.example.com/status now.", "It's live at example.com now."),
+    ("The previews (all eight) went out.", "The previews, all eight, went out."),
+    ("Fix the copy, e.g. the hero line.", "Fix the copy, for example, the hero line."),
+    ("Re-checked. Why: The earlier total counted everything.", "Re-checked. The earlier total counted everything."),
+    ("Ranked #1 in town.", "Ranked number 1 in town."),
+    ("It's 3x faster.", "It's 3 times faster."),
+    ("It's ~40% done.", "It's about 40% done."),
+    ("Since Oct. it has grown.", "Since October it has grown."),
+    ("In December 2025 it launched.", "In December twenty twenty-five it launched."),
+    ("You may want to wait.", "You may want to wait."),
+    ("The site is live now.", "The site is live now."),
+    ("Done. Both resumes are in Documents.", "Done. Both resumes are in Documents."),
+    ("(Nothing new remains)", "Nothing new remains."),
+    ("1,249 businesses have had two emails.", "One thousand two hundred forty-nine businesses have had two emails."),
+    ("$40 a month, billed on the 1st.", "Forty dollars a month, billed on the 1st."),
+]
+
+
+def check() -> int:
+    bad = 0
+    for written, want in CASES:
+        got = form(written, 2026)
+        if got != want:
+            bad += 1
+            print(f"FAIL  {written!r}\n      got  {got!r}\n      want {want!r}")
+    print(f"{len(CASES) - bad}/{len(CASES)} cases pass")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        sys.exit(check())
+    if len(sys.argv) > 2 and sys.argv[1] == "say":
+        print(form(" ".join(sys.argv[2:])))
+        sys.exit(0)
+    print(__doc__)

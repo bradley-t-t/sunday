@@ -16,7 +16,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt "$HOST":voice-assistant/
+rsync -a deploy/voice-start.sh server/voice_server.py server/transcripts.py server/relay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/fixtures server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt "$HOST":voice-assistant/
 ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/transcripts.py ~/voice-assistant/voice_server.py"
 ssh "$HOST" 'cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt
 cd models

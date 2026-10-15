@@ -86,6 +86,13 @@ _LIVE_NOUNS = (r"site|sites|version|versions|page|pages|data|demo|demos|feed|fee
                r"band|performance|preview|previews|setup|config|configuration|traffic|users|customers|"
                r"version|cube|feed|counter|count|stats|clock|edit|edits|changes")
 
+
+# The document is written with its accents, which both voices read REZ-oo-may; without them
+# it is the verb, ri-ZOOMS.
+def _RESUME(word: str) -> str:
+    return "résumés" if word.lower().endswith("s") else "résumé"
+
+
 RULES = [
     # ---- live: long i (rhymes with five) when it means online or happening now
     ("live: before a noun", rf"\b(?P<w>live)(?=[\s-]+(?:{_LIVE_NOUNS})\b)", None,
@@ -188,6 +195,11 @@ RULES = [
      r"its\s+way|their\s+way|our\s+way|things\s+down)\b)",
      r"\b(?:the|a|of|north|south|east|west|cold|strong|high|gusty|light|warm|no|any|some)\s*$",
      {"eleven": None, "kokoro": "wined"}),
+    ("resume: the document", r"\b(?:the|a|my|your|his|her|their|our|its|both|two|three|four|these|those|new|"
+     r"updated|old|latest|current|each|every|all|any|some|no|software|management)\s+(?P<w>resumes?)\b"
+     r"|\b(?P<w2>resumes?)(?=\s+(?:folder|files?|pdfs?|PDFs?|templates?|drafts?)\b)", None,
+     {"eleven": _RESUME, "kokoro": _RESUME}),
+    ("resume: this one, that one", r"\b(?:this|that)\s+(?P<w>resume)\b", None, {"eleven": _RESUME, "kokoro": _RESUME}),
     ("use: the noun", r"\b(?:the|a|no|any|in|of|for|its|your|my|our|their|his|her|much|fair|good|best|better|"
      r"heavy|daily|personal|commercial|internal|common|every|each|single|full|first|one|limited|regular|"
      r"main|real|practical)\s+(?P<w>use)\b(?!\s+(?:it|this|that|them|the|a|an|your|my)\b)"
@@ -320,6 +332,11 @@ CASES = [
     ("It peaks at minus six dBFS.", "It peaks at minus six D B F S.", "It peaks at minus six dBFS."),
     ("The PR is open on GitHub.", "The P R is open on GitHub.", "The PR is open on GitHub."),
     ("It's deployed on Vercel.", "It's deployed on Vercel.", "It's deployed on Vercel."),
+    ("Both resumes are in Documents.", "Both résumés are in Documents.", "Both résumés are in Documents."),
+    ("I updated your resume.", "I updated your résumé.", "I updated your résumé."),
+    ("That resume is the newer one.", "That résumé is the newer one.", "That résumé is the newer one."),
+    ("The upload resumes at noon.", "The upload resumes at noon.", "The upload resumes at noon."),
+    ("It will resume after the call.", "It will resume after the call.", "It will resume after the call."),
 ]
 
 

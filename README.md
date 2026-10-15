@@ -264,6 +264,16 @@ ssh sunday 'cd ~/voice-assistant && venv/bin/python speaker_id.py mode shadow'  
 
 `/health` carries the same under `"speaker"`, with the last decision.
 
+## Speaking like a person
+
+A voice reads exactly what it is given, so every line goes through three passes on its way to the speaker, in `CubeSession.speak`. None of them reaches the popup, the logs or the speech gate, which keep the line as written.
+
+- `server/spoken.py` rewrites the line the way a person says it: "Oct 1 2026 00:00 CDT" becomes "October first at midnight", "$243.79" becomes "two hundred forty-three dollars and seventy-nine cents", and units, ranges, symbols, written shorthand, links and the written reply's labels become words. A year is dropped only when it is this year, and a time zone only after a clock time. Kokoro's espeak front end reads the written forms letter by letter or digit by digit, and ElevenLabs Flash does not normalize them reliably. `python3 server/spoken.py check` runs it against `CASES`.
+- ElevenLabs is given each sentence whole, with the sentence before it as `previous_text`, so it phrases the sentence as a reader would and carries the tone on from the last one. It streams a whole sentence as soon as a clause, and a clause made alone ends as if the sentence did, falling at every comma. Kokoro still gets a clause at a time, since it makes each piece before any of it plays.
+- Pauses are set rather than left to the clips: nearly half a second between sentences for both voices, and for Kokoro's clauses about a fifth of a second at a comma and three tenths at a colon, semicolon or dash (`VOICE_PAUSE_SENTENCE`, `VOICE_PAUSE_COMMA`, `VOICE_PAUSE_CLAUSE`). Each voice ends a clip on about the same silence whatever the punctuation, so sentences used to run together at comma pace; the silence a clip already ends on, and any the cube sat through waiting for the next one, is measured and only the rest is added.
+
+The writing itself is the first pass: `system_prompt.md` and every brief `relay.py` sends ask for dates, times and amounts in words, no abbreviations, symbols or labels, and short sentences with the word that matters last. On the Mac, the Ratchet hook refuses a `/say` written for the eye before it is sent (`~/.claude/ratchet/ear.py`).
+
 ## Pronunciation
 
 `server/pronounce.py` is the last pass before a clause is spoken. It reads each heteronym's sense from the sentence around it (the site is live, where you live; I read it a minute ago) and respells the word for the voice that will say it, so "live" meaning online goes out as "lyve" and the past tense of "read" as "red". The respelling reaches the voice alone; the popup, the logs and the speech gate see the words as written. The table is `RULES`, one row per sense with a respelling for ElevenLabs and one for Kokoro, and `python3 server/pronounce.py check` runs it against `CASES`. Kokoro's respellings were checked against the phonemes sherpa-onnx gives it through espeak-ng. ElevenLabs flash v2.5 drops a word in an SSML phoneme tag instead of saying it, so respelling is the only way to steer it.

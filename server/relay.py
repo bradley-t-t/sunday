@@ -61,7 +61,11 @@ LOG = HERE / "data" / "relay.log"
 MAC = mtoa_config.get("desk.ssh", "")
 HOST = mtoa_config.get("host.ssh", "")
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
-         'in the first person, from that one point of view.'))
+         'in the first person, from that one point of view. A voice reads out every character, so write it the way '
+         'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
+         '"ten thirty tonight"), money rounded the way a person would ("about two hundred forty dollars"), no time '
+         'zones, abbreviations, symbols, IDs, file names, links or labels, and short sentences with the word that '
+         'matters last, where the voice lands on it.'))
 SUFFIX = (_render("\n\n(Sent by voice through the {assistant} speaker. Reply in two or three plain sentences "
           "that read well aloud; they will be spoken back to {user}." + VOICE + ")"))
 ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")

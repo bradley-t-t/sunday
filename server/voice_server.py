@@ -96,6 +96,7 @@ import repeat_guard as repeats
 import mtoa_config
 import speaker_id
 import speech_gate
+import spoken
 
 _render = mtoa_config.render
 
@@ -544,10 +545,17 @@ class ElevenLabs:
             return "quota exceeded"
         return f"http {status}" + (f" {code}" if code else "")
 
-    async def stream(self, text: str):
+    async def stream(self, text: str, before: str = "", after: str = ""):
         """Yield 48 kHz s16le audio for one clause as it arrives. ElevenFail before the first
-        chunk means nothing was played and Kokoro can take the clause whole."""
-        body = json.dumps({"text": text, "model_id": EL_MODEL}).encode()
+        chunk means nothing was played and Kokoro can take the clause whole. before and after
+        are the words around the clause, so it is read as part of its sentence: a clause
+        made alone ends as if the sentence did, falling and trailing off at every comma."""
+        body = {"text": text, "model_id": EL_MODEL}
+        if before:
+            body["previous_text"] = before
+        if after:
+            body["next_text"] = after
+        body = json.dumps(body).encode()
         path = f"/v1/text-to-speech/{EL_VOICE}/stream?output_format=pcm_{EL_RATE}"
         writer = None
         try:
@@ -645,16 +653,20 @@ eleven = ElevenLabs()
 kokoro = {"busy": 0}     # clauses the local voice is making right now
 
 
-async def tts_stream(text: str, sentence: str | None = None, at: int = 0):
+async def tts_stream(text: str, sentence: str | None = None, at: int = 0, before: str = ""):
     """One clause as 48 kHz audio chunks: ElevenLabs while it is on and answering in time,
     otherwise Kokoro in one piece. A fallback is never spoken about, only logged. Each voice
     is handed the clause through the pronunciation pass for that voice, read against the
-    whole sentence it was cut from."""
+    whole sentence it was cut from; ElevenLabs is also given the words around it (before is
+    the sentence said just ahead of this one)."""
     why = eleven.unavailable()
     if not why:
         started = False
+        ahead = " ".join(filter(None, [before, sentence[:at] if sentence else ""])).strip()[-400:]
+        behind = (sentence[at + len(text):] if sentence else "").strip()[:400]
         try:
-            async for pcm in eleven.stream(pronounce.respell(text, "eleven", sentence, at)):
+            async for pcm in eleven.stream(pronounce.respell(text, "eleven", sentence, at),
+                                           pronounce.respell(ahead, "eleven"), pronounce.respell(behind, "eleven")):
                 started = True
                 yield pcm
             eleven.failures = 0
@@ -1346,6 +1358,36 @@ def speakable(text: str) -> str:
     text = re.sub(r"[*_#`>|]+", "", text)
     text = re.sub(r"\[[^\]]*\]\([^)]*\)", "", text)
     return " ".join(text.split())
+
+
+# The pauses a person leaves: at a comma, at a colon, semicolon or dash, and between sentences.
+# Each voice leaves its own silence at the edges of a clip, about the same at a comma as at a
+# full stop, so the sentences of an answer ran together at comma pace; the silence a clip
+# already ends on is measured and only the rest is added.
+PAUSE_COMMA = float(os.environ.get("VOICE_PAUSE_COMMA", "0.2"))
+PAUSE_CLAUSE = float(os.environ.get("VOICE_PAUSE_CLAUSE", "0.3"))
+PAUSE_SENTENCE = float(os.environ.get("VOICE_PAUSE_SENTENCE", "0.45"))
+QUIET = 10 ** (-50 / 20) * 32768      # under -50 dBFS is silence
+
+
+def pause_between(piece: str, following: str) -> float:
+    """The pause between two pieces of one sentence."""
+    if re.match(r"[-\u2013\u2014]", following.lstrip()) or piece.rstrip().endswith((";", ":", "\u2026", "...")):
+        return PAUSE_CLAUSE
+    return PAUSE_COMMA
+
+
+def quiet_tail(pcm: bytes, tail: float) -> float:
+    """Seconds of silence at the end of a clip so far, given this chunk and the silence before it."""
+    x = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    step = OUT_RATE // 100
+    n = len(x) // step
+    if n:
+        level = np.sqrt((x[:n * step].reshape(n, step) ** 2).mean(axis=1))
+        loud = np.flatnonzero(level > QUIET)
+        if len(loud):
+            return (len(x) - (loud[-1] + 1) * step) / OUT_RATE
+    return tail + len(x) / OUT_RATE
 
 
 def clauses(text: str) -> list[str]:
@@ -3447,6 +3489,17 @@ class CubeSession:
                 sounding.pop(qid, None)
         broadcast(type="spoken", id=qid)
 
+    async def hush(self, seconds: float, seq: int):
+        """A pause in what the cube plays, sent as silence in the same stream."""
+        if seconds < 0.02:
+            return
+        quiet = bytes(int(seconds * OUT_RATE) * 2)
+        for i in range(0, len(quiet), 8192):
+            await self.speech(quiet[i:i + 8192], seq)
+        dev = self.live()
+        dev.play_until = max(time.monotonic(), dev.play_until) + len(quiet) / (OUT_RATE * 2)
+        self.box.ends[seq] = dev.play_until
+
     async def speak(self, sentences: asyncio.Queue, qid: str | None = None, utt: dict | None = None):
         """Speak sentences as they arrive. The speaker is taken only while there is
         something to say and never while he is talking, so a slow answer can wait
@@ -3457,6 +3510,8 @@ class CubeSession:
         qid = qid or getattr(turn, "qid", None)
         holding = False
         said = False
+        before = ""          # the sentence said just before, in this answer
+        last_tail = 0.0      # the silence the last clip sent ended on
         try:
             while (chunk := await sentences.get()) is not None:
                 text = speakable(chunk)
@@ -3466,16 +3521,23 @@ class CubeSession:
                 # whichever path sent it. First the free check, before any voice is made for it.
                 if not await vet_line(chunk, text, utt, self.device, final=False):
                     continue
-                pieces = clauses(text)
+                # The voice is given the line the way a person says it (spoken.py); the guard,
+                # the logs and the popup keep it as written.
+                said_text = spoken.form(text)
+                # ElevenLabs streams a whole sentence as soon as a clause and phrases it better
+                # whole, pausing at its commas as a reader would; Kokoro makes each piece before
+                # any of it plays, so it is given the sentence a clause at a time.
+                pieces = [said_text] if not eleven.unavailable() else clauses(said_text)
                 cursor = 0
                 seq = None
                 vetted = refused = False
                 for n, piece in enumerate(pieces):
                     # Made while the cube is still playing the piece before it. ElevenLabs
                     # arrives in chunks and each goes to the cube as it lands; Kokoro in one.
-                    at = max(text.find(piece, cursor), 0)
+                    at = max(said_text.find(piece, cursor), 0)
                     cursor = at + len(piece)
-                    audio = tts_stream(piece, text, at)
+                    audio = tts_stream(piece, said_text, at, before)
+                    continuing = holding and n == 0
                     pcm = await anext(audio, b"")
                     if not pcm:
                         continue
@@ -3519,9 +3581,16 @@ class CubeSession:
                         seq = next(_seqs)
                     # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for his.
                     await self.speech(json.dumps({"type": "sentence", "text": piece, "seq": seq, "boot": BOOT}), seq)
+                    if continuing:
+                        # The pause between two sentences of one answer, less any the cube has
+                        # already sat through waiting for this one.
+                        waited = max(0.0, time.monotonic() - self.live().play_until)
+                        await self.hush(PAUSE_SENTENCE - last_tail - waited, seq)
                     tagged = bool(TRIGGER_SAID.search(piece.lower()))
                     began = max(time.monotonic(), self.live().play_until)
+                    tail = 0.0
                     while pcm:
+                        tail = quiet_tail(pcm, tail)
                         for i in range(0, len(pcm), 8192):
                             await self.speech(pcm[i:i + 8192], seq)
                         # The cube says nothing when playback ends, so keep its clock here.
@@ -3535,6 +3604,9 @@ class CubeSession:
                         if utt is not None:
                             dev.last_utt = utt
                         pcm = await anext(audio, b"")
+                    if n + 1 < len(pieces):
+                        await self.hush(pause_between(piece, pieces[n + 1]) - tail, seq)
+                    last_tail = tail
                     # When each clause plays, so what the open ear hears can be checked against it.
                     self.live().timeline.append((began, self.live().play_until, piece))
                     await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
@@ -3550,6 +3622,7 @@ class CubeSession:
                 if seq is not None:
                     # The cube plays a sentence it holds whole, and drops one it lost half of.
                     await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
+                before = said_text
                 if utt is not None:
                     utt["_sent"].append((text, "filler" if chunk in utt["filler"] else "sentence",
                                          self.live().play_until))
