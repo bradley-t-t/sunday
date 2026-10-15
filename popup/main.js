@@ -1,13 +1,13 @@
-// Sunday's overlay. One piece of glass at the top centre of the screen the pointer is on: a pill
-// while Sunday listens, growing into a card as his words, the work and the answer arrive, then
-// shrinking away; on a wide screen the last few exchanges and the work in progress stack under
-// it. A transparent deck page over the screen owns the connection to Sunday and opens each piece
-// as a window of real glass; this process places them and owns what the page cannot: the details
-// sheet, the screen frame, the hotkey, the tray, the audio meter, the Mac ear and the link to the
-// brain.
+// Sunday's overlay. A transparent deck over the screen draws the reactor, the clock and what is
+// being said; the conversation, the systems, the work in progress and the controls sit beside
+// it as panels of real glass, each a window of its own. Focus mode folds all of it down to a
+// small bar that shows only while Sunday is listening or answering. The deck page owns the
+// connection to Sunday and opens the panels; this process places them and owns what the page
+// cannot: the details sheet, the screen frame, the hotkeys, the tray, the audio meter, the Mac
+// ear and the link to the brain.
 
 const { spawn } = require("child_process");
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, globalShortcut, clipboard } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, globalShortcut, clipboard, net } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -40,6 +40,9 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
   // route `ssh <host.ssh>` uses avoids both, at home or away.
   ? [`ws://127.0.0.1:${TUNNEL_PORT}/events`]
   : [HOST.lan_ip, HOST.tailnet_ip].filter(Boolean).map((ip) => `ws://${ip}:${VOICE_PORT}/events`);
+// The public status page's feed: the sites, their uptime and their incidents.
+const STATUS_URL = HOST.url ? `${HOST.url.replace(/\/+$/, "")}/status.json` : "";
+const STATUS_EVERY_MS = 60000;
 
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
@@ -71,13 +74,13 @@ function saveSettings() {
 
 // ---------------------------------------------------------------- the deck and its panels
 
-// The deck covers the work area of one screen, the one the pointer was on when Sunday last
-// started listening. It draws nothing and every click goes through it. The panels are opened
-// by the page, blank, and allowed here only by these names; each is real glass, vibrancy on the
-// Mac and acrylic on Windows, placed where the page asks relative to the deck.
-const PANELS = new Set(["capsule", "history1", "history2", "history3", "work"]);
-// A setting left from Pass Clicks lets the pointer through every panel but these.
-const ALWAYS_CLICKABLE = new Set(["capsule"]);
+// The deck covers the work area of one screen, the one the cursor was on when it opened or was
+// last called to. It only draws: every click goes through it. The panels are opened by the
+// page, blank, and allowed here only by these names; each is real glass, vibrancy on the Mac
+// and acrylic on Windows, placed where the page asks relative to the deck.
+const PANELS = new Set(["conversation", "systems", "work", "incidents", "status", "dock", "head", "toasts"]);
+// Pass Clicks lets the pointer through every panel but these, so it can always be turned off.
+const ALWAYS_CLICKABLE = new Set(["status", "dock", "head"]);
 const panels = new Map();       // name -> its window
 const marks = new Map();        // name -> the page load that opened it
 const wantedAt = new Map();     // name -> where the page wants it, relative to the deck; null hides it
@@ -162,6 +165,7 @@ function createDeck() {
   deck.webContents.on("did-finish-load", () => {
     sendAudio();
     sendDeck("overlay-state", overlayState());
+    if (statusFeed) sendDeck("status-feed", statusFeed);
   });
   deck.loadFile("deck.html");
   deck.once("ready-to-show", () => { if (overlayShown()) { deck.showInactive(); raisePanels(); clearDesktop("start"); } });
@@ -235,6 +239,10 @@ ipcMain.on("ui", (_e, s) => {
   updateTray();
 });
 ipcMain.handle("ui-state", () => ({ mode: settings.mode, pass: !!settings.pass, layouts: settings.layouts || {} }));
+ipcMain.on("settings-menu", () => {
+  const owner = panels.get(settings.mode === "focus" ? "head" : "dock");
+  Menu.buildFromTemplate(menuItems()).popup(owner && !owner.isDestroyed() ? { window: owner } : {});
+});
 
 // Windows lets the taskbar, once used, cover even a topmost window, so the panels and the
 // frame take the top again whenever they appear.
@@ -245,7 +253,8 @@ function raise(w) {
 // ---------------------------------------------------------------- the hotkeys and the overlay switch
 
 // OVERLAY_KEY shows or hides the whole overlay: Option+Space on the Mac, Alt+Space on Windows,
-// two keys under one hand.
+// two keys under one hand. DECK_KEY switches between the deck and focus, and from another
+// screen brings the deck to the screen the cursor is on.
 //
 // With Hide During Games on (it is off unless he turns it on, from the tray or Settings), the
 // overlay on Windows stays off while a game is running, unless he turns it on: by voice
@@ -255,6 +264,7 @@ function raise(w) {
 // answers him the whole time; only what is drawn on this screen waits. game-watch.ps1 says
 // which game.
 const OVERLAY_KEY = "Alt+Space";
+const DECK_KEY = "Control+Alt+Shift+D";
 let gaming = null;          // { game, pid, why } while a game is running
 let gameOn = false;         // turned on during the game now running
 let overlayWas = true;
@@ -301,7 +311,7 @@ function setOverlay(on, by) {
   saveSettings();
   logOverlay(`overlay ${on ? "on" : "off"} by ${by}${rule ? ` during ${gaming.game}` : ""}`);
   applyOverlay();
-  if (on && (by === "hotkey" || by === "tray")) sendDeck("notice", rule ? "Overlay On Until the Game Ends" : "Overlay On");
+  if (on && (by === "hotkey" || by === "tray")) sendDeck("notice", rule ? "Overlay on until the game ends" : "Overlay on");
 }
 
 function setGaming(g) {
@@ -364,8 +374,8 @@ function clearDesktop(why) {
 }
 if (isMac) app.on("did-resign-active", () => { if (holder && !holder.isDestroyed()) holder.hide(); });
 
-// When he turns to another app while the overlay is open, the history under the capsule folds
-// away so that app has the screen; the next time Sunday listens it comes back. front-watch prints each app (Mac)
+// When he turns to another app while the deck is open, the deck folds down to the transcript
+// strip so that app has the screen; the hotkey brings it back. front-watch prints each app (Mac)
 // or window (Windows) that comes to the front. Sunday's own windows, the desktop and the taskbar
 // never count, and neither does anything in the moment after the overlay clears the desktop,
 // which moves the front around itself.
@@ -398,7 +408,7 @@ function frontChanged(line) {
   if (!pid || pid === process.pid || app.getAppMetrics().some((m) => m.pid === pid)) return;
   if (isMac ? what === "com.apple.finder" || what === "com.taylorurl.sunday-popup" : DESKTOP_CLASSES.has(what)) return;
   if (Date.now() - clearedAt < FRONT_SETTLE_MS) return;
-  if (!overlayShown()) return;
+  if (!overlayShown() || settings.mode !== "deck") return;
   logOverlay(`folded to the strip: ${what || pid} came to the front`);
   sendDeck("toggle-mode", "focus");
 }
@@ -426,12 +436,18 @@ function applyOverlay() {
   updateTray();
 }
 
-// Sunday starts listening, or speaks up: the overlay comes to the screen the pointer is on.
-ipcMain.on("follow-cursor", () => {
-  if (!deck || deck.isDestroyed()) return;
+function deckKey() {
+  if (!overlayShown()) {
+    setOverlay(true, "hotkey");
+    sendDeck("toggle-mode", "deck");
+    return;
+  }
   const d = cursorDisplay();
-  if (d.id !== screen.getDisplayMatching(deck.getBounds()).id) moveDeck(d);
-});
+  if (d.id !== screen.getDisplayMatching(deck.getBounds()).id) {
+    moveDeck(d);
+    sendDeck("toggle-mode", "deck");
+  } else sendDeck("toggle-mode", null);
+}
 
 let watcher = null;
 function startGameWatch() {
@@ -462,14 +478,17 @@ function startGameWatch() {
 function startKeys() {
   const shown = globalShortcut.register(OVERLAY_KEY, () => setOverlay(!overlayShown(), "hotkey"));
   logOverlay(shown ? `hotkey ${OVERLAY_KEY} registered` : `hotkey ${OVERLAY_KEY} is taken by another app`);
+  const mode = globalShortcut.register(DECK_KEY, deckKey);
+  logOverlay(mode ? `hotkey ${DECK_KEY} registered` : `hotkey ${DECK_KEY} is taken by another app`);
 }
 
 ipcMain.on("overlay", (_e, on, by) => setOverlay(!!on, String(by || "voice")));
 
 // ---------------------------------------------------------------- the details sheet
 
-// The detail of an answer: tables, steps, code and charts on a sheet of the same glass. It comes
-// down from the top of the screen, under the capsule. It is as tall as its content, up to the room it has, and it
+// The detail of an answer: tables, steps, code and charts on a sheet of the same glass. On the
+// deck it sits in the middle, under the live exchange and over the dock; in focus mode it comes
+// down from the top of the screen. It is as tall as its content, up to the room it has, and it
 // goes on Esc, its close button, the Details button, a dismissal said to Sunday, or his next
 // question; never on a timer. It follows the overlay switch and the game rule: held back while
 // the overlay is off, it comes up if he turns the overlay on within CANVAS_HOLD_MS.
@@ -688,6 +707,23 @@ ipcMain.on("voice", (_e, on) => {
 ipcMain.handle("servers", () => SERVERS);
 ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
+// ---------------------------------------------------------------- the status feed
+
+// Read once a minute and handed to the page for the Systems and Incidents panels.
+let statusFeed = null;
+async function pollStatus() {
+  if (!STATUS_URL) return;
+  try {
+    const res = await net.fetch(STATUS_URL, { cache: "no-store" });
+    if (res.ok) {
+      const feed = await res.json();
+      statusFeed = { updated_at: feed.updated_at, outages_30d: feed.outages_30d, sites: feed.sites, incidents: feed.incidents };
+      sendDeck("status-feed", statusFeed);
+    }
+  } catch (_) {}
+  setTimeout(pollStatus, STATUS_EVERY_MS);
+}
+
 // ---------------------------------------------------------------- the screen frame
 
 // While the cube's ring is lit, a cyan line runs around the edge of every screen.
@@ -898,24 +934,30 @@ function trayIcon() {
   return sized;
 }
 
-// The choices in the tray menu.
+// The same choices in the tray and behind the Settings button.
 function menuItems() {
   return [
     ...(isMac ? [{ label: "Listen on This Mac", type: "checkbox", checked: !!settings.ear,
       click: (item) => setEar(item.checked) }] : []),
-    { label: "Natural Voice", type: "checkbox", checked: !!elevenlabs, enabled: connected && elevenlabs !== null,
+    { label: "ElevenLabs Voice", type: "checkbox", checked: !!elevenlabs, enabled: connected && elevenlabs !== null,
       click: () => { sendDeck("toggle-voice"); updateTray(); } },
     { type: "separator" },
     { label: "Show Overlay", type: "checkbox", checked: overlayShown(), accelerator: OVERLAY_KEY,
       registerAccelerator: false, click: (item) => setOverlay(item.checked, "tray") },
+    { label: "Focus Mode", type: "checkbox", checked: settings.mode === "focus", accelerator: DECK_KEY,
+      registerAccelerator: false, click: (item) => {
+        if (!overlayShown()) setOverlay(true, "tray");
+        sendDeck("toggle-mode", item.checked ? "focus" : "deck");
+      } },
     ...(isWindows ? [{ label: "Hide During Games", type: "checkbox", checked: !!settings.gameHide,
       click: (item) => setGameHide(item.checked) }] : []),
     ...(gaming && settings.gameHide ? [{ label: `Game Running: ${gaming.game}`, enabled: false }] : []),
+    { label: "Reset Panel Layout", click: () => sendDeck("reset-layout") },
     { type: "separator" },
     { label: "Open at Login", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
     { type: "separator" },
-    { label: "Quit Sunday", ...(isMac ? { accelerator: "Command+Q", registerAccelerator: false } : {}), click: () => app.quit() },
+    { label: "Quit Sunday", click: () => app.quit() },
   ];
 }
 
@@ -951,6 +993,7 @@ app.whenReady().then(() => {
   tray = new Tray(trayIcon());
   updateTray();
   makeFrames();
+  pollStatus();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
     screen.on(ev, () => {
       rebuildFrames();
