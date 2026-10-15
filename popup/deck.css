@@ -142,6 +142,9 @@ body.glass::before {
 .pill .card .grow { flex: 0 0 4px; }
 .pill .card .right:empty + * , .pill .card .grow:has(+ .right:empty) { display: none; }
 
+/* Waiting: the last thing he said, kept to one line. */
+.kind-idle .card .right { display: block; max-width: 440px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+
 .wave { display: inline-flex; align-items: center; gap: 2px; height: 24px; }
 .wave i { width: 3px; height: 24px; border-radius: 2px; background: var(--tone); transform: scaleY(0.18); transform-origin: center; }
 

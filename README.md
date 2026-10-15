@@ -60,10 +60,11 @@ order they came.
   is being answered (for up to three minutes, `VOICE_LATE_TURN_WAIT`). Then it needs 1.5 s of
   quiet (`VOICE_LATE_QUIET`) before it starts. One that comes in while he is asking something
   else is said after the answer to that.
-- **Where.** On the device he last spoke to, if that was in the last 15 minutes
-  (`VOICE_LATE_HERE`) and the device is connected, and a cube only while the Mac says he is
-  home. Otherwise it goes where an announcement goes: the cube, and the Mac only while he is
-  away.
+- **Where.** Where he was last: the device he last spoke to, if that was in the last 15
+  minutes (`VOICE_LATE_HERE`), or the Mac, if he typed or moved the pointer on it in the last
+  5 minutes (`VOICE_AT_COMPUTER`), whichever was later, as long as it is connected, and a cube
+  only while the Mac says he is home. Otherwise the cube, and the Mac only while he is away.
+  Announcements from `/say` go the same way.
 - **Said means heard.** It counts as said only once the last of it has played at full volume.
   If the device turns it down for him (a wake or the open ear hearing him over it, or him
   talking to another device), cuts it off, or loses its link while it plays, none of it
@@ -275,7 +276,7 @@ When you ask it to pass something to a specific recent chat, `server/relay.py` r
 
 ## Popup
 
-`popup/` is one piece of always-on-top glass at the top center of the screen your cursor is on: a pill while Sunday listens, growing into a card as your words, what Sunday is doing and its reply arrive, then shrinking away. Color carries the state: blue listens, amber works, green answers, red can't reach. It listens on `ws://sunday:8794/events`.
+`popup/` is one piece of always-on-top glass at the top center of the screen your cursor is on: a pill while Sunday waits or listens, growing into a card as your words, what Sunday is doing and its reply arrive, then folding back to the pill, which shows the last thing you said. Color carries the state: blue listens, amber works, green answers, red can't reach. It listens on `ws://sunday:8794/events`.
 
 - **Mac:** installed at `/Applications/Sunday.app`, opens at login, and reaches sunday through an SSH tunnel.
 - **Windows:** installed at `%LOCALAPPDATA%\Programs\Sunday`, and started at logon by the `Sunday` scheduled task.
@@ -299,7 +300,7 @@ Each card has one label for where the exchange stands, your words as the recogni
 | Couldn't Answer | the turn failed; ask again |
 | Can't Reach Sunday | the popup lost the brain and is reconnecting |
 
-When a Mac ear rather than the cube heard you, the card says "This Mac". On a screen at least 1800 points wide, the last three exchanges and any work still in progress stack under the capsule; they fold away when you switch to another app and come back the next time Sunday listens. A question's own lookup is shown once, in the capsule, not again in the list.
+When a Mac ear rather than the cube heard you, the card says "This Mac". The last three exchanges and any work still in progress stack under the capsule; they fold away when you switch to another app and come back the next time Sunday listens or the overlay is turned on. A question's own lookup is shown once, in the capsule, not again in the list.
 
 ### The canvas
 
@@ -384,9 +385,9 @@ has gone quiet always gets through. A cube that does not report goes by the cloc
 drops it without a sound. If not, because the cube is too far, its mute button is on, or it's
 offline, the Mac sends what was said since the wake, chimes once his words are in (see Words,
 not sounds), then answers through its own speakers. A cube wake that arrives after the Mac was cleared stands down. Away from home
-(the Mac isn't on the home Wi-Fi router) the Mac answers at once. Announcements play on the
-cube, and on the Mac only while it's away. A late answer plays on whichever he last spoke to
-(see Late answers).
+(the Mac isn't on the home Wi-Fi router) the Mac answers at once. Announcements and late
+answers play where he was last: the Mac when he has used it in the last five minutes (the ear
+reports how long since his last keypress or pointer move), otherwise as Late answers says.
 
 - Turn it off with Listen on This Mac in the tray menu.
 - It runs from its own Python environment in `~/Library/Application Support/Sunday/ear-venv`,

@@ -1,8 +1,8 @@
 "use strict";
 // The overlay. One piece of glass at the top centre of the screen the pointer is on: a pill
-// while Sunday listens, growing into a card as his words, the work and the answer arrive, then
-// shrinking away. On a wide screen the last few exchanges and the work running in the background
-// stack under it. Each piece is a window of its own with the system's glass behind it, opened
+// while Sunday waits or listens, growing into a card as his words, the work and the answer
+// arrive, then folding back. Under it stack the last few exchanges and the work running in the
+// background, until he turns to another app. Each piece is a window of its own with the system's glass behind it, opened
 // blank from this page and written into from here, so the pieces carry no script of their own.
 // This page also owns the connection to Sunday.
 
@@ -23,7 +23,6 @@ const SETTLE_MS = 3000;
 const LOST_AFTER_MS = 20000;
 const SILENT_AFTER_MS = 35000;
 const UNREACHABLE_AFTER_MS = 4000;
-const WIDE = 1800;                 // a screen at least this wide shows the history under the capsule
 const HISTORY = 3;
 const CARD_W = 600;
 const GAP = 10;
@@ -199,7 +198,7 @@ function cardFor(id, create, kind) {
 }
 
 // When he turns to another app, the stack under the capsule folds away so that app has the
-// screen; the next time Sunday listens it comes back.
+// screen, leaving the pill; the next time Sunday listens, or the overlay is turned on, it comes back.
 let folded = false;
 api.onToggleMode((to) => {
   if (to !== "focus" || folded) return;
@@ -365,10 +364,16 @@ function renderCapsule() {
     case "notice":
       tone = "notice"; label = notice.text; pill = true;
       break;
+    default: {
+      // Waiting: the last thing he said, or how to start.
+      const heard = lastHeard();
+      tone = "grey"; label = "Sunday"; pill = true;
+      right = heard ? quoted(heard.you) : "Say \u201cSunday\u201d to ask anything";
+    }
   }
 
   // While the details are up, they carry the answer; the capsule comes back for the next question.
-  const hide = live.kind === "idle" || (detailsOpen() && (live.kind === "speaking" || live.kind === "answered"));
+  const hide = detailsOpen() && (live.kind === "speaking" || live.kind === "answered");
   cap.d.body.className = `glass capsule${isMac ? "" : " win"}${pill ? " pill" : ""} tone-${tone} kind-${live.kind}`;
   v.orb.className = `orb tone-${tone}`;
   setText(v.label, label);
@@ -411,8 +416,14 @@ function renderCapsule() {
 
 // ---------------------------------------------------------------- the history
 
-function renderHistory(wide) {
-  const shown = wide ? [...cards.values()]
+function lastHeard() {
+  let last = null;
+  for (const c of cards.values()) if (c.you && c.kind !== "announce" && (!last || c.at >= last.at)) last = c;
+  return last;
+}
+
+function renderHistory(open) {
+  const shown = open ? [...cards.values()]
     .filter((c) => c.finished && !c.audible && c.reply && !c.filler && c !== shownCard && (c.look === "answered" || c.look === "alert"))
     .slice(-HISTORY).reverse() : [];
   hist.forEach((h, i) => {
@@ -463,8 +474,8 @@ function endTask(id) {
 }
 
 const MAX_TASK_ROWS = 4;
-function renderWork(wide) {
-  const list = wide ? visibleTasks() : [];
+function renderWork(open) {
+  const list = open ? visibleTasks() : [];
   if (!list.length) return false;
   const d = work.d;
   const running = list.filter((t) => !t.ended).length;
@@ -567,8 +578,7 @@ function frame(t) {
 }
 
 function render() {
-  const wide = window.innerWidth >= WIDE && !folded;
-  wants = { capsule: renderCapsule(), history: renderHistory(wide), work: renderWork(wide) };
+  wants = { capsule: renderCapsule(), history: renderHistory(!folded), work: renderWork(!folded) };
   animate();
   relayout();
 }
@@ -779,7 +789,11 @@ function send(msg) {
 function reportAudio() { send({ type: "audio", machine, playing: audioPlaying }); }
 function reportOverlay() { if (overlay) send({ type: "overlay", machine, ...overlay }); }
 api.onComputerAudio((playing) => { audioPlaying = playing; reportAudio(); });
-api.onOverlayState((state) => { overlay = state; reportOverlay(); });
+api.onOverlayState((state) => {
+  if (state?.shown && !overlay?.shown && folded) { folded = false; dirty(); }
+  overlay = state;
+  reportOverlay();
+});
 api.onNotice((text) => {
   notice = { text, until: Date.now() + NOTICE_MS };
   setTimeout(dirty, NOTICE_MS + 30);
