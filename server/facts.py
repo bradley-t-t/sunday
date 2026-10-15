@@ -11,14 +11,19 @@ answer, and the transcripts never decide where to look.
     facts.py texts [DAY]      outreach texts sent on a day
     facts.py waiting          prospects due a preview site now
     facts.py mailbox          whether outreach mail is sending now, and the last letter out
+    facts.py voice            whether work on the voice server is finished and live: the Mac's
+                              checkout against what this Pi runs
 
 DAY is today (the default), yesterday, a weekday name (the last one before today) or
 YYYY-MM-DD, as Houston's day. The outreach probes read the database with the service-role
-key, which with-credential.py puts in this process's environment and nowhere else.
+key, which with-credential.py puts in this process's environment and nowhere else; `voice`
+needs no key.
 """
 
+import hashlib
 import importlib.util
 import os
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -44,6 +49,7 @@ MAP = mtoa_config.render("""Where each kind of information lives. Read it there,
   outreach texts sent, any day                        ~/voice-assistant/facts.py texts [DAY]
   prospects due a preview site                        ~/voice-assistant/facts.py waiting
   whether outreach mail is sending                    ~/voice-assistant/facts.py mailbox
+  whether {assistant}'s own fixes are finished and live    ~/voice-assistant/facts.py voice
   {his} mail, calendar, Teams, SharePoint, GitHub,
     Figma, Vercel, Stripe                             ~/voice-assistant/relay.py ask desk "<the question>"
   a website: up, what it says, which release          the site itself: curl -sL <address>
@@ -151,7 +157,60 @@ def mailbox():
     print(" ".join(out) + f" (Read from the database at {now()}.)")
 
 
-PROBES = {"previews": previews, "texts": texts, "waiting": waiting, "mailbox": mailbox}
+def blob(path: Path) -> str:
+    """The file's git blob id, so it compares with the commit's tree without a checkout here."""
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def voice():
+    """Whether work on the voice server is finished and live: changes on the Mac not yet
+    committed are work still open, and a file here that differs from the latest commit is a
+    fix not yet deployed."""
+    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/sunday-voice"
+    p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", mtoa_config.get("desk.ssh", ""),
+                        f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree HEAD server/ && echo -- "
+                        f"&& git status --short"], capture_output=True, text=True, timeout=40)
+    if p.returncode or "--" not in p.stdout.split("\n"):
+        sys.exit("couldn't read the voice server's checkout on the Mac: " + (p.stderr.strip() or "no answer"))
+    head, rest = p.stdout.split("\n--\n", 1) if "\n--\n" in p.stdout else (p.stdout, "")
+    first, *tree = head.strip().splitlines()
+    at, subject = first.split("\t", 1)
+    subject = subject.split(":")[0]      # the headline, before the detail a commit goes on with
+    open_files = [ln[3:] for ln in rest.splitlines() if ln.strip()]
+    # Only what the deploy copied (deploy-server.sh lists it in data/deployed.txt): a tool run by
+    # hand and never deployed is no part of what runs.
+    listed = HERE / "data" / "deployed.txt"
+    names = set(listed.read_text().split()) if listed.exists() else None
+    stale = []
+    for ln in tree:
+        meta, path = ln.split("\t", 1)
+        here = HERE / Path(path).name
+        if names is not None and here.name not in names:
+            continue
+        if meta.split()[1] == "blob" and here.is_file() and blob(here) != meta.split()[2]:
+            stale.append(here.name)
+    started = subprocess.run(["systemctl", "show", "voice-assistant", "-p", "ActiveEnterTimestamp", "--value"],
+                             capture_output=True, text=True).stdout.strip()
+    active = subprocess.run(["systemctl", "is-active", "voice-assistant"], capture_output=True, text=True).stdout.strip()
+    committed = when_said(datetime.fromtimestamp(int(at), timezone.utc).isoformat())
+    me = mtoa_config.render("{assistant}")
+    out = [(f"Work on {me} itself is still open: {len(open_files)} file"
+            f"{'s are' if len(open_files) != 1 else ' is'} changed on the Mac and not committed "
+            f"({', '.join(open_files[:6])}).") if open_files
+           else f"No work on {me} itself is open: nothing is changed and uncommitted on the Mac."]
+    out.append(f"The latest fix to {me} is not live: this Pi runs code that differs from the latest commit in "
+               f"{', '.join(stale)}." if stale
+               else f"Every committed fix to {me} is live: this Pi runs the latest commit, \"{subject}\", made "
+                    f"{committed}.")
+    if started:
+        t = datetime.strptime(" ".join(started.split()[1:3]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=HOUSTON)
+        out.append(f"The voice server is {active}, running since {when_said(t.isoformat())}.")
+    print(" ".join(out) + f" (Read at {now()}.)")
+
+
+PROBES = {"previews": previews, "texts": texts, "waiting": waiting, "mailbox": mailbox, "voice": voice}
+NO_KEY = {"voice"}
 
 
 def main(argv):
@@ -161,7 +220,7 @@ def main(argv):
     name, args = argv[0], argv[1:]
     if name not in PROBES:
         sys.exit(f"no probe called {name}: {', '.join(PROBES)}\n\n{MAP}")
-    if not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
+    if name not in NO_KEY and not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
         # The key is fetched for this one run and put in its environment; it is never printed.
         os.execv(sys.executable, [sys.executable, str(WITH), KEY, "--", sys.executable, "-I", __file__, *argv])
     PROBES[name](*([" ".join(args)] if args else []))

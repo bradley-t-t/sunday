@@ -1030,7 +1030,8 @@ class Acknowledger(Claude):
         "the person just said, reply with one short natural acknowledgement, three to eight words, that "
         "shows you understood what they asked: 'Let me check on the template sites.' 'Sure, pulling that "
         "up.' 'Okay, starting on that now.' Never answer the question, never state or guess any fact, "
-        "number, status or name you were not told, never promise an outcome. No quotes, no emoji. "
+        "number, status or name you were not told, never say whether anything is done, still going, being worked "
+        "on or ready, never promise an outcome. No quotes, no emoji. "
         "Only the acknowledgement."
     )
 
@@ -3315,6 +3316,10 @@ class CubeSession:
                 try:
                     text = await asyncio.wait_for(ack, 1.5)
                 except (asyncio.TimeoutError, Exception):
+                    text = ""
+                if text and not speech_gate.acknowledges_only(text):
+                    # Nothing is known yet, so a filler that answers or gives a status is false.
+                    log.warning("filler %s: not said, it states something: %r", qid, text)
                     text = ""
                 # Not once he has moved on to another question, or over another answer.
                 if not spoken and self.vad is None and not self.voice.locked():

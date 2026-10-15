@@ -127,6 +127,13 @@ def offline():
     check("the fallback claims nothing", not re.search(r"\b(?:tried|accounts|working on)\b",
                                                          speech_gate.fallback_line(), re.I))
 
+    # 4:22 PM: the line said while it looked answered "are you done fixing it?" with a status.
+    for case in DAY["fillers"]:
+        check(f"a filler {'is said' if case['ok'] else 'stating something is not said'}: {case['line']}",
+              speech_gate.acknowledges_only(case["line"]) == case["ok"])
+    check("\"I'm still working on that\" goes to the judge as a status, never cleared as an acknowledgement",
+          "E" in speech_gate.prefilter("I'm still working on that.", rules=speech_gate.rules_for("reply")))
+
 
 def judged(reps: int):
     import speech_gate
