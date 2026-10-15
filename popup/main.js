@@ -116,7 +116,7 @@ function glass() {
 function createDeck() {
   if (isMac) app.dock?.hide();
   deck = new BrowserWindow({
-    ...cursorDisplay().workArea,
+    ...deckArea(cursorDisplay()),
     show: false,
     frame: false,
     transparent: true,
@@ -211,14 +211,20 @@ function raisePanels() {
   for (const w of panels.values()) if (!w.isDestroyed() && w.isVisible()) raise(w);
 }
 
+// The deck covers its screen's work area, and the whole screen while the menu bar and the Dock
+// are hidden, so the field it draws reaches every edge.
+function deckArea(display) {
+  return barsHidden ? display.bounds : display.workArea;
+}
+
 function moveDeck(display) {
-  deck.setBounds(display.workArea);
+  deck.setBounds(deckArea(display));
   placePanels();
   fitCanvas();
 }
 
 function refitDeck() {
-  // A display came, went or changed: the deck takes its screen's work area again.
+  // A display came, went or changed, or the bars came or went: the deck takes its screen again.
   if (!deck || deck.isDestroyed()) return;
   moveDeck(screen.getDisplayMatching(deck.getBounds()));
 }
@@ -428,10 +434,12 @@ function syncBars() {
     barsHidden = presentation.hideBars(true);
     barsMovedAt = Date.now();
     console.log("menu bar and Dock hidden");
+    refitDeck();
   } else if (!want && barsHidden) {
     barsHidden = presentation.hideBars(false);
     barsMovedAt = Date.now();
     console.log("menu bar and Dock shown");
+    refitDeck();
     // Not when the app he turned to is what turned the overlay off: that app has the front.
     // Focus mode hands the front to the desktop; the overlay off goes back to where he was (goBack).
     if (overlayShown() && inFront && (!lastFront || ownApp(lastFront.pid))) presentation.toDesktop();

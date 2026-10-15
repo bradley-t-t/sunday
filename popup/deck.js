@@ -348,7 +348,6 @@ api.onResetLayout(resetLayout);
 
 // ---------------------------------------------------------------- the deck's own drawing
 
-const hud = $("hud");
 const stage = $("stage");
 const orbitEl = $("orbit");
 const clockEl = document.querySelector(".clock");
@@ -456,7 +455,7 @@ function setMode(mode) {
   const was = ui.mode;
   ui.mode = mode;
   saveUi();
-  hud.classList.toggle("focus", mode === "focus");
+  document.body.classList.toggle("focus", mode === "focus");
   clearTimeout(focusHintTimer);
   focusHint.classList.toggle("on", mode === "focus" && was !== "focus");
   if (mode === "focus") focusHintTimer = setTimeout(() => { focusHint.classList.remove("on"); }, 6000);
@@ -565,9 +564,9 @@ function layout() {
     focusHint.style.top = `${headOn ? 22 + hs.height + 14 : 30}px`;
   }
 
-  stage.style.setProperty("--cx", `${cx}px`);
-  stage.style.setProperty("--cy", `${cy}px`);
-  stage.style.setProperty("--lens", `${lens}px`);
+  document.documentElement.style.setProperty("--cx", `${cx}px`);
+  document.documentElement.style.setProperty("--cy", `${cy}px`);
+  document.documentElement.style.setProperty("--lens", `${lens}px`);
   document.documentElement.style.setProperty("--side", `${side - 24}px`);
   drawOrbit({ W, H, cx, cy, orbit, range }, leads);
   stage.classList.toggle("compact", detailsOpen());
@@ -1262,7 +1261,7 @@ reduced.addEventListener?.("change", () => dirty());
   // Only places kept for this layout; ones from an earlier layout no longer mean anything.
   const kept = saved?.layouts && typeof saved.layouts === "object" ? saved.layouts : {};
   layouts = Object.fromEntries(Object.entries(kept).filter(([k]) => k.startsWith("o:")));
-  hud.classList.toggle("focus", ui.mode === "focus");
+  document.body.classList.toggle("focus", ui.mode === "focus");
   api.pass(ui.pass);
   tickClock();
   setInterval(() => { tickClock(); tickTasks(); }, 1000);

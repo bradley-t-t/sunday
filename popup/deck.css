@@ -172,6 +172,14 @@ svg.icon { fill: none; stroke: var(--cyan); stroke-width: 1.6; stroke-linecap: r
 /* ---- the deck itself: the frame, the top bar, the reactor and its orbit */
 
 body.deck { width: 100vw; height: 100vh; }
+/* The field the deck is drawn on: deep navy, lit from behind the reactor. Focus mode leaves the
+   screen to his work. */
+.field {
+  position: fixed; inset: 0; pointer-events: none; transition: opacity 0.42s var(--ease);
+  background: radial-gradient(42% 52% at var(--cx, 50%) var(--cy, 42%), rgba(15, 82, 117, 0.42), rgba(6, 34, 52, 0.18) 60%, transparent),
+    radial-gradient(40% 30% at 50% 100%, rgba(5, 31, 51, 0.5), transparent), #03080e;
+}
+body.focus .field { opacity: 0; }
 .hud { position: fixed; inset: 0; transition: opacity 0.3s ease; }
 .corners i { position: absolute; width: 46px; height: 46px; border: 0 solid rgba(53, 224, 255, 0.6); }
 .corners .tl { left: 18px; top: 18px; border-left-width: 1.5px; border-top-width: 1.5px; }
@@ -307,10 +315,10 @@ body.deck { width: 100vw; height: 100vh; }
   opacity: 0; transition: opacity 0.4s ease; pointer-events: none;
 }
 .focus-hint.on { opacity: 1; }
-.hud:not(.focus) .focus-hint { display: none; }
+body:not(.focus) .focus-hint { display: none; }
 
-.hud.focus .topbar, .hud.focus .stage, .hud.focus .recent, .hud.focus .hints { display: none; }
-.hud.focus .corners { opacity: 0.5; }
+.focus .topbar, .focus .stage, .focus .recent, .focus .hints { display: none; }
+.focus .corners { opacity: 0.5; }
 
 /* ---- opening and closing (main.js): the veil, and the deck rising and sinking */
 
@@ -320,7 +328,8 @@ body.deck { width: 100vw; height: 100vh; }
 }
 body.veiled .veil { opacity: 1; transition-duration: 0.2s; }
 .hud { transition: opacity 0.42s var(--ease), transform 0.42s var(--ease); }
-body.away .hud { opacity: 0; transform: scale(0.97); transition-duration: 0.2s; }
+body.away .hud, body.away .field { opacity: 0; transition-duration: 0.2s; }
+body.away .hud { transform: scale(0.97); }
 .lens { transition: transform 0.6s var(--ease); }
 body.away .lens { transform: translate(-50%, -50%) scale(0.8) rotate(-40deg); transition-duration: 0.2s; }
 .glass .root { transition: transform 0.42s var(--ease); }
@@ -328,5 +337,5 @@ body.away .lens { transform: translate(-50%, -50%) scale(0.8) rotate(-40deg); tr
 
 @media (prefers-reduced-motion: reduce) {
   .r-spin, .r-seg, .r-inner, .r-acc, .r-orbit, .r-core, .lens::before, .lens::after, .track::after, .o-spin { animation: none; }
-  .veil, .hud, .lens, .glass .root { transition: none; }
+  .veil, .field, .hud, .lens, .glass .root { transition: none; }
 }
