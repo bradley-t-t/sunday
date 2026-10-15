@@ -1017,23 +1017,14 @@ def just_before(heard: str) -> str:
     return history.just_before(turns_since(1800)[-24:], heard)
 
 
-class Acknowledger(Claude):
-    """A small, fast model kept warm beside the main agent. While the agent looks
-    things up in silence, this says the one natural line a person would say -
-    "Let me check on the template sites." - and is never allowed to state a fact,
-    so nothing guessed is ever spoken."""
+class SmallModel(Claude):
+    """A small, fast model kept warm beside the main agent, for the judges below. None of
+    them speaks: what is said before an answer is a fixed line (speech_gate.FILLERS), since a
+    line written from his question can answer it before anything was checked."""
 
     folds = False
     interrupts = False   # its turns are a few words long; letting one finish is cheaper than interrupting
-    PROMPT = (
-        "You voice a home assistant's first reaction while it goes and finds the real answer. Given what "
-        "the person just said, reply with one short natural acknowledgement, three to eight words, that "
-        "shows you understood what they asked: 'Let me check on the template sites.' 'Sure, pulling that "
-        "up.' 'Okay, starting on that now.' Never answer the question, never state or guess any fact, "
-        "number, status or name you were not told, never say whether anything is done, still going, being worked "
-        "on or ready, never promise an outcome. No quotes, no emoji. "
-        "Only the acknowledgement."
-    )
+    PROMPT = ""
 
     async def start(self):
         self.proc = await asyncio.create_subprocess_exec(
@@ -1050,30 +1041,14 @@ class Acknowledger(Claude):
         self.last_used = time.monotonic()
         self.turns = 0
 
-    async def line(self, heard: str) -> str:
-        """The acknowledgement for this utterance, or "" if it isn't ready in time."""
-        self.turns = getattr(self, "turns", 0) + 1
-        if self.turns > 40 and not self.lock.locked():
-            # Its own history is worthless; keep it from growing.
-            await self.retire_quietly()
-        text = ""
-        async with contextlib.aclosing(self.ask(heard)) as deltas:
-            async for kind, delta in deltas:
-                if kind == "text":
-                    text += delta
-        text = " ".join(text.split()).strip('"')
-        return text if 0 < len(text.split()) <= 12 else ""
-
     async def retire_quietly(self):
         if self.proc and self.proc.returncode is None:
             self.proc.kill()
         await self.start()
 
 
-acknowledger = Acknowledger()
 
-
-class Gatekeeper(Acknowledger):
+class Gatekeeper(SmallModel):
     """Decides whether a transcript was said to the assistant or picked up from the room: while
     a computer is playing sound, and before the words of a wake chime, light or show anything."""
 
@@ -1120,7 +1095,7 @@ class Gatekeeper(Acknowledger):
 gatekeeper = Gatekeeper()
 
 
-class LateTeller(Acknowledger):
+class LateTeller(SmallModel):
     """Started only when needed: words a lookup that came back after its question was
     already answered, under the same speech rules as every answer, or says SKIP."""
 
@@ -3294,17 +3269,12 @@ class CubeSession:
 
         async def filler():
             # The main agent stays quiet until it knows. Once it goes to look something up and
-            # hasn't started its answer shortly, the acknowledger's line covers the wait, once.
-            # An answer written from what it already has is never covered: "I'm checking into
-            # that now." in front of "No." is longer than the answer. It never says anything
-            # the agent hasn't found.
-            ack = asyncio.create_task(acknowledger.line(heard))
+            # hasn't started its answer shortly, a fixed line covers the wait, once: nothing is
+            # known yet, so nothing of his question is in it (speech_gate.FILLERS).
+            # An answer written from what it already has is never covered: "Let me check." in
+            # front of "No." is longer than the answer.
             began = time.monotonic()
-            try:
-                await looking.wait()
-            except asyncio.CancelledError:
-                ack.cancel()
-                raise
+            await looking.wait()
             await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
             # A short answer already being written is usually done in a moment; give it
             # that moment rather than covering it with a line.
@@ -3312,22 +3282,12 @@ class CubeSession:
                 if spoken or not message:
                     break
                 await asyncio.sleep(0.1)
-            if not spoken and not utt.get("_answered"):
-                try:
-                    text = await asyncio.wait_for(ack, 1.5)
-                except (asyncio.TimeoutError, Exception):
-                    text = ""
-                if text and not speech_gate.acknowledges_only(text):
-                    # Nothing is known yet, so a filler that answers or gives a status is false.
-                    log.warning("filler %s: not said, it states something: %r", qid, text)
-                    text = ""
-                # Not once he has moved on to another question, or over another answer.
-                if not spoken and self.vad is None and not self.voice.locked():
-                    utt["filler"].append(text or "One sec.")
-                    await sentences.put(text or "One sec.")
-                    broadcast(type="status", id=qid, text=text or "One sec.", kind="filler")
-            else:
-                ack.cancel()
+            # Not once he has moved on to another question, or over another answer.
+            if not spoken and not utt.get("_answered") and self.vad is None and not self.voice.locked():
+                text = speech_gate.filler_line()
+                utt["filler"].append(text)
+                await sentences.put(text)
+                broadcast(type="status", id=qid, text=text, kind="filler")
 
         hold = asyncio.create_task(filler())
         try:
@@ -5012,8 +4972,6 @@ async def main():
     for c in pool:
         await c.start()
         asyncio.get_running_loop().create_task(c.keep_warm())
-    await acknowledger.start()
-    asyncio.get_running_loop().create_task(acknowledger.keep_warm())
     # The directed judge now reads the words of most wakes before anything chimes: kept warm.
     await gatekeeper.start()
     asyncio.get_running_loop().create_task(gatekeeper.keep_warm())

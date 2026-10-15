@@ -26,6 +26,7 @@ or timeout after that fails open and says so loudly.
 """
 
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -126,19 +127,6 @@ _STATES_NOTHING = re.compile(
     r"I'?ll (?:tell|let) you\b.*|I (?:didn'?t|did not) catch (?:that|what you said|you)\b.*|"
     r"(?:sorry, )?(?:could|can|would) you say (?:that|it) again\b.*|I don'?t know\b.*|"
     r"I couldn'?t (?:check|get|reach|read)\b.*)", re.I)
-
-
-# A filler line covers the wait while the answer is looked up, before anything is known. It may
-# say that Sunday is looking and nothing more: "Still working on that for you." answered "are you
-# done fixing it?" with a status nobody had checked (2026-10-15, 4:22 PM). Decided in code.
-_FILLER_CLAIM = re.compile(
-    r"\b(?:still|done|finish\w*|almost|nearly|ready|working|work|fix\w*|live|sent|send\w*|complete\w*|yet|"
-    r"already|yes|yeah|yep|no|nope|not|never|none|nothing|\w+n'?t|\d+)\b", re.I)
-
-
-def acknowledges_only(line: str) -> bool:
-    """True when a filler line says only that Sunday is looking: no answer, status or number."""
-    return bool((line or "").strip()) and not _FILLER_CLAIM.search(line)
 
 
 def states_nothing(text: str) -> bool:
@@ -433,6 +421,18 @@ FALLBACK = "I don't have a straight answer for that yet."
 
 def fallback_line() -> str:
     return FALLBACK
+
+
+# Said while an answer is looked up, before anything is known, so they carry nothing of his
+# question. A line written from it answered "are you done fixing it?" with "Still working on
+# that for you." before anything was checked, and the checked answer then said otherwise
+# (2026-10-15, 4:22 PM). Taken in turn, so two questions close together don't hear the same one.
+FILLERS = ("Let me check.", "One sec.", "Let me look.")
+_fillers = itertools.cycle(FILLERS)
+
+
+def filler_line() -> str:
+    return next(_fillers)
 
 
 # ---------------------------------------------------------------- the news check's replies

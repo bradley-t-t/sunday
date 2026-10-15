@@ -19,9 +19,10 @@ There's no Home Assistant and no cloud speech service.
   - Claude answers through a long-lived Claude Code session on the Pi's own login,
     which keeps short-term memory. A short line covers the wait only once it starts a tool,
     and one still queued when the answer passes the gate is dropped, so a one-word answer is
-    never said after "Let me check". Nothing is known yet when it is said, so it may say only
-    that Sunday is looking: one that answers or gives a status ("Still working on that for
-    you.") is refused in code (`speech_gate.acknowledges_only`) and "One sec." is said instead.
+    never said after "Let me check". Nothing is known yet when it is said, so it is one of a few
+    fixed lines ("Let me check.", "One sec.", "Let me look.", `speech_gate.FILLERS`), never
+    written from his question: one written from it answered "are you done fixing it?" with
+    "Still working on that for you." before anything was checked.
   - Every turn is given the last half hour as history: what he asked and what was said,
     what Sunday said on its own (`/say` and relayed replies), and what he said in the last
     ten minutes that it set aside as not said to it, so "what did you say?" and "did you hear
