@@ -185,7 +185,8 @@ function closePanels() {
 function placePanel(name) {
   const w = panels.get(name), r = wantedAt.get(name);
   if (!w || w.isDestroyed()) return;
-  if (!r || !overlayShown()) {
+  // With the overlay off, only the head shows: the small bar, while he is speaking to Sunday.
+  if (!r || (!overlayShown() && (name !== "head" || gameRule()))) {
     if (w.isVisible()) w.hide();
     return;
   }
@@ -311,6 +312,8 @@ function setOverlay(on, by) {
   saveSettings();
   logOverlay(`overlay ${on ? "on" : "off"} by ${by}${rule ? ` during ${gaming.game}` : ""}`);
   applyOverlay();
+  // Turned on, the overlay is always the whole deck; the small bar is for when it is off.
+  if (on) sendDeck("toggle-mode", "deck");
   if (on && (by === "hotkey" || by === "tray")) sendDeck("notice", rule ? "Overlay on until the game ends" : "Overlay on");
 }
 
@@ -377,16 +380,15 @@ function clearDesktop(why) {
 }
 if (isMac) app.on("did-resign-active", () => { if (holder && !holder.isDestroyed()) holder.hide(); });
 
-// When he turns to another app while the deck is open, the deck folds down to the transcript
-// strip so that app has the screen; the hotkey brings it back. front-watch prints each app (Mac)
-// or window (Windows) that comes to the front. Sunday's own windows, the desktop and the taskbar
-// never count.
+// When he turns to another app while the overlay is open, the overlay turns off so that app has
+// the screen; the hotkey brings it back. front-watch prints each app (Mac) or window (Windows)
+// that comes to the front. Sunday's own windows, the desktop and the taskbar never count.
 //
 // Clearing the desktop moves the front itself (on the Mac, Sunday takes it and then the desktop
-// does), so while it settles nothing folds at once: whatever is in front when it has settled is
-// judged then, so an app he opens in that moment still folds the deck. On the Mac, once Sunday
-// has had the front, any other app that comes forward is his pick, and the clear stops there
-// rather than hiding it again.
+// does), so while it settles nothing turns the overlay off at once: whatever is in front when it
+// has settled is judged then, so an app he opens in that moment still counts. On the Mac, once
+// Sunday has had the front, any other app that comes forward is his pick, and the clear stops
+// there rather than hiding it again.
 const FRONT_SETTLE_MS = 1500;
 const WIN_CLEAR_MAX_MS = 10000;   // Windows: settles FRONT_SETTLE_MS after the minimize, or by this
 const DESKTOP_CLASSES = new Set(["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]);
@@ -406,7 +408,7 @@ function endSettle() {
   settling = null;
   for (const t of hideAgain) clearTimeout(t);
   hideAgain = [];
-  foldFor(lastFront);
+  closeFor(lastFront);
 }
 
 const ownApp = (pid) => pid === process.pid || app.getAppMetrics().some((m) => m.pid === pid);
@@ -437,16 +439,14 @@ function frontChanged(line) {
   const pid = Number(pidText);
   if (!pid) return;
   lastFront = { pid, what };
-  if (!settling) return foldFor(lastFront);
+  if (!settling) return closeFor(lastFront);
   if (ownApp(pid)) tookFront = true;
   else if (isMac && tookFront && !desktopApp(what)) endSettle();
 }
 
-function foldFor(front) {
-  if (!front || ownApp(front.pid) || desktopApp(front.what)) return;
-  if (!overlayShown() || settings.mode !== "deck") return;
-  logOverlay(`folded to the strip: ${front.what || front.pid} came to the front`);
-  sendDeck("toggle-mode", "focus");
+function closeFor(front) {
+  if (!front || ownApp(front.pid) || desktopApp(front.what) || !overlayShown()) return;
+  setOverlay(false, `${front.what || front.pid} coming to the front`);
 }
 
 function applyOverlay() {

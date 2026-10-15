@@ -7,6 +7,9 @@
 // Two modes. The deck: conversation on the left, systems and work on the right, the reactor in
 // the middle and the dock under it. Focus: everything folds away but a small bar at the top
 // while Sunday is listening or answering, and a few notes at the top right.
+//
+// With the overlay off nothing is drawn but that small bar, and only while he is speaking to
+// Sunday and it answers him: his words as they are heard, then the answer for a moment.
 
 const api = window.sunday;
 const isMac = !!api.isMac;
@@ -471,7 +474,7 @@ function layout() {
   const dockY = H - 24 - dockSize.height;
   let details;
 
-  if (ui.mode === "deck") {
+  if (ui.mode === "deck" && overlayOn) {
     const L = layouts[`${W}x${H}`] || {};
     const wOf = (n) => Math.min(W, L[n]?.width || col);
     const incW = wOf("incidents");
@@ -727,6 +730,7 @@ function renderCard(card) {
 
 let live = { kind: "idle" };
 let lingerTimer = null;
+let overlayOn = true;
 
 function liveState() {
   if (!connected && unreachableSaid) return { kind: "offline" };
@@ -739,7 +743,7 @@ function liveState() {
     return { kind, card: c };
   }
   if (c.audible) return { kind: "speaking", card: c };
-  const linger = ui.mode === "deck" ? ANSWER_LINGER_MS : FOCUS_LINGER_MS;
+  const linger = ui.mode === "deck" && overlayOn ? ANSWER_LINGER_MS : FOCUS_LINGER_MS;
   const left = c.doneAt + linger - Date.now();
   if (left > 0 && (c.look === "answered" || c.look === "alert")) {
     clearTimeout(lingerTimer);
@@ -752,8 +756,15 @@ function liveState() {
 // In focus mode the head is a strip that never goes away: his words as they are heard, and
 // between questions the last thing he said.
 function headWanted() {
+  if (!overlayOn) return stripWanted();
   if (ui.mode === "deck") return detailsOpen();
   return true;
+}
+
+// The overlay is off: the bar shows only for an exchange he started, never for an announcement.
+const EXCHANGE = new Set(["listening", "thinking", "speaking", "answered", "error"]);
+function stripWanted() {
+  return EXCHANGE.has(live.kind) && !!live.card && live.card.kind !== "announce" && live.card.kind !== "late";
 }
 
 function lastHeard() {
@@ -840,7 +851,7 @@ function renderLive() {
   }
   headSaid.classList.toggle("t-faint", !!view.quiet && !compactIdle && !heard);
   headBack.hidden = ui.mode !== "focus";
-  head.d.body.classList.toggle("wide", ui.mode === "deck");
+  head.d.body.classList.toggle("wide", ui.mode === "deck" && overlayOn);
   animate();
 }
 
@@ -1330,7 +1341,15 @@ function send(msg) {
 function reportAudio() { send({ type: "audio", machine, playing: audioPlaying }); }
 function reportOverlay() { if (overlay) send({ type: "overlay", machine, ...overlay }); }
 api.onComputerAudio((playing) => { audioPlaying = playing; reportAudio(); });
-api.onOverlayState((state) => { overlay = state; reportOverlay(); });
+api.onOverlayState((state) => {
+  overlay = state;
+  reportOverlay();
+  if (!!state.shown === overlayOn) return;
+  overlayOn = !!state.shown;
+  // The switch hides or shows every panel itself, so each one is placed afresh.
+  for (const p of panels.values()) p.placed = null;
+  render();
+});
 api.onNotice((text) => { if (ui.mode === "focus") toast({ tone: "cyan", label: "Sunday", text }); });
 
 function unreachable() {
