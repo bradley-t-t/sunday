@@ -285,14 +285,14 @@ While the cube's ring is lit (listening, thinking or speaking), a blue line runs
 
 ### What the panel shows
 
-Each card has one label for where the exchange stands, your words as the recognizer heard them, one plain line of what Sunday is doing, and its answer.
+The deck keeps the reactor in the middle. The caption under it has one label for where the exchange stands, your words as the recognizer heard them, the steps Sunday is taking, and its answer; the last few answers fade out at the bottom left, and the controls run down a rail on the right edge.
 
 | Label | When |
 | :--- | :--- |
 | Listening | after the wake, with your words appearing as you say them |
 | Thinking | the question is in; the line under it says what Sunday is doing ("Searching the web", "Running a command") |
 | Answering | Sunday is speaking the answer |
-| Answered | the answer has been said; the card stays a little longer for a longer answer, and while the pointer is over it |
+| Answered | the answer has been said; it stays in the caption for 45 seconds, then joins the recent answers |
 | Announcement | something Sunday says without being asked (`/say`) |
 | Follow-Up | a late answer to an earlier question, with that question quoted above it |
 | Stopped, Closed, Skipped | "stop", "close that", or a question replaced by the next one |
@@ -300,7 +300,7 @@ Each card has one label for where the exchange stands, your words as the recogni
 | Couldn't Answer | the turn failed; ask again |
 | Can't Reach Sunday | the popup lost the brain and is reconnecting |
 
-When a Mac ear rather than the cube heard you, the card says "This Mac". The bar under the cards counts work still in progress, or warns when the speaker is offline or its microphone button is off. A question's own lookup is shown once, on its card, not again in the list.
+When a Mac ear rather than the cube heard you, the caption says "This Mac". Work in progress orbits the reactor as chips of glass, one for each of the first four tasks. The capsule under the name counts all of it, or warns when the speaker is offline or its microphone button is off. A question's own lookup is shown once, in the caption, not again as a chip.
 
 ### The canvas
 
@@ -309,7 +309,7 @@ Some answers hold more than a voice can carry. For those Sunday says the short a
 - **When:** a technical question gets one (how something works, how things compare, how to set up or fix something, what some code does, figures you asked for). The time, the weather, a yes or no, one fact, small talk and where some work stands never do. `server/system_prompt.md` holds the rule; `canvas.worth_showing()` drops one too slight to need a screen and says it instead.
 - **Never spoken:** the model writes the canvas after its spoken sentences as `<canvas title="...">markdown, with chart, stats and note fences</canvas>`. `server/canvas.py` cuts it out before the speech gate, the repeat guard or a voice sees a word of it, and checks and cleans every block. What is said is trimmed to two sentences once the detail is on screen.
 - **Closing it:** say "close that", "hide that", "take that down", "got it", "thanks", "thank you", "that's all" or "I'm done" (with or without "Sunday" first). These act like "stop": no model turn and no reply, and only while a canvas is up; with nothing on screen they go to Sunday as before. A bare "thanks" is what the recognizer writes for noise, so it closes the canvas only when every word of it was heard clearly. Esc, a click on the dimmed area, the close button and the next question close it too, and closing it on one screen closes it on every screen.
-- **Show Details** on an answered card brings a closed canvas back.
+- **Details** in the rail brings the last closed canvas back.
 - **Safety:** the canvas renders from data, never from model HTML. Markdown runs with HTML off, links and images off, and through DOMPurify; code is highlighted locally; charts are drawn from numbers. The page has a strict Content Security Policy and can't load anything from the network. markdown-it, DOMPurify, highlight.js, Chart.js and the code font are bundled in `popup/vendor/` (`npm run vendor` copies them from `node_modules`).
 - **Windows:** the canvas obeys the overlay switch and the game rule like the rest of the overlay. Held back over a game it is logged as `canvas held back for <game>: <title>` in `overlay.log`, the brain hears that it was held, and it opens if you turn the overlay on, or the game ends, within two minutes.
 

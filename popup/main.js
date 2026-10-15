@@ -1,6 +1,6 @@
-// Sunday's overlay. A transparent deck over the screen draws the reactor, the clock and what is
-// being said; the conversation, the work in progress and the controls sit beside
-// it as panels of real glass, each a window of its own. Focus mode folds all of it down to a
+// Sunday's overlay. A transparent deck over the screen draws the reactor, its orbit and the clock;
+// what is being said, the work in progress and the controls sit round it as panels of real
+// glass, each a window of its own. Focus mode folds all of it down to a
 // small bar that shows only while Sunday is listening or answering. The deck page owns the
 // connection to Sunday and opens the panels; this process places them and owns what the page
 // cannot: the details sheet, the screen frame, the hotkeys, the tray, the audio meter, the Mac
@@ -75,7 +75,7 @@ function saveSettings() {
 // last called to. It only draws: every click goes through it. The panels are opened by the
 // page, blank, and allowed here only by these names; each is real glass, vibrancy on the Mac
 // and acrylic on Windows, placed where the page asks relative to the deck.
-const PANELS = new Set(["conversation", "work", "status", "dock", "head", "toasts"]);
+const PANELS = new Set(["caption", "task0", "task1", "task2", "task3", "status", "dock", "head", "toasts"]);
 // Pass Clicks lets the pointer through every panel but these, so it can always be turned off.
 const ALWAYS_CLICKABLE = new Set(["status", "dock", "head"]);
 const panels = new Map();       // name -> its window
