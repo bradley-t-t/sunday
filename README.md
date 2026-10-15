@@ -272,7 +272,7 @@ ssh sunday 'cd ~/voice-assistant && venv/bin/python speaker_id.py mode shadow'  
 
 `server/transcripts.py` indexes every Claude Code chat on this Mac and on sunday, keeping only what was said. `transcripts-sync.timer` refreshes the index every 5 minutes. The speaker searches it when you ask where some piece of work stands.
 
-When you ask it to pass something to a specific recent chat, `server/relay.py` resumes that chat headless on its own machine and speaks the chat's reply. It won't touch a chat that was active in the last two minutes.
+When you ask it to pass something to a specific recent chat, `server/relay.py` resumes that chat headless on its own machine and speaks the chat's reply. It won't touch a chat that was active in the last two minutes. A copy of every change of course also goes to the Sunday Desk chat, which passes it to any background agent of its own that the change touches.
 
 ## Popup
 
