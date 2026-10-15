@@ -1,5 +1,5 @@
 // Sunday's overlay. A transparent deck over the screen draws the reactor, the clock and what is
-// being said; the conversation, the systems, the work in progress and the controls sit beside
+// being said; the conversation, the work in progress and the controls sit beside
 // it as panels of real glass, each a window of its own. Focus mode folds all of it down to a
 // small bar that shows only while Sunday is listening or answering. The deck page owns the
 // connection to Sunday and opens the panels; this process places them and owns what the page
@@ -7,7 +7,7 @@
 // ear and the link to the brain.
 
 const { spawn } = require("child_process");
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, globalShortcut, clipboard, net } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, globalShortcut, clipboard, systemPreferences } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -40,9 +40,6 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
   // route `ssh <host.ssh>` uses avoids both, at home or away.
   ? [`ws://127.0.0.1:${TUNNEL_PORT}/events`]
   : [HOST.lan_ip, HOST.tailnet_ip].filter(Boolean).map((ip) => `ws://${ip}:${VOICE_PORT}/events`);
-// The public status page's feed: the sites, their uptime and their incidents.
-const STATUS_URL = HOST.url ? `${HOST.url.replace(/\/+$/, "")}/status.json` : "";
-const STATUS_EVERY_MS = 60000;
 
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
@@ -78,7 +75,7 @@ function saveSettings() {
 // last called to. It only draws: every click goes through it. The panels are opened by the
 // page, blank, and allowed here only by these names; each is real glass, vibrancy on the Mac
 // and acrylic on Windows, placed where the page asks relative to the deck.
-const PANELS = new Set(["conversation", "systems", "work", "incidents", "status", "dock", "head", "toasts"]);
+const PANELS = new Set(["conversation", "work", "status", "dock", "head", "toasts"]);
 // Pass Clicks lets the pointer through every panel but these, so it can always be turned off.
 const ALWAYS_CLICKABLE = new Set(["status", "dock", "head"]);
 const panels = new Map();       // name -> its window
@@ -171,7 +168,6 @@ function createDeck() {
   deck.webContents.on("did-finish-load", () => {
     sendAudio();
     sendDeck("overlay-state", overlayState());
-    if (statusFeed) sendDeck("status-feed", statusFeed);
   });
   deck.loadFile("deck.html");
   deck.once("ready-to-show", () => { if (overlayShown()) { deck.showInactive(); raisePanels(); clearDesktop("start"); } });
@@ -191,6 +187,8 @@ function closePanels() {
 function placePanel(name) {
   const w = panels.get(name), r = wantedAt.get(name);
   if (!w || w.isDestroyed()) return;
+  // While the overlay fades away its panels stay where they are until it has gone.
+  if (closing && name !== "head") return;
   // With the overlay off, only the head shows: the small bar, while he is speaking to Sunday.
   if (!r || (!overlayShown() && (name !== "head" || gameRule()))) {
     if (w.isVisible()) w.hide();
@@ -199,6 +197,7 @@ function placePanel(name) {
   const b = deck.getBounds();
   w.setBounds({ x: Math.round(b.x + r.x), y: Math.round(b.y + r.y), width: Math.round(r.width), height: Math.round(r.height) });
   if (!w.isVisible()) {
+    w.setOpacity(overlayShown() ? overlayAlpha : 1);
     w.showInactive();
     raise(w);
   }
@@ -533,31 +532,95 @@ function goBack() {
 
 function applyOverlay(back = false) {
   const on = overlayShown();
-  let closed = false;
   if (on !== overlayWas) {
     overlayWas = on;
-    if (!on) {
-      if (deck && !deck.isDestroyed()) deck.hide();
-      for (const w of panels.values()) if (!w.isDestroyed()) w.hide();
-      for (const f of frames) if (!f.isDestroyed()) f.hide();
-      holdCanvas();
-      closed = true;
-    } else {
-      if (deck && !deck.isDestroyed() && !deck.webContents.isLoading()) deck.showInactive();
-      placePanels();
-      clearDesktop("overlay on");
-      raisePanels();
-      if (lit) for (const f of frames) if (!f.isDestroyed() && !f.webContents.isLoading()) showFrame(f);
-      if (canvasHeld && Date.now() - canvasHeld.at < CANVAS_HOLD_MS) openCanvas(canvasHeld.payload);
-      canvasHeld = null;
-    }
+    if (on) openOverlay();
+    else closeOverlay(back);
   }
   syncBars();
-  if (closed && back) goBack();
-  else if (closed) returnTo = null;
   sendDeck("overlay-state", overlayState());
   updateTray();
 }
+
+// The overlay comes and goes in motion rather than at a cut. Opening, a veil comes down over what
+// he was doing, the desktop clears behind it, and the deck rises as the veil lifts. Closing it
+// himself reverses that: the deck sinks, the veil comes down, his apps come back behind it, and
+// the veil lifts onto them. Turning to another app only fades the deck away, since that app is
+// already in front. The panels fade as windows (their glass is the window's own); the deck page
+// draws the veil and moves its own drawing (overlay-anim).
+const VEIL_MS = 200;          // the veil coming down
+const VEIL_HOLD_MS = 320;     // the desktop clearing or coming back behind it
+const RISE_MS = 420;          // the deck rising, or the veil lifting, after it
+const SINK_MS = 220;          // the deck fading away
+let motion = 0;               // the transition under way; a newer one cancels it
+let overlayAlpha = 1;         // the panels' opacity
+let closing = false;
+
+const later = (task, ms, fn) => setTimeout(() => { if (task === motion) fn(); }, ms);
+
+function fadePanels(task, to, ms, done) {
+  const from = overlayAlpha, start = Date.now();
+  const step = () => {
+    if (task !== motion) return;
+    const k = ms > 0 ? Math.min(1, (Date.now() - start) / ms) : 1;
+    overlayAlpha = from + (to - from) * (1 - Math.pow(1 - k, 3));
+    for (const [name, w] of panels) {
+      if (!w.isDestroyed() && w.isVisible() && (overlayShown() || closing || name !== "head")) w.setOpacity(overlayAlpha);
+    }
+    if (k < 1) setTimeout(step, 16);
+    else done?.();
+  };
+  step();
+}
+
+function openOverlay() {
+  const task = ++motion;
+  const quick = reducedMotion();
+  closing = false;
+  if (deck && !deck.isDestroyed() && !deck.webContents.isLoading()) deck.showInactive();
+  if (!quick) overlayAlpha = 0;
+  placePanels();
+  sendDeck("overlay-anim", "veil");
+  later(task, quick ? 0 : VEIL_MS, () => {
+    clearDesktop("overlay on");
+    raisePanels();
+    if (lit) for (const f of frames) if (!f.isDestroyed() && !f.webContents.isLoading()) showFrame(f);
+    later(task, quick ? 0 : VEIL_HOLD_MS, () => {
+      sendDeck("overlay-anim", "rise");
+      fadePanels(task, 1, quick ? 0 : RISE_MS);
+      if (canvasHeld && Date.now() - canvasHeld.at < CANVAS_HOLD_MS) openCanvas(canvasHeld.payload);
+      canvasHeld = null;
+    });
+  });
+}
+
+function closeOverlay(back) {
+  const task = ++motion;
+  const quick = reducedMotion();
+  // Only a close he made himself goes back to where he was; turning to an app keeps that app.
+  if (!back) returnTo = null;
+  const veil = back && !!returnTo;
+  closing = true;
+  for (const f of frames) if (!f.isDestroyed()) f.hide();
+  holdCanvas();
+  sendDeck("overlay-anim", veil ? "veil" : "sink");
+  fadePanels(task, 0, quick ? 0 : SINK_MS, () => {
+    closing = false;
+    for (const [name, w] of panels) if (name !== "head" && !w.isDestroyed()) w.hide();
+    placePanel("head");
+    const gone = () => { if (deck && !deck.isDestroyed()) deck.hide(); };
+    if (!veil) return gone();
+    goBack();
+    later(task, quick ? 0 : VEIL_HOLD_MS, () => {
+      sendDeck("overlay-anim", "lift");
+      later(task, quick ? 0 : RISE_MS, gone);
+    });
+  });
+}
+
+const reducedMotion = () => {
+  try { return !!systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (_) { return false; }
+};
 
 function deckKey() {
   if (!overlayShown()) {
@@ -830,23 +893,6 @@ ipcMain.on("voice", (_e, on) => {
 ipcMain.handle("servers", () => SERVERS);
 ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
-// ---------------------------------------------------------------- the status feed
-
-// Read once a minute and handed to the page for the Systems and Incidents panels.
-let statusFeed = null;
-async function pollStatus() {
-  if (!STATUS_URL) return;
-  try {
-    const res = await net.fetch(STATUS_URL, { cache: "no-store" });
-    if (res.ok) {
-      const feed = await res.json();
-      statusFeed = { updated_at: feed.updated_at, outages_30d: feed.outages_30d, sites: feed.sites, incidents: feed.incidents };
-      sendDeck("status-feed", statusFeed);
-    }
-  } catch (_) {}
-  setTimeout(pollStatus, STATUS_EVERY_MS);
-}
-
 // ---------------------------------------------------------------- the screen frame
 
 // While the cube's ring is lit, a cyan line runs around the edge of every screen.
@@ -1117,7 +1163,6 @@ app.whenReady().then(() => {
   tray = new Tray(trayIcon());
   updateTray();
   makeFrames();
-  pollStatus();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
     screen.on(ev, (_e, _display, changed) => {
       // The work area alone moving as the bars hide or come back is no change to the screen.

@@ -4,8 +4,8 @@
 // from here. This page owns the connection to Sunday and everything the panels show, so the
 // panels carry no script of their own.
 //
-// Two modes. The deck: conversation on the left, systems and work on the right, the reactor in
-// the middle and the dock under it. Focus: everything folds away but a small bar at the top
+// Two modes. The deck: the conversation on the left, the work in progress on the right, the
+// reactor in the middle and the dock under it. Focus: everything folds away but a small bar at the top
 // while Sunday is listening or answering, and a few notes at the top right.
 //
 // With the overlay off nothing is drawn but that small bar, and only while he is speaking to
@@ -27,7 +27,6 @@ const ANSWER_LINGER_MS = 45000;     // an answer stays in the middle of the deck
 const FOCUS_LINGER_MS = 9000;       // and in the focus bar this long
 const TASK_DONE_MS = 4000;          // finished work stays in the list this long
 const TOAST_MS = 9000;
-const STALE_FEED_MS = 15 * 60000;
 const SETTLE_MS = 3000;
 const LOST_AFTER_MS = 20000;
 const SILENT_AFTER_MS = 35000;
@@ -169,17 +168,20 @@ function animate() {
   requestAnimationFrame(frame);
 }
 
+// At rest the spokes still breathe, slowly and low, so the reactor is never a still picture.
 function frame(t) {
   const kind = live.kind;
-  const on = (kind === "listening" || kind === "speaking") && ui.mode === "deck" && !detailsOpen() && !reduced.matches;
-  const amp = kind === "speaking" ? 30 : 20;
+  const shown = overlayOn && ui.mode === "deck" && !detailsOpen() && !reduced.matches;
+  const on = (kind === "listening" || kind === "speaking") && shown;
+  const amp = kind === "speaking" ? 30 : kind === "listening" ? 20 : kind === "thinking" ? 9 : 6;
+  const pace = on ? 1 : 0.35;
   for (const b of spokes) {
-    const r = 46 + (on ? amp * level(b.phase, t) : 2);
+    const r = 46 + (shown ? amp * level(b.phase, t * pace) : 2);
     b.el.setAttribute("x2", (180 + r * b.s).toFixed(1));
     b.el.setAttribute("y2", (180 - r * b.c).toFixed(1));
   }
   for (const b of waveBars) b.el.style.transform = `scaleY(${on ? (0.08 + 0.92 * level(b.phase, t) * b.env).toFixed(3) : 0.06})`;
-  if (on) requestAnimationFrame(frame);
+  if (shown) requestAnimationFrame(frame);
   else animating = false;
 }
 
@@ -231,38 +233,20 @@ const cardsEl = make(conv.d, "div", "cards");
 const convEmpty = make(conv.d, "div", "empty", "Your exchanges with Sunday show here as you talk.");
 conv.root.append(cardsEl, convEmpty);
 
-// ---- systems
-
-const sys = openPanel("systems", "systems");
-const sysMeta = header(sys, "02", "Systems");
-const statsEl = make(sys.d, "div", "stats");
-const sitesEl = make(sys.d, "div", "sites");
-const sysFoot = make(sys.d, "div", "foot");
-const sysEmpty = make(sys.d, "div", "empty", "Waiting for the first reading.");
-sys.root.append(statsEl, sitesEl, sysFoot, sysEmpty);
-
 // ---- work in progress
 
 const work = openPanel("work", "work");
-const workMeta = header(work, "03", "Work in Progress");
+const workMeta = header(work, "02", "Work in Progress");
 const tasksEl = make(work.d, "div", "tasks");
 const workEmpty = make(work.d, "div", "empty", "Nothing running right now.");
 const workFoot = make(work.d, "div", "foot");
 work.root.append(tasksEl, workEmpty, workFoot);
 
-// ---- incidents
-
-const inc = openPanel("incidents", "incidents");
-const incMeta = header(inc, "04", "Incidents");
-const incEl = make(inc.d, "div", "list");
-const incEmpty = make(inc.d, "div", "empty", "No incidents on record.");
-inc.root.append(incEl, incEmpty);
-
 // ---- status capsule
 
 const status = openPanel("status", "status-capsule hug");
 const statusItems = {};
-for (const key of ["mic", "systems", "tasks"]) {
+for (const key of ["mic", "tasks"]) {
   const item = make(status.d, "div", "item");
   const dot = make(status.d, "span", "dot");
   const text = make(status.d, "span", "label");
@@ -325,7 +309,7 @@ const toasts = [];
 // On the deck each panel can be dragged by its header (the dock and the status bar by their
 // glass between the buttons) and the four content panels resized from any edge or corner.
 // Where they end up is kept per screen size; Reset Panel Layout in Settings puts them back.
-const RESIZABLE = new Set(["conversation", "systems", "work", "incidents"]);
+const RESIZABLE = new Set(["conversation", "work"]);
 const MOVABLE = new Set([...RESIZABLE, "status", "dock"]);
 const MIN_W = 300, MIN_H = 110;
 
@@ -477,16 +461,10 @@ function layout() {
   if (ui.mode === "deck" && overlayOn) {
     const L = layouts[`${W}x${H}`] || {};
     const wOf = (n) => Math.min(W, L[n]?.width || col);
-    const incW = wOf("incidents");
-    const incH = measure(inc, incW, L.incidents?.height).height;
-    at.incidents = { x: m, y: H - m - incH, width: incW, height: incH };
-    const convH = L.conversation?.height || H - m - incH - gap - top;
+    const convH = L.conversation?.height || H - m - top;
     conv.root.style.height = `${convH}px`;
     at.conversation = { x: m, y: top, width: wOf("conversation"), height: convH };
-    const sysW = wOf("systems");
-    const sysH = measure(sys, sysW, L.systems?.height).height;
-    at.systems = { x: W - m - sysW, y: top, width: sysW, height: sysH };
-    const workTop = top + sysH + gap;
+    const workTop = top;
     const workW = wOf("work");
     const workH = L.work?.height || Math.min(measure(work, workW).height, H - m - workTop);
     if (L.work?.height) measure(work, workW, workH);
@@ -866,13 +844,6 @@ function renderStatus() {
   else mic = ["cyan", "Mic Live"];
   setItem(statusItems.mic, mic[0], mic[1]);
 
-  if (feed && Array.isArray(feed.sites)) {
-    const bad = feed.sites.filter((s) => s.status !== "operational");
-    const down = bad.some((s) => s.status !== "degraded");
-    setItem(statusItems.systems, bad.length ? (down ? "red" : "amber") : "mint",
-      bad.length ? `${plural(bad.length, "Site Needs", "Sites Need")} Attention` : "All Systems Normal");
-  } else statusItems.systems.item.hidden = true;
-
   const running = visibleTasks().filter((t) => !t.ended).length;
   if (running) setItem(statusItems.tasks, "amber", `${plural(running, "Task", "Tasks")} Running`);
   else statusItems.tasks.item.hidden = true;
@@ -983,125 +954,6 @@ function renderWork() {
 function tickTasks() {
   for (const t of tasks.values()) if (t.el && !t.ended) setText(t.$.elapsed, lasted(Date.now() - t.started));
 }
-
-// ---------------------------------------------------------------- systems and incidents
-
-let feed = null;
-let knownIncidents = null;
-
-const siteTone = (s) => (s.status === "operational" ? "mint" : s.status === "degraded" ? "amber" : "red");
-const siteWord = (s) => (s.status === "operational" ? "Online" : s.status === "degraded" ? "Degraded" : "Down");
-const siteName = (s) => String(s.domain || s.name || s.id || "").replace(/^www\./, "");
-const RANK = { red: 0, amber: 1, mint: 2 };
-
-function spark(doc, days, tone) {
-  // The last two weeks of uptime as a line, flat when every day was whole.
-  const pts = (days || []).filter((d) => d.measured !== false && Number.isFinite(d.uptime)).slice(-14);
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = doc.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", "56");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("viewBox", "0 0 56 14");
-  if (pts.length < 2) return svg;
-  const lo = Math.min(99, ...pts.map((d) => d.uptime));
-  const y = (u) => 12 - ((u - lo) / Math.max(0.01, 100 - lo)) * 10;
-  const line = doc.createElementNS(svgNS, "polyline");
-  line.setAttribute("points", pts.map((d, i) => `${((i / (pts.length - 1)) * 54 + 1).toFixed(1)},${y(d.uptime).toFixed(1)}`).join(" "));
-  line.setAttribute("fill", "none");
-  line.setAttribute("stroke", `var(--${tone})`);
-  line.setAttribute("stroke-width", "1.4");
-  line.setAttribute("stroke-linejoin", "round");
-  line.setAttribute("stroke-linecap", "round");
-  svg.append(line);
-  return svg;
-}
-
-function stat(doc, value, label, delta, deltaTone) {
-  const tile = make(doc, "div", "stat");
-  tile.append(make(doc, "div", "value", value), make(doc, "div", "label", label));
-  const dl = make(doc, "div", `delta t-${deltaTone}`, delta);
-  tile.append(dl);
-  return tile;
-}
-
-function renderSystems() {
-  const d = sys.d;
-  const sites = Array.isArray(feed?.sites) ? feed.sites : [];
-  sysEmpty.hidden = sites.length > 0;
-  statsEl.hidden = sitesEl.hidden = sysFoot.hidden = !sites.length;
-  if (!sites.length) { setText(sysMeta, ""); render(); return; }
-  const updated = Date.parse(feed.updated_at || "");
-  const stale = !Number.isFinite(updated) || Date.now() - updated > STALE_FEED_MS;
-  setText(sysMeta, stale ? "Stale" : "Live");
-  sysMeta.classList.toggle("warn", stale);
-
-  const online = sites.filter((s) => s.status === "operational").length;
-  const degraded = sites.filter((s) => s.status === "degraded").length;
-  const down = sites.length - online - degraded;
-  const issues = sites.reduce((n, s) => n + (Number(s.open_issues) || 0), 0);
-  const withIssues = sites.filter((s) => Number(s.open_issues) > 0).length;
-  const ups = sites.map((s) => Number(s.uptime_30d)).filter(Number.isFinite);
-  const uptime = ups.length ? Math.floor((ups.reduce((a, b) => a + b, 0) / ups.length) * 10) / 10 : null;
-  const outages = Number(feed.outages_30d) || 0;
-  statsEl.replaceChildren(
-    stat(d, pad2(issues), "Open Issues", issues ? `on ${plural(withIssues, "site", "sites")}` : "none open", issues ? "amber" : "mint"),
-    stat(d, `${online}/${sites.length}`, "Sites Online", down ? `${down} down` : degraded ? `${degraded} degraded` : "all online",
-      down ? "red" : degraded ? "amber" : "mint"),
-    stat(d, uptime == null ? "--" : `${uptime}%`, "30-Day Uptime", outages ? plural(outages, "outage", "outages") : "no outages",
-      outages ? "amber" : "mint"),
-  );
-
-  const rows = [...sites].sort((a, b) => RANK[siteTone(a)] - RANK[siteTone(b)] || siteName(a).localeCompare(siteName(b)));
-  const max = document.body.classList.contains("short") ? 4 : 6;
-  sitesEl.replaceChildren(...rows.slice(0, max).map((s) => {
-    const tone = siteTone(s);
-    const row = make(d, "div", `site tone-${tone}${tone === "amber" ? " slow" : tone === "red" ? " down" : ""}`);
-    row.append(make(d, "span", "dot"), make(d, "span", "name", siteName(s)), spark(d, s.days, tone), make(d, "span", "note", siteWord(s)));
-    row.title = s.name || siteName(s);
-    return row;
-  }));
-  const more = rows.length - max;
-  setText(sysFoot, `${more > 0 ? `${plural(more, "more site", "more sites")} · ` : ""}updated ${Number.isFinite(updated) ? ago(updated) : "a while ago"}`);
-  render();
-}
-
-function renderIncidents() {
-  const d = inc.d;
-  const all = Array.isArray(feed?.incidents) ? feed.incidents : [];
-  const open = all.filter((i) => i.status !== "resolved");
-  const ids = new Set(all.map((i) => i.id));
-  if (knownIncidents) {
-    for (const i of open) {
-      if (!knownIncidents.has(i.id) && ui.mode === "focus") toast({ tone: "amber", label: "Incident", text: i.title, detail: i.site });
-    }
-  }
-  knownIncidents = ids;
-  const latest = (i) => Date.parse(i.opened_at || "") || 0;
-  const pick = [...open.sort((a, b) => latest(b) - latest(a)), ...all.filter((i) => i.status === "resolved").sort((a, b) => latest(b) - latest(a))].slice(0, 3);
-  incEmpty.hidden = pick.length > 0;
-  setText(incMeta, open.length ? `${open.length} open` : all.length ? "All Clear" : "");
-  incMeta.classList.toggle("warn", open.length > 0);
-  incEl.replaceChildren(...pick.map((i) => {
-    const resolved = i.status === "resolved";
-    const row = make(d, "div", `incident tone-${resolved ? "mint" : "amber"}`);
-    const body = make(d, "div", "body");
-    const when = resolved
-      ? `Resolved ${ago(Date.parse(i.resolved_at || i.updated_at || "") || Date.now())}`
-      : `Opened ${ago(latest(i) || Date.now())}`;
-    body.append(make(d, "div", "title", i.title || "Incident"), make(d, "div", "where", `${i.site || ""} · ${when}`));
-    row.append(make(d, "span", `dot${resolved ? " quiet" : ""}`), body);
-    row.title = i.summary || "";
-    return row;
-  }));
-  render();
-}
-
-api.onStatusFeed((f) => {
-  if (!f || typeof f !== "object") return;
-  feed = f;
-  renderSystems();
-  renderIncidents();
-});
 
 // ---------------------------------------------------------------- toasts
 
@@ -1341,6 +1193,17 @@ function send(msg) {
 function reportAudio() { send({ type: "audio", machine, playing: audioPlaying }); }
 function reportOverlay() { if (overlay) send({ type: "overlay", machine, ...overlay }); }
 api.onComputerAudio((playing) => { audioPlaying = playing; reportAudio(); });
+// The deck's part of opening and closing (main.js): the veil, and its own drawing rising or sinking.
+// The panels' contents rise and sink with it.
+api.onOverlayAnim((step) => {
+  const body = document.body;
+  if (step === "veil" || step === "sink") body.classList.add("away");
+  if (step === "veil") body.classList.add("veiled");
+  if (step === "rise") body.classList.remove("away", "veiled");
+  if (step === "lift") body.classList.remove("veiled");
+  for (const p of panels.values()) p.d.body.classList.toggle("away", body.classList.contains("away"));
+});
+
 api.onOverlayState((state) => {
   overlay = state;
   reportOverlay();
@@ -1418,10 +1281,7 @@ reduced.addEventListener?.("change", () => dirty(null));
   api.pass(ui.pass);
   tickClock();
   setInterval(() => { tickClock(); tickTasks(); }, 1000);
-  setInterval(() => { if (feed) { renderSystems(); renderIncidents(); } }, 60000);
   renderWork();
-  renderSystems();
-  renderIncidents();
   render();
   connect();
 })();

@@ -141,26 +141,6 @@ body.glass::before {
 }
 .chip-button:hover { background: rgba(53, 224, 255, 0.2); }
 
-/* ---- systems */
-
-.stats { display: flex; gap: 10px; margin: 2px 0 8px; }
-.stat {
-  flex: 1; min-width: 0; padding: 11px 12px 12px 13px; border-radius: 14px;
-  background: rgba(3, 20, 31, 0.28);
-  border: 1px solid transparent;
-  background-clip: padding-box;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-}
-.stat .value { font: 700 22px/1.1 var(--display); letter-spacing: 0.02em; white-space: nowrap; }
-.stat .label { margin-top: 5px; color: var(--faint); font-size: 8.5px; }
-.narrow .stat .value { font-size: 19px; }
-.stat .delta { margin-top: 4px; font: 400 10.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.site { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
-.site .name { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.site svg { flex: none; }
-.site .note { width: 64px; text-align: right; font: 400 11px var(--mono); color: var(--dim); }
-.site.slow .note { color: var(--amber); }
-.site.down .note { color: var(--red); }
 .foot { margin-top: 6px; font: 400 11px var(--mono); color: var(--faint); }
 
 /* ---- work in progress */
@@ -182,14 +162,6 @@ body.glass::before {
 .task.done .track::after { width: 100%; animation: none; }
 @keyframes sweep { from { left: -38%; } to { left: 100%; } }
 .task.leaving { opacity: 0; transition: opacity 0.3s ease; }
-
-/* ---- incidents */
-
-.incident { display: flex; gap: 10px; padding: 7px 0; }
-.incident .dot { margin-top: 6px; }
-.incident .body { flex: 1; min-width: 0; }
-.incident .title { font-size: 15px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.incident .where { margin-top: 2px; font: 400 10.5px var(--mono); color: var(--faint); }
 
 /* ---- status capsule */
 
@@ -270,28 +242,42 @@ body.deck { width: 100vw; height: 100vh; }
 .lens::before {
   content: ""; position: absolute; inset: -16%; border-radius: 50%;
   border: 1px dashed rgba(53, 224, 255, 0.28); pointer-events: none;
+  animation: spin 90s linear infinite;
 }
+/* A glow behind the glass that rises and falls with the reactor's breath. */
+.lens::after {
+  content: ""; position: absolute; inset: -6%; border-radius: 50%; pointer-events: none; z-index: -1;
+  background: radial-gradient(closest-side, rgba(53, 224, 255, 0.16), transparent);
+  animation: glow 3.6s ease-in-out infinite;
+}
+@keyframes glow { 50% { opacity: 0.35; transform: scale(0.96); } }
 .lens > .reactor { position: absolute; inset: 7%; }
 
-/* The reactor, in the lens and in the head. It turns only while Sunday is listening, thinking
-   or speaking; at rest it holds still. */
+/* The reactor, in the lens and in the head. It is always turning: slowly at rest, with its core
+   breathing and a mark circling it, and faster while Sunday is listening, thinking or speaking. */
 .reactor { color: var(--cyan); transition: color 0.3s ease, opacity 0.3s ease; }
 .reactor svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 7px currentColor); }
 .reactor.thinking { color: var(--amber); }
 .reactor.speaking, .reactor.answered { color: var(--mint); }
 .reactor.offline { color: var(--red); }
-.reactor.answered { opacity: 0.85; }
-.reactor.idle, .reactor.muted { opacity: 0.6; }
-.reactor.idle svg, .reactor.muted svg { filter: none; }
-.r-core { fill: #fff; }
+.reactor.answered { opacity: 0.9; }
+.reactor.idle, .reactor.muted { opacity: 0.82; }
+.reactor.idle svg, .reactor.muted svg { filter: drop-shadow(0 0 4px currentColor); }
+.r-core { fill: #fff; transform-origin: 180px 180px; animation: core 3.6s ease-in-out infinite; }
 .reactor.idle .r-core, .reactor.muted .r-core, .reactor.offline .r-core { fill: currentColor; }
-.r-spin { transform-origin: 180px 180px; animation: spin 120s linear infinite; }
-.r-seg { transform-origin: 180px 180px; animation: spin 48s linear infinite; }
-.r-inner { transform-origin: 180px 180px; animation: spin 36s linear infinite reverse; }
-.r-orbit { transform-origin: 180px 180px; animation: spin 2.4s linear infinite; opacity: 0; transition: opacity 0.3s ease; }
-.reactor:not(.listening):not(.thinking):not(.speaking) g { animation-play-state: paused; }
-.thinking .r-seg { animation-duration: 7s; }
-.thinking .r-orbit { opacity: 1; }
+.r-spin { transform-origin: 180px 180px; animation: spin 70s linear infinite; }
+.r-seg { transform-origin: 180px 180px; animation: spin 26s linear infinite; }
+.r-inner { transform-origin: 180px 180px; animation: spin 19s linear infinite reverse; }
+.r-acc { transform-origin: 180px 180px; animation: spin 11s linear infinite; }
+.r-orbit { transform-origin: 180px 180px; animation: spin 9s linear infinite; opacity: 0.75; transition: opacity 0.3s ease; }
+.listening .r-seg, .speaking .r-seg { animation-duration: 12s; }
+.listening .r-inner, .speaking .r-inner { animation-duration: 9s; }
+.listening .r-orbit, .speaking .r-orbit { animation-duration: 4s; opacity: 1; }
+.thinking .r-seg { animation-duration: 6s; }
+.thinking .r-orbit { animation-duration: 2.4s; opacity: 1; }
+.thinking .r-core { animation-duration: 1.2s; }
+.muted .r-orbit, .offline .r-orbit { opacity: 0; }
+@keyframes core { 50% { transform: scale(1.32); opacity: 0.7; } }
 .r-acc { stroke: var(--amber); }
 .thinking .r-acc { stroke: var(--cyan); }
 .r-slash { opacity: 0; stroke: var(--red); }
@@ -344,6 +330,21 @@ body.deck { width: 100vw; height: 100vh; }
 .hud.focus .topbar, .hud.focus .stage { display: none; }
 .hud.focus .corners { opacity: 0.5; }
 
+/* ---- opening and closing (main.js): the veil, and the deck rising and sinking */
+
+.veil {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.42s ease;
+  background: radial-gradient(circle at 50% 42%, rgba(7, 30, 46, 0.96), rgba(2, 8, 15, 0.99) 70%);
+}
+body.veiled .veil { opacity: 1; transition-duration: 0.2s; }
+.hud { transition: opacity 0.42s var(--ease), transform 0.42s var(--ease); }
+body.away .hud { opacity: 0; transform: scale(0.97); transition-duration: 0.2s; }
+.lens { transition: transform 0.6s var(--ease); }
+body.away .lens { transform: translateX(-50%) scale(0.8) rotate(-40deg); transition-duration: 0.2s; }
+.glass .root { transition: transform 0.42s var(--ease); }
+.glass.away .root { transform: translateY(10px) scale(0.985); transition-duration: 0.2s; }
+
 @media (prefers-reduced-motion: reduce) {
-  .r-spin, .r-seg, .r-inner, .r-orbit, .track::after { animation: none; }
+  .r-spin, .r-seg, .r-inner, .r-acc, .r-orbit, .r-core, .lens::before, .lens::after, .track::after { animation: none; }
+  .veil, .hud, .lens, .glass .root { transition: none; }
 }
