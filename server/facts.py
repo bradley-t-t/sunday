@@ -41,7 +41,7 @@ except ImportError:  # run from another directory
 
 HOUSTON = ZoneInfo("America/Chicago")
 ROUTINE = Path(os.environ.get("VOICE_PREVIEWS_ROUTINE", Path.home() / "work" / "previews" / "scripts" / "routine.py"))
-WITH = Path.home() / ".claude" / "tools" / "with-credential.py"
+WITH = Path.home() / "bin" / "with-credential.py"
 KEY = "supabase-service-role-sunday=SUPABASE_SERVICE_ROLE_KEY"
 
 MAP = mtoa_config.render("""Where each kind of information lives. Read it there, now, before saying it.
