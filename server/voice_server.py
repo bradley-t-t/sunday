@@ -98,6 +98,7 @@ import mtoa_config
 import speaker_id
 import speech_gate
 import spoken
+import tether
 from spoken import brief
 
 _render = mtoa_config.render
@@ -960,7 +961,17 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
                                           shown=canvas_brief(visual), context=context)
         gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
         if verdict["verdict"] != "broken":
-            break
+            # Tether: a reply to a question answers that question, as asked, and nothing else.
+            # It goes back with the quoted reason like a broken one, and after the last retry
+            # what it has is said.
+            failed = await tethered(answer, heard, context, qid, attempt)
+            if failed is None or attempt >= GATE_RETRIES:
+                break
+            if retrying is not None:
+                retrying()
+            answer, shown = shown_part(await again(tether.feedback(failed)), qid)
+            visual = shown or visual
+            continue
         if attempt == GATE_RETRIES + 1:
             answer, visual = speech_gate.fallback_line(), None
             gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
@@ -975,6 +986,23 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
             answer = speech_gate.first_sentence(answer)
         visual = shown or visual
     return answer, visual
+
+
+async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int):
+    """Tether's verdict on a reply to a question: the failing verdict, or None when it passed,
+    was not a question, or could not be judged (which is logged and lets the reply through)."""
+    if not tether.is_question(heard):
+        return None
+    verdict = await asyncio.to_thread(tether.judge, heard, answer, context)
+    rules = [f.get("rule") for f in verdict["failures"]]
+    outcome = "error" if verdict.get("error") else "pass" if verdict["pass"] else \
+        "fail-sent-back" if attempt < GATE_RETRIES else "fail-let-through"
+    tether.log(session="sunday", qid=qid, verdict=outcome, rules=rules, error=verdict.get("error", ""), ms=verdict["ms"])
+    speech_log({"kind": "tether", "at": time.time(), "qid": qid, "attempt": attempt, "verdict": outcome,
+                "failures": verdict["failures"], "ms": verdict["ms"], "text": answer.strip(), "question": heard})
+    if verdict.get("error"):
+        log.error("tether: %s attempt %d could not judge (%s)", qid, attempt, verdict["error"])
+    return None if verdict["pass"] else verdict
 
 
 async def ask_text(heard: str) -> dict:

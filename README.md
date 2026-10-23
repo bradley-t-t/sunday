@@ -47,6 +47,15 @@ There's no Home Assistant and no cloud speech service.
 - A verdict the gate can't read is asked for again once, and one whose reason holds a quote that broke its JSON is still read. When the judge errors or times out, the answer is spoken unchecked and the failure is logged as an error.
 - Every verdict is a `"kind": "gate"` line in `data/speech.jsonl`. `speech_gate.py replay [--reps N] [--only TEXT]` runs the real lines that broke the rules, plus good ones that must pass, N times each; the October 15 cases come from `server/fixtures/oct-15.json`.
 
+## Tether
+
+`server/tether.py` holds every reply to one of Trenton's questions to the question he asked. Opus reads the question, the reply and the exchange just before, and nothing else, and fails a reply that doesn't answer in its first sentence, answers a narrower, broader or reworded question, answers or offers what wasn't asked, settles an ambiguous question with a guess, or leaves one of several questions unanswered. A failed reply goes back with the quoted reason, twice at most.
+
+- **Sunday.** After an answer passes the speech gate, a reply to a question goes to Tether before it is said (`tethered` in `voice_server.py`), so a failed one is rewritten before a word of it is spoken. Each verdict is a `"kind": "tether"` line in `data/speech.jsonl`.
+- **Claude Code on the Mac and the host.** It is a Stop hook in each machine's `~/.claude/settings.json`: on the Mac it runs this checkout's copy, on the host the deployed one, which `deploy-server.sh` installs. It judges sessions a person types into, including one driven from the phone over Remote Control, and skips headless runs unless the caller sets `TETHER=1`. The relay does, with `TETHER_QUESTION` carrying what was said, so the desk's reply is judged against that rather than the relay's wrapping.
+- A turn that asked nothing is never judged and costs nothing. When the judge errors or times out the reply goes through, and that is logged.
+- `tether.py selftest` runs the saved cases, real misses and good replies, and every one must come out as marked. Verdicts are logged one per line in `~/.local/state/tether/tether.log` on each machine.
+
 ## Never twice
 
 `server/repeat_guard.py` keeps Sunday from saying aloud again anything he has already heard since he last asked for it. It is code, not a prompt rule, and it sits in `CubeSession.speak`, the one place every line goes to a speaker, so answers, follow-ups, the filler said while an answer is worked out, `/say` announcements, relayed replies and `/late` answers all pass through it.
