@@ -175,7 +175,7 @@ def ago(iso: str) -> str:
 # echo the work they judged ("Garden Club end-to-end check and fix"), so a title search
 # finds them, but they never did any of it; resumed and asked for status, they answer
 # from the brief they judged, which is how a judge said "not shipped" about shipped work.
-MACHINERY_CWDS = ("/.claude/ratchet", "/gate-test", "/barge-test", "/voice-assistant/data")
+MACHINERY_CWDS = ("/gate-test", "/barge-test", "/voice-assistant/data")
 MACHINERY_OPENERS = (
     "Call ListAgents.", "You are the second stage of a stop-check", "You check one", "Reply with JSON only",
     "Sunday is a voice assistant. Below is", "SUNDAY WAS ANSWERING:", "HIS QUESTION:", "RULES TO JUDGE:",

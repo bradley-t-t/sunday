@@ -4,7 +4,7 @@
 # and is written nowhere. If the vault can't be opened, start without it: Sunday then
 # speaks with Kokoro alone, which is better than not starting.
 APP="$HOME/voice-assistant"
-CRED="$HOME/.claude/tools/with-credential.py"
+CRED="$HOME/bin/with-credential.py"
 if timeout 30 "$CRED" elevenlabs-api-key=ELEVENLABS_API_KEY -- true 2>/dev/null; then
   exec "$CRED" elevenlabs-api-key=ELEVENLABS_API_KEY -- "$APP/venv/bin/python" -u "$APP/voice_server.py"
 fi

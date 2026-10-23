@@ -152,10 +152,9 @@ def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") 
 
 
 def rules_for(kind: str) -> str:
-    """The rules the Pi judges for each kind of speech. A /say announcement was already
-    checked against A to D by the Ratchet hook on the Mac, which reads the whole transcript
-    of the work it reports; this judge sees one paragraph and no record of what finished,
-    so it judges A, B and C there and leaves D to the hook. E needs the turn's own tools,
+    """The rules the Pi judges for each kind of speech. A /say announcement comes from a
+    session that holds the whole transcript of the work it reports; this judge sees one
+    paragraph and no record of what finished, so it judges A, B and C there and leaves D. E needs the turn's own tools,
     so it is judged on a reply alone: a late answer is a lookup that checked at the source,
     and an announcement reports the work that made it. F, machine text, holds everywhere."""
     return {"announcement": "ABCF", "late answer": "ABCDF"}.get(kind, "ABCDEF")
@@ -200,7 +199,7 @@ class Judge:
             "--system-prompt", JUDGE_PROMPT,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd="/tmp", limit=1 << 22,
-            env={**os.environ, "RATCHET_OFF": "1", "PEER_REPLY_GUARD_OFF": "1", "MAX_THINKING_TOKENS": "0"})
+            env={**os.environ, "MAX_THINKING_TOKENS": "0"})
         return (time.monotonic(), proc)
 
     async def fill(self):

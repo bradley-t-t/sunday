@@ -394,7 +394,7 @@ class RepeatJudge(speech_gate.Judge):
             "--system-prompt", JUDGE_PROMPT,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd="/tmp", limit=1 << 22,
-            env={**os.environ, "RATCHET_OFF": "1", "PEER_REPLY_GUARD_OFF": "1", "MAX_THINKING_TOKENS": "0"})
+            env={**os.environ, "MAX_THINKING_TOKENS": "0"})
         return (time.monotonic(), proc)
 
     async def fill(self):

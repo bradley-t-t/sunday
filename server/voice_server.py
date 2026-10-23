@@ -788,7 +788,7 @@ class Claude:
             "--append-system-prompt", self.system_prompt(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd=Path.home(), limit=1 << 24,
-            env={**os.environ, "RATCHET_OFF": "1", "PEER_REPLY_GUARD_OFF": "1"},
+            env={**os.environ, },
         )
         self.last_used = time.monotonic()
         log.info("claude session started")
@@ -4252,7 +4252,7 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
         return "", (f"repeat: he already heard it at {time.strftime('%-I:%M %p', time.localtime(m.at))}: "
                     f"\"{m.text[:200]}\"")
     prog = in_progress()
-    # checked=1: the Ratchet hook on the Mac already judged it against all four rules with
+    # checked=1: the caller already judged it against all four rules with
     # the full record of the work, which this judge cannot see; judging it again here only
     # ever refused true lines.
     verdict = {"verdict": "ok", "rule": "", "why": "checked on the Mac", "by": "hook", "flags": [], "ms": 0} \
