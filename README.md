@@ -52,7 +52,7 @@ There's no Home Assistant and no cloud speech service.
 Tether holds every reply to one of Trenton's questions to the question he asked. It is its own repo, [bradley-t-t/tether](https://github.com/bradley-t-t/tether), checked out beside this one (or wherever `TETHER_DIR` says).
 
 - **Sunday.** After an answer passes the speech gate, a reply to a question goes to Tether before it is said (`tethered` in `voice_server.py`), so a failed one is rewritten before a word of it is spoken. Each verdict is a `"kind": "tether"` line in `data/speech.jsonl`.
-- **The host.** `deploy-server.sh` copies `tether.py` next to Sunday, which imports it, and runs Tether's `install.sh` there so the host's Claude Code sessions and project threads are checked by that same copy.
+- **The host.** `deploy-server.sh` copies `tether.py` next to Sunday, which imports it, and runs Tether's `install.sh` there so the host's project threads, and any `claude -p` run started with `TETHER=1`, are checked by that same copy. A session someone reads as it goes is never sent back.
 - The relay sets `TETHER=1`, with `TETHER_QUESTION` carrying what was said, so the desk's reply is judged against that rather than the relay's wrapping.
 
 ## Never twice
