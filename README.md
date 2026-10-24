@@ -49,12 +49,11 @@ There's no Home Assistant and no cloud speech service.
 
 ## Tether
 
-`server/tether.py` holds every reply to one of Trenton's questions to the question he asked. Opus reads the question, the reply and the exchange just before, and nothing else, and fails a reply that doesn't answer in its first sentence, answers a narrower, broader or reworded question, answers or offers what wasn't asked, settles an ambiguous question with a guess, or leaves one of several questions unanswered. A failed reply goes back with the quoted reason, twice at most.
+Tether holds every reply to one of Trenton's questions to the question he asked. It is its own repo, [bradley-t-t/tether](https://github.com/bradley-t-t/tether), checked out beside this one (or wherever `TETHER_DIR` says).
 
 - **Sunday.** After an answer passes the speech gate, a reply to a question goes to Tether before it is said (`tethered` in `voice_server.py`), so a failed one is rewritten before a word of it is spoken. Each verdict is a `"kind": "tether"` line in `data/speech.jsonl`.
-- **Claude Code on the Mac and the host.** It is a Stop hook in each machine's `~/.claude/settings.json`: on the Mac it runs this checkout's copy, on the host the deployed one, which `deploy-server.sh` installs. It judges sessions a person types into, including one driven from the phone over Remote Control, and skips headless runs unless the caller sets `TETHER=1`. The relay does, with `TETHER_QUESTION` carrying what was said, so the desk's reply is judged against that rather than the relay's wrapping.
-- A turn that asked nothing is never judged and costs nothing. When the judge errors or times out the reply goes through, and that is logged.
-- `tether.py selftest` runs the saved cases, real misses and good replies, and every one must come out as marked. Verdicts are logged one per line in `~/.local/state/tether/tether.log` on each machine.
+- **The host.** `deploy-server.sh` copies `tether.py` next to Sunday, which imports it, and runs Tether's `install.sh` there so the host's Claude Code sessions and project threads are checked by that same copy.
+- The relay sets `TETHER=1`, with `TETHER_QUESTION` carrying what was said, so the desk's reply is judged against that rather than the relay's wrapping.
 
 ## Never twice
 

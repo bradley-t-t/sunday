@@ -19,21 +19,18 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/tether.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt"
-rsync -a deploy/voice-start.sh $SERVER server/fixtures "$HOST":voice-assistant/
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/system_prompt.md server/requirements.txt"
+# Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
+# imports the copy this puts next to it.
+TETHER=${TETHER_DIR:-../tether}
+[ -f "$TETHER/tether.py" ] || { echo "no Tether checkout at $TETHER: clone bradley-t-t/tether there or set TETHER_DIR" >&2; exit 1; }
+rsync -a deploy/voice-start.sh $SERVER "$TETHER/tether.py" server/fixtures "$HOST":voice-assistant/
 # What this deploy copied, so `facts.py voice` compares what runs here against the latest commit.
-for f in $SERVER; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
+for f in $SERVER tether.py; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
 ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/tether.py"
-# Tether also checks the host's own Claude Code sessions: its Stop hook in the host's user settings.
-ssh "$HOST" 'python3 - <<"PY"
-import json, pathlib
-p = pathlib.Path.home() / ".claude" / "settings.json"
-d = json.loads(p.read_text()) if p.exists() else {}
-d.setdefault("hooks", {})["Stop"] = [{"hooks": [{"type": "command", "timeout": 120,
-    "command": "python3 \"$HOME/voice-assistant/tether.py\""}]}]
-p.parent.mkdir(exist_ok=True)
-p.write_text(json.dumps(d, indent=2) + "\n")
-PY'
+# Tether also checks the host's own Claude Code sessions and project threads: its hooks in the
+# host's user settings, pointing at that copy.
+ssh "$HOST" 'sh -s -- "$HOME/voice-assistant/tether.py"' < "$TETHER/install.sh"
 # Voice work needs a desk to go to, and the probes a database to read: neither missing is
 # found out by a question. Checked before the restart, so a failure leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && ./relay.py doctor && ./facts.py mailbox >/dev/null' \
