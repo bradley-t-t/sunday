@@ -155,12 +155,15 @@ name alone is not enough, and a wake with none is never answered.
   back empty, as a filler, or as "Yeah." or "Okay." the recognizer was unsure of. Its name
   there says "speech" to nothing; it means only that the words he says next are said to
   Sunday.
-- **The cube waits for words too.** The cube's own second before a wake comes back empty or as
-  "Yeah." far more often than not even when he said the name right beside it (2026-10-07
-  morning: every one of his cube wakes), so on the cube real words after the wake are enough
-  to clear it, with or without its name. It chimes and lights its ring once they are in, never
-  for the wake word alone, so a cough or a television at the cube costs nothing.
-- **Then his words.** On the Mac, with no name in that second, the running transcripts clear it
+- **No name, no answer.** A wake word wake, on the cube as on the Mac, is answered only if its
+  name was heard: in that second, in what he goes on to say, or in the wake word and what
+  followed read as one stretch. Otherwise a cough or a television woke it while he talked to
+  someone else, and neither his voice nor how the words read keeps it (`dropped, no words
+  (woken by a sound: its name is not in what it heard)`). The cube's own second often misses
+  the name even when he said it (2026-10-07 morning: every one of his cube wakes), so the
+  stretch read as one is what usually finds it there. Follow-up windows, the open ear while it
+  talks, a plain stop or mute, and the button need no name.
+- **Then his words.** With no name in that second, the running transcripts clear it
   once its name turns up in what he goes on to say (a cough, then "Sunday, ..."), or a plain
   stop or mute does at once. After its name, or in a follow-up window, real words are enough.
 - **Whose words.** Words that would clear a listen must also be his: a voice scoring 0.35 or
