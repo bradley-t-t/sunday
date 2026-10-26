@@ -1977,9 +1977,10 @@ class CubeSession:
     async def words_in(self, text: str, scored: list):
         """A running transcript of a listen not yet cleared. A plain stop or mute clears it at
         once. Anything else takes real words besides its name: after its name in the wake word
-        or said alone at the Mac, or with its name in what he goes on to say. On the cube, whose
-        own second rarely holds its name, and in a follow-up window, real words are enough. Then
-        those words must read as his and said to Sunday (words_for_sunday)."""
+        or said alone at the Mac, or with its name in what he goes on to say. A wake word wake
+        with no name heard is never cleared, on the cube as on the Mac: whatever woke it, he was
+        not talking to Sunday. In a follow-up window real words are enough. Then those words
+        must read as his and said to Sunday (words_for_sunday)."""
         plain = " ".join(text.split())
         if MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain):
             await self.heard_words("a stop")
@@ -1991,8 +1992,8 @@ class CubeSession:
         elif nonspeech.wake_word_heard(text, scored):
             self.named = True
             why = "its name, as he goes on"
-        elif self.by_word and self.ear:
-            return     # a Mac wake no name has cleared: a television or the room, until its name turns up
+        elif self.by_word:
+            return     # a wake no name has cleared: a cough, a television or the room, until its name turns up
         else:
             why = "words"
         # Off the running transcripts, so a stop said meanwhile is still caught at once.
@@ -3006,11 +3007,13 @@ class CubeSession:
         if not no_words and not always and not dismiss and not words and (wake or {}).get("by_word") \
                 and not words_past_name(heard or "", scored):
             no_words = "its name and nothing after it"     # its name alone asks for nothing
-        # The cube's second before its wake rarely holds its name even when he said it, so on
-        # the cube real words are enough here (and are weighed below, if nothing cleared them).
-        # So on the Mac after its name said alone (lone_word).
-        if not no_words and not always and not words and (wake or {}).get("by_word") and self.ear \
-                and not (wake or {}).get("lone") and not nonspeech.wake_word_heard(heard, scored):
+        # A wake word wake is answered only if its name was heard: in the wake word's own second,
+        # said alone (lone_word), or in what he said, read on its own or with the wake word before
+        # it. Otherwise a cough or a television woke it while he talked to someone else, and his
+        # voice or how the words read does not change that. The same on the cube and the Mac.
+        if not no_words and not always and not words and (wake or {}).get("by_word") \
+                and not (wake or {}).get("named") and not (wake or {}).get("lone") \
+                and not nonspeech.wake_word_heard(heard, scored):
             pre = wake.get("preroll")
             whole = await loop.run_in_executor(None, transcribe_scored, np.concatenate([pre, segment]), False) \
                 if pre is not None and segment is not None else ("", [])
