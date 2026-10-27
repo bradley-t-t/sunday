@@ -2,7 +2,8 @@
 
 A voice assistant on a ThirdReality speaker cube, with its brain on a Raspberry Pi at home. Say "Sunday", ask something, and Claude answers out loud. Speech recognition and the default voice run on the Pi, with no Home Assistant and no cloud speech service.
 
-## What it does
+<details>
+<summary>What it does</summary>
 
 - Listens for "Sunday" on the cube, with echo cancellation so it can hear you while it's talking
 - Transcribes on the Pi (Parakeet through sherpa-onnx) and answers through Claude Code, which remembers the conversation
@@ -16,7 +17,10 @@ Any computer with a mic and a speaker can be one more ear (`clients/mic_ear.py`)
 
 I built it for my own home, so the setup assumes my hardware: the cube, a Raspberry Pi and a Mac. The cube agent is in `cube/`, the Pi side in `server/`, the desktop app in `popup/` and the deploy scripts in `deploy/`.
 
-## Running it
+</details>
+
+<details>
+<summary>Running it</summary>
 
 Hosts and names come from a profile file: `~/.claude/profile/mtoa.json`, `~/.config/mtoa/mtoa.json`, or whatever `MTOA_CONFIG` points to. The server also needs a [Tether](https://github.com/bradley-t-t/tether) checkout next to this repo, which it uses to check replies.
 
@@ -39,7 +43,10 @@ SUNDAY_EAR_DEVICE=kitchen python3 clients/mic_ear.py
 
 Don't read `/dev/mtd0` or `/dev/mtd1` on the cube. A raw read of the bootloader locks the flash controller until you power-cycle it.
 
-## Configuration
+</details>
+
+<details>
+<summary>Configuration</summary>
 
 | Variable | What it does |
 | --- | --- |
@@ -53,12 +60,17 @@ Don't read `/dev/mtd0` or `/dev/mtd1` on the cube. A raw read of the bootloader 
 
 The other voice, model and timing settings are environment variables at the top of `server/voice_server.py`. The personality is `server/system_prompt.md`.
 
-## Tests
+</details>
+
+<details>
+<summary>Tests</summary>
 
 ```sh
 python3 server/selftest_replay.py --offline
 ```
 
 Most modules in `server/` have their own `selftest` or `check` command too, like `python3 server/spoken.py check`.
+
+</details>
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, and Electron for the desktop app.
