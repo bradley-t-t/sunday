@@ -5,8 +5,8 @@ A voice assistant on a ThirdReality speaker cube, with its brain on a Raspberry 
 ## What it does
 
 - Listens for "Sunday" on the cube, with echo cancellation so it can hear you while it's talking
-- Transcribes on the Pi (Parakeet through sherpa-onnx) and answers through a Claude Code session that remembers the conversation
-- Speaks with Kokoro, with Piper as a fallback, and can switch to an ElevenLabs voice when you ask
+- Transcribes on the Pi (Parakeet through sherpa-onnx) and answers through Claude Code, which remembers the conversation
+- Speaks with Kokoro (or a Piper voice, if you set one in `deploy/voice.conf`), and can switch to an ElevenLabs voice when you ask
 - Checks each answer before saying it, so it doesn't repeat itself, read out error text, or call unfinished work done
 - Ignores coughs and the TV: it answers only when it hears its name and real words, and it learns your voice
 - "Stop" stops it, and a correction ("no, I meant...") redirects it mid-answer
@@ -14,16 +14,7 @@ A voice assistant on a ThirdReality speaker cube, with its brain on a Raspberry 
 
 Any computer with a mic and a speaker can be one more ear (`clients/mic_ear.py`).
 
-## Project layout
-
-| Path | What it is |
-| --- | --- |
-| `cube/` | The agent that runs on the speaker cube |
-| `server/` | The brain on the Pi: speech, Claude, voice and the answer checks |
-| `popup/` | Electron desktop app for Mac and Windows |
-| `clients/` | `mic_ear.py`, an ear for any computer |
-| `deploy/` | Deploy scripts and systemd units |
-| `tools/` | A fake cube and a talk-over test for trying the brain from a Mac |
+I built it for my own home, so the setup assumes my hardware: the cube, a Raspberry Pi and a Mac. The cube agent is in `cube/`, the Pi side in `server/`, the desktop app in `popup/` and the deploy scripts in `deploy/`.
 
 ## Running it
 
@@ -69,3 +60,5 @@ python3 server/selftest_replay.py --offline
 ```
 
 Most modules in `server/` have their own `selftest` or `check` command too, like `python3 server/spoken.py check`.
+
+Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, and Electron for the desktop app.
