@@ -93,6 +93,12 @@ python3 server/selftest_replay.py --offline
 
 Most modules in `server/` have their own `selftest` or `check` command too, like `python3 server/spoken.py check`.
 
+`server/selftest_mac_wake.py` replays real Mac wakes through the brain on the Pi. Background talk never gets an answer, and "Sunday" followed by a question always does. Deploys stop if it fails:
+
+```sh
+cd ~/voice-assistant && VOICE_DATA=$(mktemp -d) venv/bin/python selftest_mac_wake.py
+```
+
 </details>
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, and Electron for the desktop app.
