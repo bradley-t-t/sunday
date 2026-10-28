@@ -188,12 +188,6 @@ UNNAMED_CLOSE_S = float(os.environ.get("VOICE_UNNAMED_CLOSE", "4.0"))
 # this long after the pause for what he wants, instead of the listen ending as its name and
 # nothing after it while he is still to say it.
 NAME_WAIT_S = float(os.environ.get("VOICE_NAME_WAIT", "8.0"))
-# A Mac wake word said at the Mac and then a pause is him waiting for the chime, however the
-# second before it transcribed: at least this loud, and this much quieter from LONE_FROM to
-# LONE_TO after the mic opened. A television or the room goes on talking.
-LONE_LOUD = float(os.environ.get("VOICE_LONE_LOUD", "-22"))
-LONE_DROP = float(os.environ.get("VOICE_LONE_DROP", "12"))
-LONE_FROM, LONE_TO = 0.45, 1.05
 # While a home cube talks it is already awake: its open ear hears him over its speech, and
 # its wake word stays live. A Mac wake then stands down, since the likeliest thing the Mac
 # heard is the cube's own voice, which its voice processing cannot cancel. That holds through
@@ -1976,18 +1970,18 @@ class CubeSession:
 
     async def words_in(self, text: str, scored: list):
         """A running transcript of a listen not yet cleared. A plain stop or mute clears it at
-        once. Anything else takes real words besides its name: after its name in the wake word
-        or said alone at the Mac, or with its name in what he goes on to say. A wake word wake
-        with no name heard is never cleared, on the cube as on the Mac: whatever woke it, he was
-        not talking to Sunday. In a follow-up window real words are enough. Then those words
-        must read as his and said to Sunday (words_for_sunday)."""
+        once. Anything else takes real words besides its name: after its name in the wake word,
+        or with its name in what he goes on to say. A wake word wake with no name heard is never
+        cleared, on the cube as on the Mac: whatever woke it, he was not talking to Sunday. In a
+        follow-up window real words are enough. Then those words must read as his and said to
+        Sunday (words_for_sunday)."""
         plain = " ".join(text.split())
         if MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain):
             await self.heard_words("a stop")
             return
         if not words_past_name(text, scored):
             return
-        if self.named or self.lone:
+        if self.named:
             why = "words after its name"
         elif nonspeech.wake_word_heard(text, scored):
             self.named = True
@@ -2535,7 +2529,7 @@ class CubeSession:
             wake = {"preroll": self.preroll, "info": self.wake_info, "hold": self.hold, "cleared": self.spk_ok,
                     "prob": (self.wake_info or {}).get("prob"), "words": self.words_ok, "by_word": self.by_word,
                     "judged": getattr(self, "judged", False),
-                    "named": getattr(self, "named", False), "lone": getattr(self, "lone", False)}
+                    "named": getattr(self, "named", False)}
             task = asyncio.create_task(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
                                                  began=began, own_after=own_after, wake=wake))
         task.qid = self.qid
@@ -2581,7 +2575,6 @@ class CubeSession:
         self.said_busy, self.said_upto, self.said_next = False, 0, None   # words_for_sunday: asking now, how much it asked about, what is next
         self.judged = False            # the judge read words of this listen as said to Sunday
         self.named = False             # "Sunday" itself was heard in this listen
-        self.lone, self.lone_at = False, 0.0   # a Mac wake word said alone, then a pause (lone_word)
         self.last_said = None          # the newest running transcript, (text, scored)
         self.name_busy, self.name_wait_until = False, 0.0   # name_only: deciding, and open for his words until
         self.show_pending = True
@@ -2624,22 +2617,13 @@ class CubeSession:
         the wake word's second alone. The name there clears it; otherwise it was a television
         or the room, and the mic closes now instead of staying open on that talk."""
         parts = ([self.preroll] if self.preroll is not None else []) + [np.concatenate(self.heard_audio)[MIC_SETTLE:]]
-        lone = self.lone
         try:
             text, scored = await asyncio.get_running_loop().run_in_executor(
                 None, transcribe_scored, np.concatenate(parts), False)
-            if lone:
-                # Its name said alone: what he said after the pause is the question.
-                after, after_scored = await asyncio.get_running_loop().run_in_executor(
-                    None, transcribe_scored, np.concatenate(self.heard_audio)[int((LONE_TO + self.lead()) * RATE):],
-                    False)
         except Exception:
             log.exception("name check over the first seconds failed; leaving the mic open")
             return
         if self.qid != qid or self.vad is not vad or self.words_ok:
-            return
-        if lone and words_past_name(after, after_scored):
-            self.ask_if_his("words after its name said alone", after)
             return
         if self.named:
             return      # its name turned up meanwhile (name_only): the mic is open for his words
@@ -2674,39 +2658,6 @@ class CubeSession:
         await self.send(type="idle")
         broadcast(type="idle", id=qid)
 
-    def lead(self) -> float:
-        """Seconds of what the Mac heard before its wake word fired, at the head of the audio it
-        sends: "Sunday, what time is it?" in one breath is at "is it" by the time the wake word
-        fires, so the Mac sends the question from before that, and the mic-opened times here
-        start that much later."""
-        try:
-            return max(0.0, min(2.0, float((self.wake_info or {}).get("lead") or 0.0)))
-        except (TypeError, ValueError):
-            return 0.0
-
-    async def lone_word(self):
-        """A Mac wake its name check could not read. "Sunday" said at the Mac and then a pause
-        is him, however the second before it transcribed; a television or the room goes on
-        talking. So what he says after the pause counts as said to Sunday, as on the cube. It
-        chimes only once those words are in (words_in), never for the name alone."""
-        try:
-            level = float((self.wake_info or {}).get("level"))
-        except (TypeError, ValueError):
-            return
-        if level < LONE_LOUD:
-            return
-        lead = self.lead()
-        after = np.concatenate(self.heard_audio)[int((LONE_FROM + lead) * RATE):int((LONE_TO + lead) * RATE)]
-        n = len(after) // 800 * 800
-        if not n:
-            return
-        loudest = 20 * np.log10(max(float(np.sqrt((after[:n].reshape(-1, 800) ** 2).mean(axis=1)).max()), 1e-9))
-        if loudest > level - LONE_DROP:
-            return
-        self.lone, self.lone_at = True, time.monotonic()
-        log.info("its name said alone on %s (%.0f dBFS, then %.0f dBFS): nothing chimes until his words are in",
-                 self.device, level, loudest)
-
     async def end_utterance(self):
         """He has stopped: the utterance is everything since the mic opened. He starts talking
         right after the wake word, and the detector notices speech too late to mark where it
@@ -2723,7 +2674,7 @@ class CubeSession:
         if not (self.ear and self.by_word and not self.words_ok and not self.unmute_only and not self.barge):
             return False
         said = self.last_said
-        return self.named or self.lone or bool(said and nonspeech.wake_word_heard(*said))
+        return self.named or bool(said and nonspeech.wake_word_heard(*said))
 
     async def name_only(self, qid, vad):
         """He paused in a Mac listen its name opened. With his words after its name in it, it
@@ -2794,12 +2745,8 @@ class CubeSession:
             await self.end_utterance()
             return
         if self.ear and self.by_word and not self.words_ok and not self.named and not self.unmute_only \
-                and getattr(self, "lone_qid", None) != self.qid and self.received >= int((LONE_TO + self.lead()) * RATE):
-            self.lone_qid = self.qid
-            await self.lone_word()
-        if self.ear and self.by_word and not self.words_ok and not self.named and not self.unmute_only \
                 and not getattr(self, "unnamed_qid", None) == self.qid \
-                and time.monotonic() - (self.lone_at or self.listen_started) > UNNAMED_CLOSE_S:
+                and time.monotonic() - self.listen_started > UNNAMED_CLOSE_S:
             self.unnamed_qid = self.qid
             asyncio.get_running_loop().create_task(self.unnamed_check(self.qid, self.vad))
         if not self.heard_speech and time.monotonic() - self.listen_started > self.no_speech_timeout:
@@ -3008,11 +2955,14 @@ class CubeSession:
                 and not words_past_name(heard or "", scored):
             no_words = "its name and nothing after it"     # its name alone asks for nothing
         # A wake word wake is answered only if its name was heard: in the wake word's own second,
-        # said alone (lone_word), or in what he said, read on its own or with the wake word before
-        # it. Otherwise a cough or a television woke it while he talked to someone else, and his
-        # voice or how the words read does not change that. The same on the cube and the Mac.
+        # or in what he said, read on its own or with the wake word before it. Otherwise a cough
+        # or a television woke it while he talked to someone else, and his voice or how the words
+        # read does not change that. The same on the cube and the Mac. A loud word and then a
+        # pause is not its name either: of the 174 Mac wakes once taken that way (2026-10-15 to
+        # 10-27), the recognizer read its name in none, and the 15 answered were "Huh?", "Sit."
+        # and the like.
         if not no_words and not always and not words and (wake or {}).get("by_word") \
-                and not (wake or {}).get("named") and not (wake or {}).get("lone") \
+                and not (wake or {}).get("named") \
                 and not nonspeech.wake_word_heard(heard, scored):
             pre = wake.get("preroll")
             whole = await loop.run_in_executor(None, transcribe_scored, np.concatenate([pre, segment]), False) \
