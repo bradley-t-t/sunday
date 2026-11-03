@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#11263b"/><stop offset="0.55" stop-color="#0a1626"/><stop offset="1" stop-color="#04080e"/>
+    </radialGradient>
+    <radialGradient id="halo"><stop offset="0" stop-color="#35e0ff" stop-opacity="0.32"/><stop offset="1" stop-color="#35e0ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="core" cx="42%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#b4f6ff"/><stop offset="1" stop-color="#35e0ff"/>
+    </radialGradient>
+    <linearGradient id="arc" x1="0" y1="-262" x2="262" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#bff8ff"/><stop offset="1" stop-color="#35e0ff"/>
+    </linearGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="26" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="tile"><rect x="0.0" y="0.0" width="1024" height="1024" rx="0"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="0.0" y="0.0" width="1024" height="1024" fill="url(#bg)"/>
+    <circle cx="512" cy="512" r="430" fill="url(#halo)"/>
+  </g>
+  
+  <g transform="translate(512 512) scale(0.9626)">
+    <line x1="0.0" y1="-318.0" x2="0.0" y2="-384.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
+    <line x1="167.0" y1="-289.3" x2="184.0" y2="-318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="289.3" y1="-167.0" x2="318.7" y2="-184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="318.0" y1="0.0" x2="384.0" y2="0.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
+    <line x1="289.3" y1="167.0" x2="318.7" y2="184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="167.0" y1="289.3" x2="184.0" y2="318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="0.0" y1="318.0" x2="0.0" y2="384.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
+    <line x1="-167.0" y1="289.3" x2="-184.0" y2="318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="-289.3" y1="167.0" x2="-318.7" y2="184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="-318.0" y1="0.0" x2="-384.0" y2="0.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
+    <line x1="-289.3" y1="-167.0" x2="-318.7" y2="-184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <line x1="-167.0" y1="-289.3" x2="-184.0" y2="-318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+    <circle r="262" fill="none" stroke="#35e0ff" stroke-width="12" opacity="0.42"/>
+    <path d="M0 -262 A262 262 0 0 1 262 0" fill="none" stroke="url(#arc)" stroke-width="44" stroke-linecap="round" filter="url(#soft)"/>
+    <circle r="104" fill="url(#core)" filter="url(#glow)"/>
+  </g>
+</svg>
