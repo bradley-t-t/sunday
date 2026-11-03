@@ -50,7 +50,7 @@ tools/ask "What's the weather like on Mars?"   # ask the brain from the Mac
 
 `deploy-server.sh` runs the replay tests first and copies nothing if they fail.
 
-Build the desktop app with `npm run dist:mac` or `npm run dist:win` in `popup/`.
+Build the desktop app with `npm run dist:mac` or `npm run dist:win` in `popup/`. Its icons and the logo come from `popup/build/icons.py`, which redraws them all.
 
 To use another computer as an ear:
 

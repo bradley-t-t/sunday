@@ -30,6 +30,7 @@
       "vendor/**"
     ],
     "mac": {
+      "icon": "build/icon.icns",
       "category": "public.app-category.utilities",
       "identity": null,
       "extendInfo": {
@@ -65,7 +66,8 @@
       ]
     },
     "win": {
-      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
+      "signExecutable": false,
       "extraResources": [
         {
           "from": "native/audio-playing.ps1",
