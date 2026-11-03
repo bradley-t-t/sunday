@@ -14,6 +14,12 @@ It's built for my house, so the setup assumes my hardware: the cube, the Pi and 
 
 Kokoro speaks each clause as soon as it's written. You can set a Piper voice in `deploy/voice.conf`, or ask for the ElevenLabs voice. In ElevenLabs mode, a clause the cloud can't start in time falls back to Kokoro, so a slow API never means dead air.
 
+## Which device answers
+
+The cube and the Mac both hear the same "Sunday", so one of them has to let it go. The cube wins. A wake from the Mac, or from any other ear, is held 400 ms for the cube to report the same word, and stands down if it does, or if a cube in the room is talking or already taking down what he says. An ear that reports itself away from home skips the wait.
+
+It runs the other way too. A cube wake takes the question off an ear that went ahead on a sound or a far-off word and has heard none of his words yet, since the cube heard the name itself. The one that stands down closes its mic and says nothing.
+
 ## What an answer goes through before it's spoken
 
 Each check is cheap code first, and a Haiku judge only for what code can't settle. The judges are started ahead of time, so a verdict takes about a second. Every judge fails open and logs it. A gate that can't reach its judge never makes Sunday go silent.
@@ -79,5 +85,7 @@ Most modules in `server/` have their own `selftest` or `check` command too, like
 ```sh
 cd ~/voice-assistant && VOICE_DATA=$(mktemp -d) venv/bin/python selftest_mac_wake.py
 ```
+
+`server/selftest_one_answers.py` checks the standdown rules against fake sessions both ways round, so one question can't get two answers. Deploys stop on it too.
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, and Electron for the desktop app.
