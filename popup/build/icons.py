@@ -3,16 +3,17 @@
 
 The mark is the deck's brand mark grown up: a bright core, the ring around it with its
 quarter arc from the top round to the right, and twelve ticks round the outside, which read
-as a sun's rays and a clock's dial. It sits on the deck's dark blue, in its cyan.
+as a sun's rays and a clock's dial, in the deck's cyan.
 
     popup/build/icons.py
 
 Writes, beside this file:
-  logo.svg              the square logo, full bleed: the phone's home screen rounds it itself
-  logo.png              that, 1024 px
-  icon.icns, icon.png   the Mac app's icon, on Apple's grid (an 824 px tile on a 1024 canvas)
-  icon.ico              the Windows app's icon, 16 to 256 px, with the ticks left out of the
-                        small sizes, where they only blur the ring
+  logo.svg              the logo: the mark alone, on nothing
+  logo.png              that, 1024 px, transparent round the mark
+  icon.icns, icon.png   the Mac app's icon: the mark on the deck's dark blue, an 824 px tile on
+                        a 1024 canvas, since macOS puts an icon with no tile of its own on a grey one
+  icon.ico              the Windows app's icon, the mark on nothing, 16 to 256 px, with the ticks
+                        left out of the small sizes, where they only blur the ring
 
 Rendering uses Google Chrome headless, sips and iconutil, so it runs on a Mac.
 """
@@ -48,13 +49,20 @@ def mark(ticks: bool, bold: bool) -> str:
     return "\n    ".join(out)
 
 
-def svg(tile: float, radius: float, ticks: bool = True, bold: bool = False) -> str:
-    """A 1024 canvas holding a tile `tile` px wide with corners of `radius` (0: square)."""
-    inset = (1024 - tile) / 2
-    scale = tile / 1000 * 0.94
-    # A faint cyan edge on a rounded tile; a square one is rounded by the phone, which would cut it.
-    edge = (f'<rect x="{inset + 2}" y="{inset + 2}" width="{tile - 4}" height="{tile - 4}" rx="{radius - 2}" '
-            f'fill="none" stroke="{CYAN}" stroke-opacity="0.18" stroke-width="4"/>') if radius else ""
+def svg(tile: float | None = None, radius: float = 0, ticks: bool = True, bold: bool = False) -> str:
+    """A 1024 canvas: the mark alone on nothing, or with `tile`, on a dark tile that many px
+    wide with corners of `radius`, edged in faint cyan."""
+    scale = (tile or 1024) / 1000 * 0.94
+    backdrop = ""
+    if tile:
+        inset = (1024 - tile) / 2
+        backdrop = f'''<clipPath id="tile"><rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" rx="{radius}"/></clipPath>
+  <g clip-path="url(#tile)">
+    <rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" fill="url(#bg)"/>
+    <circle cx="512" cy="512" r="{tile * 0.42:.0f}" fill="url(#halo)"/>
+  </g>
+  <rect x="{inset + 2}" y="{inset + 2}" width="{tile - 4}" height="{tile - 4}" rx="{radius - 2}" fill="none"
+        stroke="{CYAN}" stroke-opacity="0.18" stroke-width="4"/>'''
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <radialGradient id="bg" cx="50%" cy="42%" r="70%">
@@ -73,13 +81,8 @@ def svg(tile: float, radius: float, ticks: bool = True, bold: bool = False) -> s
     <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
       <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
-    <clipPath id="tile"><rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" rx="{radius}"/></clipPath>
   </defs>
-  <g clip-path="url(#tile)">
-    <rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" fill="url(#bg)"/>
-    <circle cx="512" cy="512" r="{tile * 0.42:.0f}" fill="url(#halo)"/>
-  </g>
-  {edge}
+  {backdrop}
   <g transform="translate(512 512) scale({scale:.4f})">
     {mark(ticks, bold)}
   </g>
@@ -116,9 +119,9 @@ def ico(pngs: list[Path], out: Path):
 
 with tempfile.TemporaryDirectory() as d:
     work = Path(d)
-    full = svg(1024, 0)
-    (HERE / "logo.svg").write_text(full)
-    render(full, HERE / "logo.png", 1024, work)
+    logo = svg()
+    (HERE / "logo.svg").write_text(logo)
+    render(logo, HERE / "logo.png", 1024, work)
 
     # The Mac's grid: an 824 px tile, its corners about 185 px, on a 1024 canvas.
     render(svg(824, 185), HERE / "icon.png", 1024, work)
@@ -132,12 +135,12 @@ with tempfile.TemporaryDirectory() as d:
                            check=True, capture_output=True)
     subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(HERE / "icon.icns")], check=True)
 
-    # Windows draws icons as they are, so the tile fills nearly all of it.
+    # Windows draws an icon as it is, so the mark stands on nothing there.
     sizes = []
     for size in (16, 24, 32, 48, 64, 128, 256):
         small = size <= 32
         p = work / f"win-{size}.png"
-        render(svg(1000, 200, ticks=not small, bold=small), p, size, work)
+        render(svg(ticks=not small, bold=small), p, size, work)
         sizes.append(p)
     ico(sizes, HERE / "icon.ico")
 print("wrote", ", ".join(sorted(p.name for p in HERE.iterdir() if p.suffix in (".svg", ".png", ".icns", ".ico"))))
