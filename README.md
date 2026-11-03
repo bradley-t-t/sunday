@@ -1,3 +1,5 @@
+<img src="popup/build/logo.svg" width="120" alt="Sunday" />
+
 # Sunday Voice
 
 A voice assistant on a ThirdReality speaker cube, with the brain on a Raspberry Pi at home. Say "Sunday", ask something, and Claude answers out loud. Speech recognition and the default voice run on the Pi. No Home Assistant, no cloud speech service.
