@@ -179,6 +179,12 @@ FILLER = set(os.environ.get("VOICE_FILLER_WORDS",
 EAR_WAIT = float(os.environ.get("VOICE_EAR_WAIT", "0.4"))
 EAR_CUBE_BEFORE = float(os.environ.get("VOICE_EAR_CUBE_BEFORE", "1.5"))   # a cube wake this long before the Mac's counts
 EAR_LATE_CUBE = float(os.environ.get("VOICE_EAR_LATE_CUBE", "1.5"))
+# A cube already listening to him holds a Mac wake off however long ago it woke: a listen his
+# words have cleared, or one its name opened less than this long ago and still waiting for
+# them. What the Mac heard is him going on, and the cube's open mic is taking it down too. On
+# 2026-11-03 the cube woke on "Sunday", he asked the time 4.4 s later, the Mac woke on that
+# and went ahead, both answered, and the cube's answer was dropped as a repeat of the Mac's.
+EAR_CUBE_LISTENING = float(os.environ.get("VOICE_EAR_CUBE_LISTENING", "8.0"))
 # A Mac wake whose own second never held its name, and whose running transcripts have not
 # turned it up since, was a television or a room talking: the mic closes this soon rather
 # than staying open on that talk for a whole utterance, so the next "Sunday" finds it free.
@@ -1793,18 +1799,22 @@ class CubeSession:
 
     async def cube_yields(self) -> bool:
         """A cube wake: the cube has priority, unless the Mac was already cleared for this
-        same word, or the wake is the Mac saying "Sunday" in a reply."""
+        same word or is still listening to him, or the wake is the Mac saying "Sunday" in a
+        reply."""
         now = time.monotonic()
         arb.cube_woke_at = now
         arb.cube_woke.set()
-        if now - arb.ear_cleared_at < EAR_LATE_CUBE:
-            mac = arb.ear_dev
+        mac = arb.ear_dev
+        # The listen the Mac went ahead with, still open: this is him going on there.
+        mac_listening = mac is not None and mac.vad is not None and not mac.followup and mac.is_open()
+        if now - arb.ear_cleared_at < EAR_LATE_CUBE or mac_listening:
             if mac is not None and mac.vad is not None and not mac.words_ok:
                 # The Mac went ahead on a sound or a far-off word and has heard nothing
                 # yet; the cube heard the name itself, so he is by the cube: it answers.
                 await mac.standdown("the cube heard it, and the Mac had heard no words yet")
             else:
-                await self.standdown("the Mac already took this wake")
+                await self.standdown("the Mac already took this wake" if now - arb.ear_cleared_at < EAR_LATE_CUBE
+                                     else "the Mac is already listening to him")
                 return True
         if others_saying_trigger(self):
             await self.standdown("heard another device say its own trigger word")
@@ -1827,6 +1837,9 @@ class CubeSession:
         else:
             if hearing := cubes_hearing(now):
                 await self.standdown(f"{', '.join(c.device for c in hearing)} could be heard when the word was said")
+                return
+            if listening := cubes_listening(now):
+                await self.standdown(f"{', '.join(c.device for c in listening)} is already listening to him")
                 return
             if now - arb.cube_woke_at < EAR_CUBE_BEFORE:
                 await self.standdown("the cube heard it")
@@ -3787,6 +3800,16 @@ def cubes_hearing(at: float | None = None) -> list:
     return [c for c in speakers() if not c.ear and not c.hw_muted and c.is_open()
             and ((c.sounding or at - c.heard_until < EAR_FIRE_LAG) if c.sounding is not None
                  else (c.over_vad is not None or c.voice.locked() or now < c.play_until + CUBE_EAR_TAIL))]
+
+
+def cubes_listening(at: float | None = None) -> list:
+    """Home cubes already taking down what he says: connected, not muted by the button, with a
+    listen open that his words have cleared, or that its name opened less than
+    EAR_CUBE_LISTENING before `at` (now by default) and that is still waiting for them. While
+    one is, a Mac wake stands down: he is in that cube's hearing, and its mic is open for him."""
+    at = time.monotonic() if at is None else at
+    return [c for c in speakers() if not c.ear and not c.hw_muted and c.is_open() and c.vad is not None
+            and (c.words_ok or (c.named and at - c.listen_started < EAR_CUBE_LISTENING))]
 
 
 def said_lately(since: float, listener=None, own_after: float | None = None) -> str:
