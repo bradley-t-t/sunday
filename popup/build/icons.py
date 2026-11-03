@@ -10,8 +10,8 @@ as a sun's rays and a clock's dial, in the deck's cyan.
 Writes, beside this file:
   logo.svg              the logo: the mark alone, on nothing
   logo.png              that, 1024 px, transparent round the mark
-  icon.icns, icon.png   the Mac app's icon: the mark on the deck's dark blue, an 824 px tile on
-                        a 1024 canvas, since macOS puts an icon with no tile of its own on a grey one
+  icon.icns, icon.png   the Mac app's icon, the mark on nothing, sized to Apple's grid (the 824 px
+                        a tile would fill on a 1024 canvas)
   icon.ico              the Windows app's icon, the mark on nothing, 16 to 256 px, with the ticks
                         left out of the small sizes, where they only blur the ring
 
@@ -49,26 +49,11 @@ def mark(ticks: bool, bold: bool) -> str:
     return "\n    ".join(out)
 
 
-def svg(tile: float | None = None, radius: float = 0, ticks: bool = True, bold: bool = False) -> str:
-    """A 1024 canvas: the mark alone on nothing, or with `tile`, on a dark tile that many px
-    wide with corners of `radius`, edged in faint cyan."""
-    scale = (tile or 1024) / 1000 * 0.94
-    backdrop = ""
-    if tile:
-        inset = (1024 - tile) / 2
-        backdrop = f'''<clipPath id="tile"><rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" rx="{radius}"/></clipPath>
-  <g clip-path="url(#tile)">
-    <rect x="{inset}" y="{inset}" width="{tile}" height="{tile}" fill="url(#bg)"/>
-    <circle cx="512" cy="512" r="{tile * 0.42:.0f}" fill="url(#halo)"/>
-  </g>
-  <rect x="{inset + 2}" y="{inset + 2}" width="{tile - 4}" height="{tile - 4}" rx="{radius - 2}" fill="none"
-        stroke="{CYAN}" stroke-opacity="0.18" stroke-width="4"/>'''
+def svg(size: float = 1024, ticks: bool = True, bold: bool = False) -> str:
+    """A 1024 canvas holding the mark, `size` px across, on nothing."""
+    scale = size / 1000 * 0.94
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
-      <stop offset="0" stop-color="#11263b"/><stop offset="0.55" stop-color="#0a1626"/><stop offset="1" stop-color="#04080e"/>
-    </radialGradient>
-    <radialGradient id="halo"><stop offset="0" stop-color="{CYAN}" stop-opacity="0.32"/><stop offset="1" stop-color="{CYAN}" stop-opacity="0"/></radialGradient>
     <radialGradient id="core" cx="42%" cy="38%" r="70%">
       <stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#b4f6ff"/><stop offset="1" stop-color="{CYAN}"/>
     </radialGradient>
@@ -82,7 +67,6 @@ def svg(tile: float | None = None, radius: float = 0, ticks: bool = True, bold: 
       <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
-  {backdrop}
   <g transform="translate(512 512) scale({scale:.4f})">
     {mark(ticks, bold)}
   </g>
@@ -123,8 +107,8 @@ with tempfile.TemporaryDirectory() as d:
     (HERE / "logo.svg").write_text(logo)
     render(logo, HERE / "logo.png", 1024, work)
 
-    # The Mac's grid: an 824 px tile, its corners about 185 px, on a 1024 canvas.
-    render(svg(824, 185), HERE / "icon.png", 1024, work)
+    # The Mac's grid: the mark fills the 824 px a tile would, on a 1024 canvas.
+    render(svg(824), HERE / "icon.png", 1024, work)
     iconset = work / "icon.iconset"
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
