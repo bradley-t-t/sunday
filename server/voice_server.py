@@ -1009,16 +1009,17 @@ async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int
     return None if verdict["pass"] else verdict
 
 
-async def ask_text(heard: str, thread: "Claude | None" = None) -> dict:
+async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None) -> dict:
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
-    nothing he hears. Given a thread (the phone's warm one from the pool), it answers there."""
+    nothing he hears. Given a thread (the phone's warm one from the pool), it answers there,
+    and given a qid, under the id the popups already show the question by."""
     own = thread is None
     if own:
         thread = Claude()
         thread.folds = False
-    qid = new_qid()
+    qid = qid or new_qid()
     tools, uses = [], {}
 
     async def again(prompt: str) -> str:
@@ -1040,10 +1041,14 @@ async def ask_text(heard: str, thread: "Claude | None" = None) -> dict:
 # dictates his question and asks GET /phone?text=.. with this key in X-Sunday-Key, and it
 # plays the WAV that comes back. The key keeps a guest on the home network from asking.
 PHONE_KEY = DATA / "phone_key"
-# The answer's limit. Its voice comes after it, and the phone gives up on a request that sends
-# nothing for a minute.
+# How long the phone waits for the answer. Its voice comes after it, and the phone gives up on
+# a request that sends nothing for a minute. An answer still coming then is not dropped: the
+# phone hears PHONE_WORKING, and the answer is said in the house as a late answer once it is in.
 PHONE_ANSWER_S = 45
+PHONE_WORKING = "Working on it."
 PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
+phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
+phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
 
 def phone_key() -> str:
@@ -1061,19 +1066,54 @@ def phone_key() -> str:
 async def phone_answer(heard: str) -> str:
     """His question from the iPhone, answered the way ask_text answers it on a warm session from
     the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
-    from it."""
+    from it. The popups show it like one, the question and then the answer. What the phone
+    plays: the answer, PHONE_WORKING when it is still coming, or "" when it failed."""
     notes.log("user", heard)
-    inflight[heard] = time.time()
+    inflight[heard] = asked = time.time()
+    qid = new_qid()
+    phone_live.add(qid)
+    broadcast(type="heard", id=qid, text=heard)
+    broadcast(type="status", id=qid, text="Thinking", kind="thinking")
+    work = asyncio.ensure_future(ask_text(heard, free_thread(), qid))
+    await asyncio.wait({work}, timeout=PHONE_ANSWER_S)
+    if not work.done():
+        log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
+        phone_shown(qid, PHONE_WORKING)
+        later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked))
+        phone_work.add(later)
+        later.add_done_callback(phone_work.discard)
+        return PHONE_WORKING
+    said = phone_said(heard, work)
+    phone_shown(qid, said or PHONE_NO_ANSWER)
+    return said
+
+
+def phone_said(heard: str, work: asyncio.Future) -> str:
+    """The answer a finished phone question came to, kept in the conversation; "" when it failed."""
+    inflight.pop(heard, None)
     try:
-        said = (await asyncio.wait_for(ask_text(heard, free_thread()), PHONE_ANSWER_S)).get("said", "").strip()
+        said = work.result().get("said", "").strip()
     except Exception as e:
         log.warning("phone: no answer to %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:200])
         said = ""
-    finally:
-        inflight.pop(heard, None)
     notes.log("assistant", (said or "[no answer reached the phone]") + " [on the iPhone]")
     log.info("phone: %r -> %r", heard[:80], said[:120])
     return said
+
+
+def phone_shown(qid: str, line: str):
+    """The popups' card for a phone question ends with what the phone said."""
+    broadcast(type="reply", id=qid, text=line)
+    broadcast(type="done", id=qid)
+    phone_live.discard(qid)
+
+
+async def phone_late(heard: str, work: asyncio.Future, asked: float):
+    """An answer the phone stopped waiting for, said in the house (and shown) once it is in."""
+    with contextlib.suppress(Exception):
+        await work
+    if said := phone_said(heard, work):
+        await tell_late(heard, said, asked)
 
 
 async def phone_voice(text: str) -> bytes:
@@ -4744,7 +4784,7 @@ def live_ids() -> list:
         for t in list(c.turns) + list(c.announcing):
             if getattr(t, "qid", None):
                 ids.add(t.qid)
-    return sorted(ids)
+    return sorted(ids | phone_live)
 
 
 def snapshot() -> dict:
