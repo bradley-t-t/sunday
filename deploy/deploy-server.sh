@@ -59,6 +59,9 @@ ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sy
 # The models take about half a minute to load before the server answers.
 ssh "$HOST" 'for i in $(seq 1 45); do curl -sf -m 3 -o /dev/null localhost:8794/health && break; sleep 2; done
 curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log'
+# The iPhone's shortcut asks through /phone, which answers nobody without its key.
+ssh "$HOST" 'test "$(curl -s -o /dev/null -w %{http_code} "localhost:8794/phone?text=hello")" = 403' \
+  || { echo "the phone endpoint did not refuse a question without its key" >&2; exit 1; }
 # The running server, end to end: the 1:14 question asked as text comes back with the number
 # the database holds, read live (selftest_replay.py --live).
 ssh "$HOST" 'cd ~/voice-assistant && python3 selftest_replay.py --offline --live' \
