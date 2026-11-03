@@ -259,10 +259,12 @@ JUDGED = "ABCDE"     # the judge's rules; F is decided in code
 
 
 LOOKUP_OUT = "a lookup that has not come back: "     # how voice_server.lookups_out names one
+# "What day is it?", "What's the date?", "What day of the week is it today?"
+DAY_QUESTION = re.compile(r"\bwhat\b[^?.!]*\b(?:day|date)\b|\bwhich day\b", re.I)
 
 
 def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
-          shown: str = "", context: str = "") -> str:
+          shown: str = "", context: str = "", now: float | None = None) -> str:
     parts = []
     judged = "".join(r for r in rules if r in JUDGED)
     if judged != JUDGED:
@@ -288,6 +290,12 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
     if "B" in rules:
         parts.append("ON HIS SCREEN: " + (f"a canvas was sent with this speech: {shown}" if shown
                                           else "nothing was sent to his screen with this speech"))
+    # The day needs no check, but a judge left to work out the weekday itself refused "It's
+    # Tuesday." on Tuesday, 2026-11-03, as a Monday. Given only when he asks what day it is:
+    # elsewhere the line made the judge easier on "I'm still working on that" and harder on "last
+    # Thursday". The date alone, since a time would contradict a tool's own "read at".
+    if now and DAY_QUESTION.search(question):
+        parts.append(time.strftime("TODAY (the day needs no check): %A, %B %-d, %Y", time.localtime(now)))
     parts.append(f"SPEECH:\n{text}")
     return "\n\n".join(parts)
 
@@ -318,10 +326,11 @@ def _parse(out: str) -> dict:
 
 
 async def check(text: str, question: str = "", tools=(), in_progress=(), kind: str = "reply",
-                shown: str = "", context: str = "") -> dict:
+                shown: str = "", context: str = "", now: float | None = None) -> dict:
     """{"verdict": "ok"|"broken"|"error", "rule", "why", "by": "code"|"prefilter"|"judge"|"error", "ms", "flags"}.
     shown: the canvas sent to his screen with this speech ("" when none), which is what lets it say so.
-    context: the exchanges just before, so the judge knows what he was asking about."""
+    context: the exchanges just before, so the judge knows what he was asking about.
+    now: when it is said, for the day the judge is told: the clock's unless a replay gives its own."""
     t0 = time.monotonic()
     tools, in_progress = list(tools), list(in_progress)
     rules = rules_for(kind)
@@ -331,7 +340,7 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     flags = prefilter(text, in_progress, rules, shown)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-    case = _case(text, question, tools, in_progress, kind, rules, shown, context)
+    case = _case(text, question, tools, in_progress, kind, rules, shown, context, now or time.time())
     out, failures = "", []
     for _ in range(2):
         try:
@@ -607,6 +616,8 @@ REPLAY = [
      "How do I turn on two factor for GitHub?", [], [], "B", "reply", "GitHub two factor: a list of steps"),
     ("I've put the numbers on your screen. Open the Previews tab and click Approve to start the send.",
      "", [], [], "B", "announcement", "Preview sends: a table"),
+    # The day needs no check, and the judge is told it rather than working it out (2026-11-03).
+    ("It's Thursday.", "What day of the week is it today?", [], [], "ok", "reply"),
 ] + [
     # The conversation of 2026-10-15, 1:14 to 1:28 PM and 4:22 PM (fixtures/oct-15.json): what was said, or what
     # should have been, judged with the tools and the exchanges it was said after. An expectation
@@ -616,6 +627,10 @@ REPLAY = [
     for case in json.loads((__import__("pathlib").Path(__file__).resolve().parent / "fixtures" / "oct-15.json")
                            .read_text())["gate"]
 ]
+
+
+# Every replay case is judged as if said on Thursday, 2026-10-15, the day most of them were.
+REPLAY_NOW = time.mktime((2026, 10, 15, 13, 20, 0, 0, 0, -1))
 
 
 async def replay(only: str = "", reps: int = 1):
@@ -630,7 +645,7 @@ async def replay(only: str = "", reps: int = 1):
         for _ in range(reps):
             for _ in range(3):
                 # A judge that timed out gave no verdict to grade: ask it again, twice at most.
-                v = await check(text, question, tools, prog, kind, shown, context)
+                v = await check(text, question, tools, prog, kind, shown, context, REPLAY_NOW)
                 if v["verdict"] != "error":
                     break
             runs.append((v["rule"] if v["verdict"] == "broken" else v["verdict"], v))
