@@ -65,13 +65,17 @@ Popup -> server: {"type":"canvas_closed","id","by"} he closed it there (Esc, a c
 
 import asyncio
 import contextlib
+import hmac
+import io
 import itertools
 import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import time
+import wave
 from collections import deque
 from pathlib import Path
 
@@ -1005,13 +1009,15 @@ async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int
     return None if verdict["pass"] else verdict
 
 
-async def ask_text(heard: str) -> dict:
+async def ask_text(heard: str, thread: "Claude | None" = None) -> dict:
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
-    nothing he hears."""
-    thread = Claude()
-    thread.folds = False
+    nothing he hears. Given a thread (the phone's warm one from the pool), it answers there."""
+    own = thread is None
+    if own:
+        thread = Claude()
+        thread.folds = False
     qid = new_qid()
     tools, uses = [], {}
 
@@ -1021,11 +1027,79 @@ async def ask_text(heard: str) -> dict:
         answer, visual = shown_part(await again(shared_context(heard)), qid)
         answer, visual = await gated(answer, visual, heard, tools, qid, again)
     finally:
-        if thread.proc and thread.proc.returncode is None:
+        if own and thread.proc and thread.proc.returncode is None:
             thread.proc.kill()
     said, unsaid = brief(answer.strip(), heard)
     return {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
             "canvas": (visual or {}).get("title"), "tools": tools}
+
+
+# ---------------------------------------------------------------- the iPhone
+
+# The iPhone has no ear of its own: a Vocal Shortcut hears "Sunday", the shortcut it runs
+# dictates his question and asks GET /phone?text=.. with this key in X-Sunday-Key, and it
+# plays the WAV that comes back. The key keeps a guest on the home network from asking.
+PHONE_KEY = DATA / "phone_key"
+# The answer's limit. Its voice comes after it, and the phone gives up on a request that sends
+# nothing for a minute.
+PHONE_ANSWER_S = 45
+PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
+
+
+def phone_key() -> str:
+    """The shortcut's key, made the first time it is asked for and readable only by this account."""
+    with contextlib.suppress(OSError):
+        if key := PHONE_KEY.read_text().strip():
+            return key
+    key = secrets.token_urlsafe(24)
+    fd = os.open(PHONE_KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(key + "\n")
+    return key
+
+
+async def phone_answer(heard: str) -> str:
+    """His question from the iPhone, answered the way ask_text answers it on a warm session from
+    the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
+    from it."""
+    notes.log("user", heard)
+    inflight[heard] = time.time()
+    try:
+        said = (await asyncio.wait_for(ask_text(heard, free_thread()), PHONE_ANSWER_S)).get("said", "").strip()
+    except Exception as e:
+        log.warning("phone: no answer to %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:200])
+        said = ""
+    finally:
+        inflight.pop(heard, None)
+    notes.log("assistant", (said or "[no answer reached the phone]") + " [on the iPhone]")
+    log.info("phone: %r -> %r", heard[:80], said[:120])
+    return said
+
+
+async def phone_voice(text: str) -> bytes:
+    """text as one 48 kHz WAV in the ElevenLabs voice whatever the house's voice mode, or in
+    Kokoro's when ElevenLabs can't make it. The phone plays a finished file, so it is read whole."""
+    pcm = b""
+    if EL_KEY and time.time() >= eleven.backoff_until:
+        try:
+            async for chunk in eleven.stream(pronounce.respell(text, "eleven")):
+                pcm += chunk
+            eleven.failures = 0
+            eleven.streamed += 1
+        except ElevenFail as e:
+            eleven.failed(str(e), text)
+            eleven.fell_back(str(e), text)
+            pcm = b""
+    if not pcm:
+        pcm = await asyncio.get_running_loop().run_in_executor(
+            None, synthesize, pronounce.respell(text, "kokoro"))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(OUT_RATE)
+        w.writeframes(pcm)
+    return out.getvalue()
 
 
 def turns_since(seconds: float) -> list:
@@ -4892,6 +4966,15 @@ async def health(connection, request):
             task(q["state"], q["id"], q.get("kind", ""), q.get("label", ""), q.get("status", ""), pid)
         return Response(200 if ok else 400, "OK" if ok else "Bad Request",
                         Headers({"Content-Type": "application/json"}), json.dumps({"ok": ok}).encode())
+    if path == "/phone" and is_home(connection.remote_address[0]):
+        # The iPhone's shortcut (phone_answer): GET only, since websockets reads no request body.
+        from urllib.parse import parse_qs
+        if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
+            return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
+        heard = parse_qs(query).get("text", [""])[0].strip()
+        said = await phone_answer(heard) if heard else ""
+        wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else "I didn't hear a question."))
+        return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
     if path == "/health":
         body = json.dumps({
             "ok": True,
@@ -4983,6 +5066,7 @@ async def main():
     asyncio.get_running_loop().create_task(bargein.judge.keep())
     asyncio.get_running_loop().create_task(repeats.judge.keep())
     seed_repeats()
+    phone_key()
     synthesize("Ready.")
     if SPEAKER:
         try:

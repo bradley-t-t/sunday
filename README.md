@@ -20,6 +20,12 @@ The cube and the Mac both hear the same "Sunday", so one of them has to let it g
 
 It runs the other way too. A cube wake takes the question off an ear that went ahead on a sound or a far-off word and has heard none of his words yet, since the cube heard the name itself. The one that stands down closes its mic and says nothing.
 
+## The iPhone
+
+The iPhone has no app. A Vocal Shortcut (Settings, Accessibility) listens for "Sunday" and runs the Sunday shortcut, which takes down the question, sends it to the Pi's `/phone` and plays the answer. The Pi answers it like a spoken question, through the same checks, keeps it in the conversation, and sends back one audio file in the ElevenLabs voice, or Kokoro's if ElevenLabs can't. A key the Pi makes on its first start keeps anyone else on the network from asking.
+
+`tools/phone_shortcut.py` builds the shortcut with that key, signs it and puts it in iCloud Drive, where the phone's Files app opens it. It points at the Pi's home address. Away from home, the phone needs Tailscale and a shortcut built with the Pi's tailnet address.
+
 ## What an answer goes through before it's spoken
 
 Each check is cheap code first, and a Haiku judge only for what code can't settle. The judges are started ahead of time, so a verdict takes about a second. Every judge fails open and logs it. A gate that can't reach its judge never makes Sunday go silent.
