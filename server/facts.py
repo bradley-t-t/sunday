@@ -222,6 +222,11 @@ def main(argv):
         sys.exit(f"no probe called {name}: {', '.join(PROBES)}\n\n{MAP}")
     if name not in NO_KEY and not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
         # The key is fetched for this one run and put in its environment; it is never printed.
+        # Asked once: when the vault can't give it, with-credential.py runs this without it, and
+        # asking again from there nested another wrapper every few minutes, without end.
+        if os.environ.get("FACTS_VAULT_ASKED"):
+            sys.exit("couldn't read the database key from the vault, so the database wasn't read")
+        os.environ["FACTS_VAULT_ASKED"] = "1"
         os.execv(sys.executable, [sys.executable, str(WITH), KEY, "--", sys.executable, "-I", __file__, *argv])
     PROBES[name](*([" ".join(args)] if args else []))
 
