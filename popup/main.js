@@ -1115,10 +1115,15 @@ function openTunnel() {
 }
 
 function trayIcon() {
-  // A plain ring, drawn here so the app ships no image files.
+  // The logo's mark (build/icons.py), drawn here so the tray ships no image file: the core, the
+  // ring and its quarter arc from the top round to the right. The ring is dashed while the brain
+  // can't be reached. The Mac's menu bar tints it; Windows shows it in the logo's cyan.
   const size = 32;
+  const ink = isMac ? "#000" : "#35e0ff";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
-    <circle cx="16" cy="16" r="9" fill="none" stroke="#000" stroke-width="3" ${connected ? "" : 'stroke-dasharray="4 4"'}/></svg>`;
+    <circle cx="16" cy="16" r="11" fill="none" stroke="${ink}" stroke-width="2" ${connected ? "" : 'stroke-dasharray="3 3"'}/>
+    <path d="M16 5a11 11 0 0 1 11 11" fill="none" stroke="${ink}" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="16" cy="16" r="5" fill="${ink}"/></svg>`;
   const img = nativeImage.createFromDataURL("data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"));
   const sized = img.resize({ width: 18, height: 18 });
   if (isMac) sized.setTemplateImage(true);
