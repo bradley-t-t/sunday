@@ -1118,9 +1118,10 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float):
 
 async def phone_voice(text: str) -> bytes:
     """text as one 48 kHz WAV in the ElevenLabs voice whatever the house's voice mode, or in
-    Kokoro's when ElevenLabs can't make it. The phone plays a finished file, so it is read whole."""
-    pcm = b""
-    if EL_KEY and time.time() >= eleven.backoff_until:
+    Kokoro's when ElevenLabs can't make it. The phone plays a finished file, so it is read whole.
+    No text is a tenth of a second of silence, which the phone plays as nothing."""
+    pcm = b"" if text else b"\0\0" * (OUT_RATE // 10)
+    if text and EL_KEY and time.time() >= eleven.backoff_until:
         try:
             async for chunk in eleven.stream(pronounce.respell(text, "eleven")):
                 pcm += chunk
@@ -5012,8 +5013,10 @@ async def health(connection, request):
         if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
             return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
         heard = parse_qs(query).get("text", [""])[0].strip()
+        # A shortcut set off by accident hears nothing (or only a dot): it ends in silence.
+        heard = heard if re.search(r"\w", heard) else ""
         said = await phone_answer(heard) if heard else ""
-        wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else "I didn't hear a question."))
+        wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
         return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
     if path == "/health":
         body = json.dumps({
