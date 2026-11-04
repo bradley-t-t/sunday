@@ -4,11 +4,12 @@ On 2026-11-03 the phone played "Sorry, I couldn't get you an answer just now." w
 took over PHONE_ANSWER_S, and the answer was dropped with it; the popups never showed a phone
 question at all. Here the answer comes back at once, after the phone has stopped waiting, and
 not at all. Each time the popups must show the question and what the phone said, and a late
-answer must go on to be said in the house. Run from the voice-assistant directory:
+answer must go on to be said in the house. A shortcut set off by accident, hearing nothing,
+must end in silence. Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/phone-test venv/bin/python selftest_phone.py
 """
-import sys, asyncio, json, pathlib
+import sys, asyncio, io, json, pathlib, wave
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import voice_server as V
 
@@ -88,6 +89,12 @@ async def main():
     check("a late answer that failed: the phone heard it was coming", said, V.PHONE_WORKING)
     check("a late answer that failed: nothing said late", late, [])
     check("a late answer that failed: no longer being worked on", "What time is it?" in V.inflight, False)
+
+    # Set off by accident, the shortcut hears nothing and plays a moment of silence, no line.
+    with wave.open(io.BytesIO(await V.phone_voice(""))) as w:
+        frames = w.readframes(w.getnframes())
+        check("nothing heard: the phone plays silence", (set(frames) <= {0}, w.getnframes() / w.getframerate()),
+              (True, 0.1))
 
     V.viewers.clear()
     print("FAILURES:", fails)
