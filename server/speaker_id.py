@@ -31,6 +31,7 @@ threshold can be set again from what really happened.
     speaker_id.py impostors <dir>...         embed voices that are not his (the test set)
     speaker_id.py score <wav>...             score files against the voiceprint
     speaker_id.py retune                     set the thresholds again from the samples
+    speaker_id.py rebuild                    remake the samples from his answered wakes, server stopped
     speaker_id.py mode shadow|enforcing      set the mode by hand (a hand setting is not overruled)
 """
 
@@ -63,6 +64,11 @@ ANCHOR_ALIKE = 0.25          # ...and, with a thin voiceprint already there, thi
 BOOTSTRAP_ALIKE = 0.5       # how alike two candidates must be to count as one voice
 # Until there are enough samples to set a line, a new one must still be this like the ones
 # there are: every test voice and every real wake that was not him scored under it.
+# One enrollment is one sitting, one room, one mood: cut into ~3 s stretches it was 11 of 20
+# samples on 2026-11-04, every stretch alike, which put the line at 0.68 and refused his own
+# "what time is it" from 0.49 to 0.61. Once real wakes are in, it keeps only this many.
+ENROLL_KEPT = 3
+NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never him
 PROVISIONAL = float(os.environ.get("VOICE_SPEAKER_PROVISIONAL", "0.35"))
 
 
@@ -275,9 +281,44 @@ class SpeakerCheck:
             worst = int(np.argmin(loo))
             if loo[worst] < med - 4 * 1.4826 * mad and loo[worst] < med - 0.12:
                 self.samples.pop(worst)
+        enrolled = [i for i, s in enumerate(self.samples) if s["source"] == "enroll"]
+        if len(self.samples) - len(enrolled) >= 5:
+            for i in reversed(enrolled[ENROLL_KEPT:]):
+                self.samples.pop(i)
         while len(self.samples) > MAX_SAMPLES:
             passive = [i for i, s in enumerate(self.samples) if s["source"] != "enroll"]
             self.samples.pop(passive[0] if passive else 0)
+
+    def rebuild(self) -> dict:
+        """The samples made again from what really happened: his answered wakes (the questions
+        he asked that were answered, on a real ear) join the samples from his own turns, the
+        enrollment is cut to ENROLL_KEPT, and the line is set again. Run with the server stopped:
+        it keeps the samples in memory and would write its own back."""
+        have = {s.get("qid") for s in self.samples if s.get("qid")}
+        added = 0
+        for j in sorted((self.dir / "wakes").glob("*.json")):
+            try:
+                meta = json.loads(j.read_text())
+            except (OSError, ValueError):
+                continue
+            w = j.with_suffix(".wav")
+            dev = meta.get("device") or ""
+            if meta.get("done") != "answered" or not w.exists() or meta.get("qid") in have \
+                    or dev in NOT_HIS_DEVICES or "test" in dev or "guard" in dev:
+                continue
+            emb, secs = self.embed(_load_wav(w))
+            if emb is None or secs < 1.0:
+                continue
+            self.samples.append({"id": f"wake-{j.stem}", "qid": meta.get("qid"), "at": j.stat().st_mtime,
+                                 "source": "wake", "device": dev, "seconds": round(secs, 2),
+                                 "text": (meta.get("text") or "")[:200], "score": meta.get("score"),
+                                 "emb": np.asarray(emb, dtype=np.float32)})
+            added += 1
+        self._prune()
+        self._recentre()
+        self.retune()
+        self.save()
+        return {"added_from_wakes": added, **self.status()}
 
     # ---- thresholds
 
@@ -412,6 +453,14 @@ def main(argv):
         for p in argv[1:]:
             r = sc.check(_load_wav(p))
             print(f"{r['score']}\t{r['verdict']}\t{r['speech_s']}s\t{r['ms']}ms\t{p}")
+    elif cmd == "rebuild":
+        import urllib.request
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8794/health", timeout=2)
+            sys.exit("the voice server is running: stop it first, or it writes its own samples back over these")
+        except OSError:
+            pass
+        print(json.dumps(sc.rebuild(), indent=1))
     elif cmd == "retune":
         sc.retune()
         sc.save()
