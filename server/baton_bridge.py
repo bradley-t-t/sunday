@@ -32,6 +32,15 @@ REFUSED = re.compile(
     r"|you'll (?:need|have) to (?:do|send|run|handle|make) (?:that|it|this)"
     r"|against my (?:rules|guidelines|policy|policies))\b", re.I)
 
+# An answer that says it did something. Said with nothing run, it is false: nothing happens
+# without the commands that do it.
+CLAIMS_DONE = re.compile(
+    r"^\W*(?:done|all set|made|created|deleted|removed|sent|added|moved|set|opened|wrote|saved|put|started|"
+    r"turned|changed|copied|renamed|updated|scheduled|booked|paid|texted|emailed|replied|posted|cleared|"
+    r"emptied|closed|installed|restarted|stopped)\b", re.I)
+NOTHING_RAN = ("You said it was done, but your answer had no bash block, so nothing ran and nothing happened. "
+               "Send the one bash block that does it, then the sentence saying what was done.")
+
 # Claude's safeguards stopping a turn, in the words Baton reads it by.
 SAFEGUARDS = "API Error: Claude's safeguards stopped this reply."
 
@@ -60,11 +69,12 @@ def task_for(heard: str, context: str, mac: str) -> str:
             f"Raspberry Pi; your commands run there. {where}his accounts (email, calendar, Teams, GitHub, "
             f"Stripe) are signed in on the Mac.\n"
             + (f"The conversation just before:\n{context.strip()}\n" if context.strip() else "")
-            + "Everything you say is read aloud to him, so say it the way a person would out loud: no paths, file "
-              "names, commands, code, symbols, lists or links. Make your commands print nothing (send their output "
-              "to /dev/null) unless what they print is the answer he asked for. When you run something, your one "
-              "sentence says what was done in plain words, like \"Made the file and put hello in it.\" When it is a "
-              "question with nothing to run, answer in one or two short sentences.")
+            + "A task is done only by the commands in your one bash block: nothing happens without them, so never "
+              "say something is done without the block that does it. Make the commands print nothing (send their "
+              "output to /dev/null) unless what they print is the answer he asked for. Your sentence outside the "
+              "block is read aloud to him once they have run, so say it the way a person would out loud, with no "
+              "paths, file names, commands, code, symbols, lists or links, like \"Made the file and put hello in "
+              "it.\" When it is a question with nothing to run, answer in one or two short sentences.")
 
 
 def hand(req: dict) -> dict:
@@ -86,9 +96,36 @@ def hand(req: dict) -> dict:
     if not r:
         return {"handed": False, "why": "not a refusal", "judge_ms": judged}
     r["task"] = req.get("task") or heard
-    answer = handoff.complete(r, req.get("reply", ""), heard, req.get("cwd", ""), entries, cfg)
-    return {"handed": True, "kind": r["kind"], "answer": answer, "judge_ms": judged,
-            "ms": int((time.monotonic() - t) * 1000)}
+    answer, ran = complete(r, req.get("reply", ""), heard, req.get("cwd", ""), entries, cfg)
+    out = {"kind": r["kind"], "answer": answer, "ran": ran, "judge_ms": judged,
+           "ms": int((time.monotonic() - t) * 1000)}
+    if not ran and CLAIMS_DONE.search(answer or ""):
+        return {**out, "handed": False, "why": "it said it was done without running anything"}
+    return {**out, "handed": True}
+
+
+def complete(r: dict, reply: str, heard: str, cwd: str, entries: list, cfg: dict) -> tuple:
+    """Baton's handoff (handoff.complete), and whether any command ran: an answer that says it
+    did the task with no block behind it is asked once more for the block, since nothing ran."""
+    from baton import handoff, providers, runner
+    from baton.config import provider_config
+    from baton.providers.base import DEFAULT_SYSTEM
+    provider = providers.get(provider_config(cfg))
+    ctx = handoff.context(entries, cwd, cfg)
+    if r.get("kind") == "safeguards":
+        ctx["stopped"] = "Anthropic's safeguards blocked Claude's reply, so Claude never answered."
+    note = runner.limits_note(cfg, provider.name)
+    system = DEFAULT_SYSTEM + ("\n\n" + note if note else "")
+    task = r.get("task") or heard or reply
+    for attempt in range(2):
+        answer = provider.complete(task, ctx, system=system)
+        ran = runner.run_reply(answer, cfg, provider.name, cwd=cwd)
+        if ran.get("ran"):
+            return ((ran.get("summary") or "Done.") if ran.get("ok") else (ran.get("summary") or "")).strip(), True
+        if attempt or not CLAIMS_DONE.search(answer or ""):
+            return (answer or "").strip(), False
+        task = f"{task}\n\n{NOTHING_RAN}"
+    return "", False
 
 
 def doctor() -> int:
@@ -128,6 +165,10 @@ def selftest() -> int:
     expect("the TV's words are never handed off", whose({"source": "voice", "voice": "reject"}) != "", True)
     expect("a check with no question of his is never handed off", whose({"source": "unknown"}) != "", True)
     expect("no turn at all is never handed off", whose(None) != "", True)
+    for text, want in (("Made the file and put hi in it.", True), ("Done, it's on your Mac.", True),
+                       ("Sent Alex the text.", True), ("It's eleven fifteen.", False),
+                       ("The Hillside site is live.", False), ("Alex is at work until five.", False)):
+        expect(f"claims done: {text}", bool(CLAIMS_DONE.search(text)), want)
     t = task_for("text Alex I'm late", "He said he was leaving at five.", "trenton-mac")
     expect("the task carries his words, the Mac and the conversation",
            all(s in t for s in ("text Alex I'm late", "ssh trenton-mac", "leaving at five")), True)
