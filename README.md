@@ -40,6 +40,18 @@ Each check is cheap code first, and a Haiku judge only for what code can't settl
 
 `speaker_id.py` scores every wake against a TitaNet-small voiceprint. That, and only answering its name followed by real words, is how it ignores coughs and the TV. It starts in shadow mode and switches itself to enforcing once it has enough samples and the held-out ones clear the threshold.
 
+## Acting without asking
+
+Sending a message, paying for something and deleting a file are Sunday's to do, no spoken yes first. `action_gate.py` runs as a PreToolUse hook on its own sessions and stands in front of each of those in place of the yes.
+
+One half of it is whose words started the action. The voiceprint's verdict on that turn decides, so a turn it called someone else's (the TV, its own voice coming back) acts on nothing. A question from his phone, or typed at his computer, passes. A voice it isn't sure about is not a refusal, since stopping what he asked for is a failure too, and it goes on to the other half with what was said.
+
+The other half is whether the action makes sense. A separate model that never sees how Sunday reasoned gets his written preferences, his words, the conversation just before and the exact command, then answers go or stop with one plain reason. This is the one check here that fails closed: a reviewer it can't reach stops the action.
+
+Only commands that send, pay, delete or start work are classified, and only where they run. A route written into an `echo`, or into a file a heredoc writes, isn't a command. Lookups and reads go through as fast as ever.
+
+Every decision lands in `data/decisions.jsonl`, and `action_gate.py why` reads the last few back in plain words. The deploy runs its selftest on the Pi and won't restart the server if it fails.
+
 ## Running it
 
 Hosts and names come from a profile file: `~/.claude/profile/mtoa.json`, `~/.config/mtoa/mtoa.json`, or whatever `MTOA_CONFIG` points to. The server also needs a [Tether](https://github.com/bradley-t-t/tether) checkout next to this repo, which it uses to check replies.
