@@ -74,6 +74,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 import wave
 from collections import deque
@@ -760,6 +761,65 @@ async def fold_notes():
 
 # ---------------------------------------------------------------- Claude
 
+# Sunday acts without asking him first. Every send, payment, deletion or new piece of work it
+# starts passes action_gate.py as it runs: a hook on each of its sessions' commands, told which
+# session it is by SUNDAY_THREAD, that reads whose question the session is answering from TURNS
+# and decides as he would (his voice, then an independent check that it makes sense).
+TURNS = DATA / "turns"
+TURNS.mkdir(parents=True, exist_ok=True)
+GATE_SETTINGS = DATA / "action_gate_settings.json"
+turn_who: dict = {}      # question id -> whose words they were and how they came (note_turn)
+_thread_names = itertools.count()
+
+
+def gate_settings() -> str:
+    """The settings file that puts action_gate in front of a session's commands."""
+    hook = {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}
+    text = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}})
+    if not GATE_SETTINGS.exists() or GATE_SETTINGS.read_text() != text:
+        GATE_SETTINGS.write_text(text)
+    return str(GATE_SETTINGS)
+
+
+def note_turn(qid: str, **who):
+    """Whose words question `qid` was and how they came (source voice, phone or typed; for a
+    voice, the voiceprint's verdict on it), for the gate to read while the turn runs."""
+    turn_who[qid] = who
+    while len(turn_who) > 64:
+        turn_who.pop(next(iter(turn_who)))
+
+
+def whose_voice(spk: dict, action: str) -> str:
+    """Whose voice a question was in, for anything its answer sends, pays or deletes: "pass" when
+    plainly his; "reject" when plainly not (under the line and no more like him than the loudest
+    of the other voices it has measured, the TV and its own among them); and "borderline" for the
+    stretch between, which the reviewer weighs with what was said. Stopping something he asked
+    for is a failure too, so being under his 2nd percentile alone is not "not him"."""
+    if spk.get("verdict") == "accept":
+        return "pass"
+    if action != "reject":
+        return "borderline"
+    sc, others = spk.get("score"), voiceprint.state.get("impostor_max")
+    if sc is None or others is None or sc < others + 0.05:
+        return "reject"
+    return "borderline"
+
+
+def write_turn(name: str, qid: str | None):
+    """The question session `name` is now answering, where the gate reads it; none at all when
+    the session is asked something that is not his question, so nothing stale speaks for him."""
+    path = TURNS / f"{name}.json"
+    if not qid:
+        path.unlink(missing_ok=True)
+        return
+    who = turn_who.get(qid) or {"source": "unknown"}
+    heard = who.get("heard", "")
+    tmp = TURNS / f".{name}.tmp"
+    tmp.write_text(json.dumps({"at": time.time(), "qid": qid, **who,
+                               "context": just_before(heard) if heard else ""}))
+    tmp.replace(path)
+
+
 class Claude:
     """One long-lived Claude Code process in stream-json mode. Keeping it alive is
     what makes the first token arrive in about half a second, and its own session
@@ -773,6 +833,7 @@ class Claude:
         self.lock = asyncio.Lock()
         self.last_used = 0.0
         self.owner = None
+        self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
         prompt = _render((HERE / "system_prompt.md").read_text())
@@ -790,10 +851,11 @@ class Claude:
             "--include-partial-messages", "--verbose",
             "--model", MODEL, "--setting-sources", "user",
             "--permission-mode", "bypassPermissions",
+            "--settings", gate_settings(),
             "--append-system-prompt", self.system_prompt(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd=Path.home(), limit=1 << 24,
-            env={**os.environ, },
+            env={**os.environ, "SUNDAY_THREAD": self.name, "VOICE_DATA": str(DATA)},
         )
         self.last_used = time.monotonic()
         log.info("claude session started")
@@ -842,6 +904,7 @@ class Claude:
         async with self.lock:
             await self.ensure()
             self.owner = owner
+            write_turn(self.name, owner)
             stamp = time.strftime("%A %-I:%M %p")
             msg = {"type": "user", "message": {"role": "user", "content": f"[{stamp}] {text}"}}
             self.proc.stdin.write((json.dumps(msg) + "\n").encode())
@@ -1030,6 +1093,8 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
     finally:
         if own and thread.proc and thread.proc.returncode is None:
             thread.proc.kill()
+        if own:
+            write_turn(thread.name, None)
     said, unsaid = brief(answer.strip(), heard)
     return {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
             "canvas": (visual or {}).get("title"), "tools": tools}
@@ -1071,6 +1136,7 @@ async def phone_answer(heard: str) -> str:
     notes.log("user", heard)
     inflight[heard] = asked = time.time()
     qid = new_qid()
+    note_turn(qid, source="phone", heard=heard)
     phone_live.add(qid)
     broadcast(type="heard", id=qid, text=heard)
     broadcast(type="status", id=qid, text="Thinking", kind="thinking")
@@ -3408,6 +3474,9 @@ class CubeSession:
                 question = (f"(Only this much of your last reply was spoken before asking if he wanted the rest: "
                             f"\"{self.unsaid}\" If he wants more, carry on from there in the same short way.) {question}")
                 self.unsaid = None
+            # Whose words these were, for anything the answer sends, pays or deletes (action_gate).
+            note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
+                      voice=whose_voice(spk, action))
             thread = free_thread()
             tools: list = []        # every tool this turn ran, with what it was asked and what came back
             uses: dict = {}
