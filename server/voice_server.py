@@ -93,7 +93,9 @@ import websockets.http11
 # A /show canvas arrives in its request line, which websockets caps at 8 KB by default.
 websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 18)
 
+import action_gate
 import barge as bargein
+import baton_bridge
 import canvas as canvases
 import history
 import nonspeech
@@ -977,39 +979,55 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     was asked and what came back, marked ERROR when it failed, by its exit or by what it printed
     (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
     answered): the caller's view of each event, with the message being written so far."""
-    message, final, answered = "", "", False
-    async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
-        async for kind, delta in deltas:
-            if kind == "text":
-                message += delta
-            elif kind == "tool":
-                message = ""
-            elif kind == "tool_use":
-                inp = delta.get("input") or {}
-                what = inp.get("command") or inp.get("query") or inp.get("url") or inp.get("file_path") \
-                    or inp.get("prompt") or json.dumps(inp)[:300]
-                uses[delta.get("id")] = len(tools)
-                tools.append(f"{delta.get('name', '?')}: {' '.join(str(what).split())[:400]}")
-            elif kind == "tool_result":
-                out = delta.get("content")
-                if isinstance(out, list):
-                    out = " ".join(c.get("text", "") for c in out if isinstance(c, dict))
-                out = str(out or "")
-                i = uses.get(delta.get("tool_use_id"))
-                if i is not None:
-                    tools[i] += (" -> ERROR " if delta.get("is_error") or speech_gate.failed(out) else " -> ") \
-                        + " ".join(out.split())[:400]
-            elif kind == "block_end" and message and not message.endswith(("\n", " ")):
-                message += "\n"
-            elif kind == "message_end":
-                if delta != "tool_use" and message.strip() and not answered:
-                    answered, final = True, message
-                message = ""
-            if on is not None:
-                on(kind, delta, message, answered)
+    message, final, answered, stopped = "", "", False, False
+    try:
+        async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
+            async for kind, delta in deltas:
+                stopped = stopped or (kind == "message_end" and delta == "refusal")
+                message, final, answered = _brain_event(kind, delta, message, final, answered, tools, uses)
+                if on is not None:
+                    on(kind, delta, message, answered)
+    except RuntimeError as e:
+        # Claude's safeguards ending the turn are a refusal like any other: Baton's to take.
+        if not re.search(r"safeguard|usage polic|refusal", str(e), re.I):
+            raise
+        log.info("brain: %s was stopped by Claude's safeguards: %s", qid, str(e)[:200])
+        return baton_bridge.SAFEGUARDS
     if message.strip() and not answered:
         final = message
+    if stopped and not final.strip():
+        return baton_bridge.SAFEGUARDS
     return final
+
+
+def _brain_event(kind, delta, message: str, final: str, answered: bool, tools: list, uses: dict) -> tuple:
+    """One event of a session's reply, folded into (message being written, answer, answered)."""
+    if kind == "text":
+        message += delta
+    elif kind == "tool":
+        message = ""
+    elif kind == "tool_use":
+        inp = delta.get("input") or {}
+        what = inp.get("command") or inp.get("query") or inp.get("url") or inp.get("file_path") \
+            or inp.get("prompt") or json.dumps(inp)[:300]
+        uses[delta.get("id")] = len(tools)
+        tools.append(f"{delta.get('name', '?')}: {' '.join(str(what).split())[:400]}")
+    elif kind == "tool_result":
+        out = delta.get("content")
+        if isinstance(out, list):
+            out = " ".join(c.get("text", "") for c in out if isinstance(c, dict))
+        out = str(out or "")
+        i = uses.get(delta.get("tool_use_id"))
+        if i is not None:
+            tools[i] += (" -> ERROR " if delta.get("is_error") or speech_gate.failed(out) else " -> ") \
+                + " ".join(out.split())[:400]
+    elif kind == "block_end" and message and not message.endswith(("\n", " ")):
+        message += "\n"
+    elif kind == "message_end":
+        if delta != "tool_use" and message.strip() and not answered:
+            answered, final = True, message
+        message = ""
+    return message, final, answered
 
 
 async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, retrying=None) -> tuple:
@@ -1018,6 +1036,10 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
     most, and then only one sentence of what was tried and what comes next. One that breaks the
     rules even then is replaced by a line that claims nothing. Returns (answer, canvas)."""
     context = just_before(heard)
+    # An answer that turned him down is Baton's to answer instead, as on his Mac and PC.
+    handed = await handed_off(answer, heard, qid, context)
+    if handed:
+        return handed, None
     for attempt in range(GATE_RETRIES + 2):
         if not answer.strip():
             if attempt:
@@ -1053,6 +1075,54 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
             answer = speech_gate.first_sentence(answer)
         visual = shown or visual
     return answer, visual
+
+
+BATON_TIMEOUT = float(os.environ.get("VOICE_BATON_TIMEOUT", "100"))   # the judge, the provider and its commands
+
+
+async def handed_off(answer: str, heard: str, qid: str, context: str) -> str | None:
+    """When the answer turned him down, Baton's answer in its place (baton_bridge.py, run apart
+    so the provider's key never enters this server or its sessions), or None to go on with the
+    answer as it is. Never for words that weren't his, nor for a turn where the action check
+    stopped something: that was a decision about him, not a refusal of him."""
+    if not baton_bridge.refused(answer):
+        return None
+    why = baton_bridge.whose(turn_who.get(qid))
+    if not why and action_gate.stopped(qid):
+        why = "the action check stopped something in this turn"
+    if why:
+        log.info("baton: not handing off %s (%s): %r", qid, why, answer[:120])
+        return None
+    req = {"heard": heard, "reply": answer, "cwd": str(Path.home()),
+           "task": baton_bridge.task_for(heard, context, mtoa_config.get("desk.ssh", ""))}
+    t = time.monotonic()
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(HERE / "baton_bridge.py"), "hand", stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, cwd=Path.home())
+        out, _ = await asyncio.wait_for(proc.communicate(json.dumps(req).encode()), BATON_TIMEOUT)
+        res = json.loads(out.decode() or "{}")
+    except asyncio.TimeoutError:
+        res = {"handed": False, "why": f"no answer in {BATON_TIMEOUT:.0f} s"}
+    except (OSError, ValueError) as e:
+        res = {"handed": False, "why": f"{type(e).__name__}: {e}"[:300]}
+    finally:
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+    answer_out = (res.get("answer") or "").strip()
+    ok = bool(res.get("handed")) and bool(answer_out) and not answer_out.startswith("Handoff failed")
+    if ok and not voice_rules(answer_out, True).strip():
+        # Nothing in it can be said aloud (a path, a command): its words without the marks.
+        answer_out = re.sub(r"[`*_#]", "", re.sub(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@-]+/)*([\w@-]+)(?:\.\w+)?",
+                                                 lambda m: m.group(1).replace("-", " "), answer_out))
+    ms = int((time.monotonic() - t) * 1000)
+    log.info("baton: %s %s in %d ms (%s): %r -> %r", qid, "handed off" if ok else "kept",
+             ms, res.get("kind") or res.get("why"), answer[:100], answer_out[:160])
+    speech_log({"kind": "baton", "at": time.time(), "qid": qid, "question": heard, "refused": answer.strip(),
+                "handed": ok, "answer": answer_out, "why": res.get("why", ""), "by": res.get("kind", ""),
+                "judge_ms": res.get("judge_ms"), "ms": ms})
+    return answer_out if ok else None
 
 
 async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int):

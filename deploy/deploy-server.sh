@@ -19,7 +19,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/system_prompt.md server/requirements.txt"
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/system_prompt.md server/requirements.txt"
 # Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
 # imports the copy this puts next to it.
 TETHER=${TETHER_DIR:-../tether}
@@ -64,6 +64,13 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/py
 # so a failure leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && python3 action_gate.py selftest' \
   || { echo "the action check failed on the host, so the server was not restarted" >&2; exit 1; }
+# What Sunday turns down, Baton does (server/baton_bridge.py): its rules checked before the
+# restart, and whether Baton has a provider here said either way. Its config and key are the
+# host's own (~/.config/baton), never in this repo.
+ssh "$HOST" 'cd ~/voice-assistant && python3 baton_bridge.py selftest >/dev/null' \
+  || { echo "the Baton handoff rules failed on the host, so the server was not restarted" >&2; exit 1; }
+ssh "$HOST" 'cd ~/voice-assistant && venv/bin/python baton_bridge.py doctor' \
+  || echo "Baton can't take over refusals on the host yet: give it a provider and a key there" >&2
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
 ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sync.service /tmp/transcripts-sync.timer /etc/systemd/system/ && sudo install -D -m644 /tmp/voice.conf /etc/systemd/system/voice-assistant.service.d/voice.conf && sudo systemctl daemon-reload && sudo systemctl enable -q voice-assistant && sudo systemctl enable -q --now transcripts-sync.timer && sudo systemctl restart voice-assistant'
 # The models take about half a minute to load before the server answers.
