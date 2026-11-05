@@ -198,6 +198,25 @@ def decide(command: str, thread: str) -> tuple:
     return v["verdict"] == "go", v["why"]
 
 
+def stopped(qid: str) -> bool:
+    """Whether anything question `qid` led to was stopped here: a decision about him, which
+    nothing (Baton included) takes up again in another way."""
+    if not qid:
+        return False
+    try:
+        lines = DECISIONS.read_text().splitlines()[-300:]
+    except OSError:
+        return False
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("qid") == qid and r.get("verdict") == "stop":
+            return True
+    return False
+
+
 def hook():
     try:
         call = json.load(sys.stdin)
@@ -289,6 +308,8 @@ def selftest() -> int:
     expect("a stale turn stops it", decide(act, "t5")[0], False)
     rows = [json.loads(l) for l in DECISIONS.read_text().splitlines()]
     expect("every action decided is recorded", len(rows), 7)
+    expect("a question whose action was stopped reads as stopped", stopped("q1"), True)
+    expect("a question nothing was stopped for does not", stopped("q-none"), False)
     print("selftest:", "passed" if not fails else f"{fails} failed")
     return 1 if fails else 0
 
