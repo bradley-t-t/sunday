@@ -52,6 +52,14 @@ Only commands that send, pay, delete or start work are classified, and only wher
 
 Every decision lands in `data/decisions.jsonl`, and `action_gate.py why` reads the last few back in plain words. The deploy runs its selftest on the Pi and won't restart the server if it fails.
 
+## When it won't do it
+
+A refusal is handed to [Baton](https://github.com/bradley-t-t/baton), which covers Claude the same way on his Mac and PC. `baton_bridge.py` matches the answer against what a refusal reads like, Baton's judge says whether it really turned him down or just couldn't reach something, and on a refusal Grok does the task, runs its commands on the Pi, and its sentence is read out in place of the answer.
+
+It runs as its own subprocess. The provider's key never reaches the server or Claude's sessions, and a hang or a crash in it costs one answer instead of the server.
+
+Nothing is handed off for a voice that plainly wasn't his, or for a turn with no question of his behind it. A turn where the action check stopped something isn't either, since that was decided and not refused. An answer that says it did the task with no commands behind it is asked once more for them, and dropped if there still aren't any: nothing happens without the commands that do it.
+
 ## Running it
 
 Hosts and names come from a profile file: `~/.claude/profile/mtoa.json`, `~/.config/mtoa/mtoa.json`, or whatever `MTOA_CONFIG` points to. The server also needs a [Tether](https://github.com/bradley-t-t/tether) checkout next to this repo, which it uses to check replies.
