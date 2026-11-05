@@ -3,3 +3,5 @@ numpy
 websockets>=14
 soundfile
 soxr
+# Baton takes over what Sunday turns down (baton_bridge.py)
+claude-baton @ git+https://github.com/bradley-t-t/baton.git@main
