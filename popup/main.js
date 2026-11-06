@@ -58,8 +58,8 @@ nativeTheme.themeSource = "dark";
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 // mode: "deck" or "focus". pass: the panels let clicks through to what is under them.
 // layouts: the panels he has moved or resized, per screen size. gameHide: the overlay steps
-// aside while a game runs, on unless he turns it off. gameHideSet: the on-by-default was applied.
-let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: true, gameHideSet: true };
+// aside while a game runs, on unless he turns it off. gameHideSet: set once the on-by-default was applied to saved settings.
+let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: true };
 
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (_) {}
