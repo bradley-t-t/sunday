@@ -54,7 +54,7 @@ Every decision lands in `data/decisions.jsonl`, and `action_gate.py why` reads t
 
 ## When it won't do it
 
-A refusal is handed to [Baton](https://github.com/bradley-t-t/baton), which covers Claude the same way on his Mac and PC. `baton_bridge.py` matches the answer against what a refusal reads like, Baton's judge says whether it really turned him down or just couldn't reach something, and on a refusal Grok does the task, runs its commands on the Pi, and its sentence is read out in place of the answer.
+A refusal is handed to [Baton](https://github.com/bradley-t-t/baton), which covers Claude the same way on his Mac and PC. `baton_bridge.py` matches the answer against what a refusal reads like, Baton's judge says whether it really turned him down or just couldn't reach something, and on a refusal Grok does the task, runs its commands on the Pi, and its sentence is read out in place of the answer. Sunday waits for Baton however long its commands take, and a question cut off meanwhile leaves Baton running to the end.
 
 It runs as its own subprocess. The provider's key never reaches the server or Claude's sessions, and a hang or a crash in it costs one answer instead of the server.
 
