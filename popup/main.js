@@ -58,11 +58,13 @@ nativeTheme.themeSource = "dark";
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 // mode: "deck" or "focus". pass: the panels let clicks through to what is under them.
 // layouts: the panels he has moved or resized, per screen size. gameHide: the overlay steps
-// aside while a game runs, off unless he turns it on.
-let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: false };
+// aside while a game runs, on unless he turns it off. gameHideSet: the on-by-default was applied.
+let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: true, gameHideSet: true };
 
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (_) {}
+  // Settings saved before games hid the overlay by default carry an off he never chose.
+  if (!settings.gameHideSet) { settings.gameHide = true; settings.gameHideSet = true; saveSettings(); }
 }
 
 function saveSettings() {
@@ -269,7 +271,7 @@ function raise(w) {
 // two keys under one hand. DECK_KEY switches between the deck and focus, and from another
 // screen brings the deck to the screen the cursor is on.
 //
-// With Hide During Games on (it is off unless he turns it on, from the tray or Settings), the
+// With Hide During Games on (it is on unless he turns it off, from the tray or Settings), the
 // overlay on Windows stays off while a game is running, unless he turns it on: by voice
 // ("Sunday, overlay on"), with OVERLAY_KEY, or from the tray. Turned on during a game, it stays on
 // until he turns it off or that game ends; then the default, on, comes back. Turned off with no
