@@ -1077,14 +1077,31 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
     return answer, visual
 
 
-BATON_TIMEOUT = float(os.environ.get("VOICE_BATON_TIMEOUT", "100"))   # the judge, the provider and its commands
+# Handoffs whose turn moved on before Baton answered, still running to the end.
+baton_left: set = set()
+
+
+async def baton_finishes(proc, qid: str, t: float):
+    """Baton's handoff for a turn that was cut off or superseded: it runs to the end, so the
+    commands it started finish, and its answer is logged rather than said."""
+    try:
+        out = await proc.stdout.read()
+        await proc.wait()
+        res = json.loads(out.decode() or "{}")
+    except (OSError, ValueError) as e:
+        res = {"handed": False, "why": f"{type(e).__name__}: {e}"[:300]}
+    log.info("baton: %s finished after its turn in %d ms (%s): %r", qid,
+             int((time.monotonic() - t) * 1000), res.get("kind") or res.get("why"),
+             (res.get("answer") or "")[:160])
 
 
 async def handed_off(answer: str, heard: str, qid: str, context: str) -> str | None:
     """When the answer turned him down, Baton's answer in its place (baton_bridge.py, run apart
     so the provider's key never enters this server or its sessions), or None to go on with the
     answer as it is. Never for words that weren't his, nor for a turn where the action check
-    stopped something: that was a decision about him, not a refusal of him."""
+    stopped something: that was a decision about him, not a refusal of him. There is no time
+    limit: the turn waits for Baton however long its commands take, and a turn cut off or
+    superseded meanwhile leaves Baton running to the end (baton_finishes)."""
     if not baton_bridge.refused(answer):
         return None
     why = baton_bridge.whose(turn_who.get(qid))
@@ -1101,15 +1118,20 @@ async def handed_off(answer: str, heard: str, qid: str, context: str) -> str | N
         proc = await asyncio.create_subprocess_exec(
             sys.executable, str(HERE / "baton_bridge.py"), "hand", stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, cwd=Path.home())
-        out, _ = await asyncio.wait_for(proc.communicate(json.dumps(req).encode()), BATON_TIMEOUT)
+        proc.stdin.write(json.dumps(req).encode())
+        await proc.stdin.drain()
+        proc.stdin.close()
+        out = await proc.stdout.read()
+        await proc.wait()
         res = json.loads(out.decode() or "{}")
-    except asyncio.TimeoutError:
-        res = {"handed": False, "why": f"no answer in {BATON_TIMEOUT:.0f} s"}
+    except asyncio.CancelledError:
+        if proc is not None and proc.returncode is None:
+            rest = asyncio.ensure_future(baton_finishes(proc, qid, t))
+            baton_left.add(rest)
+            rest.add_done_callback(baton_left.discard)
+        raise
     except (OSError, ValueError) as e:
         res = {"handed": False, "why": f"{type(e).__name__}: {e}"[:300]}
-    finally:
-        if proc is not None and proc.returncode is None:
-            proc.kill()
     answer_out = (res.get("answer") or "").strip()
     ok = bool(res.get("handed")) and bool(answer_out) and not answer_out.startswith("Handoff failed")
     if ok and not voice_rules(answer_out, True).strip():
