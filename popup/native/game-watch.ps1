@@ -71,7 +71,7 @@ public static class GameWatch {
     "upcwebhelper.exe", "socialclubhelper.exe", "conhost.exe", "cmd.exe", "werfault.exe");
   static readonly string[] Libraries = {
     @"\steamapps\common\", @"\epic games\", @"\riot games\", @"\ea games\", @"\origin games\", @"\gog galaxy\games\",
-    @"\gog games\", @"\ubisoft game launcher\games\", @"\rockstar games\", @"\xboxgames\" };
+    @"\gog games\", @"\ubisoft game launcher\games\", @"\rockstar games\", @"\xboxgames\", @"\war thunder\" };
   // Inside a library folder but not a game: the launchers themselves and shared installers.
   static readonly string[] NotGames = {
     @"\epic games\launcher\", @"\epic games\epic online services\", @"\riot games\riot client\",
@@ -83,7 +83,7 @@ public static class GameWatch {
     "rocketleague.exe", "destiny2.exe", "cod.exe", "modernwarfare.exe", "wow.exe", "hearthstone.exe",
     "diablo iv.exe", "cyberpunk2077.exe", "witcher3.exe", "bg3.exe", "bg3_dx11.exe", "starfield.exe",
     "eurotrucks2.exe", "amtrucks.exe", "ksp_x64.exe", "ksp2_x64.exe", "factorio.exe", "terraria.exe",
-    "stardew valley.exe");
+    "stardew valley.exe", "aces.exe", "warthunder.exe", "wtlauncher.exe");
 
   static HashSet<string> Set(params string[] names) { return new HashSet<string>(names, StringComparer.OrdinalIgnoreCase); }
 
