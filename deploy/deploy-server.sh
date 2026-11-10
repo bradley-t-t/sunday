@@ -19,7 +19,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_baton_wait.py server/system_prompt.md server/requirements.txt"
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/system_prompt.md server/requirements.txt"
 # Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
 # imports the copy this puts next to it.
 TETHER=${TETHER_DIR:-../tether}
@@ -59,6 +59,10 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/py
 # leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_phone.py; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the phone check failed on the host, so the server was not restarted" >&2; exit 1; }
+# Claude's usage used up: a refused turn is Grok Bot's answer through claude-fallback.py, and a
+# truck command never needs a model (server/selftest_fallback.py). Before the restart.
+ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_fallback.py; r=$?; rm -rf "$d"; exit $r' \
+  || { echo "the fallback check failed on the host, so the server was not restarted" >&2; exit 1; }
 # Sunday acts without asking: whose words started a send, a payment or a deletion, and the
 # independent check that it makes sense, decide it (server/action_gate.py). Before the restart,
 # so a failure leaves the running server alone.
