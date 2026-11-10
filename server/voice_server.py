@@ -972,6 +972,77 @@ def free_thread() -> Claude:
     return next((c for c in pool if not c.lock.locked()), pool[0])
 
 
+# ---------------------------------------------------------------- when Claude can't answer
+
+# What `claude` says when the account's usage limit is used up (as claude-fallback.py reads it).
+CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
+                          r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
+# claude-fallback.py hands a turn to Grok Bot, on his Grok Bot plan (a GitHub issue the "Pi
+# Claude Fallback" routine answers), never the xAI API. GROK_WAIT is how long an answer is
+# worth waiting for; the phone stops waiting long before and hears PHONE_WORKING.
+CLAUDE_FALLBACK = os.environ.get("VOICE_CLAUDE_FALLBACK", str(Path.home() / "bin" / "claude-fallback.py"))
+GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", "600"))
+# The truck (intelligence repo, services/sunday-car): its commands and its status.
+SUNDAY_CAR = Path(os.environ.get("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-car")))
+by_code: set = set()     # questions answered without Claude (the truck, Grok Bot): the gate has no judge for them
+_car = None
+
+
+def truck_intent(heard: str) -> str:
+    """The truck command in what he said ("start", "lock", "status" ...), or "": the
+    gateway's own reading (sunday-car/car_gateway.py), so the phone and the house agree."""
+    global _car
+    if _car is None:
+        _car = False
+        with contextlib.suppress(Exception):
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("car_gateway", SUNDAY_CAR / "car_gateway.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _car = mod
+    return _car.truck_intent(heard) if _car else ""
+
+
+async def run_truck(action: str) -> str:
+    """truck.py's sentence for one action. It signs in with the vault's login itself."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(SUNDAY_CAR / "truck.py"), action,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), 60)
+        said = json.loads(out.decode().strip().splitlines()[-1]).get("say", "")
+    except Exception as e:
+        log.warning("truck: %s failed: %s", action, f"{type(e).__name__}: {e}"[:200])
+        said = ""
+    log.info("truck: %s -> %r", action, said)
+    return said or "I couldn't reach the truck."
+
+
+async def grok_brain(thread: "Claude", prompt: str, qid: str, why: str) -> str:
+    """The turn through claude-fallback.py while Claude's limit is hit: the same prompt and
+    rules, answered by Grok Bot. Its answer skips the gate, whose judge is Claude too."""
+    by_code.add(qid)
+    env = {k: v for k, v in os.environ.items() if k != "XAI_API_KEY"}
+    env.update(CLAUDE_FALLBACK_FORCE_LIMIT=why[:200], CLAUDE_FALLBACK_JOB=f"sunday-voice-{qid}",
+               ROUTINE_LIMIT=str(GROK_WAIT + 60))
+    log.info("brain: Claude's limit is hit (%s): %s goes to Grok Bot", why[:120], qid)
+    proc = await asyncio.create_subprocess_exec(
+        CLAUDE_FALLBACK, "-p", "--dangerously-skip-permissions", "--append-system-prompt", thread.system_prompt(),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        cwd=Path.home(), env=env)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(
+            (prompt + "\n\nReply with only the words you say aloud.").encode()), GROK_WAIT + 120)
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        raise
+    if proc.returncode != 0:
+        raise RuntimeError("Grok Bot did not answer")
+    lines = [l for l in out.decode(errors="replace").splitlines() if not l.strip().startswith("ROUTINE-STATUS")]
+    return re.sub(r"[*_`#]+", "", " ".join(" ".join(lines).split())).strip()
+
+
 async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, on=None) -> str:
     """Run one message through a Sunday session and return its final answer. Only the last
     assistant message of the turn is the answer: text in a message that goes on to call a tool
@@ -980,6 +1051,12 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
     answered): the caller's view of each event, with the message being written so far."""
     message, final, answered, stopped = "", "", False, False
+    heard = (turn_who.get(qid) or {}).get("heard", "")
+    action = truck_intent(heard) if heard and qid not in by_code else ""
+    if action:
+        # The truck needs no model: start, stop, lock, unlock and its status are truck.py's.
+        by_code.add(qid)
+        return await run_truck(action)
     try:
         async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
             async for kind, delta in deltas:
@@ -988,6 +1065,9 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
                 if on is not None:
                     on(kind, delta, message, answered)
     except RuntimeError as e:
+        if CLAUDE_LIMIT.search(str(e)):
+            # Claude's usage is used up: Grok Bot answers instead, on his Grok Bot plan.
+            return await grok_brain(thread, prompt, qid, str(e))
         # Claude's safeguards ending the turn are a refusal like any other: Baton's to take.
         if not re.search(r"safeguard|usage polic|refusal", str(e), re.I):
             raise
@@ -1035,6 +1115,10 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
     to the same session with the rule it broke (again(prompt) returns its new answer), twice at
     most, and then only one sentence of what was tried and what comes next. One that breaks the
     rules even then is replaced by a line that claims nothing. Returns (answer, canvas)."""
+    if qid in by_code:
+        # The truck's own sentence, or Grok Bot's answer while Claude is out: the gate's judge is
+        # Claude, so there is nothing to check it with, and a retry would only ask again.
+        return answer, visual
     context = just_before(heard)
     # An answer that turned him down is Baton's to answer instead, as on his Mac and PC.
     handed = await handed_off(answer, heard, qid, context)
@@ -1202,7 +1286,11 @@ PHONE_KEY = DATA / "phone_key"
 # a request that sends nothing for a minute. An answer still coming then is not dropped: the
 # phone hears PHONE_WORKING, and the answer is said in the house as a late answer once it is in.
 PHONE_ANSWER_S = 45
-PHONE_WORKING = "Working on it."
+PHONE_WORKING = "Still working on that. Ask me what I found in a minute."
+# "What did you find": the phone's latest late answer, or that it's still coming.
+PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
+                          r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
+phone_recall: dict = {"work": None, "said": ""}
 PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
@@ -1225,6 +1313,11 @@ async def phone_answer(heard: str) -> str:
     the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
     from it. The popups show it like one, the question and then the answer. What the phone
     plays: the answer, PHONE_WORKING when it is still coming, or "" when it failed."""
+    if PHONE_RECALL.search(heard) and phone_recall["work"] is not None:
+        work = phone_recall["work"]
+        if not work.done():
+            return "Not yet, I'm still on it."
+        return phone_recall["said"] or "Sorry, that one didn't come back."
     notes.log("user", heard)
     inflight[heard] = asked = time.time()
     qid = new_qid()
@@ -1237,6 +1330,7 @@ async def phone_answer(heard: str) -> str:
     if not work.done():
         log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
         phone_shown(qid, PHONE_WORKING)
+        phone_recall.update(work=work, said="")
         later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
@@ -1271,6 +1365,8 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float):
     with contextlib.suppress(Exception):
         await work
     if said := phone_said(heard, work):
+        if phone_recall["work"] is work:
+            phone_recall["said"] = said
         await tell_late(heard, said, asked)
 
 
