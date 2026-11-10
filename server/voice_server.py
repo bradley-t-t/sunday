@@ -5179,6 +5179,16 @@ async def health(connection, request):
         said = await phone_answer(heard) if heard else ""
         wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
         return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
+    if path == "/speak" and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # Another service on this machine answering the phone itself (the truck gateway, and
+        # Grok Bot's answers while Claude is out): GET /speak?text=.. with the phone's key, back
+        # as the WAV the phone plays, in the same voice /phone answers in. Nothing is said here.
+        from urllib.parse import parse_qs
+        if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
+            return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
+        said = voice_rules(parse_qs(query).get("text", [""])[0].strip(), True)
+        wav = await phone_voice(said)
+        return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
     if path == "/health":
         body = json.dumps({
             "ok": True,
