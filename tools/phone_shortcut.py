@@ -6,10 +6,16 @@ made (data/phone_key on the host, read over ssh and never printed), and plays th
 comes back. A Vocal Shortcut that hears "Sunday" runs it. Run on a Mac signed in to iCloud,
 since signing goes through Apple:
 
-    tools/phone_shortcut.py [out.shortcut] [http://<host>:8794]
+    tools/phone_shortcut.py [--stream] [out.shortcut] [http://<host>:8794]
 
 The file defaults to Sunday.shortcut in iCloud Drive, where the phone's Files app finds it,
 and the address to host.lan_ip and host.voice_port from the profile.
+
+--stream builds the shortcut that starts talking after the first sentence, for the truck
+gateway (intelligence, services/sunday-car), whose address it takes, e.g.
+https://<pi>.ts.net/car. Shortcuts can't play audio while it downloads, so it asks
+/phone/stream for the first sentence under a random number of its own, plays it, then asks
+/phone/next for each piece after it and plays that, until the answer is "done".
 """
 import importlib.util
 import plistlib
@@ -25,8 +31,11 @@ cfg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cfg)
 
 ICLOUD = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
-out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ICLOUD / "Sunday.shortcut"
-base = sys.argv[2] if len(sys.argv) > 2 else "http://%s:%s" % (
+args = sys.argv[1:]
+stream = "--stream" in args
+args = [a for a in args if a != "--stream"]
+out_path = Path(args[0]) if args else ICLOUD / "Sunday.shortcut"
+base = args[1] if len(args) > 1 else "http://%s:%s" % (
     cfg.get("host.lan_ip") or cfg.get("host.lan_name"), cfg.get("host.voice_port", 8794))
 key = subprocess.run(["ssh", cfg.get("host.ssh"), "cat ~/voice-assistant/data/phone_key"],
                      capture_output=True, text=True, check=True).stdout.strip()
@@ -44,9 +53,74 @@ def text(s: str, attachments: dict | None = None) -> dict:
             "WFSerializationType": "WFTextTokenString"}
 
 
+def new_id() -> str:
+    return str(uuid.uuid4()).upper()
+
+
+def key_header() -> dict:
+    return {"Value": {"WFDictionaryFieldValueItems": [
+        {"WFItemType": 0, "WFKey": text("X-Sunday-Key"), "WFValue": text(key)}]},
+        "WFSerializationType": "WFDictionaryFieldValue"}
+
+
+def fetch(uid: str, url: str, fills: list) -> dict:
+    """GET url with the key; each ￼ in url is filled by the next of fills ((action, name))."""
+    at, attachments = -1, {}
+    for action, name in fills:
+        at = url.index("￼", at + 1)
+        attachments["{%d, 1}" % at] = output(action, name)
+    return {"WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+            "WFWorkflowActionParameters": {"UUID": uid, "WFHTTPMethod": "GET", "ShowHeaders": True,
+                                           "WFURL": text(url, attachments), "WFHTTPHeaders": key_header()}}
+
+
+def play(uid: str) -> dict:
+    return {"WFWorkflowActionIdentifier": "is.workflow.actions.playsound",
+            "WFWorkflowActionParameters": {"WFInput": {"Value": output(uid, "Contents of URL"),
+                                                       "WFSerializationType": "WFTextTokenAttachment"}}}
+
+
+def streaming() -> list:
+    """Dictate, pick a random number for this answer, play /phone/stream's first sentence, then
+    play each /phone/next piece until the server says "done" (at most 40 pieces)."""
+    dictated, encoded, sid, first, piece = (new_id() for _ in range(5))
+    loop, check = new_id(), new_id()
+    root = base.rstrip("/")
+    return [
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
+         "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
+         "WFWorkflowActionParameters": {"UUID": encoded, "WFEncodeMode": "Encode",
+                                        "WFInput": text("￼", {"{0, 1}": output(dictated, "Dictated Text")})}},
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.number.random",
+         "WFWorkflowActionParameters": {"UUID": sid, "WFRandomNumberMinimum": 100000000,
+                                        "WFRandomNumberMaximum": 999999999}},
+        fetch(first, root + "/phone/stream?sid=￼&text=￼",
+              [(sid, "Random Number"), (encoded, "URL Encoded Text")]),
+        play(first),
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.repeat.count",
+         "WFWorkflowActionParameters": {"GroupingIdentifier": loop, "WFControlFlowMode": 0, "WFRepeatCount": 40}},
+        fetch(piece, root + "/phone/next?sid=￼", [(sid, "Random Number")]),
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
+         "WFWorkflowActionParameters": {
+             "GroupingIdentifier": check, "WFControlFlowMode": 0, "WFCondition": 4,
+             "WFConditionalActionString": "done",
+             "WFInput": {"Type": "Variable", "Variable": {"Value": output(piece, "Contents of URL"),
+                                                          "WFSerializationType": "WFTextTokenAttachment"}}}},
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.exit", "WFWorkflowActionParameters": {}},
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
+         "WFWorkflowActionParameters": {"GroupingIdentifier": check, "WFControlFlowMode": 1}},
+        play(piece),
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
+         "WFWorkflowActionParameters": {"GroupingIdentifier": check, "WFControlFlowMode": 2, "UUID": new_id()}},
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.repeat.count",
+         "WFWorkflowActionParameters": {"GroupingIdentifier": loop, "WFControlFlowMode": 2, "UUID": new_id()}},
+    ]
+
+
 dictated, encoded, fetched = (str(uuid.uuid4()).upper() for _ in range(3))
 url = base.rstrip("/") + "/phone?text="
-actions = [
+actions = streaming() if stream else [
     {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
      "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
     {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
@@ -83,4 +157,4 @@ with tempfile.TemporaryDirectory() as d:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["shortcuts", "sign", "--mode", "anyone", "--input", str(unsigned), "--output", str(out_path)],
                    check=True)
-print(f"{out_path}: asks {base} and plays the answer")
+print(f"{out_path}: asks {base} and plays the answer" + (" a sentence at a time" if stream else ""))
