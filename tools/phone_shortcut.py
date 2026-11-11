@@ -6,7 +6,7 @@ made (data/phone_key on the host, read over ssh and never printed), and plays th
 comes back. A Vocal Shortcut that hears "Sunday" runs it. Run on a Mac signed in to iCloud,
 since signing goes through Apple:
 
-    tools/phone_shortcut.py [--stream] [out.shortcut] [http://<host>:8794]
+    tools/phone_shortcut.py [--stream] [--briefing] [--unsigned] [out.shortcut] [http://<host>:8794]
 
 The file defaults to Sunday.shortcut in iCloud Drive, where the phone's Files app finds it,
 and the address to host.lan_ip and host.voice_port from the profile.
@@ -16,6 +16,14 @@ gateway (intelligence, services/sunday-car), whose address it takes, e.g.
 https://<pi>.ts.net/car. Shortcuts can't play audio while it downloads, so it asks
 /phone/stream for the first sentence under a random number of its own, plays it, then asks
 /phone/next for each piece after it and plays that, until the piece, read as text, is "done".
+
+--briefing builds the Sunday Briefing shortcut, which asks /briefing on that same gateway
+and plays the short spoken summary (weather, calendar, due follow-ups, notable truck
+status). It does not dictate. The address defaults to https://sunday.tail1f78d7.ts.net/car
+and the file to Sunday Briefing.shortcut in iCloud Drive. The iPhone still needs a
+Personal Automation (When CarPlay Connects → Run Shortcut "Sunday Briefing", Ask Before
+Running off); that cannot be created from here. --unsigned writes the shortcut plist
+without signing, so the Pi can build it and a Mac can sign it.
 """
 import importlib.util
 import plistlib
@@ -31,14 +39,30 @@ cfg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cfg)
 
 ICLOUD = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+FUNNEL = "https://sunday.tail1f78d7.ts.net/car"
 args = sys.argv[1:]
 stream = "--stream" in args
-args = [a for a in args if a != "--stream"]
-out_path = Path(args[0]) if args else ICLOUD / "Sunday.shortcut"
-base = args[1] if len(args) > 1 else "http://%s:%s" % (
-    cfg.get("host.lan_ip") or cfg.get("host.lan_name"), cfg.get("host.voice_port", 8794))
-key = subprocess.run(["ssh", cfg.get("host.ssh"), "cat ~/voice-assistant/data/phone_key"],
-                     capture_output=True, text=True, check=True).stdout.strip()
+briefing = "--briefing" in args
+unsigned = "--unsigned" in args
+args = [a for a in args if a not in ("--stream", "--briefing", "--unsigned")]
+if briefing:
+    out_path = Path(args[0]) if args else ICLOUD / "Sunday Briefing.shortcut"
+    base = args[1] if len(args) > 1 else FUNNEL
+else:
+    out_path = Path(args[0]) if args else ICLOUD / "Sunday.shortcut"
+    base = args[1] if len(args) > 1 else "http://%s:%s" % (
+        cfg.get("host.lan_ip") or cfg.get("host.lan_name"), cfg.get("host.voice_port", 8794))
+
+def read_key() -> str:
+    """The voice server's phone key, never printed. Prefer the local file on the Pi."""
+    local = Path.home() / "voice-assistant" / "data" / "phone_key"
+    if local.is_file():
+        return local.read_text().strip()
+    got = subprocess.run(["ssh", cfg.get("host.ssh"), "cat ~/voice-assistant/data/phone_key"],
+                         capture_output=True, text=True, check=True)
+    return got.stdout.strip()
+
+key = read_key()
 if not key:
     sys.exit("the host has no phone key yet: deploy the server first")
 
@@ -125,9 +149,16 @@ def streaming() -> list:
     ]
 
 
+def briefing_actions() -> list:
+    """Just GET /briefing and play the WAV. No dictate."""
+    fetched = new_id()
+    root = base.rstrip("/")
+    return [fetch(fetched, root + "/briefing", []), play(fetched)]
+
+
 dictated, encoded, fetched = (str(uuid.uuid4()).upper() for _ in range(3))
 url = base.rstrip("/") + "/phone?text="
-actions = streaming() if stream else [
+actions = briefing_actions() if briefing else streaming() if stream else [
     {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
      "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
     {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
@@ -159,9 +190,15 @@ workflow = {
 }
 
 with tempfile.TemporaryDirectory() as d:
-    unsigned = Path(d) / out_path.name
-    unsigned.write_bytes(plistlib.dumps(workflow, fmt=plistlib.FMT_BINARY))
+    raw = Path(d) / out_path.name
+    raw.write_bytes(plistlib.dumps(workflow, fmt=plistlib.FMT_BINARY))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["shortcuts", "sign", "--mode", "anyone", "--input", str(unsigned), "--output", str(out_path)],
-                   check=True)
-print(f"{out_path}: asks {base} and plays the answer" + (" a sentence at a time" if stream else ""))
+    if unsigned:
+        out_path.write_bytes(raw.read_bytes())
+    else:
+        subprocess.run(["shortcuts", "sign", "--mode", "anyone", "--input", str(raw), "--output", str(out_path)],
+                       check=True)
+how = "the truck briefing" if briefing else "the answer"
+extra = " a sentence at a time" if stream else ""
+signed = " (unsigned)" if unsigned else ""
+print(f"{out_path}: asks {base} and plays {how}{extra}{signed}")
