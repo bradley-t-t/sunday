@@ -15,7 +15,7 @@ and the address to host.lan_ip and host.voice_port from the profile.
 gateway (intelligence, services/sunday-car), whose address it takes, e.g.
 https://<pi>.ts.net/car. Shortcuts can't play audio while it downloads, so it asks
 /phone/stream for the first sentence under a random number of its own, plays it, then asks
-/phone/next for each piece after it and plays that, until the answer is "done".
+/phone/next for each piece after it and plays that, until the piece, read as text, is "done".
 """
 import importlib.util
 import plistlib
@@ -83,7 +83,7 @@ def play(uid: str) -> dict:
 def streaming() -> list:
     """Dictate, pick a random number for this answer, play /phone/stream's first sentence, then
     play each /phone/next piece until the server says "done" (at most 40 pieces)."""
-    dictated, encoded, sid, first, piece = (new_id() for _ in range(5))
+    dictated, encoded, sid, first, piece, piece_text = (new_id() for _ in range(6))
     loop, check = new_id(), new_id()
     root = base.rstrip("/")
     return [
@@ -101,11 +101,18 @@ def streaming() -> list:
         {"WFWorkflowActionIdentifier": "is.workflow.actions.repeat.count",
          "WFWorkflowActionParameters": {"GroupingIdentifier": loop, "WFControlFlowMode": 0, "WFRepeatCount": 40}},
         fetch(piece, root + "/phone/next?sid=￼", [(sid, "Random Number")]),
+        # If can only compare text to "done", and Contents of URL is a file: compared directly, the
+        # phone drops the "done" on import and the step is left without a value. So the piece is
+        # read as text first (Get Text from Input) and that is compared.
+        {"WFWorkflowActionIdentifier": "is.workflow.actions.detect.text",
+         "WFWorkflowActionParameters": {"UUID": piece_text,
+                                        "WFInput": {"Value": output(piece, "Contents of URL"),
+                                                    "WFSerializationType": "WFTextTokenAttachment"}}},
         {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
          "WFWorkflowActionParameters": {
              "GroupingIdentifier": check, "WFControlFlowMode": 0, "WFCondition": 4,
              "WFConditionalActionString": "done",
-             "WFInput": {"Type": "Variable", "Variable": {"Value": output(piece, "Contents of URL"),
+             "WFInput": {"Type": "Variable", "Variable": {"Value": output(piece_text, "Text"),
                                                           "WFSerializationType": "WFTextTokenAttachment"}}}},
         {"WFWorkflowActionIdentifier": "is.workflow.actions.exit", "WFWorkflowActionParameters": {}},
         {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
