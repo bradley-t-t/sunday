@@ -28,6 +28,8 @@ The iPhone has no app. A Vocal Shortcut (Settings, Accessibility) listens for "S
 
 `tools/phone_shortcut.py` builds the shortcut with that key, signs it and puts it in iCloud Drive, where the phone's Files app opens it. It points at the Pi's home address. Away from home, build it with the Pi's Funnel address, `tools/phone_shortcut.py <out> https://sunday.tail1f78d7.ts.net/car`: the intelligence repo's sunday-car gateway answers there, runs the truck's commands itself, hands everything else to `/phone`, and while Claude is out asks Grok Bot and speaks its answer through the localhost-only `/speak`.
 
+`tools/phone_shortcut.py --briefing` builds the Sunday Briefing shortcut, which asks `/car/briefing` on that gateway and plays a short spoken summary when he gets in the truck (weather in Springfield, today's remaining calendar events, due pipeline follow-ups, a new email only from a lead or a partner, and the truck only if a tire is low or range is short). It is written to `Sunday Briefing.shortcut` in iCloud Drive. The iPhone cannot have a Personal Automation created for it from here; the one step left on the phone is Shortcuts → Automation → New → When CarPlay Connects → Run Shortcut "Sunday Briefing", with Ask Before Running and Notify When Run both off.
+
 ## What an answer goes through before it's spoken
 
 Each check is cheap code first, and a Haiku judge only for what code can't settle. The judges are started ahead of time, so a verdict takes about a second. Every judge fails open and logs it. A gate that can't reach its judge never makes Sunday go silent.
