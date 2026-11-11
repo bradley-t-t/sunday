@@ -985,6 +985,44 @@ GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", "600"))
 # The truck (intelligence repo, services/sunday-car): its commands and its status.
 SUNDAY_CAR = Path(os.environ.get("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-car")))
 by_code: set = set()     # questions answered without Claude (the truck, Grok Bot): the gate has no judge for them
+# Once Claude refuses for its limit, questions go straight to Grok Bot until the reset time the
+# refusal names (or five minutes, when it names none), so each one skips the refusal round trip;
+# from the reset on, they are Claude's warm session's again with nothing to switch.
+claude_limited = {"until": 0.0, "why": ""}
+LIMIT_RESETS = re.compile(r"resets\s+(?:(?:at\s+)?([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?"
+                          r"(\d{1,2})(?::(\d\d))?\s*([ap]m)", re.I)
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+
+
+def limit_reset(text: str, base: float):
+    """When a refusal ("... resets Nov 12, 6pm (America/Chicago)") says the limit ends, as a
+    timestamp in this host's local time (Chicago, as Claude says it), or None."""
+    m = LIMIT_RESETS.search(text or "")
+    if not m:
+        return None
+    mon, day, hour, minute, half = m.groups()
+    hour = int(hour) % 12 + (12 if half.lower() == "pm" else 0)
+    t = time.localtime(base)
+    try:
+        if mon and mon.lower()[:3] in _MONTHS:
+            month = _MONTHS.index(mon.lower()[:3]) + 1
+            at = time.mktime((t.tm_year, month, int(day), hour, int(minute or 0), 0, 0, 0, -1))
+            if at < base - 180 * 86400:
+                at = time.mktime((t.tm_year + 1, month, int(day), hour, int(minute or 0), 0, 0, 0, -1))
+        else:
+            at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hour, int(minute or 0), 0, 0, 0, -1))
+            if at <= base:
+                at += 86400
+    except (OverflowError, ValueError):
+        return None
+    return at
+
+
+def note_limit(why: str):
+    now = time.time()
+    reset = limit_reset(why, now)
+    until = now + 300 if reset is None or reset <= now else min(reset, now + 8 * 86400)
+    claude_limited.update(until=until, why=why)
 _car = None
 
 
@@ -1057,6 +1095,8 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
         # The truck needs no model: start, stop, lock, unlock and its status are truck.py's.
         by_code.add(qid)
         return await run_truck(action)
+    if time.time() < claude_limited["until"]:
+        return await grok_brain(thread, prompt, qid, claude_limited["why"])
     try:
         async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
             async for kind, delta in deltas:
@@ -1067,6 +1107,7 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     except RuntimeError as e:
         if CLAUDE_LIMIT.search(str(e)):
             # Claude's usage is used up: Grok Bot answers instead, on his Grok Bot plan.
+            note_limit(str(e))
             return await grok_brain(thread, prompt, qid, str(e))
         # Claude's safeguards ending the turn are a refusal like any other: Baton's to take.
         if not re.search(r"safeguard|usage polic|refusal", str(e), re.I):
