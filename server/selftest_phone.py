@@ -96,6 +96,12 @@ async def main():
         check("nothing heard: the phone plays silence", (set(frames) <= {0}, w.getnframes() / w.getframerate()),
               (True, 0.1))
 
+    # The streaming shortcut's pieces come at 24 kHz, half the download, the same length of sound.
+    with wave.open(io.BytesIO(await V.phone_voice("", 24000))) as w:
+        check("a 24 kHz piece: its rate", w.getframerate(), 24000)
+    check("a rate nobody asked for is 48 kHz", (V.phone_rate({"rate": ["11025"]}), V.phone_rate({"rate": ["24000"]}),
+                                                V.phone_rate({})), (V.OUT_RATE, 24000, V.OUT_RATE))
+
     V.viewers.clear()
     print("FAILURES:", fails)
     return fails
