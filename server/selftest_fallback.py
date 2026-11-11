@@ -52,6 +52,23 @@ async def main():
     check("the prompt goes whole to Grok Bot", (d / "prompt").read_text().startswith("What day is it?"), True)
     answer, _ = await V.gated(said, None, "What day is it?", [], "q1", None)
     check("Grok Bot's answer is not judged by Claude's gate", answer, said)
+    check("the refusal's reset is remembered", V.claude_limited["until"] > V.time.time() + 3600, True)
+    Limited.asked = 0
+    V.note_turn("q3", source="phone", heard="And tomorrow?")
+    said = await V.brain(Limited(), "And tomorrow?", "q3", [], {})
+    check("until then a question goes straight to Grok Bot", (said, Limited.asked), ("Today is Tuesday.", 0))
+    V.claude_limited["until"] = 0.0
+    base = V.time.mktime((2026, 11, 10, 19, 0, 0, 0, 0, -1))
+    check("reset with a date", V.limit_reset("hit your weekly limit · resets Nov 12, 6pm (America/Chicago)", base),
+          V.time.mktime((2026, 11, 12, 18, 0, 0, 0, 0, -1)))
+    check("reset with 'at'", V.limit_reset("hit your weekly limit · resets Nov 12 at 6pm", base),
+          V.time.mktime((2026, 11, 12, 18, 0, 0, 0, 0, -1)))
+    check("reset with only a time", V.limit_reset("hit your limit · resets 3am", base),
+          V.time.mktime((2026, 11, 11, 3, 0, 0, 0, 0, -1)))
+    check("no reset named", V.limit_reset("hit your weekly limit", base), None)
+    V.note_limit("You've hit your weekly limit")
+    check("no reset named: five minutes", 290 < V.claude_limited["until"] - V.time.time() <= 300, True)
+    V.claude_limited["until"] = 0.0
 
     async def truck(action):
         return "The truck is locked." if action == "status" else "?"
