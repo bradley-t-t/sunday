@@ -1370,10 +1370,16 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float):
         await tell_late(heard, said, asked)
 
 
-async def phone_voice(text: str) -> bytes:
-    """text as one 48 kHz WAV in the ElevenLabs voice whatever the house's voice mode, or in
-    Kokoro's when ElevenLabs can't make it. The phone plays a finished file, so it is read whole.
-    No text is a tenth of a second of silence, which the phone plays as nothing."""
+# The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses
+# nothing and is half the 48 kHz file the phone has to download (the streaming shortcut's pieces).
+PHONE_RATES = (16000, 24000, OUT_RATE)
+
+
+async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
+    """text as one WAV (48 kHz unless `rate` asks for less) in the ElevenLabs voice whatever the
+    house's voice mode, or in Kokoro's when ElevenLabs can't make it. The phone plays a finished
+    file, so it is read whole. No text is a tenth of a second of silence, which the phone plays
+    as nothing."""
     pcm = b"" if text else b"\0\0" * (OUT_RATE // 10)
     if text and EL_KEY and time.time() >= eleven.backoff_until:
         try:
@@ -1388,13 +1394,25 @@ async def phone_voice(text: str) -> bytes:
     if not pcm:
         pcm = await asyncio.get_running_loop().run_in_executor(
             None, synthesize, pronounce.respell(text, "kokoro"))
+    if rate != OUT_RATE and pcm:
+        pcm = (np.clip(soxr.resample(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768,
+                                     OUT_RATE, rate), -1, 1) * 32767).astype("<i2").tobytes()
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(OUT_RATE)
+        w.setframerate(rate)
         w.writeframes(pcm)
     return out.getvalue()
+
+
+def phone_rate(q: dict) -> int:
+    """The rate a phone request asked for (rate=24000), or 48 kHz."""
+    try:
+        rate = int(q.get("rate", [OUT_RATE])[0])
+    except ValueError:
+        return OUT_RATE
+    return rate if rate in PHONE_RATES else OUT_RATE
 
 
 def turns_since(seconds: float) -> list:
@@ -5275,15 +5293,28 @@ async def health(connection, request):
         said = await phone_answer(heard) if heard else ""
         wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
         return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
-    if path == "/speak" and connection.remote_address[0] in ("127.0.0.1", "::1"):
-        # Another service on this machine answering the phone itself (the truck gateway, and
-        # Grok Bot's answers while Claude is out): GET /speak?text=.. with the phone's key, back
-        # as the WAV the phone plays, in the same voice /phone answers in. Nothing is said here.
+    if path == "/phone/text" and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # /phone's answer as text, for the truck gateway's streaming shortcut, which speaks it a
+        # sentence at a time through /speak: the same answer path, gate and conversation as /phone.
         from urllib.parse import parse_qs
         if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
             return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
-        said = voice_rules(parse_qs(query).get("text", [""])[0].strip(), True)
-        wav = await phone_voice(said)
+        heard = parse_qs(query).get("text", [""])[0].strip()
+        heard = heard if re.search(r"\w", heard) else ""
+        said = await phone_answer(heard) if heard else ""
+        body = json.dumps({"said": said or (PHONE_NO_ANSWER if heard else "")}).encode()
+        return Response(200, "OK", Headers({"Content-Type": "application/json", "Content-Length": str(len(body))}), body)
+    if path == "/speak" and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # Another service on this machine answering the phone itself (the truck gateway, and
+        # Grok Bot's answers while Claude is out): GET /speak?text=.. with the phone's key, back
+        # as the WAV the phone plays, in the same voice /phone answers in (rate=24000 for a smaller
+        # file). Nothing is said here.
+        from urllib.parse import parse_qs
+        if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
+            return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
+        q = parse_qs(query)
+        said = voice_rules(q.get("text", [""])[0].strip(), True)
+        wav = await phone_voice(said, phone_rate(q))
         return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
     if path == "/health":
         body = json.dumps({
