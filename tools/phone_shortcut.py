@@ -6,7 +6,7 @@ made (data/phone_key on the host, read over ssh and never printed), and plays th
 comes back. A Vocal Shortcut that hears "Sunday" runs it. Run on a Mac signed in to iCloud,
 since signing goes through Apple:
 
-    tools/phone_shortcut.py [--stream] [--briefing] [--unsigned] [out.shortcut] [http://<host>:8794]
+    tools/phone_shortcut.py [--stream] [--briefing] [--arm] [--unsigned] [out.shortcut] [http://<host>:8794]
 
 The file defaults to Sunday.shortcut in iCloud Drive, where the phone's Files app finds it,
 and the address to host.lan_ip and host.voice_port from the profile.
@@ -18,11 +18,14 @@ https://<pi>.ts.net/car. Shortcuts can't play audio while it downloads, so it as
 /phone/next for each piece after it and plays that, until the piece, read as text, is "done".
 
 --briefing builds the Sunday Briefing shortcut, which asks /briefing on that same gateway
-and plays the short spoken summary (weather, calendar, due follow-ups, notable truck
-status). It does not dictate. The address defaults to https://sunday.tail1f78d7.ts.net/car
-and the file to Sunday Briefing.shortcut in iCloud Drive. The iPhone still needs a
-Personal Automation (When CarPlay Connects → Run Shortcut "Sunday Briefing", Ask Before
-Running off); that cannot be created from here. --unsigned writes the shortcut plist
+and plays the short spoken summary. --arm builds Sunday Briefing Arm, which asks
+/briefing/arm and does not play anything: CarPlay often connects while he is still
+walking up after a remote start, so that only arms the briefing. Driving Focus, set
+to detect motion, then runs the briefing shortcut, and the Pi only speaks if the arm
+is still fresh. The address defaults to https://sunday.tail1f78d7.ts.net/car. The files
+default to Sunday Briefing.shortcut and Sunday Briefing Arm.shortcut in
+~/Documents/Shortcuts, or in iCloud Drive if that folder is missing. Personal
+Automations cannot be created from here. --unsigned writes the shortcut plist
 without signing, so the Pi can build it and a Mac can sign it.
 """
 import importlib.util
@@ -40,13 +43,22 @@ spec.loader.exec_module(cfg)
 
 ICLOUD = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
 FUNNEL = "https://sunday.tail1f78d7.ts.net/car"
+DOCS = Path.home() / "Documents" / "Shortcuts"
 args = sys.argv[1:]
 stream = "--stream" in args
 briefing = "--briefing" in args
+arm = "--arm" in args
 unsigned = "--unsigned" in args
-args = [a for a in args if a not in ("--stream", "--briefing", "--unsigned")]
-if briefing:
-    out_path = Path(args[0]) if args else ICLOUD / "Sunday Briefing.shortcut"
+args = [a for a in args if a not in ("--stream", "--briefing", "--arm", "--unsigned")]
+
+
+def default_dir() -> Path:
+    return DOCS if DOCS.is_dir() else ICLOUD
+
+
+if briefing or arm:
+    name = "Sunday Briefing Arm.shortcut" if arm else "Sunday Briefing.shortcut"
+    out_path = Path(args[0]) if args else default_dir() / name
     base = args[1] if len(args) > 1 else FUNNEL
 else:
     out_path = Path(args[0]) if args else ICLOUD / "Sunday.shortcut"
@@ -150,15 +162,17 @@ def streaming() -> list:
 
 
 def briefing_actions() -> list:
-    """Just GET /briefing and play the WAV. No dictate."""
+    """GET /briefing and play the WAV, or GET /briefing/arm with no sound."""
     fetched = new_id()
     root = base.rstrip("/")
+    if arm:
+        return [fetch(fetched, root + "/briefing/arm", [])]
     return [fetch(fetched, root + "/briefing", []), play(fetched)]
 
 
 dictated, encoded, fetched = (str(uuid.uuid4()).upper() for _ in range(3))
 url = base.rstrip("/") + "/phone?text="
-actions = briefing_actions() if briefing else streaming() if stream else [
+actions = briefing_actions() if (briefing or arm) else streaming() if stream else [
     {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
      "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
     {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
@@ -198,7 +212,12 @@ with tempfile.TemporaryDirectory() as d:
     else:
         subprocess.run(["shortcuts", "sign", "--mode", "anyone", "--input", str(raw), "--output", str(out_path)],
                        check=True)
-how = "the truck briefing" if briefing else "the answer"
+if arm:
+    how = "arms the truck briefing (no sound)"
+elif briefing:
+    how = "plays the truck briefing"
+else:
+    how = "plays the answer"
 extra = " a sentence at a time" if stream else ""
 signed = " (unsigned)" if unsigned else ""
-print(f"{out_path}: asks {base} and plays {how}{extra}{signed}")
+print(f"{out_path}: asks {base} and {how}{extra}{signed}")
