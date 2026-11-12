@@ -2,7 +2,8 @@ import Foundation
 import Security
 
 /// Where Sunday lives and the key it wants. The key is kept in the Keychain; a build
-/// carries the Pi's phone key (BuildKey) so a fresh install works without typing it.
+/// carries the Pi's phone key (the PhoneKey file scripts/phone-key.sh puts in the bundle),
+/// so a fresh install works without typing it.
 enum Settings {
     static let defaultEndpoint = "https://sunday.tail1f78d7.ts.net"
 
@@ -14,9 +15,18 @@ enum Settings {
     static var key: String {
         get {
             if let saved = Keychain.read("phone-key"), !saved.isEmpty { return saved }
-            return BuildKey.phone
+            let built = bundledKey
+            if !built.isEmpty { Keychain.write("phone-key", built) }
+            return built
         }
         set { Keychain.write("phone-key", newValue) }
+    }
+
+    /// The phone key the build put in the app, or "".
+    static var bundledKey: String {
+        guard let url = Bundle.main.url(forResource: "PhoneKey", withExtension: nil),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
