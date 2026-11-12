@@ -981,7 +981,7 @@ CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reache
 # Claude Fallback" routine answers), never the xAI API. GROK_WAIT is how long an answer is
 # worth waiting for; the phone stops waiting long before and hears PHONE_WORKING.
 CLAUDE_FALLBACK = os.environ.get("VOICE_CLAUDE_FALLBACK", str(Path.home() / "bin" / "claude-fallback.py"))
-GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", "600"))
+GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", str(4 * 3600)))
 # The truck (intelligence repo, services/sunday-car): its commands and its status.
 SUNDAY_CAR = Path(os.environ.get("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-car")))
 by_code: set = set()     # questions answered without Claude (the truck, Grok Bot): the gate has no judge for them
@@ -1062,7 +1062,8 @@ async def grok_brain(thread: "Claude", prompt: str, qid: str, why: str) -> str:
     by_code.add(qid)
     env = {k: v for k, v in os.environ.items() if k != "XAI_API_KEY"}
     env.update(CLAUDE_FALLBACK_FORCE_LIMIT=why[:200], CLAUDE_FALLBACK_JOB=f"sunday-voice-{qid}",
-               ROUTINE_LIMIT=str(GROK_WAIT + 60))
+               CLAUDE_FALLBACK_WAIT=str(GROK_WAIT))
+    env.pop("ROUTINE_LIMIT", None)
     log.info("brain: Claude's limit is hit (%s): %s goes to Grok Bot", why[:120], qid)
     proc = await asyncio.create_subprocess_exec(
         CLAUDE_FALLBACK, "-p", "--dangerously-skip-permissions", "--append-system-prompt", thread.system_prompt(),
