@@ -47,6 +47,7 @@ targets:
       path: Sunday/Info.plist
       properties:
         UIBackgroundModes: [audio]
+        UIAppFonts: [Orbitron-Medium.ttf, Orbitron-SemiBold.ttf, Orbitron-Bold.ttf, Rajdhani-Medium.ttf, Rajdhani-SemiBold.ttf, Rajdhani-Bold.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Medium.ttf]
         NSSupportsLiveActivities: true
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         CFBundleURLTypes:
@@ -76,5 +77,6 @@ targets:
       path: SundayWidgets/Info.plist
       properties:
         AppIdentifierPrefix: $(AppIdentifierPrefix)
+        UIAppFonts: [Orbitron-Medium.ttf, Orbitron-SemiBold.ttf, Orbitron-Bold.ttf, Rajdhani-Medium.ttf, Rajdhani-SemiBold.ttf, Rajdhani-Bold.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Medium.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

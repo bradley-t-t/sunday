@@ -42,7 +42,11 @@ private let listenURL = URL(string: "sunday://listen")!
 private extension View {
     func sundayBackground() -> some View {
         containerBackground(for: .widget) {
-            LinearGradient(colors: [Palette.card, Palette.bg], startPoint: .top, endPoint: .bottom)
+            ZStack {
+                Palette.field
+                EllipticalGradient(colors: [Color(hex: 0x0F5275, opacity: 0.38), Color(hex: 0x062234, opacity: 0)],
+                                   center: UnitPoint(x: 0.5, y: 0.3), startRadiusFraction: 0, endRadiusFraction: 0.7)
+            }
         }
     }
 }
@@ -114,35 +118,46 @@ struct SundayTalkControl: ControlWidget {
     }
 }
 
-// MARK: Live Activity while the mic is open
+// MARK: Live Activity while the mic is open: the deck's head bar
 
 struct ListeningLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningAttributes.self) { context in
-            HStack(spacing: 14) {
-                SundayMark(size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sunday").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
-                    Text(context.state.line).font(.system(size: 13)).foregroundStyle(Palette.dim)
-                }
-                Spacer()
-                Image(systemName: "mic.fill").foregroundStyle(Palette.cyan)
-            }
-            .padding(16)
-            .activityBackgroundTint(Palette.bg)
-            .widgetURL(listenURL)
+            LiveActivityFace(mood: context.state.mood, line: context.state.line)
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .activityBackgroundTint(Palette.field.opacity(0.92))
+                .activitySystemActionForegroundColor(Palette.cyan)
+                .widgetURL(listenURL)
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { OrbBall(mood: context.state.mood, size: 30, glow: false) }
-                DynamicIslandExpandedRegion(.center) { Text(context.state.line).font(.system(size: 15, weight: .medium)) }
-                DynamicIslandExpandedRegion(.trailing) { Image(systemName: "mic.fill").foregroundStyle(Palette.cyan) }
+            let mood = context.state.mood
+            let tone = mood.active ? mood.tone : Palette.cyan
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Reactor(mood: mood, mini: true, animated: false).frame(width: 46, height: 46).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            DeckDot(color: tone, size: 7)
+                            DeckLabel(mood.active ? mood.label : "Sunday", color: tone, size: 9.5, spacing: 0.3, glow: true)
+                        }
+                        Text(context.state.line).font(DeckFont.body(17)).foregroundStyle(Palette.text).lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    DeckWave(tone: tone, on: mood == .listening || mood == .speaking, count: 36, height: 14, barWidth: 2, animated: false)
+                        .padding(.horizontal, 8)
+                }
             } compactLeading: {
-                OrbBall(mood: context.state.mood, size: 18, glow: false)
+                Reactor(mood: mood, mini: true, animated: false).frame(width: 22, height: 22)
             } compactTrailing: {
-                Image(systemName: context.state.mood == .speaking ? "waveform" : "ear").foregroundStyle(context.state.mood.mid)
+                DeckWave(tone: tone, on: mood == .listening || mood == .speaking, count: 8, height: 16, barWidth: 2.2, animated: false)
+                    .frame(width: 36)
             } minimal: {
-                OrbBall(mood: context.state.mood, size: 18, glow: false)
+                Reactor(mood: mood, mini: true, animated: false).frame(width: 22, height: 22)
             }
+            .keylineTint(tone)
             .widgetURL(listenURL)
         }
     }

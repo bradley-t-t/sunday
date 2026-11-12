@@ -1,0 +1,17 @@
+[Unit]
+Description=Sunday from the iPhone anywhere: truck commands and questions (Funnel /car)
+Wants=network-online.target
+After=network-online.target voice-assistant.service
+
+[Service]
+User=@USER@
+WorkingDirectory=@HOME@/sunday-car
+Environment=HOME=@HOME@
+Environment=PATH=@HOME@/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -u @HOME@/sunday-car/car_gateway.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

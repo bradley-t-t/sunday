@@ -1,10 +1,22 @@
 <img src="popup/build/logo.svg" width="120" alt="Sunday" />
 
-# Sunday Voice
+# Sunday
 
 A voice assistant on a ThirdReality speaker cube, with the brain on a Raspberry Pi at home. Say "Sunday", ask something, and Claude answers out loud. Speech recognition and the default voice run on the Pi. No Home Assistant, no cloud speech service.
 
 It's built for my house, so the setup assumes my hardware: the cube, the Pi and a Mac. A desktop app for Mac and Windows (`popup/`) shows what it heard and puts longer answers on screen, and on the Mac it listens for "Sunday" too. Any other computer with a mic can be one more ear (`clients/mic_ear.py`).
+
+## What's in here
+
+Everything Sunday lives in this one repo:
+
+- `server/`: the voice server on the Pi, and the checks every answer goes through
+- `cube/`: the speaker cube's wake word and audio
+- `popup/`: the desktop app for Mac and Windows
+- `clients/`: the iPhone app (`clients/ios`) and extra mic ears
+- `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings)
+- `ops/`: the Pi jobs that keep Sunday deployed and healthy on every device (`voice-autodeploy.sh`, `sunday-device-check.py`)
+- `deploy/`, `tools/`: deploy scripts and the shortcut builders
 
 ## The cube
 
@@ -24,11 +36,11 @@ It runs the other way too. A cube wake takes the question off an ear that went a
 
 ## The iPhone
 
-`clients/ios` is my own iPhone app, not on the App Store. It keeps the mic open for "Sunday", talks to the Pi through the sunday-car gateway, and adds widgets and a Control Center control. Its README has the build steps.
+`clients/ios` is my own iPhone app, not on the App Store. It keeps the mic open for "Sunday", talks to the Pi through the `car/` gateway, and adds widgets and a Control Center control. Its README has the build steps.
 
 Without the app, a Vocal Shortcut (Settings, Accessibility) listens for "Sunday" and runs the Sunday shortcut, which takes down the question, sends it to the Pi's `/phone` and plays the answer. The Pi answers it like a spoken question, through the same checks, keeps it in the conversation, and sends back one audio file in the ElevenLabs voice, or Kokoro's if ElevenLabs can't. An answer that takes longer than 45 seconds is "Working on it." on the phone, and is said in the house once it's in. A shortcut set off by accident that hears nothing ends in silence. The overlay on each computer shows the phone's questions and answers like spoken ones. A key the Pi makes on its first start keeps anyone else on the network from asking.
 
-`tools/phone_shortcut.py` builds the shortcut with that key, signs it and puts it in iCloud Drive, where the phone's Files app opens it. It points at the Pi's home address. Away from home, build it with the Pi's Funnel address, `tools/phone_shortcut.py <out> https://sunday.tail1f78d7.ts.net/car`: the intelligence repo's sunday-car gateway answers there, runs the truck's commands itself, hands everything else to `/phone`, and while Claude is out asks Grok Bot and speaks its answer through the localhost-only `/speak`.
+`tools/phone_shortcut.py` builds the shortcut with that key, signs it and puts it in iCloud Drive, where the phone's Files app opens it. It points at the Pi's home address. Away from home, build it with the Pi's Funnel address, `tools/phone_shortcut.py <out> https://sunday.tail1f78d7.ts.net/car`: the `car/` gateway answers there, runs the truck's commands itself, hands everything else to `/phone`, and while Claude is out asks Grok Bot and speaks its answer through the localhost-only `/speak`.
 
 `tools/phone_shortcut.py --arm` and `--briefing` build the two Sunday Briefing shortcuts. CarPlay often connects while he's still walking up after a remote start, so Arm only asks `/car/briefing/arm` and plays nothing. Briefing asks `/car/briefing` and plays the summary, but only while that arm is fresh. Both files go in `~/Documents/Shortcuts`, or iCloud Drive if that folder is missing.
 
