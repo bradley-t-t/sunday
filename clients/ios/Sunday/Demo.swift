@@ -17,7 +17,7 @@ struct DemoRoot: View {
         case "widgets": WidgetGallery()
         default:
             MainScreen(voice: model.voice, typing: $typing, showSettings: $settings, showHistory: $history)
-                .onAppear { if name == "type" { typing = true } }
+                .onAppear { if name == "type" || name == "typelong" { typing = true } }
         }
     }
 }

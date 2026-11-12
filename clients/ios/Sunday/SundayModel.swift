@@ -265,7 +265,7 @@ final class SundayModel: ObservableObject {
     }
 
     #if DEBUG
-    /// Launch with `-demo idle|listening|thinking|speaking|type|history|settings|widgets` to see a
+    /// Launch with `-demo idle|listening|thinking|speaking|long|type|typelong|history|settings|widgets` to see a
     /// state for the design check, with no mic and nothing sent anywhere.
     func setUpDemo(_ name: String) {
         demo = true
@@ -285,6 +285,16 @@ final class SundayModel: ObservableObject {
         case "speaking":
             voice.demo(.busy, heard: ""); speaking = true; asking = "Is the truck locked and what’s on my calendar tomorrow?"
             answer = "The truck was locked at 7:40 PM. Tomorrow you have a 10 AM call with Cody South and the James Scott follow-up."
+        case "long", "typelong":
+            // An answer too long for the big orb: the orb moves up and the words become the thread.
+            let q = "What have you done today?"
+            let said = "This morning I fixed the truck start check, so a start that Uconnect reports twice now counts as running instead of refused. "
+                + "I rebuilt the iPhone app on the new voice-first screen and put it on your phone once Xcode was signed back in. "
+                + "The pipeline calendar sync is caught up, the James Scott follow-up is on the calendar for tomorrow, and the email check has been green all night. "
+                + "The truck is locked at home, and it's 68 and cloudy in Springfield with rain likely after 3. "
+                + "Two things still need you: the Microsoft mail credentials for rh-mail, and a look at the Garden Club server, which has been timing out on ssh."
+            history.append(Exchange(asked: q, when: Date().addingTimeInterval(-20), status: .speaking, said: said))
+            voice.demo(.busy, heard: ""); speaking = true; asking = q; answer = said
         default: voice.demo(.waiting, heard: "")
         }
     }
