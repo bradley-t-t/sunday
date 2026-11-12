@@ -10,9 +10,11 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The screen
 
-The orb is the whole UI. Tap it to talk without the wake word, tap again to stop. It breathes while waiting, swells with your voice, gets an arc while Sunday thinks and shows bars while it talks. The answer's words show as captions, from the Pi's `X-Sunday-Said` header.
+The look comes from the overlay on the Mac and Windows: the dark field with corner brackets, the reactor (tick rings, heavy arcs, the spoke ring and a breathing core) inside the glass lens, glass panels with a bright rim, and the same type, Orbitron for labels, Rajdhani for text and JetBrains Mono for times. Cyan is listening, amber is thinking, mint is answering and red is trouble. The Figma page is "v3 — Overlay style".
 
-Typing is behind the keyboard button, or a swipe up on the orb. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Recent, the clock button, keeps the conversation with Replay and Retry.
+Tap the reactor to talk without the wake word, tap again to stop. It turns slowly while waiting, speeds up and spikes with your voice, turns amber while Sunday thinks and goes mint while it answers. The caption panel under it shows the state, the question and the answer's words from the Pi's `X-Sunday-Said` header, and the last few answers fade below it. The dock at the bottom has Mic (always listen on or off), Type, Earlier and Settings.
+
+Typing is behind Type, or a swipe up on the reactor. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Earlier keeps the conversation with Replay and Retry.
 
 Settings has always listen, the pause that ends a question, the endpoint and the phone key. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
 
