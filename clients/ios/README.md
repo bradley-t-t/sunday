@@ -24,8 +24,8 @@ Settings has always listen, the pause that ends a question, the endpoint and the
 
 `SundayWidgets/` is a WidgetKit extension.
 
-- Home Screen: Talk to Sunday (small) and Sunday Status (small, medium), which shows whether the Pi is up, the truck's last known state and the last answer.
-- Lock Screen: talk and truck circles, a status rectangle, and the last answer inline.
+- Home Screen: Talk to Sunday (small) and Sunday Status (small, medium), which shows whether the Pi is up and the last answer. The widgets don't show the truck.
+- Lock Screen: talk and status circles, a last-answer rectangle, and the last answer inline.
 - Control Center, the Action button and the Lock Screen control: Talk to Sunday.
 - A Live Activity while the mic is open.
 
