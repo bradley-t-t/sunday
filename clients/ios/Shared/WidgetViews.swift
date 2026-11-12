@@ -36,10 +36,7 @@ struct WidgetFaceView: View {
 
     private var talkSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                OrbBall(mood: .idle, size: 60)
-                Image(systemName: "mic.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.ink)
-            }
+            SundayMark(size: 64).padding(-4)
             Spacer()
             Text("Talk to").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.dim)
             Text("Sunday").font(.system(size: 22, weight: .bold)).tracking(-0.8).foregroundStyle(Palette.text)
@@ -52,7 +49,7 @@ struct WidgetFaceView: View {
             HStack {
                 Text("SUNDAY").font(.system(size: 11, weight: .semibold)).tracking(0.7).foregroundStyle(Palette.faint)
                 Spacer()
-                Circle().fill(status.piOnline ? Palette.green : Palette.red).frame(width: 9, height: 9)
+                Circle().fill(status.piOnline ? Palette.mint : Palette.red).frame(width: 9, height: 9)
             }
             Text(status.piOnline ? "Online" : "Offline").font(.system(size: 22, weight: .bold)).foregroundStyle(Palette.text)
             Spacer()
@@ -72,16 +69,13 @@ struct WidgetFaceView: View {
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text).lineLimit(3)
                 Spacer(minLength: 0)
                 HStack(spacing: 14) {
-                    dot(status.piOnline ? Palette.green : Palette.red, status.piOnline ? "Pi online" : "Pi offline")
-                    dot(Palette.amber, "Truck " + truckWord.lowercased())
+                    dot(status.piOnline ? Palette.mint : Palette.red, status.piOnline ? "Pi online" : "Pi offline")
+                    dot(Palette.cyan, "Truck " + truckWord.lowercased())
                 }
             }
             Spacer(minLength: 0)
             VStack(spacing: 8) {
-                ZStack {
-                    OrbBall(mood: .idle, size: 64)
-                    Image(systemName: "mic.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.ink)
-                }
+                SundayMark(size: 64)
                 Text("Talk").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
             }
             .padding(.top, 8)
@@ -99,7 +93,7 @@ struct WidgetFaceView: View {
     private var circularTalk: some View {
         ZStack {
             Circle().fill(.white.opacity(0.16))
-            Image(systemName: "waveform").font(.system(size: 22, weight: .semibold))
+            SundayMark(size: 40, ticks: false)
         }
         .widgetAccentableIfAvailable()
     }

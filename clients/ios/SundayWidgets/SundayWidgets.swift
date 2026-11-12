@@ -42,7 +42,7 @@ private let listenURL = URL(string: "sunday://listen")!
 private extension View {
     func sundayBackground() -> some View {
         containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(hex: 0x1A1C27), Color(hex: 0x0E1016)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Palette.card, Palette.bg], startPoint: .top, endPoint: .bottom)
         }
     }
 }
@@ -120,13 +120,13 @@ struct ListeningLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningAttributes.self) { context in
             HStack(spacing: 14) {
-                OrbBall(mood: context.state.mood, size: 34, glow: false)
+                SundayMark(size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sunday").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
                     Text(context.state.line).font(.system(size: 13)).foregroundStyle(Palette.dim)
                 }
                 Spacer()
-                Image(systemName: "mic.fill").foregroundStyle(Palette.amber)
+                Image(systemName: "mic.fill").foregroundStyle(Palette.cyan)
             }
             .padding(16)
             .activityBackgroundTint(Palette.bg)
@@ -135,7 +135,7 @@ struct ListeningLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { OrbBall(mood: context.state.mood, size: 30, glow: false) }
                 DynamicIslandExpandedRegion(.center) { Text(context.state.line).font(.system(size: 15, weight: .medium)) }
-                DynamicIslandExpandedRegion(.trailing) { Image(systemName: "mic.fill").foregroundStyle(Palette.amber) }
+                DynamicIslandExpandedRegion(.trailing) { Image(systemName: "mic.fill").foregroundStyle(Palette.cyan) }
             } compactLeading: {
                 OrbBall(mood: context.state.mood, size: 18, glow: false)
             } compactTrailing: {
