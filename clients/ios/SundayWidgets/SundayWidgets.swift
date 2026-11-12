@@ -85,7 +85,7 @@ struct SundayStatusWidget: Widget {
             StatusFace(status: entry.status).widgetURL(listenURL)
         }
         .configurationDisplayName("Sunday Status")
-        .description("Whether Sunday is up, the truck's last-known state and the last answer. Read only; it never contacts the truck.")
+        .description("Whether Sunday is up and the last answer.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -96,7 +96,7 @@ struct StatusFace: View {
     var body: some View {
         switch family {
         case .systemMedium: WidgetFaceView(face: .medium, status: status).sundayBackground()
-        case .accessoryCircular: WidgetFaceView(face: .circularTruck, status: status).containerBackground(for: .widget) { Color.clear }
+        case .accessoryCircular: WidgetFaceView(face: .circularStatus, status: status).containerBackground(for: .widget) { Color.clear }
         case .accessoryRectangular: WidgetFaceView(face: .rectangular, status: status).containerBackground(for: .widget) { Color.clear }
         case .accessoryInline: WidgetFaceView(face: .inline, status: status).containerBackground(for: .widget) { Color.clear }
         default: WidgetFaceView(face: .statusSmall, status: status).sundayBackground()
