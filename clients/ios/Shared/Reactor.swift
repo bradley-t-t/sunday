@@ -37,7 +37,7 @@ struct Reactor: View {
                 ReactorDrawing.draw(in: &ctx, size: size, mood: mood, mini: mini, phases: p, t: t,
                                     level: level, color: color, core: tint ?? (quiet ? color : .white),
                                     accent: tint ?? (mood == .thinking ? Palette.cyan : Palette.ice),
-                                    slash: tint ?? Palette.red)
+                                    slash: tint ?? Palette.faint)
             }
             .opacity(quiet ? 0.82 : 1)
             .shadow(color: color.opacity(tint == nil ? 0.9 : 0), radius: side * (mini ? 0.05 : (quiet ? 0.012 : 0.02)))

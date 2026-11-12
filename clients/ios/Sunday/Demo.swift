@@ -1,8 +1,8 @@
 #if DEBUG
 import SwiftUI
 
-/// The design check: `-demo <state>` shows a screen from the Figma file (page "v3 — Overlay
-/// style") with sample data, no mic and no network.
+/// The design check: `-demo <state>` shows a screen from the Figma file (page "v4 — Voice first,
+/// overlay look") with sample data, no mic and no network.
 struct DemoRoot: View {
     var name: String
     @EnvironmentObject var model: SundayModel
