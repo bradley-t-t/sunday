@@ -12,6 +12,34 @@ struct Exchange: Identifiable, Codable {
     var said: String?
 
     enum Status: String, Codable { case waiting, speaking, done, failed }
+
+    /// The question with case, punctuation and spacing ignored, so "what time is it?" and
+    /// "What time is it?" are the same request.
+    var key: String {
+        asked.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Still being answered.
+    var live: Bool { status == .waiting || status == .speaking }
+
+    /// One request, one entry. When the same question comes in twice in a row within a couple of
+    /// minutes (said with "Sunday" and then again by tap, the shortcut, a retry), only one is kept:
+    /// the newest one that's answered or still being answered, or else the newest one. So a question
+    /// that was cut off or went unanswered never sits next to its answered twin.
+    static func merged(_ list: [Exchange], within: TimeInterval = 120) -> [Exchange] {
+        var out: [Exchange] = []
+        for e in list {
+            if let last = out.last, !e.key.isEmpty, last.key == e.key,
+               abs(e.when.timeIntervalSince(last.when)) <= within {
+                let lastCounts = last.live || last.said != nil
+                let newCounts = e.live || e.said != nil
+                if newCounts || !lastCounts { out[out.count - 1] = e }
+                continue
+            }
+            out.append(e)
+        }
+        return out
+    }
 }
 
 /// The app's state: the conversation, what's playing, and what the mic is doing.
@@ -42,6 +70,7 @@ final class SundayModel: ObservableObject {
         if let data = try? Data(contentsOf: Self.saved),
            let old = try? JSONDecoder().decode([Exchange].self, from: data) {
             history = old.map { var e = $0; if e.status == .waiting || e.status == .speaking { e.status = .failed; e.note = "Interrupted" }; return e }
+            if tidy() { save() }
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
         voice.onHeard = { [weak self] question in self?.heard(question) }
@@ -113,12 +142,19 @@ final class SundayModel: ObservableObject {
     func ask(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let exchange = Exchange(asked: text)
+        // The same question is already being answered (it came in twice, say by voice and by the
+        // shortcut): let that answer finish instead of starting over with a second entry.
+        if let last = history.last, last.live, last.key == exchange.key, busy || speaking,
+           exchange.when.timeIntervalSince(last.when) < 60 {
+            voice.hold()
+            return
+        }
         stopSpeaking(resume: false)
         voice.hold()
         error = nil
         asking = text
         answer = nil
-        let exchange = Exchange(asked: text)
         history.append(exchange)
         save()
         let id = exchange.id
@@ -146,7 +182,7 @@ final class SundayModel: ObservableObject {
             } catch {
                 if !pieces.isEmpty { replays[id] = pieces }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                update(id) { $0.status = Task.isCancelled ? .done : .failed; if !Task.isCancelled { $0.note = message } }
+                update(id) { $0.status = Task.isCancelled ? .done : .failed; $0.note = Task.isCancelled ? ($0.said == nil ? "Stopped" : nil) : message }
                 if !Task.isCancelled { self.error = message }
             }
             busy = false
@@ -225,7 +261,19 @@ final class SundayModel: ObservableObject {
         save()
     }
 
+    /// Folds repeated requests into one entry (see `Exchange.merged`). True if anything changed.
+    @discardableResult
+    private func tidy() -> Bool {
+        let kept = Exchange.merged(history)
+        guard kept.count != history.count else { return false }
+        let ids = Set(kept.map(\.id))
+        replays = replays.filter { ids.contains($0.key) }
+        history = kept
+        return true
+    }
+
     private func save() {
+        tidy()
         let keep = Array(history.suffix(200))
         if let data = try? JSONEncoder().encode(keep) { try? data.write(to: Self.saved, options: .atomic) }
     }

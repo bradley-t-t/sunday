@@ -560,7 +560,7 @@ struct HistorySheet: View {
 
     private var days: [(Date, [Exchange])] {
         let cal = Calendar.current
-        let groups = Dictionary(grouping: model.history) { cal.startOfDay(for: $0.when) }
+        let groups = Dictionary(grouping: entries) { cal.startOfDay(for: $0.when) }
         return groups.keys.sorted(by: >).map { ($0, groups[$0]!.sorted { $0.when > $1.when }) }
     }
 
@@ -571,7 +571,10 @@ struct HistorySheet: View {
         return d.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
     }
 
-    private var todayCount: Int { model.history.filter { Calendar.current.isDateInToday($0.when) }.count }
+    /// The conversation with repeated requests folded into one entry, so the list and the count agree.
+    private var entries: [Exchange] { Exchange.merged(model.history) }
+
+    private var todayCount: Int { entries.filter { Calendar.current.isDateInToday($0.when) }.count }
 
     var body: some View {
         ScrollView {
@@ -617,6 +620,8 @@ struct HistorySheet: View {
                     Text(said).font(DeckFont.body(18)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 } else if e.status == .failed, let note = e.note {
                     Text(note).font(DeckFont.body(15, .medium)).foregroundStyle(Palette.red.opacity(0.85))
+                } else if e.status == .done {
+                    Text("Stopped before an answer").font(DeckFont.body(15, .medium)).foregroundStyle(Palette.dim)
                 } else if e.status == .waiting || e.status == .speaking {
                     DeckTrack(tone: Palette.sky).frame(width: 120).padding(.top, 6)
                 }
