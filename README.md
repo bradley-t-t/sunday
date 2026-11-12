@@ -24,11 +24,19 @@ It runs the other way too. A cube wake takes the question off an ear that went a
 
 ## The iPhone
 
-The iPhone has no app. A Vocal Shortcut (Settings, Accessibility) listens for "Sunday" and runs the Sunday shortcut, which takes down the question, sends it to the Pi's `/phone` and plays the answer. The Pi answers it like a spoken question, through the same checks, keeps it in the conversation, and sends back one audio file in the ElevenLabs voice, or Kokoro's if ElevenLabs can't. An answer that takes longer than 45 seconds is "Working on it." on the phone, and is said in the house once it's in. A shortcut set off by accident that hears nothing ends in silence. The overlay on each computer shows the phone's questions and answers like spoken ones. A key the Pi makes on its first start keeps anyone else on the network from asking.
+`clients/ios` is my own iPhone app, not on the App Store. It keeps the mic open for "Sunday", talks to the Pi through the sunday-car gateway, and adds widgets and a Control Center control. Its README has the build steps.
+
+Without the app, a Vocal Shortcut (Settings, Accessibility) listens for "Sunday" and runs the Sunday shortcut, which takes down the question, sends it to the Pi's `/phone` and plays the answer. The Pi answers it like a spoken question, through the same checks, keeps it in the conversation, and sends back one audio file in the ElevenLabs voice, or Kokoro's if ElevenLabs can't. An answer that takes longer than 45 seconds is "Working on it." on the phone, and is said in the house once it's in. A shortcut set off by accident that hears nothing ends in silence. The overlay on each computer shows the phone's questions and answers like spoken ones. A key the Pi makes on its first start keeps anyone else on the network from asking.
 
 `tools/phone_shortcut.py` builds the shortcut with that key, signs it and puts it in iCloud Drive, where the phone's Files app opens it. It points at the Pi's home address. Away from home, build it with the Pi's Funnel address, `tools/phone_shortcut.py <out> https://sunday.tail1f78d7.ts.net/car`: the intelligence repo's sunday-car gateway answers there, runs the truck's commands itself, hands everything else to `/phone`, and while Claude is out asks Grok Bot and speaks its answer through the localhost-only `/speak`.
 
-`tools/phone_shortcut.py --arm` and `--briefing` build the two Sunday Briefing shortcuts. CarPlay often connects while he is still walking up after a remote start, so Arm asks `/car/briefing/arm` when CarPlay connects and plays no sound. Briefing asks `/car/briefing` when Driving Focus turns on (set to detect motion, not CarPlay) and plays the summary, but only if that arm is still fresh. The files default to `~/Documents/Shortcuts`. Personal Automations cannot be created from here. The steps left on the phone are: add both shortcuts if needed; when CarPlay connects, run Sunday Briefing Arm (not Briefing itself); when Driving Focus turns on, run Sunday Briefing, with Ask Before Running and Notify When Run both off; and in Settings → Focus → Driving → While Driving, choose Automatically (motion), not CarPlay or Bluetooth.
+`tools/phone_shortcut.py --arm` and `--briefing` build the two Sunday Briefing shortcuts. CarPlay often connects while he's still walking up after a remote start, so Arm only asks `/car/briefing/arm` and plays nothing. Briefing asks `/car/briefing` and plays the summary, but only while that arm is fresh. Both files go in `~/Documents/Shortcuts`, or iCloud Drive if that folder is missing.
+
+A script can't make Personal Automations, so three steps stay on the phone:
+
+- When CarPlay connects, run Sunday Briefing Arm.
+- When Driving Focus turns on, run Sunday Briefing, with Ask Before Running and Notify When Run off.
+- In Settings, Focus, Driving, set While Driving to Automatically, so motion turns it on and not CarPlay or Bluetooth.
 
 ## What an answer goes through before it's spoken
 
@@ -118,4 +126,4 @@ cd ~/voice-assistant && VOICE_DATA=$(mktemp -d) venv/bin/python selftest_mac_wak
 
 `server/selftest_one_answers.py` checks the standdown rules against fake sessions both ways round, so one question can't get two answers. Deploys stop on it too.
 
-Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, and Electron for the desktop app.
+Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, Electron for the desktop app, and SwiftUI for the iPhone app.
