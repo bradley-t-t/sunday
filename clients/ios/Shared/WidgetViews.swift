@@ -4,7 +4,7 @@ import SwiftUI
 /// what the Pi already had on file; nothing here reaches the truck. Drawn like the deck: the
 /// small reactor, Orbitron labels, Rajdhani words and mono times.
 enum WidgetFace: String, CaseIterable {
-    case talkSmall, statusSmall, medium, circularTalk, circularTruck, rectangular, inline
+    case talkSmall, statusSmall, medium, circularTalk, circularStatus, rectangular, inline
 }
 
 struct WidgetFaceView: View {
@@ -17,7 +17,7 @@ struct WidgetFaceView: View {
         case .statusSmall: statusSmall
         case .medium: medium
         case .circularTalk: circularTalk
-        case .circularTruck: circularTruck
+        case .circularStatus: circularStatus
         case .rectangular: rectangular
         case .inline: inline
         }
@@ -26,14 +26,6 @@ struct WidgetFaceView: View {
     static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "h:mm"; return f }()
 
     static func time(_ d: Date?) -> String { d.map { $0.formatted(date: .omitted, time: .shortened) } ?? "" }
-
-    private var truckWord: String { status.truckState ?? "Unknown" }
-    private var truckDetail: String {
-        var bits: [String] = []
-        if status.truckAt != nil { bits.append(Self.time(status.truckAt)) }
-        if let r = status.rangeMiles { bits.append("\(r) mi") }
-        return bits.isEmpty ? "No recent reading" : bits.joined(separator: " · ").uppercased()
-    }
 
     private func halo(_ size: CGFloat, _ c: Color = Palette.cyan) -> some View {
         Circle().fill(RadialGradient(colors: [c.opacity(0.2), c.opacity(0)], center: .center, startRadius: 0, endRadius: size / 2))
@@ -66,10 +58,10 @@ struct WidgetFaceView: View {
             Text(status.piOnline ? "ONLINE" : "OFFLINE").font(DeckFont.display(17, .bold)).tracking(1).foregroundStyle(Palette.text)
                 .padding(.top, 6)
             Rectangle().fill(Palette.hair).frame(height: 1).padding(.vertical, 12)
-            DeckLabel("Truck · last known", color: Palette.faint, size: 7, spacing: 0.2)
-            Text(truckWord).font(DeckFont.body(26, .bold)).foregroundStyle(Palette.text).lineLimit(1)
+            DeckLabel(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Last answer", color: Palette.faint, size: 7, spacing: 0.2)
+            Text(status.lastAnswer ?? "Say “Sunday” and ask anything.").font(DeckFont.body(15)).foregroundStyle(Palette.text)
+                .lineLimit(3).minimumScaleFactor(0.85).padding(.top, 4)
             Spacer(minLength: 0)
-            Text(truckDetail).font(DeckFont.mono(10.5)).foregroundStyle(Palette.cyan).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -88,7 +80,6 @@ struct WidgetFaceView: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 14) {
                     dot(status.piOnline ? Palette.mint : Palette.red, status.piOnline ? "Pi online" : "Pi offline")
-                    dot(Palette.cyan, "Truck " + truckWord.lowercased())
                 }
             }
             Spacer(minLength: 0)
@@ -119,41 +110,19 @@ struct WidgetFaceView: View {
         .widgetAccentableIfAvailable()
     }
 
-    private var circularTruck: some View {
+    private var circularStatus: some View {
         ZStack {
             Circle().fill(.white.opacity(0.16))
-            Canvas { ctx, size in
-                let c = CGPoint(x: size.width / 2, y: size.height / 2), R = size.width / 2 - 1
-                var p = Path()
-                for i in 0..<60 where i % 5 == 0 || i % 2 == 0 {
-                    let a = Double(i) * 6 * .pi / 180, r0 = i % 15 == 0 ? R - 6 : R - 3
-                    p.move(to: CGPoint(x: c.x + r0 * sin(a), y: c.y - r0 * cos(a)))
-                    p.addLine(to: CGPoint(x: c.x + R * sin(a), y: c.y - R * cos(a)))
-                }
-                ctx.stroke(p, with: .color(.white.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-            }
-            VStack(spacing: 2) {
-                Image(systemName: truckSymbol).font(.system(size: 16, weight: .light))
-                Text(status.truckAt.map { Self.clock.string(from: $0) } ?? "—").font(DeckFont.mono(11))
-            }
+            Circle().stroke(.white.opacity(status.piOnline ? 0.85 : 0.3), lineWidth: 2).padding(1)
+            Reactor(mood: .idle, mini: true, animated: false, tint: .white).padding(12)
         }
-    }
-
-    private var truckSymbol: String {
-        switch status.truckState {
-        case "Locked": return "lock"
-        case "Unlocked": return "lock.open"
-        case "Running": return "engine.combustion"
-        case "Off": return "car"
-        default: return "questionmark"
-        }
+        .widgetAccentableIfAvailable()
     }
 
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 2) {
             DeckLabel("Sunday · " + (status.piOnline ? "online" : "offline"), color: .white, size: 7.5, spacing: 0.2)
-            Text("Truck " + truckWord.lowercased()).font(DeckFont.body(18, .bold))
-            Text(status.truckAt.map { "as of " + Self.time($0) } ?? "no recent reading").font(DeckFont.mono(10.5)).opacity(0.7)
+            Text(status.lastAnswer ?? "Say “Sunday” and ask anything.").font(DeckFont.body(15, .bold)).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

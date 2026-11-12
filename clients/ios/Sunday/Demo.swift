@@ -35,7 +35,7 @@ struct WidgetGallery: View {
                 DeckLabel("Lock Screen", color: Palette.cyan, size: 10.5, spacing: 0.2).padding(.top, 8)
                 HStack(spacing: 12) {
                     WidgetFaceView(face: .circularTalk, status: .sample).frame(width: 72, height: 72)
-                    WidgetFaceView(face: .circularTruck, status: .sample).frame(width: 72, height: 72)
+                    WidgetFaceView(face: .circularStatus, status: .sample).frame(width: 72, height: 72)
                     WidgetFaceView(face: .rectangular, status: .sample).padding(10).frame(width: 162, height: 72)
                         .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
                 }
