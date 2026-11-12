@@ -167,7 +167,7 @@ def voice():
     """Whether work on the voice server is finished and live: changes on the Mac not yet
     committed are work still open, and a file here that differs from the latest commit is a
     fix not yet deployed."""
-    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/sunday-voice"
+    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/Sunday"
     p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", mtoa_config.get("desk.ssh", ""),
                         f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree HEAD server/ && echo -- "
                         f"&& git status --short"], capture_output=True, text=True, timeout=40)
