@@ -1,17 +1,7 @@
 import AppIntents
 
-/// The Action button (or the "Sunday" Vocal Shortcut) opens the app already listening.
-struct TalkToSundayIntent: AppIntent {
-    static let title: LocalizedStringResource = "Talk to Sunday"
-    static let description = IntentDescription("Opens Sunday and starts listening.")
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        IntentBridge.shared.pending = .listen
-        return .result()
-    }
-}
+// "Talk to Sunday" (TalkToSundayIntent) lives in Shared/, so the Control Center control and
+// the widgets can run it too.
 
 /// Ask Sunday a question in words from Shortcuts; the app opens and plays the answer.
 struct AskSundayIntent: AppIntent {
@@ -29,22 +19,39 @@ struct AskSundayIntent: AppIntent {
     }
 }
 
+/// Opens Sunday with the mic waiting for "Sunday" (for an automation, e.g. when CarPlay connects).
+struct ListenForSundayIntent: AppIntent {
+    static let title: LocalizedStringResource = "Listen for Sunday"
+    static let description = IntentDescription("Opens Sunday and keeps the mic open for the word “Sunday”.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        IntentBridge.shared.pending = .wake
+        return .result()
+    }
+}
+
 struct SundayShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: TalkToSundayIntent(),
                     phrases: ["Talk to \(.applicationName)", "Open \(.applicationName)"],
                     shortTitle: "Talk to Sunday",
-                    systemImageName: "mic.fill")
+                    systemImageName: "waveform")
         AppShortcut(intent: AskSundayIntent(),
                     phrases: ["Ask \(.applicationName)"],
                     shortTitle: "Ask Sunday",
                     systemImageName: "text.bubble")
+        AppShortcut(intent: ListenForSundayIntent(),
+                    phrases: ["Listen for \(.applicationName)"],
+                    shortTitle: "Listen for Sunday",
+                    systemImageName: "ear")
     }
 }
 
 @MainActor
 final class IntentBridge: ObservableObject {
-    enum Pending: Equatable { case listen, ask(String) }
+    enum Pending: Equatable { case listen, wake, ask(String) }
     static let shared = IntentBridge()
     @Published var pending: Pending?
 }

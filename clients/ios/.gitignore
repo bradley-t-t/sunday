@@ -1,4 +1,5 @@
 build/
+build-sim/
 DerivedData/
 xcuserdata/
 *.xcuserstate
