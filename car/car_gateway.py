@@ -139,6 +139,29 @@ def _read_json(path):
         return {}
 
 
+# A confirmed Ram remote start runs a 15-minute cycle, then shuts off unless he drives it.
+REMOTE_START_S = 15 * 60
+# A briefing play (Driving Focus) this recent means he is still driving.
+DRIVE_RECENT_S = 5 * 60
+
+
+def widget_command(cmd, brief, now=None):
+    """The last command as the widgets should show it. A remote start is only "running" for
+    its 15-minute cycle, or while he is still driving; after that the truck has shut off, so
+    the widget gets an "off" at the time it shut off instead of a start from hours ago."""
+    if not cmd or cmd.get("action") != "start" or not cmd.get("ok") or not cmd.get("at"):
+        return cmd
+    now = time.time() if now is None else now
+    start_at = float(cmd["at"])
+    drive_at = max(float((brief or {}).get(k) or 0) for k in ("last", "armed_at", "gathered_at"))
+    if drive_at > start_at and now - drive_at <= DRIVE_RECENT_S:
+        return cmd
+    if now - start_at <= REMOTE_START_S:
+        return cmd
+    off_at = max(start_at + REMOTE_START_S, drive_at if drive_at > start_at else 0)
+    return {"action": "stop", "ok": True, "at": min(off_at, now), "source": "remote-start-ended"}
+
+
 def cached_status():
     """What the phone's widgets show: only files already on the Pi. It never runs truck.py,
     so it never asks Uconnect or wakes the truck; the truck part is the last status read and
@@ -147,6 +170,7 @@ def cached_status():
     events = (_read_json(STATE / "truck-events.json").get("events") or [])
     last_cmd = events[-1] if events else None
     brief = _read_json(STATE / "briefing.json")
+    last_cmd = widget_command(last_cmd, brief)
     keep = ("say", "locked", "ignition_on", "range_miles", "low_tires", "at", "hours_old")
     return {
         "ok": True,
