@@ -8,24 +8,44 @@
 
 /* Begin PBXBuildFile section */
 		006690C35AF42F015040614D /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */; };
+		2059F741B3C818D6D8518731 /* Deck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A7AAC3CA4C70520B2334A6 /* Deck.swift */; };
+		26EBAE80E9114143DFF26D0B /* Rajdhani-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EF3DB892E59A3B403828BE7A /* Rajdhani-Medium.ttf */; };
 		2BE2DD4469EC746F3A24E39A /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */; };
 		350903177D035796416BB452 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A70070B31C376AD67073 /* Intents.swift */; };
 		3617963992A5A5F68C7BA744 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CCF298CC7E826D1281C7AB07 /* Assets.xcassets */; };
 		38EA82FCE0D05842BA183D13 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48C0AE8E1733E20F13388B65 /* Player.swift */; };
+		3EBCCDD5A67235930B72A3B2 /* Orbitron-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6E00ADF67D9C925F3F656390 /* Orbitron-SemiBold.ttf */; };
+		40503B81D1DBEB231EA45504 /* Rajdhani-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F81BF2E5A943BE5DC4B0BA8D /* Rajdhani-SemiBold.ttf */; };
+		4A236017F351634D5E88D387 /* Reactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DB2472CF44AEE61C6024AE /* Reactor.swift */; };
+		4BB697B0607C1AA41028F526 /* JetBrainsMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5CB91BD824D78A399EC7C99B /* JetBrainsMono-Medium.ttf */; };
 		4CA266B53B24D092E8C43CB7 /* SundayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB0773506F5270C40666E03 /* SundayClient.swift */; };
 		57F02B85B7DBA2AD11370650 /* SundayWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A9F64D4C6DE71616FB4320D /* SundayWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		58926F83FACCD0A84E504FDB /* Orbitron-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */; };
 		5B9411F78B4D88831B73F3DD /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */; };
 		5FB88316B1066163492FD225 /* SundayWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FECD6882A2E0764E3838E3D /* SundayWidgets.swift */; };
 		61EF17527FE51CD117574A89 /* SundayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C609551D4F657E7080E4F72B /* SundayApp.swift */; };
+		69F862B049554B0EDF54EF0C /* Rajdhani-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F81BF2E5A943BE5DC4B0BA8D /* Rajdhani-SemiBold.ttf */; };
+		72F7A3DFC10A03C67C727C1E /* Rajdhani-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8989080C883E7A9882481184 /* Rajdhani-Bold.ttf */; };
+		76314E227B243DE42D87AC59 /* Deck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A7AAC3CA4C70520B2334A6 /* Deck.swift */; };
+		7A9C5B88A8C207F7C5DE7213 /* Orbitron-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A4EC41C02E81768166C0889D /* Orbitron-Medium.ttf */; };
+		7C109B921D0F66B62997D489 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */; };
+		7ED3EA601949CE373D7A118D /* Orbitron-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */; };
 		7F0D95297DDD67B46CC32068 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCF1ACA52CA85CBB5868FC2F /* Settings.swift */; };
+		8B47E7C5475BB732204CAF6D /* Rajdhani-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EF3DB892E59A3B403828BE7A /* Rajdhani-Medium.ttf */; };
+		98E91800CC4B10E3205B78B7 /* Reactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DB2472CF44AEE61C6024AE /* Reactor.swift */; };
+		9985044582B0C93F959ED496 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */; };
 		A05CCE9B2D9B2F18F525407B /* Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5903FCE89450260DDFDE881 /* Demo.swift */; };
 		A6C1016778D58195AA6A8431 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A2A765041C0D2A2888A382 /* Theme.swift */; };
+		ABA9D03D75BCA0041D2CD97B /* JetBrainsMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5CB91BD824D78A399EC7C99B /* JetBrainsMono-Medium.ttf */; };
 		AF3B60314DBE376E153B824A /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */; };
 		B41598B145A8A82AF7D0D8EF /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A2A765041C0D2A2888A382 /* Theme.swift */; };
+		C1428F3D6C34896F5362A5FE /* Orbitron-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6E00ADF67D9C925F3F656390 /* Orbitron-SemiBold.ttf */; };
+		D3E03EA88A18D73D53662186 /* Orbitron-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A4EC41C02E81768166C0889D /* Orbitron-Medium.ttf */; };
 		DA7FD9B0160A6F75EBC3735A /* SundayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6DE4A344C984C6E1196469E /* SundayModel.swift */; };
 		E0CC26D7CD39D3B31D244CD3 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6820C087C5A5BC245B321A61 /* SharedStore.swift */; };
 		EB7E57FD27575C93673874EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE518365605351BCD812B818 /* ContentView.swift */; };
 		F264553C22D26FF1C6F2266E /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6820C087C5A5BC245B321A61 /* SharedStore.swift */; };
+		FAB98F544C40BB55EED666AD /* Rajdhani-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8989080C883E7A9882481184 /* Rajdhani-Bold.ttf */; };
 		FF3C58FDE5D4CB3881F0F1D8 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AA455575E25E0137BE365A2 /* Voice.swift */; };
 /* End PBXBuildFile section */
 
@@ -62,18 +82,28 @@
 		2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
 		48C0AE8E1733E20F13388B65 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		56CE62828FC404A608EA486C /* SundayWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SundayWidgets.entitlements; sourceTree = "<group>"; };
+		57A7AAC3CA4C70520B2334A6 /* Deck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Deck.swift; sourceTree = "<group>"; };
+		5CB91BD824D78A399EC7C99B /* JetBrainsMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Medium.ttf"; sourceTree = "<group>"; };
 		6716A70070B31C376AD67073 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		6820C087C5A5BC245B321A61 /* SharedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStore.swift; sourceTree = "<group>"; };
 		6AFEC40FBBE0D24DDFD2D030 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkIntent.swift; sourceTree = "<group>"; };
+		6E00ADF67D9C925F3F656390 /* Orbitron-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Orbitron-SemiBold.ttf"; sourceTree = "<group>"; };
+		72DB2472CF44AEE61C6024AE /* Reactor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reactor.swift; sourceTree = "<group>"; };
 		805344B89347169F52254F94 /* Sunday.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Sunday.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8989080C883E7A9882481184 /* Rajdhani-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Rajdhani-Bold.ttf"; sourceTree = "<group>"; };
+		A4EC41C02E81768166C0889D /* Orbitron-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Orbitron-Medium.ttf"; sourceTree = "<group>"; };
 		B6DE4A344C984C6E1196469E /* SundayModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayModel.swift; sourceTree = "<group>"; };
 		B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sunday.entitlements; sourceTree = "<group>"; };
+		B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Orbitron-Bold.ttf"; sourceTree = "<group>"; };
 		BCF1ACA52CA85CBB5868FC2F /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		C5903FCE89450260DDFDE881 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		C609551D4F657E7080E4F72B /* SundayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayApp.swift; sourceTree = "<group>"; };
 		CCF298CC7E826D1281C7AB07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D0A2A765041C0D2A2888A382 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Regular.ttf"; sourceTree = "<group>"; };
+		EF3DB892E59A3B403828BE7A /* Rajdhani-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Rajdhani-Medium.ttf"; sourceTree = "<group>"; };
+		F81BF2E5A943BE5DC4B0BA8D /* Rajdhani-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Rajdhani-SemiBold.ttf"; sourceTree = "<group>"; };
 		FE518365605351BCD812B818 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -86,6 +116,21 @@
 				444C48162F0E922895F7438E /* SundayWidgets */,
 				3C26F0D9EB52A5B5EA4855AC /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		37E2D4825C2C4114A71DC747 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				5CB91BD824D78A399EC7C99B /* JetBrainsMono-Medium.ttf */,
+				D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */,
+				B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */,
+				A4EC41C02E81768166C0889D /* Orbitron-Medium.ttf */,
+				6E00ADF67D9C925F3F656390 /* Orbitron-SemiBold.ttf */,
+				8989080C883E7A9882481184 /* Rajdhani-Bold.ttf */,
+				EF3DB892E59A3B403828BE7A /* Rajdhani-Medium.ttf */,
+				F81BF2E5A943BE5DC4B0BA8D /* Rajdhani-SemiBold.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 		3C26F0D9EB52A5B5EA4855AC /* Products */ = {
@@ -129,10 +174,13 @@
 		D7DA3A57D4EE538B7F805658 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				57A7AAC3CA4C70520B2334A6 /* Deck.swift */,
+				72DB2472CF44AEE61C6024AE /* Reactor.swift */,
 				6820C087C5A5BC245B321A61 /* SharedStore.swift */,
 				6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */,
 				D0A2A765041C0D2A2888A382 /* Theme.swift */,
 				2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */,
+				37E2D4825C2C4114A71DC747 /* Fonts */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -145,6 +193,7 @@
 			buildConfigurationList = 829AF4948366F25AD5CBE10A /* Build configuration list for PBXNativeTarget "SundayWidgets" */;
 			buildPhases = (
 				A95D3D6E26B11CBC1FE6D903 /* Sources */,
+				84DA6B95EC5A28DC7D2FD8A6 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -218,11 +267,34 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		84DA6B95EC5A28DC7D2FD8A6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4BB697B0607C1AA41028F526 /* JetBrainsMono-Medium.ttf in Resources */,
+				7C109B921D0F66B62997D489 /* JetBrainsMono-Regular.ttf in Resources */,
+				58926F83FACCD0A84E504FDB /* Orbitron-Bold.ttf in Resources */,
+				7A9C5B88A8C207F7C5DE7213 /* Orbitron-Medium.ttf in Resources */,
+				3EBCCDD5A67235930B72A3B2 /* Orbitron-SemiBold.ttf in Resources */,
+				72F7A3DFC10A03C67C727C1E /* Rajdhani-Bold.ttf in Resources */,
+				26EBAE80E9114143DFF26D0B /* Rajdhani-Medium.ttf in Resources */,
+				40503B81D1DBEB231EA45504 /* Rajdhani-SemiBold.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C964D38A9A0B837996070E5D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				3617963992A5A5F68C7BA744 /* Assets.xcassets in Resources */,
+				ABA9D03D75BCA0041D2CD97B /* JetBrainsMono-Medium.ttf in Resources */,
+				9985044582B0C93F959ED496 /* JetBrainsMono-Regular.ttf in Resources */,
+				7ED3EA601949CE373D7A118D /* Orbitron-Bold.ttf in Resources */,
+				D3E03EA88A18D73D53662186 /* Orbitron-Medium.ttf in Resources */,
+				C1428F3D6C34896F5362A5FE /* Orbitron-SemiBold.ttf in Resources */,
+				FAB98F544C40BB55EED666AD /* Rajdhani-Bold.ttf in Resources */,
+				8B47E7C5475BB732204CAF6D /* Rajdhani-Medium.ttf in Resources */,
+				69F862B049554B0EDF54EF0C /* Rajdhani-SemiBold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,9 +329,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				EB7E57FD27575C93673874EB /* ContentView.swift in Sources */,
+				76314E227B243DE42D87AC59 /* Deck.swift in Sources */,
 				A05CCE9B2D9B2F18F525407B /* Demo.swift in Sources */,
 				350903177D035796416BB452 /* Intents.swift in Sources */,
 				38EA82FCE0D05842BA183D13 /* Player.swift in Sources */,
+				98E91800CC4B10E3205B78B7 /* Reactor.swift in Sources */,
 				7F0D95297DDD67B46CC32068 /* Settings.swift in Sources */,
 				E0CC26D7CD39D3B31D244CD3 /* SharedStore.swift in Sources */,
 				61EF17527FE51CD117574A89 /* SundayApp.swift in Sources */,
@@ -276,6 +350,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2059F741B3C818D6D8518731 /* Deck.swift in Sources */,
+				4A236017F351634D5E88D387 /* Reactor.swift in Sources */,
 				F264553C22D26FF1C6F2266E /* SharedStore.swift in Sources */,
 				5FB88316B1066163492FD225 /* SundayWidgets.swift in Sources */,
 				AF3B60314DBE376E153B824A /* TalkIntent.swift in Sources */,
