@@ -102,7 +102,7 @@ struct MainScreen: View {
         case .off: items = [(Palette.faint, "Mic off")]
         case .idle: items = [voice.phase == .waiting ? (Palette.cyan, "Listening for Sunday") : (Palette.faint, "Mic idle")]
         case .listening, .speaking: items = [(Palette.cyan, "Mic live")]
-        case .thinking: items = [(Palette.cyan, "Mic live"), (Palette.amber, "Working")]
+        case .thinking: items = [(Palette.cyan, "Mic live"), (Palette.sky, "Working")]
         }
         if model.status.fetchedAt != nil && !model.status.piOnline { items.append((Palette.red, "Pi offline")) }
         return items
@@ -461,7 +461,7 @@ struct HistorySheet: View {
                 } else if e.status == .failed, let note = e.note {
                     Text(note).font(DeckFont.body(15, .medium)).foregroundStyle(Palette.red.opacity(0.85))
                 } else if e.status == .waiting || e.status == .speaking {
-                    DeckTrack(tone: Palette.amber).frame(width: 120).padding(.top, 6)
+                    DeckTrack(tone: Palette.sky).frame(width: 120).padding(.top, 6)
                 }
             }
             Spacer(minLength: 0)
