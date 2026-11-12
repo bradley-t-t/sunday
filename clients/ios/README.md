@@ -10,9 +10,13 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The screen
 
-The orb is the whole UI. Tap it to talk without the wake word, tap again to stop. It breathes while waiting, swells with your voice, gets an arc while Sunday thinks and shows bars while it talks. The answer's words show as captions, from the Pi's `X-Sunday-Said` header.
+The screen is one surface, voice first: the reactor is the orb and fills the middle, and the words, yours while you talk and Sunday's while it answers, are drawn straight on the field under it. There are no cards, no clock and no dock. The look comes from the overlay on the Mac and Windows: the reactor (tick rings, turning arcs with their triangle markers, the spoke ring that moves with the voice and a breathing core), the dark navy field, Orbitron for labels, Rajdhani for words and JetBrains Mono for times. Cyan is listening, sky blue is thinking, mint is answering and red is only for trouble. The Figma page is "v4 — Voice first, overlay look".
 
-Typing is behind the keyboard button, or a swipe up on the orb. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Recent, the clock button, keeps the conversation with Replay and Retry.
+Nothing is ever cut off. When a question or answer won't fit under the full-size reactor, the reactor shrinks to the top and the words become a thread: your words on the right, dim in a faint bubble, Sunday's on the left as plain text, the newest at the bottom and scrolled to its start so a long answer reads from the top. Typing is always the thread, with the field over the keyboard like texting, and it stays open after you send. The thread stays up after a long answer until you talk again, swipe down on the small reactor or tap the ring glyph at the bottom. Tapping the last answer on the big screen opens it too.
+
+Tap the reactor to talk without the wake word, tap again to stop. It turns slowly while waiting, speeds up and spikes with your voice, turns sky blue while Sunday thinks and goes mint while it answers. The answer's words come from the Pi's `X-Sunday-Said` header. While waiting, the last answer sits faintly under the prompt.
+
+Typing is behind the small keyboard at the bottom left, or a swipe up, and opens the thread. Earlier is the small clock at the bottom right, or a swipe down. Settings is the small gear at the top right. Those sheets are the only glass. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Earlier keeps the conversation with Replay and Retry. Always listen is in Settings.
 
 Settings has always listen, the pause that ends a question, the endpoint and the phone key. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
 
@@ -40,6 +44,6 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 
 Or open `Sunday.xcodeproj` in Xcode and run it. The project is committed. It came from `project.yml` with XcodeGen, so after changing `project.yml` run `xcodegen generate` and commit both.
 
-Debug builds take `-demo <state>` in the simulator, where state is `idle`, `listening`, `thinking`, `speaking`, `type`, `history`, `settings` or `widgets`. It shows sample data with no mic and sends nothing.
+Debug builds take `-demo <state>` in the simulator, where state is `idle`, `listening`, `thinking`, `speaking`, `long` (an answer too long for the big orb), `type`, `typelong`, `history`, `settings` or `widgets`. It shows sample data with no mic and sends nothing.
 
 Built with SwiftUI, WidgetKit, ActivityKit, App Intents and the Speech framework.

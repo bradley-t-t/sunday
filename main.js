@@ -7,6 +7,7 @@
 const { spawn } = require("child_process");
 const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme } = require("electron");
 const fs = require("fs");
+const net = require("net");
 const os = require("os");
 const path = require("path");
 
@@ -425,12 +426,30 @@ function setEar(on) {
 let tunnel = null;
 function openTunnel() {
   if (!isMac || app.isQuitting) return;
-  tunnel = spawn("/usr/bin/ssh", [
+  const proc = spawn("/usr/bin/ssh", [
     "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+    "-o", "ConnectTimeout=15",
     "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
     "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:8794`, "sunday",
   ], { stdio: "ignore" });
-  tunnel.on("exit", () => { tunnel = null; setTimeout(openTunnel, 5000); });
+  tunnel = proc;
+  // A connect can hang inside the Tailscale SOCKS proxy without ever failing, so
+  // ssh stays alive with no local port and the app sits offline. Check the port
+  // every 30 seconds and start the tunnel over when nothing answers.
+  const check = setInterval(() => {
+    if (tunnel !== proc) { clearInterval(check); return; }
+    const sock = net.connect(TUNNEL_PORT, "127.0.0.1");
+    sock.setTimeout(3000);
+    sock.once("connect", () => sock.destroy());
+    const dead = () => { sock.destroy(); if (tunnel === proc) proc.kill(); };
+    sock.once("error", dead);
+    sock.once("timeout", dead);
+  }, 30000);
+  proc.on("exit", () => {
+    clearInterval(check);
+    if (tunnel === proc) tunnel = null;
+    setTimeout(openTunnel, 5000);
+  });
 }
 
 function trayIcon() {
