@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Voice first, drawn like the desktop deck: the reactor in its glass lens is the app, with the
-/// live exchange on glass under it and the controls in a rail along the bottom. Text is tucked
-/// away behind the Type button (or a swipe up on the reactor); truck commands are spoken, never
-/// buttons.
+/// Voice first: one full-screen surface, and the reactor is the app. Sunday's words and his are
+/// drawn straight on the field under it, with no cards. Typing (swipe up, or the small keyboard),
+/// Earlier (the small clock, or swipe down) and Settings (the small gear) stay out of the way, and
+/// only those sheets are glass. Truck commands are spoken, never buttons.
 struct ContentView: View {
     @EnvironmentObject var model: SundayModel
     @State var typing = false
@@ -27,7 +27,6 @@ struct MainScreen: View {
     @Binding var typing: Bool
     @Binding var showSettings: Bool
     @Binding var showHistory: Bool
-    @AppStorage("always-listen") private var always = true
     @State private var typed = ""
     @FocusState private var fieldFocused: Bool
 
@@ -35,109 +34,46 @@ struct MainScreen: View {
 
     var body: some View {
         GeometryReader { g in
-            let lens = min(236, g.size.width * 0.59)
-            ZStack(alignment: .top) {
-                DeckField(center: UnitPoint(x: 0.5, y: typing ? 0.12 : 0.37))
-                DeckCorners(opacity: typing ? 0.3 : 0.6)
-                    .padding(EdgeInsets(top: 52, leading: 10, bottom: 18, trailing: 10))
-                    .ignoresSafeArea()
+            let orb = typing ? 132 : min(340, g.size.width * 0.86)
+            ZStack {
+                DeckField(center: UnitPoint(x: 0.5, y: typing ? 0.14 : 0.38))
+                DeckCorners(opacity: 0.22, length: 22, ticks: false)
+                    .padding(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                 VStack(spacing: 0) {
+                    corner
+                        .padding(.horizontal, 18).padding(.top, 4)
+                    if !typing { Spacer(minLength: 0) }
+                    reactor(orb)
+                    words
+                        .padding(.horizontal, 30)
+                        .padding(.top, typing ? 14 : 26)
+                        .frame(minHeight: typing ? 60 : 190, alignment: .top)
+                    Spacer(minLength: 0)
                     if typing {
-                        miniBar.padding(.horizontal, 12).padding(.top, 8)
-                        earlier.padding(.horizontal, 24).padding(.top, 22)
-                        Spacer(minLength: 12)
-                        composer.padding(.horizontal, 12).padding(.bottom, 8)
+                        composer.padding(.horizontal, 18).padding(.bottom, 10)
                     } else {
-                        topBar.padding(.horizontal, 24).padding(.top, 10)
-                        stage(lens: lens, width: g.size.width)
-                        caption.padding(.horizontal, 16)
-                        if mood == .idle || mood == .off { earlier.padding(.horizontal, 24).padding(.top, 20) }
-                        Spacer(minLength: 12)
-                        dock.padding(.horizontal, 16).padding(.bottom, 6)
+                        quietKeys.padding(.horizontal, 22).padding(.bottom, 6)
                     }
                 }
             }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 30).onEnded(swipe))
         }
         .animation(.spring(duration: 0.5), value: mood)
         .animation(.spring(duration: 0.45), value: typing)
     }
 
-    // MARK: Top: the brand, the status capsule and the clock
+    // MARK: The reactor is the orb
 
-    private var topBar: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    DeckBrandMark(size: 26)
-                    Text("SUNDAY").font(DeckFont.display(18, .bold)).tracking(18 * 0.24)
-                        .foregroundStyle(Palette.text)
-                        .shadow(color: Palette.cyan.opacity(0.6), radius: 7)
-                }
-                statusCapsule
-            }
-            Spacer(minLength: 8)
-            TimelineView(.everyMinute) { tl in
-                VStack(alignment: .trailing, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(Self.clock.string(from: tl.date))
-                            .font(DeckFont.display(30)).tracking(1.2).foregroundStyle(Palette.text)
-                        Text(Self.ampm.string(from: tl.date))
-                            .font(DeckFont.display(10, .medium)).tracking(1).foregroundStyle(Palette.cyan)
-                    }
-                    DeckLabel(tl.date.formatted(.dateTime.weekday(.wide).day(.twoDigits).month(.abbreviated)).replacingOccurrences(of: ",", with: ""),
-                              color: Palette.dim, size: 7.5)
-                }
-                .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-            }
-        }
-    }
-
-    private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "h:mm"; return f }()
-    private static let ampm: DateFormatter = { let f = DateFormatter(); f.dateFormat = "a"; return f }()
-    private static let short: DateFormatter = { let f = DateFormatter(); f.dateFormat = "h:mm"; return f }()
-
-    private var capsuleItems: [(Color, String)] {
-        var items: [(Color, String)]
-        switch mood {
-        case .off: items = [(Palette.faint, "Mic off")]
-        case .idle: items = [voice.phase == .waiting ? (Palette.cyan, "Listening for Sunday") : (Palette.faint, "Mic idle")]
-        case .listening, .speaking: items = [(Palette.cyan, "Mic live")]
-        case .thinking: items = [(Palette.cyan, "Mic live"), (Palette.sky, "Working")]
-        }
-        if model.status.fetchedAt != nil && !model.status.piOnline { items.append((Palette.red, "Pi offline")) }
-        return items
-    }
-
-    private var statusCapsule: some View {
-        HStack(spacing: 16) {
-            ForEach(Array(capsuleItems.enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 7) {
-                    DeckDot(color: item.0, size: 7, glow: item.0 != Palette.faint)
-                    DeckLabel(item.1, color: item.0 == Palette.faint ? Palette.faint : item.0, size: 8)
-                }
-            }
-        }
-        .padding(.horizontal, 13).frame(height: 28)
-        .fixedSize()
-        .deckGlass(14)
-    }
-
-    // MARK: The stage: orbit, lens and reactor
-
-    private func stage(lens: CGFloat, width: CGFloat) -> some View {
+    private func reactor(_ size: CGFloat) -> some View {
         ZStack {
-            DeckOrbit(lens: lens).frame(width: width, height: lens * 2.1)
-            DeckLens(mood: mood, size: lens)
+            OrbHalo(mood: mood, size: size)
             Reactor(mood: mood, level: mood == .speaking ? model.speakingLevel : voice.level)
-                .frame(width: lens * 0.86, height: lens * 0.86)
+                .frame(width: size, height: size)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: lens * 1.62)
-        .contentShape(Circle().inset(by: -10))
+        .frame(width: size * 1.1, height: size * 1.1)
+        .contentShape(Circle())
         .onTapGesture { Task { await model.tapOrb() } }
-        .gesture(DragGesture(minimumDistance: 30).onEnded { g in
-            if g.translation.height < -40 { openTyping() }
-        })
         .accessibilityElement()
         .accessibilityLabel(reactorLabel)
         .accessibilityAddTraits(.isButton)
@@ -151,201 +87,147 @@ struct MainScreen: View {
         }
     }
 
-    // MARK: The caption: the live exchange, on glass under the reactor
+    // MARK: The words, drawn on the field
 
-    private struct Line {
-        var label: String
-        var tone: Color
-        var glow = true
-        var meta: String?
-        var asked: String?
-        var said: String
-        var quiet = false
-        var tail = false
-        var wave = false
-        var track = false
-        var hint: String?
-    }
-
-    private var now: String { Date().formatted(date: .omitted, time: .shortened) }
-
-    private var line: Line {
-        if let error = model.error, !mood.active {
-            return Line(label: "Couldn't Answer", tone: Palette.red, asked: model.asking, said: error, quiet: true)
-        }
+    private var stateLine: (String, Color) {
+        if model.error != nil && !mood.active { return ("Couldn't Answer", Palette.red) }
         switch mood {
-        case .off:
-            return Line(label: mood.label, tone: Palette.faint, glow: false,
-                        said: "Tap the reactor to talk, or turn the mic on below to just say “Sunday.”", quiet: true)
-        case .idle:
-            return Line(label: mood.label, tone: Palette.faint, glow: false,
-                        said: voice.phase == .waiting ? "Say “Sunday” to ask anything." : "Tap the reactor to talk.", quiet: true)
-        case .listening:
-            return Line(label: mood.label, tone: mood.tone, meta: now, said: voice.heard.isEmpty ? "Listening…" : voice.heard,
-                        tail: true, wave: true, hint: "Stops when you pause")
-        case .thinking:
-            return Line(label: mood.label, tone: mood.tone, meta: now, said: model.asking ?? "…", track: true)
-        case .speaking:
-            return Line(label: mood.label, tone: mood.tone, meta: now, asked: model.asking, said: model.answer ?? "…", wave: true)
+        case .idle: return (voice.phase == .waiting ? "Listening for Sunday" : "Standing By", voice.phase == .waiting ? Palette.cyan : Palette.faint)
+        default: return (mood.label, mood.tone)
         }
     }
 
-    private var caption: some View {
-        let l = line
-        let size: CGFloat = l.quiet ? 20 : l.said.count <= 60 ? 28 : l.said.count <= 130 ? 24 : 21
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                DeckDot(color: l.tone, size: 7, glow: l.glow)
-                DeckLabel(l.label, color: l.tone, size: 10, spacing: 0.3, glow: l.glow)
-                Spacer(minLength: 8)
-                if let meta = l.meta { Text(meta).font(DeckFont.mono(11)).foregroundStyle(Palette.faint) }
-            }
-            if let asked = l.asked, !asked.isEmpty {
-                Text("“\(asked)”").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.dim)
-                    .lineLimit(2).padding(.top, 10)
-            }
-            Text(l.said)
-                .font(DeckFont.body(size, l.quiet ? .medium : .semibold))
-                .foregroundStyle(l.quiet ? Palette.faint : l.tail ? Palette.dim : Palette.text)
-                .lineLimit(l.quiet ? 3 : 6)
-                .minimumScaleFactor(0.75)
-                .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var words: some View {
+        let (label, tone) = stateLine
+        VStack(spacing: 12) {
+            DeckLabel(label, color: tone, size: 10, spacing: 0.32, glow: tone != Palette.faint)
                 .contentTransition(.opacity)
-                .padding(.top, 8)
-            if l.track { DeckTrack(tone: l.tone).padding(.top, 16).padding(.bottom, 4) }
-            if l.wave {
-                DeckWave(tone: l.tone, on: true, level: { mood == .speaking ? max(model.speakingLevel, 0.25) : max(voice.level, 0.15) })
-                    .padding(.top, 12)
-            }
-            if let hint = l.hint { Text(hint).font(DeckFont.mono(11)).foregroundStyle(Palette.faint).padding(.top, 8) }
-        }
-        .padding(.horizontal, 20).padding(.vertical, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .deckGlass(16)
-    }
-
-    // MARK: The last few answers, fading as they age
-
-    private var recent: [Exchange] {
-        Array(model.history.filter { $0.said != nil && $0.status == .done }.suffix(3).reversed())
-    }
-
-    @ViewBuilder private var earlier: some View {
-        let rows = recent
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                DeckLabel("Earlier", color: Palette.faint, size: 9)
-                ForEach(Array(rows.enumerated()), id: \.element.id) { i, e in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(Self.short.string(from: e.when))
-                            .font(DeckFont.mono(11)).foregroundStyle(Palette.cyan)
-                            .frame(width: 54, alignment: .leading)
-                        Text(e.said ?? "").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.text).lineLimit(1)
+            switch mood {
+            case .listening:
+                Text(voice.heard.isEmpty ? "Listening…" : voice.heard)
+                    .font(DeckFont.body(voice.heard.count > 70 ? 26 : 32))
+                    .foregroundStyle(voice.heard.isEmpty ? Palette.dim : Palette.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(typing ? 2 : 5)
+                    .minimumScaleFactor(0.75)
+                    .contentTransition(.interpolate)
+                if !typing {
+                    Text("Stops when you pause").font(DeckFont.mono(11)).foregroundStyle(Palette.faint).padding(.top, 4)
+                }
+            case .thinking:
+                if let q = model.asking {
+                    Text("“\(q)”").font(DeckFont.body(21, .medium)).foregroundStyle(Palette.dim)
+                        .multilineTextAlignment(.center).lineLimit(typing ? 2 : 4)
+                }
+                DeckTrack(tone: Palette.sky).frame(width: 120).padding(.top, 8)
+            case .speaking:
+                if let q = model.asking, !typing {
+                    Text("“\(q)”").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.faint)
+                        .multilineTextAlignment(.center).lineLimit(2)
+                }
+                Text(model.answer ?? "…")
+                    .font(DeckFont.body((model.answer?.count ?? 0) > 140 ? 23 : 27))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(typing ? 3 : 7)
+                    .minimumScaleFactor(0.75)
+                    .contentTransition(.opacity)
+            case .idle, .off:
+                if typing {
+                    Text("Type instead").font(DeckFont.body(24)).foregroundStyle(Palette.text)
+                    Text("Voice stays on.").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.faint)
+                } else {
+                    Text(voice.phase == .waiting ? "Say “Sunday”" : "Tap to talk")
+                        .font(DeckFont.body(34, .bold)).foregroundStyle(Palette.text)
+                    Text(voice.phase == .waiting ? "or tap the reactor" : "Turn on Always listen in Settings to just say “Sunday”")
+                        .font(DeckFont.body(17, .medium)).foregroundStyle(Palette.faint).multilineTextAlignment(.center)
+                    if model.error == nil, let last = lastAnswer {
+                        VStack(spacing: 6) {
+                            DeckLabel("Last answer" + (last.1.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""),
+                                      color: Palette.faint2, size: 8)
+                            Text(last.0).font(DeckFont.body(17, .medium)).foregroundStyle(Palette.dim)
+                                .multilineTextAlignment(.center).lineLimit(2)
+                        }
+                        .padding(.top, 22)
+                        .onTapGesture { showHistory = true }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint("Opens Earlier")
                     }
-                    .opacity([1, 0.85, 0.6][i])
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-            .contentShape(Rectangle())
-            .onTapGesture { showHistory = true }
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Opens Earlier")
-            .transition(.opacity)
-        }
-    }
-
-    // MARK: The rail of controls
-
-    private var dock: some View {
-        HStack(spacing: 0) {
-            dockButton(always ? "mic" : "mic.slash", always ? "Listening" : "Mic Off", on: always,
-                       a11y: always ? "Stop listening for Sunday" : "Listen for Sunday") {
-                Task { await model.setAlwaysListen(!always) }
+            if let error = model.error, !mood.active {
+                Text(error).font(DeckFont.body(17, .medium)).foregroundStyle(Palette.red)
+                    .multilineTextAlignment(.center).lineLimit(3).padding(.top, 4)
             }
-            dockButton("keyboard", "Type", a11y: "Type") { openTyping() }
-            dockButton("clock", "Earlier", a11y: "Earlier") { showHistory = true }
-            dockButton("slider.horizontal.3", "Settings", a11y: "Settings") { showSettings = true }
-        }
-        .padding(.top, 10).padding(.bottom, 12)
-        .deckGlass(16)
-    }
-
-    private func dockButton(_ symbol: String, _ title: String, on: Bool = false, a11y: String, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 8) {
-            DeckRound(symbol: symbol, size: 48, on: on, label: a11y, action: action)
-            DeckLabel(title, color: on ? Palette.text : Palette.dim, size: 8).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
+        .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
     }
 
-    // MARK: Typing: the head bar up top and the composer over the keyboard
-
-    private var head: (Mood, String, String) {
-        switch mood {
-        case .listening: return (mood, mood.label, voice.heard.isEmpty ? "Listening…" : voice.heard)
-        case .thinking: return (mood, mood.label, model.asking ?? "…")
-        case .speaking: return (mood, mood.label, model.answer ?? model.asking ?? "…")
-        default:
-            if let last = recent.first?.said { return (.speaking, "Answered", last) }
-            return (mood, mood.label, "Type a question. Voice stays on.")
-        }
+    private var lastAnswer: (String, Date?)? {
+        if let e = model.history.last(where: { $0.said != nil && $0.status == .done }) { return (e.said!, e.when) }
+        if let s = model.status.lastAnswer { return (s, model.status.lastAnswerAt) }
+        return nil
     }
 
-    private var miniBar: some View {
-        let (look, title, text) = head
-        let tone = look == .speaking && !mood.active ? Palette.mint : look.tone
-        return HStack(spacing: 14) {
-            ZStack {
-                Circle().fill(RadialGradient(colors: [tone.opacity(0.16), tone.opacity(0)], center: .center, startRadius: 0, endRadius: 32))
-                    .frame(width: 64, height: 64)
-                Reactor(mood: look, mini: true).frame(width: 52, height: 52)
-            }
-            .frame(width: 52, height: 52)
-            .onTapGesture { Task { await model.tapOrb() } }
-            .accessibilityLabel(reactorLabel)
-            .accessibilityAddTraits(.isButton)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    DeckLabel(title, color: tone, size: 9.5, spacing: 0.3, glow: true)
-                    Spacer()
-                    Text(recent.first.map { $0.when.formatted(date: .omitted, time: .shortened) } ?? now)
-                        .font(DeckFont.mono(11)).foregroundStyle(Palette.faint)
+    // MARK: The small ways in: the gear, the keyboard and the clock, plain glyphs on the field
+
+    private var corner: some View {
+        HStack {
+            if model.status.fetchedAt != nil && !model.status.piOnline {
+                HStack(spacing: 7) {
+                    DeckDot(color: Palette.red, size: 6)
+                    DeckLabel("Pi offline", color: Palette.red, size: 8)
                 }
-                Text(text).font(DeckFont.body(19)).foregroundStyle(Palette.text).lineLimit(2)
             }
+            Spacer()
+            QuietKey(symbol: "gearshape", label: "Settings") { showSettings = true }
         }
-        .padding(.horizontal, 14).padding(.vertical, 16)
-        .deckGlass(16)
+        .frame(height: 40)
     }
+
+    private var quietKeys: some View {
+        HStack {
+            QuietKey(symbol: "keyboard", label: "Type") { openTyping() }
+            Spacer()
+            QuietKey(symbol: "clock", label: "Earlier") { showHistory = true }
+        }
+    }
+
+    private func swipe(_ g: DragGesture.Value) {
+        let dy = g.translation.height
+        guard abs(dy) > abs(g.translation.width), abs(dy) > 40 else { return }
+        if typing {
+            if dy > 0 { closeTyping() }
+        } else if dy < 0 {
+            openTyping()
+        } else {
+            showHistory = true
+        }
+    }
+
+    // MARK: Typing: a line over the keyboard, no card
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                DeckLabel("Type to Sunday", color: Palette.cyan, size: 9, glow: true)
-                Spacer()
-                Text("Voice stays on").font(DeckFont.mono(11)).foregroundStyle(Palette.faint)
-            }
-            .padding(.horizontal, 6)
-            HStack(spacing: 10) {
-                DeckRound(symbol: "waveform", size: 40, label: "Back to voice") { closeTyping() }
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                QuietKey(symbol: "waveform", label: "Back to voice") { closeTyping() }
                 TextField("", text: $typed, prompt: Text("Ask Sunday").foregroundStyle(Palette.faint))
-                    .font(DeckFont.body(20))
+                    .font(DeckFont.body(21))
                     .foregroundStyle(Palette.text)
                     .tint(Palette.cyan)
                     .focused($fieldFocused)
                     .submitLabel(.send)
                     .onSubmit(send)
-                DeckRound(symbol: "arrow.up", size: 40, on: !typed.isEmpty, iconColor: typed.isEmpty ? Palette.faint : Palette.cyan,
-                          label: "Send", action: send)
+                QuietKey(symbol: "arrow.up.circle.fill", label: "Send", tone: typed.isEmpty ? Palette.faint2 : Palette.cyan, size: 26, action: send)
                     .disabled(typed.isEmpty)
             }
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0x020A11, opacity: 0.55)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hair, lineWidth: 1))
+            .padding(.bottom, 10)
+            Rectangle()
+                .fill(LinearGradient(colors: [Palette.cyan.opacity(0), Palette.cyan.opacity(fieldFocused ? 0.7 : 0.35), Palette.cyan.opacity(0)],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(height: 1)
         }
-        .padding(14)
-        .deckGlass(16)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -353,9 +235,58 @@ struct MainScreen: View {
     private func closeTyping() { fieldFocused = false; typing = false }
 
     private func send() {
+        guard !typed.isEmpty else { return }
         model.ask(typed)
         typed = ""
         closeTyping()
+    }
+}
+
+/// A plain glyph on the field: no circle, no glass, just a quiet way in.
+struct QuietKey: View {
+    var symbol: String
+    var label: String
+    var tone: Color = Palette.faint
+    var size: CGFloat = 19
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .light))
+                .foregroundStyle(tone)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The light round the reactor, in its color: a glow that breathes and the deck's dashed ring
+/// turning slowly. No lens, no glass.
+struct OrbHalo: View {
+    var mood: Mood
+    var size: CGFloat
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let breath = 0.5 - 0.5 * cos(t / 3.6 * 2 * .pi)
+            let lit = mood.active ? 0.26 : mood == .off ? 0.08 : 0.16
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [mood.reactor.opacity(lit), mood.reactor.opacity(0)], center: .center,
+                                         startRadius: 0, endRadius: size * 0.62))
+                    .frame(width: size * 1.24, height: size * 1.24)
+                    .scaleEffect(1 - 0.04 * breath)
+                    .opacity(1 - 0.5 * breath)
+                Circle()
+                    .stroke(mood.reactor.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
+                    .frame(width: size * 1.06, height: size * 1.06)
+                    .rotationEffect(.degrees(t.truncatingRemainder(dividingBy: 90) / 90 * 360))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -435,7 +366,7 @@ struct HistorySheet: View {
                             Rectangle().fill(Palette.hair).frame(height: 1)
                         }
                     }
-                    DeckChipButton(text: "Clear", tone: Palette.red) { model.clearHistory() }.padding(.top, 22)
+                    DeckChipButton(text: "Clear", tone: Palette.dim) { model.clearHistory() }.padding(.top, 22)
                 }
             }
             .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 40)
@@ -527,7 +458,7 @@ struct SettingsView: View {
                 .padding(.top, 16)
 
                 section("Conversation")
-                DeckChipButton(text: "Clear conversation", tone: Palette.red) { model.clearHistory() }
+                DeckChipButton(text: "Clear conversation", tone: Palette.dim) { model.clearHistory() }
                 note("Truck commands work by voice only. Widgets show the last-known truck status from the Pi and never contact the truck.")
                     .padding(.top, 10)
             }

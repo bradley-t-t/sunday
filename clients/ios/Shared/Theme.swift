@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Sunday look (Figma "Sunday iOS — Voice First", page "v3 — Overlay style"), taken from the
+/// The Sunday look (Figma "Sunday iOS — Voice First", page "v4 — Voice first, overlay look"), taken from the
 /// desktop overlay (popup/deck.css, popup/canvas.css): a deep navy field, glass panels with a
 /// specular rim, Orbitron for labels, Rajdhani for words, JetBrains Mono for times, and the
 /// deck's tones: cyan listening, sky thinking, mint answering, red trouble.
