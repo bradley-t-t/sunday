@@ -3,7 +3,7 @@ import SwiftUI
 /// The Sunday look (Figma "Sunday iOS — Voice First", page "v3 — Overlay style"), taken from the
 /// desktop overlay (popup/deck.css, popup/canvas.css): a deep navy field, glass panels with a
 /// specular rim, Orbitron for labels, Rajdhani for words, JetBrains Mono for times, and the
-/// deck's tones: cyan listening, amber thinking, mint answering, red trouble.
+/// deck's tones: cyan listening, sky thinking, mint answering, red trouble.
 enum Palette {
     static let field = Color(hex: 0x03080E)
     static let bg = Color(hex: 0x030E18)
@@ -18,7 +18,7 @@ enum Palette {
     static let cyan = Color(hex: 0x35E0FF)
     static let ice = Color(hex: 0xB4F6FF)
     static let mint = Color(hex: 0x4DF7C4)
-    static let amber = Color(hex: 0xFFB547)
+    static let sky = Color(hex: 0x96D0FF)
     static let red = Color(hex: 0xFF5C6C)
     /// Text and glyphs that sit on the cyan.
     static let onCyan = Color(hex: 0x03141F)
@@ -56,10 +56,10 @@ enum DeckFont {
 enum Mood: String, Codable, Hashable {
     case off, idle, listening, thinking, speaking
 
-    /// The reactor's color (deck.css .reactor): cyan, amber while thinking, mint while answering.
+    /// The reactor's color (deck.css .reactor): cyan, sky while thinking, mint while answering.
     var reactor: Color {
         switch self {
-        case .thinking: return Palette.amber
+        case .thinking: return Palette.sky
         case .speaking: return Palette.mint
         default: return Palette.cyan
         }
@@ -69,7 +69,7 @@ enum Mood: String, Codable, Hashable {
         switch self {
         case .off, .idle: return Palette.faint
         case .listening: return Palette.cyan
-        case .thinking: return Palette.amber
+        case .thinking: return Palette.sky
         case .speaking: return Palette.mint
         }
     }

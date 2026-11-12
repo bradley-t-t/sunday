@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The deck's reactor (popup/deck.js reactorSVG), drawn the same way on a 360 grid: a ring of
 /// ticks, four heavy segments with their three markers, the inner ring of dashes turning the
-/// other way, the amber accent arc, a mark circling, 72 spokes that move with the voice, and the
+/// other way, the ice accent arc, a mark circling, 72 spokes that move with the voice, and the
 /// breathing core. It is always turning: slowly at rest, faster while listening or answering,
 /// fastest while thinking. `mini` is the small one from the deck's head bar.
 struct Reactor: View {
@@ -36,7 +36,7 @@ struct Reactor: View {
             Canvas { ctx, size in
                 ReactorDrawing.draw(in: &ctx, size: size, mood: mood, mini: mini, phases: p, t: t,
                                     level: level, color: color, core: tint ?? (quiet ? color : .white),
-                                    accent: tint ?? (mood == .thinking ? Palette.cyan : Palette.amber),
+                                    accent: tint ?? (mood == .thinking ? Palette.cyan : Palette.ice),
                                     slash: tint ?? Palette.red)
             }
             .opacity(quiet ? 0.82 : 1)

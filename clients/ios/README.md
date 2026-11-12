@@ -10,9 +10,9 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The screen
 
-The look comes from the overlay on the Mac and Windows: the dark field with corner brackets, the reactor (tick rings, heavy arcs, the spoke ring and a breathing core) inside the glass lens, glass panels with a bright rim, and the same type, Orbitron for labels, Rajdhani for text and JetBrains Mono for times. Cyan is listening, amber is thinking, mint is answering and red is trouble. The Figma page is "v3 — Overlay style".
+The look comes from the overlay on the Mac and Windows: the dark field with corner brackets, the reactor (tick rings, heavy arcs, the spoke ring and a breathing core) inside the glass lens, glass panels with a bright rim, and the same type, Orbitron for labels, Rajdhani for text and JetBrains Mono for times. Cyan is listening, sky blue is thinking, mint is answering and red is trouble. The Figma page is "v3 — Overlay style".
 
-Tap the reactor to talk without the wake word, tap again to stop. It turns slowly while waiting, speeds up and spikes with your voice, turns amber while Sunday thinks and goes mint while it answers. The caption panel under it shows the state, the question and the answer's words from the Pi's `X-Sunday-Said` header, and the last few answers fade below it. The dock at the bottom has Mic (always listen on or off), Type, Earlier and Settings.
+Tap the reactor to talk without the wake word, tap again to stop. It turns slowly while waiting, speeds up and spikes with your voice, turns sky blue while Sunday thinks and goes mint while it answers. The caption panel under it shows the state, the question and the answer's words from the Pi's `X-Sunday-Said` header, and the last few answers fade below it. The dock at the bottom has Mic (always listen on or off), Type, Earlier and Settings.
 
 Typing is behind Type, or a swipe up on the reactor. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Earlier keeps the conversation with Replay and Retry.
 
