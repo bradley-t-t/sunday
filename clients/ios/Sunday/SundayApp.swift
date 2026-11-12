@@ -19,6 +19,7 @@ struct SundayApp: App {
             root
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
+                .tint(Palette.cyan)
                 .onChange(of: bridge.pending) { _, _ in handle() }
                 .onChange(of: phase) { _, now in if now == .active { handle() } }
                 .onOpenURL { url in

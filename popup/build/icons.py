@@ -15,11 +15,20 @@ Writes, beside this file:
   icon.ico              the Windows app's icon, the mark on nothing, 16 to 256 px, with the ticks
                         left out of the small sizes, where they only blur the ring
 
+    popup/build/icons.py ios
+
+Writes only the iPhone app's icon, into clients/ios/Sunday/Assets.xcassets/AppIcon.appiconset:
+  icon.png              the mark on the deck's navy, 1024 px and opaque, as iOS wants it
+  icon-dark.png         the mark on nothing, for the dark Home Screen
+  icon-tinted.png       the mark in greys on nothing, which iOS tints
+That needs Pillow as well (`python3 -m pip install pillow`).
+
 Rendering uses Google Chrome headless, sips and iconutil, so it runs on a Mac.
 """
 import math
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -49,11 +58,16 @@ def mark(ticks: bool, bold: bool) -> str:
     return "\n    ".join(out)
 
 
-def svg(size: float = 1024, ticks: bool = True, bold: bool = False) -> str:
-    """A 1024 canvas holding the mark, `size` px across, on nothing."""
+NAVY = ('<radialGradient id="navy" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#0a2a3f"/>'
+        '<stop offset="0.55" stop-color="#071e2e"/><stop offset="1" stop-color="#030e18"/></radialGradient>')
+
+
+def svg(size: float = 1024, ticks: bool = True, bold: bool = False, navy: bool = False) -> str:
+    """A 1024 canvas holding the mark, `size` px across, on nothing (or on the deck's navy)."""
     scale = size / 1000 * 0.94
+    back = '<rect width="1024" height="1024" fill="url(#navy)"/>' if navy else ""
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
+  <defs>{NAVY if navy else ""}
     <radialGradient id="core" cx="42%" cy="38%" r="70%">
       <stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#b4f6ff"/><stop offset="1" stop-color="{CYAN}"/>
     </radialGradient>
@@ -66,7 +80,7 @@ def svg(size: float = 1024, ticks: bool = True, bold: bool = False) -> str:
     <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
       <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
-  </defs>
+  </defs>{back}
   <g transform="translate(512 512) scale({scale:.4f})">
     {mark(ticks, bold)}
   </g>
@@ -100,6 +114,25 @@ def ico(pngs: list[Path], out: Path):
         offset += len(d)
     out.write_bytes(head + entries + b"".join(data))
 
+
+def ios(work: Path):
+    """The iPhone app's icon: light (opaque, on navy), dark (on nothing) and tinted (greys)."""
+    from PIL import Image
+
+    out = HERE.parents[1] / "clients/ios/Sunday/Assets.xcassets/AppIcon.appiconset"
+    render(svg(1000, navy=True), work / "ios-light.png", 1024, work)
+    Image.open(work / "ios-light.png").convert("RGB").save(out / "icon.png")
+    render(svg(1000), out / "icon-dark.png", 1024, work)
+    dark = Image.open(out / "icon-dark.png").convert("RGBA")
+    grey = dark.convert("L").point(lambda v: min(255, int(v * 1.25)))
+    Image.merge("LA", (grey, dark.getchannel("A"))).save(out / "icon-tinted.png")
+    print("wrote", ", ".join(sorted(p.name for p in out.glob("*.png"))))
+
+
+if sys.argv[1:] == ["ios"]:
+    with tempfile.TemporaryDirectory() as d:
+        ios(Path(d))
+    sys.exit(0)
 
 with tempfile.TemporaryDirectory() as d:
     work = Path(d)

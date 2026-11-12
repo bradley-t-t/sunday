@@ -44,14 +44,14 @@ struct WidgetGallery: View {
             }
             .padding(24)
         }
-        .background(LinearGradient(colors: [Color(hex: 0x1B2340), Palette.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .background(LinearGradient(colors: [Color(hex: 0x0A2A3F), Palette.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     }
 
     private func tile(_ f: WidgetFace, _ w: CGFloat, _ h: CGFloat) -> some View {
         WidgetFaceView(face: f, status: .sample)
             .padding(16)
             .frame(width: w, height: h)
-            .background(LinearGradient(colors: [Color(hex: 0x1A1C27), Color(hex: 0x0E1016)], startPoint: .top, endPoint: .bottom),
+            .background(LinearGradient(colors: [Palette.card, Palette.bg], startPoint: .top, endPoint: .bottom),
                         in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Palette.line, lineWidth: 1))
     }

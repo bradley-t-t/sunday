@@ -104,11 +104,11 @@ struct MainScreen: View {
 
     private var pillDot: Color {
         switch mood {
-        case .listening: return Palette.amber
-        case .thinking: return Palette.violet
-        case .speaking: return Palette.teal
+        case .listening: return Palette.cyan
+        case .thinking: return Palette.sky
+        case .speaking: return Palette.mint
         case .off: return Palette.faint
-        case .idle: return voice.phase == .waiting ? Palette.green : Palette.faint
+        case .idle: return voice.phase == .waiting ? Palette.mint : Palette.faint
         }
     }
 
@@ -156,7 +156,7 @@ struct MainScreen: View {
                 }
             }
             if let error = model.error {
-                Text(error).font(.footnote).foregroundStyle(Palette.sun).multilineTextAlignment(.center).padding(.top, 8)
+                Text(error).font(.footnote).foregroundStyle(Palette.red).multilineTextAlignment(.center).padding(.top, 8)
             }
         }
     }
@@ -204,9 +204,9 @@ struct MainScreen: View {
                 .submitLabel(.send)
                 .onSubmit(send)
             Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.ink)
+                Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.onCyan)
                     .frame(width: 36, height: 36)
-                    .background(LinearGradient(colors: [Palette.amber, Palette.sun], startPoint: .top, endPoint: .bottom), in: Circle())
+                    .background(LinearGradient(colors: [Palette.ice, Palette.cyan], startPoint: .top, endPoint: .bottom), in: Circle())
                     .opacity(typed.isEmpty ? 0.35 : 1)
             }
             .disabled(typed.isEmpty)
@@ -333,7 +333,7 @@ struct ThinkingDots: View {
             let t = tl.date.timeIntervalSinceReferenceDate
             HStack(spacing: 10) {
                 ForEach(0..<3) { i in
-                    Circle().fill(Palette.violet)
+                    Circle().fill(Palette.sky)
                         .frame(width: 10, height: 10)
                         .opacity(0.35 + 0.65 * max(0, sin(t * 4 - Double(i) * 0.8)))
                 }
@@ -351,7 +351,7 @@ struct HistorySheet: View {
                 Text("Recent").font(.system(size: 28, weight: .bold)).tracking(-1).foregroundStyle(Palette.text)
                 Spacer()
                 if !model.history.isEmpty {
-                    Button("Clear") { model.clearHistory() }.font(.system(size: 15, weight: .medium)).tint(Palette.amber)
+                    Button("Clear") { model.clearHistory() }.font(.system(size: 15, weight: .medium)).tint(Palette.cyan)
                 }
             }
             .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 16)
@@ -378,7 +378,7 @@ struct HistorySheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(e.asked).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
                 Text(e.said ?? e.note ?? (e.status == .failed ? "Didn’t get an answer" : "…"))
-                    .font(.system(size: 14)).foregroundStyle(e.status == .failed ? Palette.sun : Palette.dim)
+                    .font(.system(size: 14)).foregroundStyle(e.status == .failed ? Palette.red : Palette.dim)
                     .lineLimit(3)
             }
             Spacer(minLength: 0)
@@ -419,7 +419,7 @@ struct SettingsView: View {
             Form {
                 Section {
                     Toggle("Always listen for “Sunday”", isOn: $always)
-                        .tint(Palette.green)
+                        .tint(Palette.mint)
                         .onChange(of: always) { _, on in Task { await model.setAlwaysListen(on) } }
                     HStack {
                         Text("Stop after a pause")
@@ -444,7 +444,7 @@ struct SettingsView: View {
                             health = await c.health() ? "The Pi is up." : "Can't reach the Pi."
                         }
                     }
-                    .tint(Palette.amber)
+                    .tint(Palette.cyan)
                     if let health { Text(health).foregroundStyle(Palette.dim) }
                 }
                 Section {
@@ -464,7 +464,7 @@ struct SettingsView: View {
                         dismiss()
                         Task { await model.refreshStatus() }
                     }
-                    .tint(Palette.amber)
+                    .tint(Palette.cyan)
                 }
             }
         }
