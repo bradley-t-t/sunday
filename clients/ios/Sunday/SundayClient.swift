@@ -33,6 +33,11 @@ struct SundayClient {
     }
 
     private func get(_ path: String, _ items: [URLQueryItem] = []) async throws -> (Data, String) {
+        let (data, kind, _) = try await fetch(path, items)
+        return (data, kind)
+    }
+
+    private func fetch(_ path: String, _ items: [URLQueryItem] = []) async throws -> (Data, String, String?) {
         var request = URLRequest(url: url(path, items))
         request.setValue(key, forHTTPHeaderField: "X-Sunday-Key")
         let (data, response) = try await Self.session.data(for: request)
@@ -43,14 +48,16 @@ struct SundayClient {
         case 429: throw Failure.shutOut
         case let code: throw Failure.server(code)
         }
-        return (data, http?.value(forHTTPHeaderField: "Content-Type") ?? "")
+        let said = http?.value(forHTTPHeaderField: "X-Sunday-Said")?.removingPercentEncoding
+        return (data, http?.value(forHTTPHeaderField: "Content-Type") ?? "", said?.isEmpty == false ? said : nil)
     }
 
-    /// Starts an answer and returns its first spoken piece.
-    func start(_ sid: String, text: String) async throws -> Data {
-        let (data, kind) = try await get("/phone/stream", [.init(name: "sid", value: sid), .init(name: "text", value: text)])
+    /// Starts an answer and returns its first spoken piece, with the answer's words when the
+    /// Pi sends them (X-Sunday-Said).
+    func start(_ sid: String, text: String) async throws -> (Data, String?) {
+        let (data, kind, said) = try await fetch("/phone/stream", [.init(name: "sid", value: sid), .init(name: "text", value: text)])
         guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        return data
+        return (data, said)
     }
 
     /// The next spoken piece, or nil once the answer is finished.

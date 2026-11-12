@@ -1,5 +1,7 @@
+import ActivityKit
 import Foundation
 import SwiftUI
+import WidgetKit
 
 struct Exchange: Identifiable, Codable {
     var id = UUID()
@@ -12,18 +14,25 @@ struct Exchange: Identifiable, Codable {
     enum Status: String, Codable { case waiting, speaking, done, failed }
 }
 
-/// The app's state: the conversation, what's playing, and the questions in flight.
+/// The app's state: the conversation, what's playing, and what the mic is doing.
 @MainActor
 final class SundayModel: ObservableObject {
     @Published var history: [Exchange] = []
     @Published var speaking = false
     @Published var busy = false
     @Published var error: String?
+    /// The question being answered and the answer's words, for the main screen.
+    @Published var asking: String?
+    @Published var answer: String?
+    @Published var status = SharedStore.snapshot ?? StatusSnapshot()
 
-    let listener = Listener()
+    let voice = Voice()
     private let player = Player()
     private var replays: [UUID: [Data]] = [:]
     private var current: Task<Void, Never>?
+    private var started = false
+    private var activity: Activity<ListeningAttributes>?
+    var demo = false
 
     private static var saved: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("history.json")
@@ -35,38 +44,97 @@ final class SundayModel: ObservableObject {
             history = old.map { var e = $0; if e.status == .waiting || e.status == .speaking { e.status = .failed; e.note = "Interrupted" }; return e }
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
+        voice.onHeard = { [weak self] question in self?.heard(question) }
+        voice.onWake = { [weak self] in self?.stopSpeaking(resume: false) }
+        #if DEBUG
+        demo = CommandLine.arguments.contains("-demo")
+        #endif
     }
 
-    private func save() {
-        let keep = Array(history.suffix(200))
-        if let data = try? JSONEncoder().encode(keep) { try? data.write(to: Self.saved, options: .atomic) }
+    /// What the orb shows.
+    var mood: Mood {
+        if speaking { return .speaking }
+        if busy { return .thinking }
+        switch voice.phase {
+        case .hearing: return .listening
+        case .waiting, .busy: return .idle
+        case .off: return Settings.alwaysListen ? .idle : .off
+        }
     }
 
-    private func update(_ id: UUID, _ change: (inout Exchange) -> Void) {
-        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
-        change(&history[i])
-        save()
+    /// The first time the app comes up: open the mic for "Sunday" and read the Pi's status.
+    func start() async {
+        guard !started, !demo else { return }
+        started = true
+        voice.alwaysListen = Settings.alwaysListen
+        voice.quietToFinish = Settings.pause
+        if Settings.alwaysListen { await voice.startWaiting() }
+        if let p = voice.problem { error = p }
+        updateActivity()
+        await refreshStatus()
+    }
+
+    func refreshStatus() async {
+        guard !demo else { return }
+        status = await StatusFetch.fetch()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func setAlwaysListen(_ on: Bool) async {
+        Settings.alwaysListen = on
+        await voice.setAlwaysListen(on)
+        updateActivity()
+    }
+
+    // MARK: Talking
+
+    /// The orb was tapped: stop Sunday talking, stop listening, or start listening.
+    func tapOrb() async {
+        if speaking || busy { stopSpeaking(resume: true); return }
+        if voice.phase == .hearing { voice.cancelHearing(); updateActivity(); return }
+        await listenNow()
+    }
+
+    func listenNow() async {
+        stopSpeaking(resume: false)
+        error = nil
+        await voice.listenNow()
+        if let p = voice.problem { error = p }
+        updateActivity()
+    }
+
+    private func heard(_ question: String) {
+        let briefing = question.range(of: #"^(?:read me |give me |play )?(?:the |my )?(?:driving |morning )?briefing\W*$"#,
+                                      options: [.regularExpression, .caseInsensitive]) != nil
+        if briefing { self.briefing() } else { ask(question) }
     }
 
     /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
     func ask(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        stopSpeaking()
+        stopSpeaking(resume: false)
+        voice.hold()
         error = nil
+        asking = text
+        answer = nil
         let exchange = Exchange(asked: text)
         history.append(exchange)
         save()
         let id = exchange.id
         busy = true
+        updateActivity()
         current = Task {
             let client = SundayClient()
             let sid = String(UInt64.random(in: 100_000_000...999_999_999_999))
             var pieces: [Data] = []
             do {
-                let first = try await client.start(sid, text: text)
+                let (first, said) = try await client.start(sid, text: text)
                 pieces.append(first)
-                update(id) { $0.status = .speaking }
+                answer = said
+                update(id) { $0.status = .speaking; $0.said = said }
+                if let said { SharedStore.rememberAnswer(asked: text, said: said) }
+                busy = false
                 player.enqueue(first)
                 while !Task.isCancelled, let wav = try await client.next(sid) {
                     pieces.append(wav)
@@ -82,67 +150,32 @@ final class SundayModel: ObservableObject {
                 if !Task.isCancelled { self.error = message }
             }
             busy = false
+            if !Task.isCancelled { finished() }
         }
     }
 
-    func canReplay(_ id: UUID) -> Bool { replays[id] != nil }
-
-    func replay(_ id: UUID) {
-        guard let pieces = replays[id] else { return }
-        stopSpeaking()
-        pieces.forEach(player.enqueue)
-    }
-
-    func stopSpeaking() {
-        current?.cancel()
-        current = nil
-        player.stop()
-        busy = false
-    }
-
-    func startListening() async {
-        stopSpeaking()
-        await listener.start()
-        if let p = listener.problem { error = p }
-    }
-
-    func finishListening() async {
-        let heard = await listener.stop()
-        if !heard.isEmpty { ask(heard) }
-    }
-
-    /// Listens without a held button (the Action button): stops after a pause in speech.
-    func listenHandsFree() async {
-        await startListening()
-        guard listener.listening else { return }
-        var last = ""
-        var quiet = 0.0
-        let started = Date()
-        while listener.listening {
-            try? await Task.sleep(for: .milliseconds(200))
-            let now = listener.transcript
-            if now != last { last = now; quiet = 0 } else { quiet += 0.2 }
-            if (!now.isEmpty && quiet >= 1.6) || (now.isEmpty && Date().timeIntervalSince(started) > 8) { break }
-        }
-        await finishListening()
-    }
-
-    /// The driving briefing, read now whether or not CarPlay armed it.
+    /// The driving briefing, read now whether or not CarPlay armed it (said by voice: "briefing").
     func briefing() {
-        stopSpeaking()
+        stopSpeaking(resume: false)
+        voice.hold()
         error = nil
+        asking = "Briefing"
+        answer = nil
         let exchange = Exchange(asked: "Briefing")
         history.append(exchange)
         save()
         let id = exchange.id
         busy = true
+        updateActivity()
         current = Task {
             let client = SundayClient()
             do {
                 let said = try await client.briefingText()
+                answer = said
                 update(id) { $0.said = said; $0.status = .speaking }
                 let wav = try await client.briefingAudio()
                 replays[id] = [wav]
+                busy = false
                 player.enqueue(wav)
                 await player.drain()
                 update(id) { $0.status = .done }
@@ -152,12 +185,108 @@ final class SundayModel: ObservableObject {
                 self.error = message
             }
             busy = false
+            if !Task.isCancelled { finished() }
         }
     }
+
+    private func finished() {
+        voice.resume()
+        updateActivity()
+        WidgetCenter.shared.reloadAllTimelines()
+        Task { await refreshStatus() }
+    }
+
+    func canReplay(_ id: UUID) -> Bool { replays[id] != nil }
+
+    func replay(_ id: UUID) {
+        guard let pieces = replays[id] else { return }
+        stopSpeaking(resume: false)
+        voice.hold()
+        pieces.forEach(player.enqueue)
+        current = Task {
+            await player.drain()
+            if !Task.isCancelled { finished() }
+        }
+    }
+
+    func stopSpeaking(resume: Bool) {
+        current?.cancel()
+        current = nil
+        player.stop()
+        busy = false
+        if resume { voice.resume(); updateActivity() }
+    }
+
+    var speakingLevel: Double { player.level }
 
     func clearHistory() {
         history.removeAll()
         replays.removeAll()
         save()
     }
+
+    private func save() {
+        let keep = Array(history.suffix(200))
+        if let data = try? JSONEncoder().encode(keep) { try? data.write(to: Self.saved, options: .atomic) }
+    }
+
+    private func update(_ id: UUID, _ change: (inout Exchange) -> Void) {
+        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
+        change(&history[i])
+        save()
+    }
+
+    // MARK: Live Activity (lock screen and Dynamic Island while the mic is open)
+
+    func updateActivity() {
+        guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let open = voice.phase != .off
+        let line: String
+        switch mood {
+        case .listening: line = "Listening…"
+        case .thinking: line = "Thinking…"
+        case .speaking: line = "Speaking"
+        default: line = "Listening for “Sunday”"
+        }
+        let state = ListeningAttributes.ContentState(mood: mood, line: line)
+        let content = ActivityContent(state: state, staleDate: nil)
+        if open {
+            if let activity {
+                Task { await activity.update(content) }
+            } else {
+                activity = Activity<ListeningAttributes>.activities.first
+                if let activity { Task { await activity.update(content) } }
+                else { activity = try? Activity.request(attributes: ListeningAttributes(), content: content) }
+            }
+        } else if let a = activity ?? Activity<ListeningAttributes>.activities.first {
+            activity = nil
+            Task { await a.end(content, dismissalPolicy: .immediate) }
+        }
+    }
+
+    #if DEBUG
+    /// Launch with `-demo idle|listening|thinking|speaking|type|history|settings|widgets` to see a
+    /// state for the design check, with no mic and nothing sent anywhere.
+    func setUpDemo(_ name: String) {
+        demo = true
+        status = .sample
+        history = [
+            Exchange(asked: "Briefing", when: Date().addingTimeInterval(-11000), status: .done,
+                     said: "Jim Zuriga’s follow-up is two days overdue, and Cody South’s is due today."),
+            Exchange(asked: "Text Cody I’m running late", when: Date().addingTimeInterval(-6000), status: .done, said: "Sent."),
+            Exchange(asked: "What’s the weather tomorrow?", when: Date().addingTimeInterval(-1600), status: .done,
+                     said: "68 and cloudy in Springfield, rain likely after 3."),
+            Exchange(asked: "Is the truck locked?", when: Date().addingTimeInterval(-600), status: .done,
+                     said: "Locked at 7:40 PM, from your last command.")
+        ]
+        switch name {
+        case "listening": voice.demo(.hearing, heard: "Is the truck locked and what’s on my calendar tomorrow?", level: 0.6)
+        case "thinking": voice.demo(.busy, heard: ""); busy = true; asking = "Is the truck locked and what’s on my calendar tomorrow?"
+        case "speaking":
+            voice.demo(.busy, heard: ""); speaking = true; asking = "Is the truck locked and what’s on my calendar tomorrow?"
+            answer = "The truck was locked at 7:40 PM. Tomorrow you have a 10 AM call with Cody South and the James Scott follow-up."
+        default: voice.demo(.waiting, heard: "")
+        }
+    }
+    #endif
 }
