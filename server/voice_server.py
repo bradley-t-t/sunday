@@ -1034,6 +1034,10 @@ def truck_intent(heard: str) -> str:
         _car = False
         with contextlib.suppress(Exception):
             import importlib.util
+            # car_gateway.py imports its neighbours (briefing, truck) by name, so its folder
+            # has to be on the path or the import fails and every truck question goes to a model.
+            if str(SUNDAY_CAR) not in sys.path:
+                sys.path.append(str(SUNDAY_CAR))
             spec = importlib.util.spec_from_file_location("car_gateway", SUNDAY_CAR / "car_gateway.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
