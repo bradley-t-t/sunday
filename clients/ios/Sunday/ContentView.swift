@@ -1,7 +1,9 @@
 import SwiftUI
+import UIKit
 
 /// Voice first: one full-screen surface, and the reactor is the app. Sunday's words and his are
-/// drawn straight on the field under it, with no cards. Typing (swipe up, or the small keyboard),
+/// drawn straight on the field under it, with no cards. When the words won't fit under the big orb,
+/// or while he types, the orb shrinks to the top and the words become a thread. Typing (swipe up, or the small keyboard),
 /// Earlier (the small clock, or swipe down) and Settings (the small gear) stay out of the way, and
 /// only those sheets are glass. Truck commands are spoken, never buttons.
 struct ContentView: View {
@@ -28,27 +30,36 @@ struct MainScreen: View {
     @Binding var showSettings: Bool
     @Binding var showHistory: Bool
     @State private var typed = ""
+    /// The thread stays up after an answer too long for the big orb, until he talks again or swipes it away.
+    @State private var pinned = false
     @FocusState private var fieldFocused: Bool
 
     private var mood: Mood { model.mood }
 
     var body: some View {
         GeometryReader { g in
-            let orb = typing ? 132 : min(340, g.size.width * 0.86)
+            let threaded = typing || pinned
+            let orb = threaded ? 76 : Self.bigOrb(g.size.width)
             ZStack {
-                DeckField(center: UnitPoint(x: 0.5, y: typing ? 0.14 : 0.38))
+                DeckField(center: UnitPoint(x: 0.5, y: threaded ? 0.1 : 0.38))
                 DeckCorners(opacity: 0.22, length: 22, ticks: false)
                     .padding(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                 VStack(spacing: 0) {
                     corner
                         .padding(.horizontal, 18).padding(.top, 4)
-                    if !typing { Spacer(minLength: 0) }
+                    if !threaded { Spacer(minLength: 0) }
                     reactor(orb)
-                    words
-                        .padding(.horizontal, 30)
-                        .padding(.top, typing ? 14 : 26)
-                        .frame(minHeight: typing ? 60 : 190, alignment: .top)
-                    Spacer(minLength: 0)
+                        .padding(.top, threaded ? -34 : 0)
+                    if threaded {
+                        threadHead
+                        thread
+                    } else {
+                        words
+                            .padding(.horizontal, 30)
+                            .padding(.top, 26)
+                            .frame(minHeight: 190, alignment: .top)
+                        Spacer(minLength: 0)
+                    }
                     if typing {
                         composer.padding(.horizontal, 18).padding(.bottom, 10)
                     } else {
@@ -57,10 +68,51 @@ struct MainScreen: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 30).onEnded(swipe))
+            // In the thread the words scroll, so the swipes live on the orb at the top instead.
+            .gesture(DragGesture(minimumDistance: 30).onEnded(swipe), including: threaded ? .subviews : .all)
+            .onChange(of: overflows(g.size), initial: true) { _, over in
+                if over && !pinned { withAnimation(.spring(duration: 0.55)) { pinned = true } }
+            }
         }
         .animation(.spring(duration: 0.5), value: mood)
-        .animation(.spring(duration: 0.45), value: typing)
+        .animation(.spring(duration: 0.5), value: typing)
+        .animation(.spring(duration: 0.55), value: pinned)
+        .onChange(of: mood) { _, now in
+            // Talking again goes back to the big orb; a long answer brings the thread back.
+            if now == .listening && pinned { pinned = false }
+        }
+    }
+
+    private static func bigOrb(_ width: CGFloat) -> CGFloat { min(340, width * 0.86) }
+
+    // MARK: Does it fit under the big orb?
+
+    /// True when the question or answer won't fit in the room under the full-size reactor, so it
+    /// shrinks to the top and the words become a thread instead of being cut off.
+    private func overflows(_ size: CGSize) -> Bool {
+        let width = size.width - 60
+        let room = size.height - 44 - Self.bigOrb(size.width) * 1.1 - 26 - 56 - 20
+        let head: CGFloat = 14 + 12
+        switch mood {
+        case .speaking:
+            let a = model.answer ?? ""
+            var need = head + Self.height(of: a, "Rajdhani-SemiBold", a.count > 140 ? 23 : 27, width)
+            if let q = model.asking { need += 12 + min(Self.height(of: "“\(q)”", "Rajdhani-Medium", 16, width), 42) }
+            return need > room
+        case .thinking:
+            guard let q = model.asking else { return false }
+            return head + Self.height(of: "“\(q)”", "Rajdhani-Medium", 21, width) + 23 > room
+        default:
+            return false
+        }
+    }
+
+    private static func height(of text: String, _ font: String, _ size: CGFloat, _ width: CGFloat) -> CGFloat {
+        let f = UIFont(name: font, size: size) ?? .systemFont(ofSize: size, weight: .semibold)
+        let r = (text as NSString).boundingRect(with: CGSize(width: max(width, 1), height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                attributes: [.font: f], context: nil)
+        return ceil(r.height)
     }
 
     // MARK: The reactor is the orb
@@ -74,6 +126,7 @@ struct MainScreen: View {
         .frame(width: size * 1.1, height: size * 1.1)
         .contentShape(Circle())
         .onTapGesture { Task { await model.tapOrb() } }
+        .gesture(DragGesture(minimumDistance: 20).onEnded(swipe))
         .accessibilityElement()
         .accessibilityLabel(reactorLabel)
         .accessibilityAddTraits(.isButton)
@@ -108,51 +161,47 @@ struct MainScreen: View {
                     .font(DeckFont.body(voice.heard.count > 70 ? 26 : 32))
                     .foregroundStyle(voice.heard.isEmpty ? Palette.dim : Palette.text)
                     .multilineTextAlignment(.center)
-                    .lineLimit(typing ? 2 : 5)
+                    .lineLimit(5)
                     .minimumScaleFactor(0.75)
                     .contentTransition(.interpolate)
-                if !typing {
-                    Text("Stops when you pause").font(DeckFont.mono(11)).foregroundStyle(Palette.faint).padding(.top, 4)
-                }
+                Text("Stops when you pause").font(DeckFont.mono(11)).foregroundStyle(Palette.faint).padding(.top, 4)
             case .thinking:
                 if let q = model.asking {
                     Text("“\(q)”").font(DeckFont.body(21, .medium)).foregroundStyle(Palette.dim)
-                        .multilineTextAlignment(.center).lineLimit(typing ? 2 : 4)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 DeckTrack(tone: Palette.sky).frame(width: 120).padding(.top, 8)
             case .speaking:
-                if let q = model.asking, !typing {
+                if let q = model.asking {
                     Text("“\(q)”").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.faint)
                         .multilineTextAlignment(.center).lineLimit(2)
                 }
+                // Never cut off: an answer that doesn't fit here moves the screen into the thread.
                 Text(model.answer ?? "…")
                     .font(DeckFont.body((model.answer?.count ?? 0) > 140 ? 23 : 27))
                     .foregroundStyle(Palette.text)
                     .multilineTextAlignment(.center)
-                    .lineLimit(typing ? 3 : 7)
-                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
             case .idle, .off:
-                if typing {
-                    Text("Type instead").font(DeckFont.body(24)).foregroundStyle(Palette.text)
-                    Text("Voice stays on.").font(DeckFont.body(16, .medium)).foregroundStyle(Palette.faint)
-                } else {
-                    Text(voice.phase == .waiting ? "Say “Sunday”" : "Tap to talk")
-                        .font(DeckFont.body(34, .bold)).foregroundStyle(Palette.text)
-                    Text(voice.phase == .waiting ? "or tap the reactor" : "Turn on Always listen in Settings to just say “Sunday”")
-                        .font(DeckFont.body(17, .medium)).foregroundStyle(Palette.faint).multilineTextAlignment(.center)
-                    if model.error == nil, let last = lastAnswer {
-                        VStack(spacing: 6) {
-                            DeckLabel("Last answer" + (last.1.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""),
-                                      color: Palette.faint2, size: 8)
-                            Text(last.0).font(DeckFont.body(17, .medium)).foregroundStyle(Palette.dim)
-                                .multilineTextAlignment(.center).lineLimit(2)
-                        }
-                        .padding(.top, 22)
-                        .onTapGesture { showHistory = true }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityHint("Opens Earlier")
+                Text(voice.phase == .waiting ? "Say “Sunday”" : "Tap to talk")
+                    .font(DeckFont.body(34, .bold)).foregroundStyle(Palette.text)
+                Text(voice.phase == .waiting ? "or tap the reactor" : "Turn on Always listen in Settings to just say “Sunday”")
+                    .font(DeckFont.body(17, .medium)).foregroundStyle(Palette.faint).multilineTextAlignment(.center)
+                if model.error == nil, let last = lastAnswer {
+                    VStack(spacing: 6) {
+                        DeckLabel("Last answer" + (last.1.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""),
+                                  color: Palette.faint2, size: 8)
+                        Text(last.0).font(DeckFont.body(17, .medium)).foregroundStyle(Palette.dim)
+                            .multilineTextAlignment(.center).lineLimit(2)
                     }
+                    .padding(.top, 22)
+                    .contentShape(Rectangle())
+                    .onTapGesture { pinned = true }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the conversation")
                 }
             }
             if let error = model.error, !mood.active {
@@ -168,6 +217,86 @@ struct MainScreen: View {
         if let e = model.history.last(where: { $0.said != nil && $0.status == .done }) { return (e.said!, e.when) }
         if let s = model.status.lastAnswer { return (s, model.status.lastAnswerAt) }
         return nil
+    }
+
+    // MARK: The thread: the orb small at the top, the conversation under it
+
+    private var threadHead: some View {
+        let (label, tone) = stateLine
+        return DeckLabel(label, color: tone, size: 8.5, spacing: 0.32, glow: tone != Palette.faint)
+            .contentTransition(.opacity)
+            .padding(.top, 2).padding(.bottom, 6)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 20).onEnded(swipe))
+    }
+
+    /// The last stretch of the conversation, oldest first.
+    private var recent: [Exchange] { Array(model.history.suffix(40)) }
+
+    /// Changes whenever something new lands in the thread, to keep the newest in view.
+    private var threadKey: String {
+        let last = model.history.last
+        return "\(model.history.count)|\(last?.status.rawValue ?? "")|\(last?.said?.count ?? 0)|\(mood.rawValue)|\(model.error ?? "")"
+    }
+
+    private var thread: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if recent.isEmpty && mood != .listening {
+                        VStack(spacing: 6) {
+                            Text(typing ? "Type instead" : "Nothing yet").font(DeckFont.body(24)).foregroundStyle(Palette.text)
+                            Text(typing ? "Voice stays on." : "Say “Sunday” and ask anything.")
+                                .font(DeckFont.body(16, .medium)).foregroundStyle(Palette.faint)
+                        }
+                        .padding(.top, 40)
+                    }
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { i, e in
+                        ThreadExchange(exchange: e,
+                                       showTime: i == 0 || e.when.timeIntervalSince(recent[i - 1].when) > 600,
+                                       live: i == recent.count - 1 && (mood == .speaking || mood == .thinking))
+                            .id(e.id)
+                    }
+                    if mood == .listening {
+                        HStack {
+                            Spacer(minLength: 48)
+                            Text(voice.heard.isEmpty ? "Listening…" : voice.heard)
+                                .font(DeckFont.body(18, .medium))
+                                .foregroundStyle(voice.heard.isEmpty ? Palette.faint : Palette.cyan.opacity(0.9))
+                                .multilineTextAlignment(.trailing)
+                                .contentTransition(.interpolate)
+                        }
+                        .padding(.vertical, 10)
+                    }
+                    if let error = model.error, !mood.active, model.history.last?.status != .failed {
+                        Text(error).font(DeckFont.body(16, .medium)).foregroundStyle(Palette.red)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 14)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .defaultScrollAnchor(.bottom)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05),
+                                         .init(color: .black, location: 0.96), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .onAppear { showNewest(proxy, animated: false) }
+            .onChange(of: threadKey) { _, _ in showNewest(proxy, animated: true) }
+            .onChange(of: voice.heard) { _, _ in if mood == .listening { proxy.scrollTo("end", anchor: .bottom) } }
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
+    /// Brings the newest exchange into view from its start, so a long answer reads from the top.
+    private func showNewest(_ proxy: ScrollViewProxy, animated: Bool) {
+        let go = {
+            if mood == .listening || model.history.isEmpty { proxy.scrollTo("end", anchor: .bottom) }
+            else if let last = model.history.last { proxy.scrollTo(last.id, anchor: .top) }
+        }
+        if animated { withAnimation(.easeOut(duration: 0.35)) { go() } } else { go() }
     }
 
     // MARK: The small ways in: the gear, the keyboard and the clock, plain glyphs on the field
@@ -190,6 +319,10 @@ struct MainScreen: View {
         HStack {
             QuietKey(symbol: "keyboard", label: "Type") { openTyping() }
             Spacer()
+            if pinned {
+                QuietKey(symbol: "circle.circle", label: "Back to the orb") { pinned = false }
+                Spacer()
+            }
             QuietKey(symbol: "clock", label: "Earlier") { showHistory = true }
         }
     }
@@ -199,6 +332,8 @@ struct MainScreen: View {
         guard abs(dy) > abs(g.translation.width), abs(dy) > 40 else { return }
         if typing {
             if dy > 0 { closeTyping() }
+        } else if pinned {
+            if dy > 0 { pinned = false } else { openTyping() }
         } else if dy < 0 {
             openTyping()
         } else {
@@ -206,19 +341,24 @@ struct MainScreen: View {
         }
     }
 
-    // MARK: Typing: a line over the keyboard, no card
+    // MARK: Typing: the thread with a line over the keyboard, like texting
 
     private var composer: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 QuietKey(symbol: "waveform", label: "Back to voice") { closeTyping() }
-                TextField("", text: $typed, prompt: Text("Ask Sunday").foregroundStyle(Palette.faint))
+                TextField("", text: $typed, prompt: Text("Ask Sunday").foregroundStyle(Palette.faint), axis: .vertical)
+                    .lineLimit(1...5)
                     .font(DeckFont.body(21))
                     .foregroundStyle(Palette.text)
                     .tint(Palette.cyan)
                     .focused($fieldFocused)
                     .submitLabel(.send)
                     .onSubmit(send)
+                    .onChange(of: typed) { _, now in
+                        // The vertical field takes Return as a newline; treat it as Send.
+                        if now.hasSuffix("\n") { typed = String(now.dropLast()); send() }
+                    }
                 QuietKey(symbol: "arrow.up.circle.fill", label: "Send", tone: typed.isEmpty ? Palette.faint2 : Palette.cyan, size: 26, action: send)
                     .disabled(typed.isEmpty)
             }
@@ -232,13 +372,99 @@ struct MainScreen: View {
     }
 
     private func openTyping() { typing = true; fieldFocused = true }
-    private func closeTyping() { fieldFocused = false; typing = false }
+    private func closeTyping() { fieldFocused = false; typing = false; pinned = false }
 
+    /// Sends and stays in the thread, field ready for the next one, the way texting works.
     private func send() {
-        guard !typed.isEmpty else { return }
-        model.ask(typed)
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { typed = ""; return }
+        model.ask(text)
         typed = ""
-        closeTyping()
+    }
+}
+
+/// One exchange in the thread: his words on the right, dim in a faint bubble, and Sunday's on the
+/// left as plain text on the field, with a thin line in the answer's tone. Replay and Retry sit
+/// under the answer.
+struct ThreadExchange: View {
+    @EnvironmentObject var model: SundayModel
+    var exchange: Exchange
+    var showTime: Bool
+    var live: Bool
+
+    var body: some View {
+        let e = exchange
+        VStack(alignment: .leading, spacing: 12) {
+            if showTime {
+                Text(stamp(e.when)).font(DeckFont.mono(10)).foregroundStyle(Palette.faint2)
+                    .frame(maxWidth: .infinity).padding(.top, 6)
+            }
+            HStack {
+                Spacer(minLength: 56)
+                Text(e.asked)
+                    .font(DeckFont.body(18, .medium))
+                    .foregroundStyle(Palette.dim)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.045)))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hair, lineWidth: 1))
+                    .textSelection(.enabled)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                Capsule().fill(lineTone).frame(width: 2)
+                    .shadow(color: live ? lineTone : .clear, radius: 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let said = e.said {
+                        Text(said)
+                            .font(DeckFont.body(21))
+                            .foregroundStyle(Palette.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .contentTransition(.opacity)
+                    } else if e.status == .failed {
+                        Text(e.note ?? "Couldn't answer").font(DeckFont.body(17, .medium)).foregroundStyle(Palette.red.opacity(0.9))
+                    } else if e.status == .waiting || e.status == .speaking {
+                        DeckTrack(tone: Palette.sky).frame(width: 110).padding(.vertical, 10)
+                    }
+                    if model.canReplay(e.id) && !live {
+                        inline(symbol: "play.fill", text: "Replay", tone: Palette.mint) { model.replay(e.id) }
+                    } else if e.status == .failed {
+                        inline(symbol: "arrow.clockwise", text: "Retry", tone: Palette.dim) { model.ask(e.asked) }
+                    }
+                }
+                Spacer(minLength: 28)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var lineTone: Color {
+        if exchange.status == .failed { return Palette.red.opacity(0.6) }
+        if live { return exchange.said == nil ? Palette.sky.opacity(0.8) : Palette.mint.opacity(0.85) }
+        return Palette.hair
+    }
+
+    private func stamp(_ d: Date) -> String {
+        let cal = Calendar.current
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if cal.isDateInToday(d) { return time }
+        if cal.isDateInYesterday(d) { return "Yesterday " + time }
+        return d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " " + time
+    }
+
+    private func inline(symbol: String, text: String, tone: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
+                DeckLabel(text, color: tone, size: 8)
+            }
+            .foregroundStyle(tone)
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
     }
 }
 
