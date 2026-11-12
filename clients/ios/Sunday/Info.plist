@@ -18,6 +18,10 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sunday listens while you hold the talk button.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Sunday turns what you say into text on the phone.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
