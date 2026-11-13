@@ -13,7 +13,7 @@ Everything Sunday lives in this one repo:
 - `server/`: the voice server on the Pi, and the checks every answer goes through
 - `cube/`: the speaker cube's wake word and audio
 - `popup/`: the desktop app for Mac and Windows
-- `clients/`: the iPhone app (`clients/ios`) and extra mic ears
+- `clients/`: the iPhone app (`clients/ios`), extra mic ears, and the Mac's minute push of calendar, mail and presence (`mac_live.py`)
 - `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings)
 - `ops/`: the Pi jobs that keep Sunday deployed and healthy on every device (`voice-autodeploy.sh`, `sunday-device-check.py`)
 - `deploy/`, `tools/`: deploy scripts and the shortcut builders
@@ -27,6 +27,26 @@ Everything Sunday lives in this one repo:
 `server/voice_server.py` listens on port 8794. Silero VAD finds the end of speech, then Parakeet TDT 0.6B (int8, sherpa-onnx) transcribes it. Claude Code on the Pi answers, with the last six exchanges from `memory.sqlite3` in front of each question so it remembers the conversation.
 
 Kokoro speaks each clause as soon as it's written. You can set a Piper voice in `deploy/voice.conf`, or ask for the ElevenLabs voice. In ElevenLabs mode, a clause the cloud can't start in time falls back to Kokoro, so a slow API never means dead air.
+
+## Answering fast
+
+Sunday starts answering within two and a half seconds, and nothing is skipped to get there.
+
+`turn_end.py` decides when he's finished talking. A flat 1.8 s of silence cut him off every time he paused to think, and that wait sits in front of transcription, so every answer started 1.8 s after his last word. Now a listen can end sooner, but only when the punctuated transcript reads finished and Smart Turn v3 hears the closing shape of a sentence in the last 8 s of audio. Under 0.5 s of silence it never ends the turn. At 1.8 s it always does. Without onnxruntime or the model file it goes on the words alone and says so.
+
+`instant.py` answers from code what has one right answer: the time, the date, a sum, a unit, the weather at home, a timer. It's strict on purpose. The whole utterance has to be one of those questions with nothing left over, so "what time is the meeting" goes to the model like anything else. A wrong instant answer is worse than a slow right one.
+
+`live.py` keeps what's true right now in `data/live.json`, so most "what's" and "is" questions need no lookup. Once a minute it reads the weather, the truck's last status off the car gateway's files, open browser-error tickets, what the uptime monitor has down, and where he is. Each source stands alone and carries its own timestamp: one that fails keeps its last reading and is tried again next minute, and anything too old to call current is left out of the prompt. `clients/mac_live.py` is the Mac's half, pushed over ssh by a LaunchAgent every minute: the next day and a half of calendar, unread mail in Apple Mail, and whether he's at the machine. Both Mac stores sit behind Full Disk Access, which the python a LaunchAgent starts doesn't have, so it reads them back through the Pi into the Mac's own ssh, which does.
+
+`fast.py` is the rest of it. Model processes are started ahead of time and used once each, since a cold `claude -p` on the Pi spends one to three seconds before it reads a word; they run at a lower priority than the server. Tether still judges every reply with the same prompt and model, but beside the speech gate instead of in front of it, so its verdict comes back to the session as a lesson rather than three to eight seconds of silence. A quick voice answers settled knowledge, the conversation and the live picture in about a second while the full agent starts on the same question; it passes on everything else, and code drops anything it says that promises work, so it can't stand in for the agent on a request. When a lookup does run, the waiting line is named from the command running it ("Checking your calendar."), which makes it true by construction. A command it doesn't recognise gets no line at all.
+
+## Jobs
+
+Real work doesn't fit in a spoken turn. A change to a site, a fix, research, a pile of checks: the turn starts a job, says in one sentence what it started, and ends. `jobs.py` runs four at once and queues the rest, and says what a job found as a late answer when it lands. He can ask what's running, change a job's course while it runs, or stop it, by voice. A change of course is written into the running session and taken at its next tool boundary.
+
+A job runs on the Pi or on the Mac. A Pi job is a headless Claude Code session in the job's folder, behind `action_gate.py`, judged by the question that started it, which is why that question's turn file is copied to the job and kept fresh: a job an hour in is still answering that question. A Mac job goes to the desk chat if the desk is open and to a headless session over ssh if it isn't, and either way the answer comes back through this list, so it's said once. Everything is in `data/jobs.sqlite3`. A job still running when the server stopped is marked failed on the next start and said once; one still queued starts.
+
+Keeping turns short is a hook on the voice sessions, never on the job sessions. It refuses the tool calls that are real work (edits, commits, pushes, pull requests, installs, deploys, service restarts, and any of them over ssh) with a reason the model reads, so it starts a job instead. Past 12 seconds in a turn it refuses every tool but `jobs.py`.
 
 ## Which device answers
 
@@ -137,5 +157,7 @@ cd ~/voice-assistant && VOICE_DATA=$(mktemp -d) venv/bin/python selftest_mac_wak
 ```
 
 `server/selftest_one_answers.py` checks the standdown rules against fake sessions both ways round, so one question can't get two answers. Deploys stop on it too.
+
+`fast.py`, `instant.py`, `live.py` and `jobs.py` each have a `selftest` the deploy runs on the Pi, and `turn_end.py selftest models` runs the end-of-turn rules against the model if it's there. `server/selftest_latency.py` times the answer path question by question through the server's own `/ask`, which is localhost only, says nothing and writes nothing into the conversation. `server/selftest_spoken.py` times the whole thing instead, from his last word to the first sound back, on real wakes replayed the way the Mac sends them. `server/selftest_concurrency.py` starts three jobs and asks two questions without waiting between them, and passes only if none of them waited on another.
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, Electron for the desktop app, and SwiftUI for the iPhone app.
