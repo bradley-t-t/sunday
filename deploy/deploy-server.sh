@@ -19,7 +19,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/system_prompt.md server/requirements.txt"
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/fast.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/system_prompt.md server/requirements.txt"
 # Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
 # imports the copy this puts next to it.
 TETHER=${TETHER_DIR:-../tether}
@@ -27,7 +27,7 @@ TETHER=${TETHER_DIR:-../tether}
 rsync -a deploy/voice-start.sh $SERVER "$TETHER/tether.py" server/fixtures "$HOST":voice-assistant/
 # What this deploy copied, so `facts.py voice` compares what runs here against the latest commit.
 for f in $SERVER tether.py; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
-ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/action_gate.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/tether.py"
+ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/action_gate.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/tether.py ~/voice-assistant/jobs.py ~/voice-assistant/live.py ~/voice-assistant/instant.py ~/voice-assistant/turn_end.py"
 # Tether also checks the host's own Claude Code sessions and project threads: its hooks in the
 # host's user settings, pointing at that copy.
 ssh "$HOST" 'sh -s -- "$HOME/voice-assistant/tether.py"' < "$TETHER/install.sh"
@@ -43,7 +43,9 @@ for m in asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 tts-models/vits-p
   [ -d "$(basename $m)" ] || { curl -sfL $R/$m.tar.bz2 | tar xj; }
 done
 # The speaker check (speaker_id.py): NeMo TitaNet-small. The release tag is spelled that way.
-mkdir -p speaker && [ -e speaker/nemo_en_titanet_small.onnx ] || curl -sfL -o speaker/nemo_en_titanet_small.onnx $R/speaker-recongition-models/nemo_en_titanet_small.onnx'
+mkdir -p speaker && [ -e speaker/nemo_en_titanet_small.onnx ] || curl -sfL -o speaker/nemo_en_titanet_small.onnx $R/speaker-recongition-models/nemo_en_titanet_small.onnx
+# Whether he has finished talking, heard at a short pause (turn_end.py): Smart Turn v3, pinned by hash.
+cd .. && venv/bin/python turn_end.py fetch models'
 # A Mac wake word wake is answered only if its name was heard: real Mac wakes replayed through
 # a Mac ear's session on the models here (server/selftest_mac_wake.py). Before the restart, so
 # a failure leaves the running server alone.
@@ -63,6 +65,12 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/py
 # truck command never needs a model (server/selftest_fallback.py). Before the restart.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_fallback.py; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fallback check failed on the host, so the server was not restarted" >&2; exit 1; }
+# The fast path, each part on its own fixtures before the restart: the quick voice, Tether's
+# judge and the waiting lines (fast.py), what code answers alone (instant.py), the live picture
+# (live.py), the background jobs and the hook that keeps spoken turns short (jobs.py), and the
+# end-of-turn check (turn_end.py).
+ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for m in fast instant live jobs; do venv/bin/python $m.py selftest >/dev/null || { echo "$m.py selftest failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python turn_end.py selftest models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
+  || { echo "the fast path checks failed on the host, so the server was not restarted" >&2; exit 1; }
 # Sunday acts without asking: whose words started a send, a payment or a deletion, and the
 # independent check that it makes sense, decide it (server/action_gate.py). Before the restart,
 # so a failure leaves the running server alone.
