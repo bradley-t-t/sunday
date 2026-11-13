@@ -61,6 +61,13 @@ JUDGE_MODEL = os.environ.get("VOICE_GATE_MODEL", "claude-haiku-4-5-20251001")
 JUDGE_TIMEOUT = float(os.environ.get("VOICE_GATE_TIMEOUT", "8"))
 JUDGE_SPARES = int(os.environ.get("VOICE_GATE_SPARES", "2"))
 JUDGE_SPARE_AGE = float(os.environ.get("VOICE_GATE_SPARE_AGE", "1200"))   # a spare older than this is replaced
+# A judge that has not answered by then is asked again on a second spare, and the first verdict
+# back is the one kept: one slow reply from the model no longer holds the answer two seconds.
+JUDGE_HEDGE = float(os.environ.get("VOICE_GATE_HEDGE", "1.6"))
+# "ok" comes first in the verdict (the judge often fences it as ```json), so a passing verdict is
+# read as soon as it is written, without waiting for the sentence of why after it, or for the
+# half second a judge's process spends on its first turn after the last word.
+_OK_SO_FAR = re.compile(r'^\s*(?:```(?:json)?\s*)?\{\s*"verdict"\s*:\s*"ok"', re.I)
 ALWAYS_JUDGE = os.environ.get("VOICE_GATE_ALWAYS", "0") == "1"
 
 RULES = _render_all({
@@ -195,6 +202,7 @@ class Judge:
         proc = await asyncio.create_subprocess_exec(
             "claude", "-p", "--model", JUDGE_MODEL,
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages",
             "--setting-sources", "", "--strict-mcp-config", "--allowed-tools", "", "--tools", "",
             "--system-prompt", JUDGE_PROMPT,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
@@ -238,18 +246,48 @@ class Judge:
             proc.stdin.write((json.dumps(msg) + "\n").encode())
             await proc.stdin.drain()
             proc.stdin.close()
+            text = ""
             while True:
                 line = await proc.stdout.readline()
                 if not line:
                     raise RuntimeError("judge exited without a verdict")
                 m = json.loads(line)
-                if m.get("type") == "result":
+                if m.get("type") == "stream_event":
+                    ev = m.get("event") or {}
+                    if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
+                        text += ev["delta"]["text"]
+                        if _OK_SO_FAR.match(text):
+                            return '{"verdict": "ok", "rule": "", "why": ""}'
+                elif m.get("type") == "result":
                     if m.get("is_error"):
                         raise RuntimeError(str(m.get("result"))[:200])
-                    return m.get("result") or ""
+                    return m.get("result") or text
         finally:
             if proc.returncode is None:
                 proc.kill()
+
+    async def ask_hedged(self, case: str, after: float = JUDGE_HEDGE) -> str:
+        """ask(), and once more on a second spare when the first has not answered within
+        `after` seconds: the first verdict back is kept and the other judge is stopped. A judge
+        that fails before then is not hedged: its failure is the caller's to handle."""
+        tasks = [asyncio.ensure_future(self.ask(case))]
+        try:
+            if after > 0:
+                done, _ = await asyncio.wait(tasks, timeout=after)
+                if not done:
+                    tasks.append(asyncio.ensure_future(self.ask(case)))
+            pending, err = set(tasks), None
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    if t.exception() is None:
+                        return t.result()
+                    err = t.exception()
+            raise err
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
 
 
 judge = Judge()
@@ -344,7 +382,7 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     out, failures = "", []
     for _ in range(2):
         try:
-            out = await asyncio.wait_for(judge.ask(case), JUDGE_TIMEOUT)
+            out = await asyncio.wait_for(judge.ask_hedged(case), JUDGE_TIMEOUT)
             v = _parse(out)
         except asyncio.TimeoutError as e:
             failures.append(e)

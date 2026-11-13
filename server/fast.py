@@ -60,18 +60,32 @@ class Spares:
     at each spawn, so a changed prompt is picked up by the next spare."""
 
     def __init__(self, argv, env=None, count: int = 1, max_age: float = 1200.0, cwd: str | None = None,
-                 reuse: int = 1):
+                 reuse: int = 1, warm: str = ""):
         self.argv, self.env = argv, env
         self.count, self.max_age, self.reuse = count, max_age, max(1, reuse)
+        # A process's first turn streams its answer about twice as slowly as the turns after it
+        # (a one-sentence answer: a second against six tenths on the Pi). A reusable spare is
+        # asked `warm` once as it is kept, so the turn he waits on is never its first.
+        self.warm = warm if self.reuse > 1 else ""
         self.cwd = cwd or tempfile.gettempdir()
         self.spares: list = []       # (born, proc, uses)
         self.filling = None
 
-    async def _spawn(self):
+    async def _spawn(self, warm: bool = False):
         proc = await asyncio.create_subprocess_exec(
             *self.argv(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, cwd=self.cwd, limit=1 << 22,
             env=self.env() if self.env else None)
+        if warm and self.warm:
+            try:
+                msg = {"type": "user", "message": {"role": "user", "content": self.warm}}
+                proc.stdin.write((json.dumps(msg) + "\n").encode())
+                await proc.stdin.drain()
+                await asyncio.wait_for(self._to_result(proc), 30)
+            except BaseException:
+                if proc.returncode is None:
+                    proc.kill()
+                raise
         return (time.monotonic(), proc, 0)
 
     async def fill(self):
@@ -81,7 +95,7 @@ class Spares:
             if s[1].returncode is None:
                 s[1].kill()
         while len(self.spares) < self.count:
-            self.spares.append(await self._spawn())
+            self.spares.append(await self._spawn(warm=True))
 
     def refill(self):
         if not self.filling or self.filling.done():
@@ -316,8 +330,9 @@ class Responder:
 
     def __init__(self, model: str, prompt_fn, count: int = 2, reuse: int = 1):
         self.model, self.prompt_fn = model, prompt_fn
+        # Its warm-up is a request, which it answers PASS: nothing it could repeat later.
         self.spares = Spares(self._argv, lambda: {**os.environ, "MAX_THINKING_TOKENS": "0"}, count=count, max_age=900,
-                             reuse=reuse)
+                             reuse=reuse, warm="Turn the kitchen lights off.")
 
     def _argv(self) -> list:
         return ["claude", "-p", "--model", self.model,
@@ -364,6 +379,45 @@ def quick_case(question: str, answer: str) -> str:
     return f"MESSAGE (the question as the quick voice got it):\n{question}\n\nANSWER IT WROTE:\n{answer}"
 
 
+# The quick judge answers in about half a second; one that has not by then is asked again on
+# the other spare, and the first word back is kept.
+QUICK_HEDGE = float(os.environ.get("VOICE_QUICK_HEDGE", "0.7"))
+
+
+async def hedged(make, after: float):
+    """make() once, and once more when the first has not answered within `after` seconds; the
+    first answer back is kept. A try that lost is left to finish, so a reusable process goes
+    back to its pool (and is stopped after 20 s if it never does); when nothing answers, or
+    this is cancelled, every try still running is stopped. A try that fails before `after` is
+    not hedged: its failure is the caller's."""
+    tasks = [asyncio.ensure_future(make())]
+    won = False
+    try:
+        if after > 0:
+            done, _ = await asyncio.wait(tasks, timeout=after)
+            if not done:
+                tasks.append(asyncio.ensure_future(make()))
+        pending, err = set(tasks), None
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                if t.exception() is None:
+                    won = True
+                    return t.result()
+                err = t.exception()
+        raise err
+    finally:
+        loop = asyncio.get_running_loop()
+        for t in tasks:
+            if t.done():
+                continue
+            if won:
+                t.add_done_callback(lambda f: f.cancelled() or f.exception())
+                loop.call_later(20, t.cancel)
+            else:
+                t.cancel()
+
+
 class QuickCheck:
     """The quick voice's rule-E judge (QUICK_CHECK_PROMPT): a spare small model with no tools.
     verdict() is {"ok": True|False|None, "ms", "why"}; None when it could not tell in time, and
@@ -372,7 +426,7 @@ class QuickCheck:
     def __init__(self, model: str, count: int = 1, reuse: int = 1):
         self.model = model
         self.spares = Spares(self._argv, lambda: {**os.environ, "MAX_THINKING_TOKENS": "0"}, count=count, max_age=900,
-                             reuse=reuse)
+                             reuse=reuse, warm=quick_case("What's two plus two?", "Four."))
 
     def _argv(self) -> list:
         return ["claude", "-p", "--model", self.model,
@@ -381,13 +435,14 @@ class QuickCheck:
                 "--setting-sources", "", "--strict-mcp-config", "--tools", "",
                 "--system-prompt", QUICK_CHECK_PROMPT]
 
-    async def verdict(self, question: str, answer: str, timeout: float = 2.5) -> dict:
+    async def verdict(self, question: str, answer: str, timeout: float = 2.5, hedge: float = QUICK_HEDGE) -> dict:
         t0 = time.monotonic()
+        case = quick_case(question, answer)
 
         def early(text):
             return text.strip()[:2].upper() in ("OK", "NO")
         try:
-            out = await asyncio.wait_for(self.spares.run(quick_case(question, answer), early), timeout)
+            out = await asyncio.wait_for(hedged(lambda: self.spares.run(case, early), hedge), timeout)
         except Exception as e:
             return {"ok": None, "ms": int((time.monotonic() - t0) * 1000), "why": f"{type(e).__name__}: {e}"[:200]}
         word = out["text"].strip()[:2].upper()
@@ -520,6 +575,53 @@ USABLE_CASES = [
 ]
 
 
+async def _hedge_cases() -> tuple:
+    """hedged() with stand-in tries: (failures, cases)."""
+    bad = 0
+    finished = []
+
+    def tries(*plan):
+        it = iter(plan)
+
+        def make():
+            delay, value = next(it)
+
+            async def one():
+                await asyncio.sleep(delay)
+                if isinstance(value, Exception):
+                    raise value
+                finished.append(value)
+                return value
+            return one()
+        return make
+
+    async def case(name, plan, after, want, within):
+        nonlocal bad
+        t0 = time.monotonic()
+        try:
+            got = await asyncio.wait_for(hedged(tries(*plan), after), 2)
+        except Exception as e:
+            got = type(e).__name__
+        took = time.monotonic() - t0
+        if got != want or took > within:
+            bad += 1
+            print(f"FAIL hedged {name}: {got!r} in {took:.2f} s, wanted {want!r} within {within} s")
+
+    await case("a fast first try is kept, with no second", [(0.05, "first"), (0.0, "second")], 0.3, "first", 0.2)
+    await case("a slow first try is beaten by the second", [(1.5, "slow"), (0.05, "second")], 0.2, "second", 0.5)
+    await case("a second try that fails waits for the first", [(0.4, "first"), (0.0, RuntimeError("x"))], 0.1,
+               "first", 0.6)
+    await case("both failing is a failure", [(0.3, RuntimeError("a")), (0.0, RuntimeError("b"))], 0.1,
+               "RuntimeError", 0.5)
+    await case("a first try failing fast is not hedged", [(0.0, ValueError("v")), (0.0, "never")], 0.3,
+               "ValueError", 0.2)
+    await asyncio.sleep(1.6)       # the slow try that lost was left to finish
+    if "slow" not in finished:
+        bad += 1
+        print("FAIL hedged: a try that lost was stopped instead of left to finish")
+    return bad, 6
+
+
 def selftest() -> int:
     bad = 0
     for entry, want in LINE_CASES:
@@ -535,7 +637,9 @@ def selftest() -> int:
         if usable(text) != want:
             bad += 1
             print(f"FAIL usable {text!r}: {usable(text)!r} != {want!r}")
-    total = len(LINE_CASES) + len(RACE_CASES) + len(USABLE_CASES)
+    hedge_bad, hedge_total = asyncio.run(_hedge_cases())
+    bad += hedge_bad
+    total = len(LINE_CASES) + len(RACE_CASES) + len(USABLE_CASES) + hedge_total
     print(f"fast.py selftest: {total - bad}/{total} passed")
     return 1 if bad else 0
 
