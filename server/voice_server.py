@@ -75,6 +75,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import time
 import wave
 from collections import deque
@@ -391,6 +392,28 @@ if turn_end is not None and os.environ.get("VOICE_TURN_END", "1") == "1":
 voiceprint = speaker_id.SpeakerCheck(DATA / "voiceprint", MODELS / "speaker" / "nemo_en_titanet_small.onnx")
 
 
+# The recognizer and the voiceprint take the Pi's cores one at a time. Side by side, a running
+# transcript and the end-of-turn read of the same words each took twice as long as either alone
+# (1.8 s against 0.9 s for a seven-second stretch), and the voiceprint beside the recognizer
+# slowed it more than the two in a row did: their threads spin waiting on the same cores.
+HEAVY = threading.Lock()
+
+# Every model process (the sessions, the judges, the spares, the jobs) runs below the server.
+# Starting one takes a core for a second or two, and that landing while he talks slowed the
+# recognizer reading his words by half again or more; below the server, his words go first.
+CHILD_NICE = int(os.environ.get("VOICE_CHILD_NICE", "10"))
+_spawn = asyncio.create_subprocess_exec
+
+
+async def _below(program, *args, **kw):
+    if CHILD_NICE and os.path.basename(str(program)) == "claude":
+        return await _spawn("nice", "-n", str(CHILD_NICE), program, *args, **kw)
+    return await _spawn(program, *args, **kw)
+
+
+asyncio.create_subprocess_exec = _below
+
+
 def transcribe(samples: np.ndarray, keep: bool = True) -> str:
     # The cube sends its mic level as-is; bring speech up to a steady level here.
     samples = samples - samples.mean()
@@ -402,9 +425,10 @@ def transcribe(samples: np.ndarray, keep: bool = True) -> str:
             soundfile.write(DATA / "last_heard.wav", samples, RATE)
         except Exception:
             pass
-    s = asr.create_stream()
-    s.accept_waveform(RATE, samples)
-    asr.decode_stream(s)
+    with HEAVY:
+        s = asr.create_stream()
+        s.accept_waveform(RATE, samples)
+        asr.decode_stream(s)
     return s.result.text.strip()
 
 
@@ -413,9 +437,10 @@ def transcribe_timed(samples: np.ndarray) -> tuple:
     so what the open ear heard can be checked against what was playing at that moment."""
     samples = samples - samples.mean()
     samples = samples * min(0.8 / (float(np.abs(samples).max()) or 1.0), 30.0)
-    s = asr.create_stream()
-    s.accept_waveform(RATE, samples)
-    asr.decode_stream(s)
+    with HEAVY:
+        s = asr.create_stream()
+        s.accept_waveform(RATE, samples)
+        asr.decode_stream(s)
     r = s.result
     spans, cur, start = [], "", None
     for tok, t in zip(r.tokens, r.timestamps):
@@ -442,9 +467,10 @@ def transcribe_scored(samples: np.ndarray, keep: bool = True) -> tuple:
             soundfile.write(DATA / "last_heard.wav", samples, RATE)
         except Exception:
             pass
-    s = asr.create_stream()
-    s.accept_waveform(RATE, samples)
-    asr.decode_stream(s)
+    with HEAVY:
+        s = asr.create_stream()
+        s.accept_waveform(RATE, samples)
+        asr.decode_stream(s)
     r = s.result
     return r.text.strip(), nonspeech.scored_words(r.tokens, list(getattr(r, "ys_log_probs", []) or []))
 
@@ -2173,7 +2199,10 @@ async def speaker_score(audio) -> dict:
     if not SPEAKER or audio is None or not len(audio):
         return {"score": None, "verdict": "off", "speech_s": 0.0, "ms": 0, "emb": None}
     try:
-        return await asyncio.get_running_loop().run_in_executor(None, voiceprint.check, audio)
+        def check():
+            with HEAVY:
+                return voiceprint.check(audio)
+        return await asyncio.get_running_loop().run_in_executor(None, check)
     except Exception as e:
         log.exception("speaker check failed")
         return {"score": None, "verdict": "error", "speech_s": 0.0, "ms": 0, "emb": None, "error": str(e)[:120]}
@@ -3589,14 +3618,24 @@ class CubeSession:
         already reading all he said: one that started after his last word is waited for and
         used, so the two never run side by side on the same words."""
         last_word = len(audio) - int(max(0.0, TURN_CHECK - 0.1) * RATE)
+
+        def covering():
+            pr = self.partial_read
+            return (pr[1], pr[2]) if pr is not None and pr[0] >= last_word else None
+        if (got := covering()) is not None:
+            return got
         if self.partial_busy and self.partial_len >= last_word:
+            # Its transcript is what is waited for, not the rest of its work: a running
+            # transcript goes on to ask whether the words were said to Sunday, which can take
+            # a second, and his answer never waits on that.
             for _ in range(75):
+                if (got := covering()) is not None:
+                    return got
                 if not self.partial_busy:
                     break
                 await asyncio.sleep(0.02)
-        pr = self.partial_read
-        if pr is not None and pr[0] >= last_word:
-            return pr[1], pr[2]
+        if (got := covering()) is not None:
+            return got
         return await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio)
 
     async def end_check(self, qid, vad, read: tuple | None = None, snap: tuple | None = None):
@@ -3644,7 +3683,8 @@ class CubeSession:
                      (text or "")[:80])
             await self.end_utterance(text, scored, spk_task)
             return
-        spk_task.cancel()
+        # His voice's score is kept for the turn the wait may end in, so it isn't read twice.
+        self.end_spk = spk_task
         # Words that read finished, said in a voice that sounded mid-thought, wait less than words
         # that plainly go on: the voice model misses some of his finished questions ("what's the
         # square root of five hundred?" at p 0.12), and his real thinking pauses come mostly
@@ -3757,9 +3797,15 @@ class CubeSession:
             # He sounded unfinished: the rest of the long wait, unless he goes on.
             if self.vad.is_speech_detected():
                 self.end_until = 0.0
+                if (spk := getattr(self, "end_spk", None)) is not None:
+                    spk.cancel()         # he went on: the turn is scored on all of it
+                    self.end_spk = None
             elif time.monotonic() >= self.end_until:
-                # Nothing said since the pause was read, so what was read then is all of it.
-                await self.end_utterance(*(getattr(self, "end_text", None) or (None, None)))
+                # Nothing said since the pause was read, so what was read then is all of it,
+                # and so is the voice scored then.
+                text, scored = getattr(self, "end_text", None) or (None, None)
+                spk, self.end_spk = getattr(self, "end_spk", None), None
+                await self.end_utterance(text, scored, spk if text is not None else None)
                 return
         if self.name_wait_until and not self.name_busy and time.monotonic() > self.name_wait_until \
                 and not self.vad.is_speech_detected():
