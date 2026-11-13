@@ -14,6 +14,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import voice_server as V
 
 
+# Two days from now, so the reset is always ahead of the clock (a fixed date stops being ahead).
+RESETS = V.time.strftime("%b %-d, 6pm", V.time.localtime(V.time.time() + 2 * 86400))
+
+
 class Limited:
     """A session whose every turn is refused for the usage limit."""
     asked = 0
@@ -23,7 +27,7 @@ class Limited:
 
     async def ask(self, text, owner=None):
         Limited.asked += 1
-        raise RuntimeError("You've hit your weekly limit · resets Nov 12, 6pm (America/Chicago)")
+        raise RuntimeError(f"You've hit your weekly limit · resets {RESETS} (America/Chicago)")
         yield  # an async generator, like Claude.ask
 
 
@@ -43,14 +47,15 @@ async def main():
     V.CLAUDE_FALLBACK = str(fake)
     os.environ["XAI_API_KEY"] = "never-this"
 
-    V.note_turn("q1", source="phone", heard="What day is it?")
-    said = await V.brain(Limited(), "What day is it?", "q1", [], {})
+    # A question only a model answers: "What day is it?" is the clock's now (instant.py).
+    V.note_turn("q1", source="phone", heard="What's going on today?")
+    said = await V.brain(Limited(), "What's going on today?", "q1", [], {})
     check("a turn refused for the limit is Grok Bot's answer", said, "Today is Tuesday.")
     env = (d / "env").read_text()
     check("handed over as a forced limit, never with an xAI key",
           ("CLAUDE_FALLBACK_FORCE_LIMIT=" in env, "XAI_API_KEY" in env), (True, False))
-    check("the prompt goes whole to Grok Bot", (d / "prompt").read_text().startswith("What day is it?"), True)
-    answer, _ = await V.gated(said, None, "What day is it?", [], "q1", None)
+    check("the prompt goes whole to Grok Bot", (d / "prompt").read_text().startswith("What's going on today?"), True)
+    answer, _ = await V.gated(said, None, "What's going on today?", [], "q1", None)
     check("Grok Bot's answer is not judged by Claude's gate", answer, said)
     check("the refusal's reset is remembered", V.claude_limited["until"] > V.time.time() + 3600, True)
     Limited.asked = 0

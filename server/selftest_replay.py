@@ -157,7 +157,7 @@ def live():
         return
     q = urllib.parse.urlencode({"text": DAY["conversation"][0]["he"]})
     try:
-        got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:8794/ask?{q}", timeout=100).read())
+        got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', '8794')}/ask?{q}", timeout=100).read())
     except OSError as e:
         got = {"error": str(e)}
     said = got.get("said", "")
@@ -165,8 +165,11 @@ def live():
     number_said = re.search(rf"\b{n}\b", said) or spoken.words(n).lower() in said.lower() \
         or (n == 0 and re.search(r"\b(?:none|no|zero)\b", said, re.I))
     check(f"the 1:14 question comes back with the database's number ({n})", bool(number_said), json.dumps(got)[:900])
+    # The live picture of now is put in front of every question as a lookup of its own; the first
+    # tool the session itself ran comes after it.
+    ran = [t for t in got.get("tools") or [] if "live.py now" not in t]
     check("and its first tool is a live probe, not a transcript search",
-          bool(got.get("tools")) and "transcripts.py" not in got["tools"][0], json.dumps(got.get("tools"))[:600])
+          bool(ran) and "transcripts.py" not in ran[0], json.dumps(got.get("tools"))[:600])
 
 
 def main(argv):

@@ -106,7 +106,28 @@ import speaker_id
 import speech_gate
 import spoken
 import tether
+import fast
 from spoken import brief
+
+# The fast path's own parts. Each one missing is logged and the turn goes on without it: a
+# deploy that left one behind costs speed, never Sunday's voice.
+_missing = []
+try:
+    import instant
+except Exception as _e:
+    instant, _missing = None, _missing + [f"instant ({_e})"]
+try:
+    import live
+except Exception as _e:
+    live, _missing = None, _missing + [f"live ({_e})"]
+try:
+    import jobs
+except Exception as _e:
+    jobs, _missing = None, _missing + [f"jobs ({_e})"]
+try:
+    import turn_end
+except Exception as _e:
+    turn_end, _missing = None, _missing + [f"turn_end ({_e})"]
 
 _render = mtoa_config.render
 
@@ -138,6 +159,20 @@ SPOKEN_WORD_CAP = int(os.environ.get("VOICE_SPOKEN_WORD_CAP", "60"))
 ACK_MODEL = os.environ.get("VOICE_ACK_MODEL", "claude-haiku-4-5")
 LATE_MODEL = os.environ.get("VOICE_LATE_MODEL", "claude-haiku-4-5")
 FILLER_AFTER = float(os.environ.get("VOICE_FILLER_AFTER", "1.2"))
+# A spoken turn answers; it doesn't think first. Thinking cost 1.4 to 2.5 s before almost every
+# lookup, and anything that needs it goes to a job, which thinks as long as it likes.
+VOICE_THINKING = os.environ.get("VOICE_THINKING_TOKENS", "0")
+# The quick voice (fast.Responder) races the agent on questions that need no lookup.
+RESPONDER = os.environ.get("VOICE_RESPONDER", "1") == "1"
+QUICK_MODEL = os.environ.get("VOICE_QUICK_MODEL", "claude-haiku-4-5-20251001")
+# Tether judges every spoken reply alongside the speech gate. It used to hold the voice for its
+# three to eight seconds; now its verdict goes back to the session as a lesson instead, unless
+# this is set, which brings back waiting for it (and its rewrites) before anything is said.
+TETHER_BLOCKS = os.environ.get("VOICE_TETHER_BLOCKS", "0") == "1"
+# The end of his turn: checked after this much silence (turn_end.py), and certain at END_SILENCE.
+TURN_CHECK = float(os.environ.get("VOICE_TURN_CHECK", "0.5"))
+# Words that read finished in a voice that sounded mid-thought: certain at this much silence.
+WORDS_DONE_S = float(os.environ.get("VOICE_WORDS_DONE_S", "1.1"))
 MIC_SETTLE = int(16000 * 0.2)   # skip the mic-open click
 MAX_UTTERANCE = float(os.environ.get("VOICE_MAX_UTTERANCE", "45"))
 SESSION_IDLE = float(os.environ.get("VOICE_SESSION_IDLE", "1800"))
@@ -345,6 +380,14 @@ def new_vad(silence: float = END_SILENCE, longest: float = MAX_UTTERANCE):
 asr = load_asr()
 tts = load_tts()
 TTS_RATE = tts.sample_rate
+# Whether he has finished, read at a short pause (turn_end.py). Without it every listen waits
+# the full END_SILENCE, as before.
+turn_ender = None
+if turn_end is not None and os.environ.get("VOICE_TURN_END", "1") == "1":
+    try:
+        turn_ender = turn_end.TurnEnd(MODELS)
+    except Exception:
+        log.exception("the end-of-turn check could not start; every listen waits the full pause")
 voiceprint = speaker_id.SpeakerCheck(DATA / "voiceprint", MODELS / "speaker" / "nemo_en_titanet_small.onnx")
 
 
@@ -700,6 +743,49 @@ async def tts_stream(text: str, sentence: str | None = None, at: int = 0, before
     yield pcm
 
 
+prefetched: dict = {}     # the voice of an answer's first sentence, made while the gate checks it
+
+
+def prefetch_voice(said: str):
+    """Start making the voice for a sentence before it is cleared to be said, so the speaker has
+    it the moment the gate passes it, about a third of a second sooner. Only ElevenLabs, whose
+    whole sentence is one request (speak() cuts Kokoro into clauses). A sentence the gate
+    refuses is dropped unheard."""
+    if not said or said in prefetched or eleven.unavailable():
+        return
+    for k in [k for k, (at, _) in prefetched.items() if time.monotonic() - at > 30]:
+        prefetched.pop(k)[1].cancel()
+
+    async def make():
+        return [pcm async for pcm in tts_stream(said, said, 0, "")]
+    prefetched[said] = (time.monotonic(), asyncio.ensure_future(make()))
+
+
+def drop_prefetch(said: str):
+    if said and (got := prefetched.pop(said, None)):
+        got[1].cancel()
+
+
+async def prefetched_stream(said: str):
+    """The voice prefetch_voice made for this sentence, as tts_stream would give it, or nothing."""
+    _, made = prefetched.pop(said)
+    try:
+        for pcm in await made:
+            yield pcm
+    except Exception as e:
+        log.info("prefetched voice failed (%s); making it again: %s", e, said[:80])
+        async for pcm in tts_stream(said, said, 0, ""):
+            yield pcm
+
+
+def first_said(answer: str, heard: str) -> str:
+    """The first thing release() will hand the speaker for this answer, as speak() voices it."""
+    text, _ = brief((answer or "").strip(), heard)
+    lead, _ = take_speakable(text, True)
+    chunk = voice_rules(lead, True)
+    return spoken.form(speakable(chunk)) if chunk else ""
+
+
 # ---------------------------------------------------------------- memory
 
 class Notes:
@@ -774,10 +860,24 @@ turn_who: dict = {}      # question id -> whose words they were and how they cam
 _thread_names = itertools.count()
 
 
+FABLE_GUARD = Path.home() / ".claude" / "hooks" / "no-unasked-fable.py"
+
+
 def gate_settings() -> str:
-    """The settings file that puts action_gate in front of a session's commands."""
-    hook = {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}
-    text = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}})
+    """The whole of a voice session's settings. Its sessions read no user settings at all
+    (--setting-sources ""): those are for his coding sessions, and they made every spoken answer
+    run Tether on itself before replying, four to fourteen seconds a turn, on top of the check
+    the server makes. What a voice session does need is here: action_gate in front of its
+    commands, the guard that keeps Fable out of anything he didn't ask for, and jobs.py's hook,
+    which keeps a spoken turn short by sending real work to a job."""
+    pre = [{"matcher": "Bash", "hooks": [
+        {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}]}]
+    if FABLE_GUARD.exists():
+        pre.append({"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Agent|Workflow", "hooks": [
+            {"type": "command", "command": f"python3 \"{FABLE_GUARD}\"", "timeout": 10}]})
+    if jobs is not None:
+        pre.append(jobs.voice_hook(sys.executable))
+    text = json.dumps({"hooks": {"PreToolUse": pre}})
     if not GATE_SETTINGS.exists() or GATE_SETTINGS.read_text() != text:
         GATE_SETTINGS.write_text(text)
     return str(GATE_SETTINGS)
@@ -839,6 +939,9 @@ class Claude:
 
     def system_prompt(self) -> str:
         prompt = _render((HERE / "system_prompt.md").read_text())
+        if HERE != Path.home() / "voice-assistant":
+            # A copy running from somewhere else (a test beside the live one) uses its own tools.
+            prompt = prompt.replace("~/voice-assistant/", f"{HERE}/")
         remembered = notes.text()
         if remembered:
             prompt += ("\n\nWhat you remember from earlier conversations. History only: it says who and what "
@@ -851,13 +954,14 @@ class Claude:
             "claude", "-p",
             "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose",
-            "--model", MODEL, "--setting-sources", "user",
+            "--model", MODEL, "--setting-sources", "",
             "--permission-mode", "bypassPermissions",
             "--settings", gate_settings(),
             "--append-system-prompt", self.system_prompt(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd=Path.home(), limit=1 << 24,
-            env={**os.environ, "SUNDAY_THREAD": self.name, "VOICE_DATA": str(DATA)},
+            env={**os.environ, "SUNDAY_THREAD": self.name, "VOICE_DATA": str(DATA), "VOICE_PORT": str(PORT),
+                 "MAX_THINKING_TOKENS": VOICE_THINKING},
         )
         self.last_used = time.monotonic()
         log.info("claude session started")
@@ -1086,6 +1190,45 @@ async def grok_brain(thread: "Claude", prompt: str, qid: str, why: str) -> str:
     return re.sub(r"[*_`#]+", "", " ".join(" ".join(lines).split())).strip()
 
 
+timers: set = set()      # timers he set, each a task that says its line when it rings
+
+
+def instant_answer(heard: str, qid: str) -> str:
+    """The answer code gives with no model (instant.py): the time, the date, arithmetic, a unit,
+    the weather from the live picture, a timer. "" when it isn't one of those. Code read it from
+    the clock or a fresh source, so like the truck it needs no judge (by_code)."""
+    if instant is None:
+        return ""
+    try:
+        got = instant.answer(heard, data_dir=DATA)
+    except Exception:
+        log.exception("instant answer failed; the model answers instead")
+        return ""
+    if not got or not got.get("say"):
+        return ""
+    by_code.add(qid)
+    say = got["say"]
+    if got.get("cancel_timers"):
+        running = [t for t in timers if not t.done()]
+        if got.get("label"):
+            running = [t for t in running if getattr(t, "label", None) == got["label"]]
+        if not running and got.get("say_if_none"):
+            say = got["say_if_none"]
+        for t in running:
+            t.cancel()
+    if (timer := got.get("timer")) and timer.get("seconds"):
+        async def ring(seconds: float, line: str):
+            await asyncio.sleep(seconds)
+            log.info("timer: %s", line)
+            late_add(LateItem(new_qid(), line, line, "say", time.time(), "a timer he set"))
+        t = asyncio.get_running_loop().create_task(ring(float(timer["seconds"]), timer.get("line") or "Your timer is done."))
+        t.label = timer.get("label")
+        timers.add(t)
+        t.add_done_callback(timers.discard)
+    log.info("instant (%s): %r -> %r", got.get("kind"), heard[:80], say)
+    return say
+
+
 async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, on=None) -> str:
     """Run one message through a Sunday session and return its final answer. Only the last
     assistant message of the turn is the answer: text in a message that goes on to call a tool
@@ -1095,6 +1238,9 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     answered): the caller's view of each event, with the message being written so far."""
     message, final, answered, stopped = "", "", False, False
     heard = (turn_who.get(qid) or {}).get("heard", "")
+    said = instant_answer(heard, qid) if heard and qid not in by_code else ""
+    if said:
+        return said
     action = truck_intent(heard) if heard and qid not in by_code else ""
     if action:
         # The truck needs no model: start, stop, lock, unlock and its status are truck.py's.
@@ -1156,7 +1302,30 @@ def _brain_event(kind, delta, message: str, final: str, answered: bool, tools: l
     return message, final, answered
 
 
-async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, retrying=None) -> tuple:
+LIVE_ENTRY = "Bash: ~/voice-assistant/live.py now"
+
+
+async def reply_check(answer: str, visual, heard: str, tools: list, prog: list, context: str) -> dict:
+    """The speech gate over a reply. When the session looked nothing up (the live picture in
+    front of the question aside) and only rule E is in question, the quick judge is asked first
+    (fast.QuickCheck, under a second): settled knowledge, or what the live picture says, is
+    cleared there. Anything it doubts, and everything else, goes to the full judge."""
+    said = voice_rules(answer, True)
+    if quick_check is not None and not visual and not spoken.machine(said) \
+            and all(t.startswith(LIVE_ENTRY) for t in tools):
+        flags = speech_gate.prefilter(said, prog, speech_gate.rules_for("reply"))
+        if flags == ["E"]:
+            block = next((t.split(" -> ", 1)[-1] for t in tools if t.startswith(LIVE_ENTRY)), "")
+            qv = await quick_check.verdict((f"What's true right now: {block}\n\n" if block else "") + stamped(heard),
+                                           answer)
+            if qv["ok"]:
+                return {"verdict": "ok", "rule": "", "why": "settled, or from the live picture", "by": "quick judge",
+                        "flags": flags, "ms": qv["ms"]}
+    return await speech_gate.check(said, heard, tools, prog, "reply", shown=canvas_brief(visual), context=context)
+
+
+async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, retrying=None,
+                voice: bool = False) -> tuple:
     """The speech gate over a reply: nothing is said until it passes. A broken answer goes back
     to the same session with the rule it broke (again(prompt) returns its new answer), twice at
     most, and then only one sentence of what was tried and what comes next. One that breaks the
@@ -1176,14 +1345,23 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
                 answer = speech_gate.fallback_line()
             break
         prog = in_progress() + lookups_out(tools)
-        verdict = await speech_gate.check(voice_rules(answer, True), heard, tools, prog, "reply",
-                                          shown=canvas_brief(visual), context=context)
+        # Tether judges the same answer at the same time as the gate, from a process started
+        # ahead of time: a reply to a question answers that question, as asked, and nothing else.
+        tj = asyncio.ensure_future(tethered(answer, heard, context, qid, attempt))
+        # Its first sentence's voice is made while the gate decides (prefetch_voice).
+        said0 = first_said(answer, heard) if voice else ""
+        prefetch_voice(said0)
+        verdict = await reply_check(answer, visual, heard, tools, prog, context)
         gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
+        if verdict["verdict"] == "broken":
+            drop_prefetch(said0)
         if verdict["verdict"] != "broken":
-            # Tether: a reply to a question answers that question, as asked, and nothing else.
-            # It goes back with the quoted reason like a broken one, and after the last retry
-            # what it has is said.
-            failed = await tethered(answer, heard, context, qid, attempt)
+            if not TETHER_BLOCKS:
+                # Said as soon as the gate passes it. Tether's verdict lands while it is being
+                # said, and a failure goes to the session as a lesson for the next answer.
+                tj.add_done_callback(learn)
+                break
+            failed = await tj
             if failed is None or attempt >= GATE_RETRIES:
                 break
             if retrying is not None:
@@ -1191,6 +1369,7 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
             answer, shown = shown_part(await again(tether.feedback(failed)), qid)
             visual = shown or visual
             continue
+        tj.cancel()          # a broken answer is rewritten whatever Tether would have said of it
         if attempt == GATE_RETRIES + 1:
             answer, visual = speech_gate.fallback_line(), None
             gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
@@ -1282,10 +1461,10 @@ async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int
     was not a question, or could not be judged (which is logged and lets the reply through)."""
     if not tether.is_question(heard):
         return None
-    verdict = await asyncio.to_thread(tether.judge, heard, answer, context)
+    verdict = await tether_judge.judge(heard, answer, context)
     rules = [f.get("rule") for f in verdict["failures"]]
     outcome = "error" if verdict.get("error") else "pass" if verdict["pass"] else \
-        "fail-sent-back" if attempt < GATE_RETRIES else "fail-let-through"
+        "fail-lesson" if not TETHER_BLOCKS else "fail-sent-back" if attempt < GATE_RETRIES else "fail-let-through"
     tether.log(session="sunday", qid=qid, verdict=outcome, rules=rules, error=verdict.get("error", ""), ms=verdict["ms"])
     speech_log({"kind": "tether", "at": time.time(), "qid": qid, "attempt": attempt, "verdict": outcome,
                 "failures": verdict["failures"], "ms": verdict["ms"], "text": answer.strip(), "question": heard})
@@ -1294,32 +1473,307 @@ async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int
     return None if verdict["pass"] else verdict
 
 
-async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None) -> dict:
+# Tether's judge, started ahead of time with Tether's own prompt, schema and model.
+tether_judge = fast.TetherJudge(tether)
+# What Tether found wrong with answers already said, put in front of the next question so the
+# next answer is said the way it asks. Kept short: the newest few.
+lessons: deque = deque(maxlen=3)
+
+
+def learn(task: asyncio.Future):
+    """Tether's verdict on an answer that was said without waiting for it: a failure becomes a lesson."""
+    if task.cancelled() or task.exception() is not None:
+        return
+    verdict = task.result()
+    if verdict and (note := fast.lesson(verdict)):
+        lessons.append(note)
+        log.info("tether: a lesson for the next answer: %s", note[:200])
+
+
+def take_lessons() -> str:
+    """The pending lessons, once: each goes in front of one question only."""
+    text = "\n".join(lessons)
+    lessons.clear()
+    return text
+
+
+# The quick voice: a small model with no tools that answers what needs no lookup, raced
+# against the agent on questions (fast.Responder).
+responder = fast.Responder(QUICK_MODEL, lambda: _render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
+# Its own short check (fast.QuickCheck), so its answer isn't held for the full gate's judge.
+quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else None
+
+
+def stamped(question: str) -> str:
+    """A message as the sessions get it: the day and time in brackets in front."""
+    return f"[{time.strftime('%A %-I:%M %p')}] {question}"
+
+
+def with_now(question: str, lessons_too: bool = True) -> tuple:
+    """The question with Tether's lessons and the live picture of now in front of it, and the
+    live picture as one of the turn's lookups for the speech gate: each part of it was read at
+    its source minutes ago and says when, which is what backs a fact said from it."""
+    parts, entry = [], ""
+    if lessons_too and (note := take_lessons()):
+        parts.append(note)
+    if live is not None:
+        try:
+            block = live.text(DATA)
+        except Exception:
+            log.exception("the live picture could not be read; asking without it")
+            block = ""
+        if block:
+            parts.append(block)
+            entry = (LIVE_ENTRY + " (each part read at its source in the last few minutes, "
+                     "at the time it shows) -> " + " ".join(block.split())[:1500])
+    return "\n\n".join(parts + [question]), entry
+
+
+def presence_now() -> dict:
+    """What the server knows of where he is, for the live picture: the computer he typed or
+    pointed at within AT_COMPUTER, whether an ear says he is away, and which computers play."""
+    now = time.time()
+    ears = [c for c in list(cubes) if c.ear and c.is_open()]
+    near = max((c for c in ears if now - c.used_at <= AT_COMPUTER), key=lambda c: c.used_at, default=None)
+    at = None
+    if near is not None:
+        name = near.device.lower()
+        at = "mac" if "mac" in name else "pc" if any(w in name for w in ("pc", "win", "desktop")) else near.device
+    out = {"at_computer": at, "playing": playing_machines()}
+    if any(c.away for c in ears):
+        out["home"] = False
+    return out
+
+
+async def keep_live():
+    """live.py's loop, started again if it ever ends on an error."""
+    while True:
+        try:
+            await live.run(DATA, presence_now)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("the live picture stopped; starting it again in a minute")
+        await asyncio.sleep(60)
+
+
+job_runner = None
+job_reports: deque = deque(maxlen=20)   # what the jobs said last, for /jobs/reports
+
+
+async def job_report(items: list):
+    """Jobs that finished, failed, stopped or found news, close together: said as one late
+    answer where he is, the way a lookup that came back late is."""
+    job_reports.extend({**i, "said_at": time.time()} for i in items)
+    texts = [" ".join(str(i.get("text") or "").split()) for i in items]
+    answer = " ".join(t for t in texts if t)
+    if not answer:
+        return
+    about = "; ".join(dict.fromkeys(str(i.get("asked") or i.get("task") or "the work he started")[:120]
+                                    for i in items))
+    started = [float(i["started"]) for i in items if isinstance(i.get("started"), (int, float))]
+    asked = min(started) if started else time.time() - 3600
+    try:
+        await tell_late(about, answer, asked)
+    except Exception:
+        log.exception("a job's report could not be said: %s", answer[:200])
+
+
+def start_jobs():
+    """The background jobs: real work he asks for runs here, several at once, while he goes
+    on talking; each says what it did when it ends."""
+    global job_runner
+    try:
+        job_runner = jobs.JobRunner(DATA, job_report, here=HERE, port=PORT)
+    except Exception:
+        log.exception("the job runner could not start; work is started the old way")
+        job_runner = None
+
+
+def may_race(heard: str, redirect_note: str = "") -> bool:
+    """Whether the quick voice races the agent on this: a question, not a request, a correction,
+    the truck or something code answers on its own."""
+    if responder is None or redirect_note or not fast.races(heard) or truck_intent(heard):
+        return False
+    if instant is not None:
+        with contextlib.suppress(Exception):
+            if instant.answer(heard, data_dir=DATA):
+                return False
+    return True
+
+
+async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int, voice: bool = False,
+                        message: str = "") -> str:
+    """The quick voice's answer once it is cleared, or "" for the agent to answer. The code
+    prefilter clears rules A to D and F as it does for every answer; rule E, the one an answer
+    written with no tools can break, goes to the quick voice's own short judge (fast.QuickCheck,
+    under a second), which sees what the quick voice saw: the question with the live picture in
+    front. Anything else the prefilter flags, or a judge that can't tell in time, goes to the
+    full speech gate. Tether judges it alongside, as it does every answer, and its verdict is a
+    lesson."""
+    qtools = [now_entry] if now_entry else []
+    prog = in_progress()
+    said0 = first_said(text, heard) if voice else ""
+    prefetch_voice(said0)
+    out = voice_rules(text, True)
+    verdict = None
+    if quick_check is not None and not spoken.machine(out):
+        flags = speech_gate.prefilter(out, prog, speech_gate.rules_for("reply"))
+        if not flags:
+            verdict = {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
+        elif flags == ["E"]:
+            qv = await quick_check.verdict(message or heard, text)
+            if qv["ok"] is not None:
+                verdict = {"verdict": "ok" if qv["ok"] else "broken", "rule": "" if qv["ok"] else "E",
+                           "why": "settled, or from the live picture" if qv["ok"] else "it states something that needs a live check",
+                           "by": "quick judge", "flags": flags, "ms": qv["ms"]}
+            else:
+                log.info("the quick judge could not tell (%s); the full gate decides", qv["why"])
+    if verdict is None:
+        verdict = await speech_gate.check(out, heard, qtools, prog, "reply", context=just_before(heard))
+    gate_log(verdict, text, qid, "quick", 0, heard, qtools, prog)
+    if verdict["verdict"] == "broken":
+        drop_prefetch(said0)
+        log.info("quick voice on %s: %r refused by the %s (%s); the agent answers", qid, text[:120],
+                 verdict.get("by"), verdict.get("rule"))
+        return ""
+    log.info("quick voice on %s in %d ms, %s %d ms: %r", qid, ms, verdict.get("by"), verdict.get("ms", 0), text[:120])
+    asyncio.ensure_future(tethered(text, heard, just_before(heard), qid, 0)).add_done_callback(learn)
+    return text
+
+
+async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None, timing: bool = False) -> dict:
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
     nothing he hears. Given a thread (the phone's warm one from the pool), it answers there,
     and given a qid, under the id the popups already show the question by."""
+    t0 = time.monotonic()
+    marks: dict = {}
     own = thread is None
+    pooled = own and timing
+    if pooled:
+        thread, own = await ask_session(), False
     if own:
         thread = Claude()
         thread.folds = False
     qid = qid or new_qid()
+    if qid not in turn_who:
+        # Text typed into the server on this machine (only localhost reaches /ask): what code
+        # answers alone, the truck and instant answers, reads it from here, and so does the
+        # action check for anything the answer starts.
+        note_turn(qid, source="typed", heard=heard)
     tools, uses = [], {}
 
+    def follow(kind, delta, writing, answered):
+        if kind == "tool" and "tool" not in marks:
+            marks["tool"] = time.monotonic() - t0
+
     async def again(prompt: str) -> str:
-        return await brain(thread, prompt, qid, tools, uses)
+        return await brain(thread, prompt, qid, tools, uses, follow)
     try:
-        answer, visual = shown_part(await again(shared_context(heard)), qid)
-        answer, visual = await gated(answer, visual, heard, tools, qid, again)
+        # The same race a spoken turn runs: the live picture in front, the quick voice beside the agent.
+        question, now_entry = with_now(shared_context(heard), lessons_too=False)
+        if now_entry:
+            tools.append(now_entry)
+        collecting = asyncio.ensure_future(again(question))
+        quick_q = stamped(question)
+        quick = asyncio.ensure_future(responder.answer(quick_q)) if may_race(heard) else None
+        quick_said = ""
+        try:
+            if quick is not None:
+                done, _ = await asyncio.wait({collecting, quick}, return_when=asyncio.FIRST_COMPLETED)
+                if quick in done:
+                    got = quick.result()
+                    marks["quick"] = got["ms"] / 1000
+                    if got["text"] and qid not in by_code:
+                        quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], message=quick_q)
+                (collecting if quick_said else quick).cancel()
+            if quick_said:
+                answer, visual, marks["by"] = quick_said, None, "quick"
+            else:
+                answer, visual = shown_part(await collecting, qid)
+                marks["brain"] = time.monotonic() - t0
+                answer, visual = await gated(answer, visual, heard, tools, qid, again)
+                marks["by"] = "code" if qid in by_code else "agent"
+        except BaseException:
+            collecting.cancel()
+            if quick is not None:
+                quick.cancel()
+            raise
     finally:
         if own and thread.proc and thread.proc.returncode is None:
             thread.proc.kill()
         if own:
             write_turn(thread.name, None)
+        if pooled:
+            asking.discard(thread)
+    answer_s = time.monotonic() - t0
     said, unsaid = brief(answer.strip(), heard)
-    return {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
-            "canvas": (visual or {}).get("title"), "tools": tools}
+    out = {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
+           "canvas": (visual or {}).get("title"), "tools": tools}
+    if timing:
+        # The first useful thing a spoken turn says: the answer, or the waiting line it says
+        # FILLER_AFTER into a lookup when the answer isn't in by then (filler, in turn()).
+        first_s, first = answer_s, out["said"]
+        if "tool" in marks:
+            line = next((x for e in tools if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
+            at = max(marks["tool"], FILLER_AFTER) + 0.1
+            if line and at < answer_s:
+                first_s, first = at, line
+        out["timing"] = {"first_line_s": round(first_s, 2), "answer_s": round(answer_s, 2), "first_line": first,
+                         "by": marks.get("by"), "steps": {k: round(v, 2) for k, v in marks.items() if k != "by"}}
+    return out
+
+
+ask_pool: list = []      # /ask's own warm sessions, out of his pool: their conversations are never his
+asking: set = set()      # the ones answering an /ask now
+ASK_POOL = int(os.environ.get("VOICE_ASK_POOL", str(THREADS)))   # as many as questions he can have worked on at once
+ASK_USES = 6             # a session is swapped for a fresh one after this many questions
+
+
+async def new_ask_session() -> "Claude":
+    s = Claude()
+    s.folds, s.ask_uses = False, 0
+    await s.start()
+    ask_pool.append(s)
+    return s
+
+
+async def ask_session() -> "Claude":
+    """A warm session for a timed /ask, so it measures what a spoken turn costs, not a cold
+    start: an idle one, else a new one, the way his own pool has a free session for each
+    question being worked on. The caller discards it from `asking` when done. A session that
+    has answered ASK_USES questions is replaced, its successor started a question ahead."""
+    for s in [s for s in ask_pool if s not in asking and
+              (s.ask_uses >= ASK_USES or (s.proc is not None and s.proc.returncode is not None))]:
+        ask_pool.remove(s)
+        if s.proc and s.proc.returncode is None:
+            s.proc.kill()
+    idle = [s for s in ask_pool if s not in asking]
+    if idle:
+        s = idle[0]
+    elif len(ask_pool) < ASK_POOL + 1:
+        s = await new_ask_session()
+    else:
+        s = min(ask_pool, key=lambda x: x.ask_uses)
+    asking.add(s)
+    s.ask_uses += 1
+    if s.ask_uses == ASK_USES - 1 and len(ask_pool) <= ASK_POOL:
+        asyncio.ensure_future(new_ask_session())
+    try:
+        await s.ensure()
+    except BaseException:
+        asking.discard(s)
+        raise
+    return s
+
+
+async def warm_asks(n: int) -> int:
+    """At least n idle warm /ask sessions (at most ASK_POOL), started side by side."""
+    need = max(0, min(n, ASK_POOL) - len([s for s in ask_pool if s not in asking]))
+    await asyncio.gather(*(new_ask_session() for _ in range(need)))
+    return len(ask_pool)
 
 
 # ---------------------------------------------------------------- the iPhone
@@ -2957,7 +3411,7 @@ class CubeSession:
         task.add_done_callback(self.turns.discard)
         task.add_done_callback(lambda _t: end_owned(qid))
 
-    def start_turn(self, segment):
+    def start_turn(self, segment, heard: str | None = None, scored=None, spk_future=None):
         barge, self.barge = self.barge, None
         if self.unmute_only:
             task = asyncio.create_task(self.unmute_check(segment))
@@ -2977,7 +3431,8 @@ class CubeSession:
                     "judged": getattr(self, "judged", False),
                     "named": getattr(self, "named", False)}
             task = asyncio.create_task(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
-                                                 began=began, own_after=own_after, wake=wake))
+                                                 heard=heard, began=began, own_after=own_after, wake=wake,
+                                                 pre_scored=scored, spk_future=spk_future))
         task.qid = self.qid
         self.turns.add(task)
         task.add_done_callback(self.turns.discard)
@@ -2994,7 +3449,12 @@ class CubeSession:
             # His answer to the request for his voice: more time to start, and pauses between
             # sentences don't end it.
             self.no_speech_timeout = 12.0
-        self.vad = new_vad(3.0, 40.0) if enrolling else new_vad()
+        # A normal listen is checked for its end after a short pause (end_check, turn_end.py), and
+        # ends for certain at END_SILENCE. Enrolling, and muted, keep the long wait.
+        self.short_vad = turn_ender is not None and not enrolling and not muted and TURN_CHECK < END_SILENCE
+        self.vad = new_vad(3.0, 40.0) if enrolling else new_vad(TURN_CHECK) if self.short_vad else new_vad()
+        self.end_busy, self.end_until, self.end_spoke, self.end_why = False, 0.0, False, ""
+        self.partial_read, self.partial_len = None, 0
         self.listen_started = time.monotonic()
         self.last_audio = time.monotonic()
         self.heard_speech = False
@@ -3104,15 +3564,92 @@ class CubeSession:
         await self.send(type="idle")
         broadcast(type="idle", id=qid)
 
-    async def end_utterance(self):
+    async def end_utterance(self, heard: str | None = None, scored=None, spk_future=None):
         """He has stopped: the utterance is everything since the mic opened. He starts talking
         right after the wake word, and the detector notices speech too late to mark where it
-        began, so it is only trusted for "he has stopped"."""
+        began, so it is only trusted for "he has stopped". Given what end_check already read
+        (the transcript and the voiceprint's score), the turn starts from those."""
         segment = np.concatenate(self.heard_audio)[MIC_SETTLE:]
         self.vad = None
         self.t_end = time.monotonic()
+        if not getattr(self, "t_last_word", 0) or self.t_last_word < self.listen_started:
+            self.t_last_word = self.t_end - (END_SILENCE if not self.short_vad else TURN_CHECK)
         await self.send(type="stop_listening")
-        self.start_turn(segment)
+        self.start_turn(segment, heard, scored, spk_future)
+
+    async def read_all(self, audio: np.ndarray) -> tuple:
+        """(text, scored) for `audio`, which ends TURN_CHECK into his pause. The recognizer is
+        the slow part (most of a second on the Pi), and a running transcript (partial) is often
+        already reading all he said: one that started after his last word is waited for and
+        used, so the two never run side by side on the same words."""
+        last_word = len(audio) - int(max(0.0, TURN_CHECK - 0.1) * RATE)
+        if self.partial_busy and self.partial_len >= last_word:
+            for _ in range(75):
+                if not self.partial_busy:
+                    break
+                await asyncio.sleep(0.02)
+        pr = self.partial_read
+        if pr is not None and pr[0] >= last_word:
+            return pr[1], pr[2]
+        return await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio)
+
+    async def end_check(self, qid, vad, read: tuple | None = None, snap: tuple | None = None):
+        """He paused for TURN_CHECK: finished, or only thinking? Read now, while the mic stays
+        open: the transcript of everything he said (handed on to the turn, so it isn't read
+        twice), his voice's score alongside, and turn_end.py's verdict on the words and the way
+        they ended. Finished, it ends here, over a second sooner than the long wait. Unfinished
+        ("and then...", "um", a trailing voice), it waits out the rest of END_SILENCE as it always
+        did, and anything he says meanwhile is read again at his next pause."""
+        loop = asyncio.get_running_loop()
+        # snap: (the audio as it was at the pause, when) - name_only's, read before this.
+        audio, paused = snap if snap is not None else (np.concatenate(self.heard_audio)[MIC_SETTLE:], time.monotonic())
+        self.t_last_word = paused - TURN_CHECK
+        pre = self.preroll
+        spk_task = loop.create_task(speaker_score(np.concatenate([pre, audio]) if pre is not None else audio))
+        text, scored, verdict, text_ms = None, None, {"done": False, "why": "not read"}, 0
+        # How he sounded is read beside the transcript, not after it (about 170 ms on the Pi);
+        # decide() then finds it remembered. The snapshot ends TURN_CHECK into the silence.
+        sounded = loop.run_in_executor(None, turn_ender.probability, audio, TURN_CHECK) \
+            if turn_ender.has_model else None
+        try:
+            # What name_only already read is used as it is (read).
+            text, scored = read if read is not None else await self.read_all(audio)
+            text_ms = int((time.monotonic() - paused) * 1000)
+            if sounded is not None:
+                with contextlib.suppress(Exception):
+                    await sounded
+            verdict = await loop.run_in_executor(None, turn_ender.decide, audio, text or "",
+                                                 TURN_CHECK + time.monotonic() - paused, TURN_CHECK)
+        except Exception:
+            log.exception("reading his pause failed; waiting out the full pause")
+            verdict = {"done": False, "why": "the check failed"}
+        if self.qid != qid or self.vad is not vad:
+            spk_task.cancel()            # the listen ended another way meanwhile
+            return
+        self.end_busy = False
+        if self.end_spoke:
+            spk_task.cancel()
+            self.end_text = None
+            return                       # he went on: his next pause is read again
+        took = int((time.monotonic() - paused) * 1000)
+        if verdict.get("done"):
+            self.end_why = f"finished ({verdict.get('why', '')}), read in {took} ms (text at {text_ms} ms)"
+            log.info("end of his turn on %s at a %.1f s pause: %s: %s", self.device, TURN_CHECK, self.end_why,
+                     (text or "")[:80])
+            await self.end_utterance(text, scored, spk_task)
+            return
+        spk_task.cancel()
+        # Words that read finished, said in a voice that sounded mid-thought, wait less than words
+        # that plainly go on: the voice model misses some of his finished questions ("what's the
+        # square root of five hundred?" at p 0.12), and his real thinking pauses come mostly
+        # after words that read unfinished ("set a timer for...").
+        words_done = bool(text) and turn_end.explain(text)[0]
+        wait = WORDS_DONE_S if words_done else END_SILENCE
+        self.end_why = f"sounded unfinished ({verdict.get('why', '')}), waited {wait:.1f} s"
+        self.end_text = (text, scored)
+        self.end_until = paused + (wait - TURN_CHECK)
+        log.info("his pause on %s sounded unfinished (%s, %d ms): %s", self.device, verdict.get("why", ""), took,
+                 (text or "")[-60:])
 
     def may_wait_for_words(self) -> bool:
         """He paused in a Mac listen that nothing has cleared and that has its name in it: it
@@ -3131,9 +3668,11 @@ class CubeSession:
         stretch, and it was a sound: it ends, and is dropped as one."""
         loop = asyncio.get_running_loop()
         audio = np.concatenate(self.heard_audio)[MIC_SETTLE:]
+        snapped = time.monotonic()
         text, scored, name = "", [], False
         try:
-            text, scored = await loop.run_in_executor(None, transcribe_scored, audio, False)
+            text, scored = await self.read_all(audio) if self.short_vad else \
+                await loop.run_in_executor(None, transcribe_scored, audio, False)
             name = nonspeech.wake_word_heard(text, scored)
             if not name and not self.named and self.preroll is not None and not words_past_name(text, scored):
                 name = nonspeech.wake_word_heard(*await loop.run_in_executor(
@@ -3146,6 +3685,17 @@ class CubeSession:
         if name and not nonspeech.wake_word_heard(said_lately(time.monotonic() - 3.0)):
             self.named = True
         if self.words_ok or not self.named or words_past_name(text, scored):
+            if self.short_vad and (self.words_ok or words_past_name(text, scored)):
+                # His words after its name, at a short pause: finished, or only thinking? The
+                # same reading as any other pause (end_check).
+                # What was read here is all he said, unless he went on meanwhile.
+                spoke = self.end_spoke
+                self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
+                if spoke:
+                    await self.end_check(qid, vad)
+                else:
+                    await self.end_check(qid, vad, (text, scored), (audio, snapped))
+                return
             await self.end_utterance()
             return
         self.name_wait_until = time.monotonic() + NAME_WAIT_S
@@ -3170,20 +3720,40 @@ class CubeSession:
             self.spk_next += SPEAKER_EARLY_S
             asyncio.get_running_loop().create_task(self.early_check("so far"))
         if self.heard_speech and (viewers or self.barge or not self.words_ok) and not self.unmute_only \
-                and not self.partial_busy and time.monotonic() - self.last_partial > PARTIAL_EVERY:
+                and not self.partial_busy and not self.end_busy and not self.name_busy \
+                and time.monotonic() - self.last_partial > PARTIAL_EVERY:
             self.partial_busy = True
             self.last_partial = time.monotonic()
-            asyncio.get_running_loop().create_task(self.partial(np.concatenate(self.heard_audio)[MIC_SETTLE:], self.qid))
-        if not self.vad.empty() and not self.name_busy:
+            so_far = np.concatenate(self.heard_audio)[MIC_SETTLE:]
+            self.partial_len = len(so_far)
+            asyncio.get_running_loop().create_task(self.partial(so_far, self.qid))
+        if (self.end_busy or self.name_busy) and self.vad.is_speech_detected():
+            self.end_spoke = True        # he went on while his pause was being read: it wasn't the end
+        if not self.vad.empty() and not self.name_busy and not self.end_busy:
             if self.may_wait_for_words():
                 # A pause after its name, perhaps with nothing else said: read it before the mic
                 # closes on him (name_only), and keep listening meanwhile.
-                self.name_busy = True
+                self.name_busy, self.end_spoke = True, False
                 while not self.vad.empty():
                     self.vad.pop()
                 asyncio.get_running_loop().create_task(self.name_only(self.qid, self.vad))
+            elif self.short_vad:
+                # A short pause: whether he has finished is read from what he said and how he
+                # said it (end_check), while the mic stays open.
+                while not self.vad.empty():
+                    self.vad.pop()
+                self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
+                asyncio.get_running_loop().create_task(self.end_check(self.qid, self.vad))
             else:
                 await self.end_utterance()
+                return
+        if self.end_until and not self.end_busy:
+            # He sounded unfinished: the rest of the long wait, unless he goes on.
+            if self.vad.is_speech_detected():
+                self.end_until = 0.0
+            elif time.monotonic() >= self.end_until:
+                # Nothing said since the pause was read, so what was read then is all of it.
+                await self.end_utterance(*(getattr(self, "end_text", None) or (None, None)))
                 return
         if self.name_wait_until and not self.name_busy and time.monotonic() > self.name_wait_until \
                 and not self.vad.is_speech_detected():
@@ -3223,6 +3793,8 @@ class CubeSession:
         been cleared yet (words_in), and the popup's."""
         try:
             text, scored = await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio, False)
+            if self.qid == qid:
+                self.partial_read = (len(audio), text, scored)   # end_check takes it when it holds all he said
             if text and self.vad is not None and self.qid == qid:
                 self.last_said = (text, scored)
                 if not self.words_ok:
@@ -3334,9 +3906,14 @@ class CubeSession:
 
     async def turn(self, segment: np.ndarray, qid: str, followup: bool = False, playing: bool = False,
                    barge: dict | None = None, heard: str | None = None, began: float | None = None,
-                   own_after: float | None = None, wake: dict | None = None, spk: dict | None = None):
+                   own_after: float | None = None, wake: dict | None = None, spk: dict | None = None,
+                   pre_scored=None, spk_future=None):
         loop = asyncio.get_running_loop()
         asyncio.current_task().qid = qid
+        # His last word and how the end of his turn was read, for this turn's stopwatch (the next
+        # listen moves both).
+        t_end0 = getattr(self, "t_last_word", 0) or self.t_end
+        end_why0 = getattr(self, "end_why", "")
         enforce = SPEAKER and voiceprint.enforcing
         # Held, nothing shows until the voice is his; the same while enforcing for anything else.
         # And nothing shows for a listen no words have cleared yet, until these are found to be words.
@@ -3349,10 +3926,10 @@ class CubeSession:
         if segment is not None:
             pre = (wake or {}).get("preroll")
             spk_audio = np.concatenate([pre, segment]) if pre is not None else segment
-        spk_task = loop.create_task(speaker_score(spk_audio)) if spk is None else None
-        scored = None              # how sure the recognizer was of each word (nonspeech.py)
+        spk_task = spk_future or (loop.create_task(speaker_score(spk_audio)) if spk is None else None)
+        scored = pre_scored        # how sure the recognizer was of each word (nonspeech.py)
         try:
-            if heard is None:      # already transcribed when the open ear heard it
+            if heard is None:      # already transcribed when the open ear heard it, or at his pause
                 heard, scored = await loop.run_in_executor(None, transcribe_scored, segment)
         except BaseException:
             if spk_task:
@@ -3696,10 +4273,12 @@ class CubeSession:
 
         async def filler():
             # The main agent stays quiet until it knows. Once it goes to look something up and
-            # hasn't started its answer shortly, a fixed line covers the wait, once: nothing is
-            # known yet, so nothing of his question is in it (speech_gate.FILLERS).
-            # An answer written from what it already has is never covered: "Let me check." in
-            # front of "No." is longer than the answer.
+            # hasn't started its answer shortly, one line covers the wait: what it is looking at,
+            # named from the command actually running ("Checking your calendar."), so it is true
+            # and tells him something (fast.waiting_line). Nothing of his question is in it, and
+            # nothing it might find. A command with no plain name gets no line at all: "One sec."
+            # told him nothing. An answer written from what it already has is never covered:
+            # "Let me check." in front of "No." is longer than the answer.
             began = time.monotonic()
             await looking.wait()
             await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
@@ -3709,9 +4288,15 @@ class CubeSession:
                 if spoken or not message:
                     break
                 await asyncio.sleep(0.1)
+            # The command is known a moment after the tool starts (its whole message).
+            text = None
+            for _ in range(8):
+                text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
+                if text or spoken or utt.get("_answered"):
+                    break
+                await asyncio.sleep(0.1)
             # Not once he has moved on to another question, or over another answer.
-            if not spoken and not utt.get("_answered") and self.vad is None and not self.voice.locked():
-                text = speech_gate.filler_line()
+            if text and not spoken and not utt.get("_answered") and self.vad is None and not self.voice.locked():
                 utt["filler"].append(text)
                 await sentences.put(text)
                 broadcast(type="status", id=qid, text=text, kind="filler")
@@ -3726,11 +4311,12 @@ class CubeSession:
                 question = (f"(Only this much of your last reply was spoken before asking if he wanted the rest: "
                             f"\"{self.unsaid}\" If he wants more, carry on from there in the same short way.) {question}")
                 self.unsaid = None
+            question, now_entry = with_now(question)
             # Whose words these were, for anything the answer sends, pays or deletes (action_gate).
             note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
                       voice=whose_voice(spk, action))
             thread = free_thread()
-            tools: list = []        # every tool this turn ran, with what it was asked and what came back
+            tools: list = [now_entry] if now_entry else []   # every tool this turn ran, with what it was asked and what came back
             uses: dict = {}
 
             async def collect(prompt: str, watch: dict | None = None) -> str:
@@ -3758,26 +4344,55 @@ class CubeSession:
             early = {"text": None, "seen": asyncio.Event(), "last": 0.0, "sig": "", "sent": False}
             collecting = asyncio.create_task(collect(question, early))
             seen = asyncio.create_task(early["seen"].wait())
-            said_early = ""
+            # The quick voice starts on the same question at the same moment (fast.Responder). A
+            # question that needs no lookup it answers in about a second, under the same gate,
+            # and the agent's turn is let go; anything else it passes on, and the agent answers.
+            quick_q = stamped(question)
+            quick = asyncio.create_task(responder.answer(quick_q)) if may_race(heard, redirect_note) else None
+            said_early, quick_said = "", ""
             try:
-                await asyncio.wait({collecting, seen}, return_when=asyncio.FIRST_COMPLETED)
-                seen.cancel()
-                if not collecting.done() and (early["text"] or "").strip():
-                    first = canvases.trim_spoken(early["text"])
-                    prog = in_progress() + lookups_out(tools)
-                    verdict = await speech_gate.check(voice_rules(first, True), heard, tools, prog, "reply",
-                                                      shown="a canvas, being written as this is said",
-                                                      context=just_before(heard))
-                    gate_log(verdict, first, qid, "reply", 0, heard, tools, prog)
-                    if verdict["verdict"] != "broken" and first.strip():
-                        said_early = first
-                        hold.cancel()
-                        await release(first)
-                answer, visual = shown_part(await collecting, qid)
+                waiting = {collecting, seen} | ({quick} if quick else set())
+                while True:
+                    done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+                    if quick is None or quick not in done:
+                        break
+                    waiting.discard(quick)
+                    got = quick.result()
+                    if got["text"] and not early["text"] and qid not in by_code:
+                        quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], voice=True,
+                                                        message=quick_q)
+                        if quick_said:
+                            break
+                    else:
+                        log.info("quick voice on %s passed in %d ms (%s)", qid, got["ms"], got["why"] or "the agent answers")
+                if quick_said:
+                    # Said by the quick voice: the agent's turn on it is interrupted, not waited for.
+                    hold.cancel()
+                    seen.cancel()
+                    collecting.cancel()
+                    answer, visual = quick_said, None
+                else:
+                    if quick is not None:
+                        quick.cancel()
+                    seen.cancel()
+                    if not collecting.done() and (early["text"] or "").strip():
+                        first = canvases.trim_spoken(early["text"])
+                        prog = in_progress() + lookups_out(tools)
+                        verdict = await speech_gate.check(voice_rules(first, True), heard, tools, prog, "reply",
+                                                          shown="a canvas, being written as this is said",
+                                                          context=just_before(heard))
+                        gate_log(verdict, first, qid, "reply", 0, heard, tools, prog)
+                        if verdict["verdict"] != "broken" and first.strip():
+                            said_early = first
+                            hold.cancel()
+                            await release(first)
+                    answer, visual = shown_part(await collecting, qid)
             except BaseException:
                 # Cut off, superseded or failed: the session's turn goes with it, as before.
                 seen.cancel()
                 collecting.cancel()
+                if quick is not None:
+                    quick.cancel()
                 raise
             if said_early:
                 answer = ""          # already said; the canvas below is all that is left
@@ -3795,9 +4410,11 @@ class CubeSession:
                 broadcast(type="status", id=qid, text="Rewriting the answer", kind="retry")
                 task("update", "q-" + qid, status="Working")
 
-            answer, visual = await gated(answer, visual, heard, tools, qid, collect, retrying)
+            if not quick_said:       # the quick voice's answer has already passed the gate
+                answer, visual = await gated(answer, visual, heard, tools, qid, collect, retrying, voice=True)
             # The answer is decided: no filler goes in front of it from here.
             hold.cancel()
+            t_ready = time.monotonic()
             if visual and (answer.strip() or said_early):
                 # On his screen as the first words of it are said, so "it's on your screen" is true.
                 show_canvas(visual, qid, "reply", heard, voice_rules(answer or said_early, True))
@@ -3811,6 +4428,16 @@ class CubeSession:
             task("update", "q-" + qid, status="Answering")
             await sentences.put(None)
             await speaker
+            # The stopwatch: every spoken turn's steps from his last word, in the speech log.
+            ms = lambda t: int((t - t_end0) * 1000) if t else None   # noqa: E731
+            stopwatch = {"kind": "timing", "at": time.time(), "qid": qid, "device": self.device, "heard": heard,
+                         "text_ms": ms(t_text), "first_sound_ms": ms(utt.get("_first")), "answer_ms": ms(t_ready),
+                         "by": "quick" if quick_said else "code" if qid in by_code else "agent",
+                         "waiting_line": (utt.get("filler") or [""])[0], "end_check": end_why0}
+            speech_log(stopwatch)
+            log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
+                     stopwatch["first_sound_ms"], stopwatch["answer_ms"], stopwatch["by"],
+                     f", said first: {stopwatch['waiting_line']!r}" if stopwatch["waiting_line"] else "")
             reply = "".join(spoken).strip()
             if utt.get("suppressed"):
                 # Only what went out: a line the repeat guard refused was never said, and a reply
@@ -4008,7 +4635,8 @@ class CubeSession:
                     # arrives in chunks and each goes to the cube as it lands; Kokoro in one.
                     at = max(said_text.find(piece, cursor), 0)
                     cursor = at + len(piece)
-                    audio = tts_stream(piece, said_text, at, before)
+                    audio = prefetched_stream(piece) if piece == said_text and piece in prefetched \
+                        else tts_stream(piece, said_text, at, before)
                     continuing = holding and n == 0
                     pcm = await anext(audio, b"")
                     if not pcm:
@@ -5218,13 +5846,38 @@ async def health(connection, request):
                         json.dumps({"ok": bool(spoken), "spoken": spoken, "reason": reason, "cubes": len(targets),
                                     "repeat": reason.startswith("repeat"),
                                     "trimmed": bool(spoken) and spoken != text}).encode())
+    if path.startswith("/jobs") and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # The background jobs (jobs.py): /jobs, /jobs/start, /jobs/stop, /jobs/change, /jobs/news,
+        # and /jobs/reports, what they last said.
+        from urllib.parse import parse_qs
+        q = {k: v[0] for k, v in parse_qs(query, keep_blank_values=True).items()}
+        if path == "/jobs/reports":
+            status, body = 200, {"reports": list(job_reports)}
+        elif job_runner is None:
+            status, body = 503, {"ok": False, "reason": "the job runner is not running"}
+        else:
+            try:
+                got = await job_runner.handle(path, q)
+            except Exception as e:
+                log.exception("a jobs request failed: %s", path)
+                got = (500, {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]})
+            status, body = got if got is not None else (404, {"ok": False, "reason": "no such route"})
+        return Response(status, "OK" if status == 200 else "Error", Headers({"Content-Type": "application/json"}),
+                        json.dumps(body).encode())
     if path == "/ask" and connection.remote_address[0] in ("127.0.0.1", "::1"):
         # The answer path end to end, as text and with no sound: GET /ask?text=<his question>
         # (ask_text). For checking that what he would hear comes from a live source.
         from urllib.parse import parse_qs
         text = parse_qs(query).get("text", [""])[0].strip()
+        # timing=1: answered on /ask's own warm session, with when the first useful line and the
+        # whole answer would have been ready (selftest_latency.py).
+        timing = parse_qs(query).get("timing", [""])[0] == "1"
+        if not text and (warm := parse_qs(query).get("warm", [""])[0]).isdigit():
+            # warm=N: N warm sessions ready for timed questions asked at once (selftest_concurrency.py).
+            return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                            json.dumps({"warm": await warm_asks(int(warm))}).encode())
         try:
-            out = await asyncio.wait_for(ask_text(text), 85) if text else {"error": "no text"}
+            out = await asyncio.wait_for(ask_text(text, timing=timing), 85) if text else {"error": "no text"}
         except Exception as e:
             out = {"error": f"{type(e).__name__}: {e}"[:300]}
         return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps(out).encode())
@@ -5452,6 +6105,18 @@ async def main():
     asyncio.get_running_loop().create_task(speech_gate.judge.keep())
     asyncio.get_running_loop().create_task(bargein.judge.keep())
     asyncio.get_running_loop().create_task(repeats.judge.keep())
+    # The fast path: Tether's judge and the quick voice started ahead, the live picture kept
+    # fresh, and the jobs that take long work off the spoken turn.
+    asyncio.get_running_loop().create_task(tether_judge.common.keep(log))
+    if responder is not None:
+        asyncio.get_running_loop().create_task(responder.spares.keep(log))
+        asyncio.get_running_loop().create_task(quick_check.spares.keep(log))
+    if live is not None:
+        asyncio.get_running_loop().create_task(keep_live())
+    if jobs is not None:
+        start_jobs()
+    if _missing:
+        log.error("running without part of the fast path: %s", "; ".join(_missing))
     seed_repeats()
     phone_key()
     synthesize("Ready.")

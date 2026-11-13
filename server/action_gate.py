@@ -52,6 +52,9 @@ _CONSEQUENCE = r"(messages|mail|send|delete|keystroke|empty\s+the\s+trash|pay|po
 ACTIONS = [
     (_START + r"(?:\S*/)?relay\.py\s+new\b", "start work on his accounts or projects"),
     (_START + r"(?:\S*/)?relay\.py\s+send\b", "change the course of work already running"),
+    # A job is how a spoken turn starts work now (jobs.py), so it is held to the same check.
+    (_START + r"(?:(?:\S*/)?python3?\s+)?(?:\S*/)?jobs\.py\s+start\b", "start work on his accounts or projects"),
+    (_START + r"(?:(?:\S*/)?python3?\s+)?(?:\S*/)?jobs\.py\s+change\b", "change the course of work already running"),
     (_START + r"ssh\b[^\n]*[\s'\";&|](rm|trash|rmdir)\s", "delete something on his Mac"),
     (_START + r"ssh\b[^\n]*\bosascript\b[^\n]*\b" + _CONSEQUENCE, "send or delete something on his Mac"),
     (_START + r"ssh\b[^\n]*\bshortcuts\s+run\b[^\n]*\b" + _CONSEQUENCE, "send or delete something on his Mac"),
@@ -281,6 +284,12 @@ def selftest() -> int:
         ('cd ~ && ~/voice-assistant/relay.py new ~/Development/x "fix it"', "start work on his accounts or projects"),
         ("ssh trenton-mac 'cd ~/Development/x && gh pr merge 3 --squash'", "change something on his GitHub"),
         ("grep -n 'relay.py send' ~/voice-assistant/system_prompt.md", None),
+        ('~/voice-assistant/jobs.py start --where mac --folder ~/Development/x "fix the menu"', "start work on his accounts or projects"),
+        ('python3 ~/voice-assistant/jobs.py start --where pi --folder ~/voice-assistant "fix it"', "start work on his accounts or projects"),
+        ('~/voice-assistant/jobs.py change latest "make it blue"', "change the course of work already running"),
+        ("~/voice-assistant/jobs.py list", None),
+        ("~/voice-assistant/jobs.py stop latest", None),
+        ('echo jobs.py start --where pi --folder ~ "x"', None),
     ]
     for cmd, want in cases:
         expect("classify: " + cmd[:60], classify(cmd), want)

@@ -68,6 +68,7 @@ DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
 MAC = mtoa_config.get("desk.ssh", "")
 HOST = mtoa_config.get("host.ssh", "")
+PORT = int(os.environ.get("VOICE_PORT", "8794"))   # the voice server this runs beside (a test copy has its own)
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
          'in the first person, from that one point of view. A voice reads out every character, so write it the way '
          'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
@@ -91,7 +92,7 @@ def working(kind: str, label: str, status: str = "Working"):
 
     def tell(**q):
         try:
-            urllib.request.urlopen("http://127.0.0.1:8794/activity?" + urllib.parse.urlencode(q), timeout=2).read()
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/activity?" + urllib.parse.urlencode(q), timeout=2).read()
         except OSError:
             pass
 
@@ -166,7 +167,7 @@ def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
 
 
 def say(text: str):
-    url = "http://127.0.0.1:8794/say?text=" + urllib.parse.quote(text[:1500])
+    url = f"http://127.0.0.1:{PORT}/say?text=" + urllib.parse.quote(text[:1500])
     try:
         out = json.loads(urllib.request.urlopen(url, timeout=70).read() or b"{}")
         if not out.get("ok") and out.get("reason"):
@@ -541,7 +542,7 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
 def late(question: str, answer: str, asked: float):
     q = urllib.parse.urlencode({"about": question[:500], "text": answer[:1500], "asked": f"{asked:.0f}"})
     try:
-        urllib.request.urlopen("http://127.0.0.1:8794/late?" + q, timeout=10).read()
+        urllib.request.urlopen(f"http://127.0.0.1:{PORT}/late?" + q, timeout=10).read()
     except OSError as e:
         log("could not pass on the late answer:", e)
 
