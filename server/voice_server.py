@@ -1748,8 +1748,11 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         # The first useful thing a spoken turn says: the answer, or the waiting line it says
         # FILLER_AFTER into a lookup when the answer isn't in by then (filler, in turn()).
         first_s, first = answer_s, out["said"]
+        if fast.asks_job(heard):
+            marks["tool"] = 0.0
         if "tool" in marks:
-            line = next((x for e in tools if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
+            line = "Getting that started." if fast.asks_job(heard) else \
+                next((x for e in tools if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
             at = max(marks["tool"], FILLER_AFTER) + 0.1
             if line and at < answer_s:
                 first_s, first = at, line
@@ -4332,7 +4335,10 @@ class CubeSession:
             # told him nothing. An answer written from what it already has is never covered:
             # "Let me check." in front of "No." is longer than the answer.
             began = time.monotonic()
-            await looking.wait()
+            # "Start a job: ..." in so many words is a job being started from the first moment.
+            job = fast.asks_job(heard)
+            if not job:
+                await looking.wait()
             await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
             # A short answer already being written is usually done in a moment; give it
             # that moment rather than covering it with a line.
@@ -4341,8 +4347,8 @@ class CubeSession:
                     break
                 await asyncio.sleep(0.1)
             # The command is known a moment after the tool starts (its whole message).
-            text = None
-            for _ in range(8):
+            text = "Getting that started." if job else None
+            for _ in range(0 if job else 8):
                 text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
                 if text or spoken or utt.get("_answered"):
                     break

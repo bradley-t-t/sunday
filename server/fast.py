@@ -479,6 +479,17 @@ def _domain(cmd: str) -> str:
     return host
 
 
+# "Start a job: ..." said in so many words: the job's waiting line is said from his words, at
+# the moment a lookup's would be, rather than once the agent has got as far as starting it
+# (two to four seconds on a busy Pi). The agent still starts it, through the action check.
+_ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|could you\s+)?"
+                       r"(?:start|run|kick off|spin up)\s+(?:a|the|another)\s+(?:background\s+)?job\b", re.I)
+
+
+def asks_job(heard: str) -> bool:
+    return bool(_ASKS_JOB.match(" ".join((heard or "").split())))
+
+
 def waiting_line(entry: str) -> str | None:
     """The line to say while this tool runs, or None when nothing true and useful can be said.
     entry is how voice_server lists a tool: "<tool name>: <what it was asked>"."""
@@ -637,9 +648,17 @@ def selftest() -> int:
         if usable(text) != want:
             bad += 1
             print(f"FAIL usable {text!r}: {usable(text)!r} != {want!r}")
+    for heard, want in (("Start a job: in the folder /tmp/x, create a file.", True),
+                        ("Sunday, start a background job to tidy the logs", True),
+                        ("Can you start a job that checks the deploys?", True),
+                        ("How's the job going?", False), ("Stop that job.", False),
+                        ("Start the timer for ten minutes", False)):
+        if asks_job(heard) != want:
+            bad += 1
+            print(f"FAIL asks_job {heard!r}: {asks_job(heard)} != {want}")
     hedge_bad, hedge_total = asyncio.run(_hedge_cases())
     bad += hedge_bad
-    total = len(LINE_CASES) + len(RACE_CASES) + len(USABLE_CASES) + hedge_total
+    total = len(LINE_CASES) + len(RACE_CASES) + len(USABLE_CASES) + hedge_total + 6
     print(f"fast.py selftest: {total - bad}/{total} passed")
     return 1 if bad else 0
 
