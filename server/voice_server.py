@@ -129,6 +129,10 @@ try:
     import turn_end
 except Exception as _e:
     turn_end, _missing = None, _missing + [f"turn_end ({_e})"]
+try:
+    import split
+except Exception as _e:
+    split, _missing = None, _missing + [f"split ({_e})"]
 
 _render = mtoa_config.render
 
@@ -1264,7 +1268,10 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
     answered): the caller's view of each event, with the message being written so far."""
     message, final, answered, stopped = "", "", False, False
-    heard = (turn_who.get(qid) or {}).get("heard", "")
+    # A part of a split request (split.py) is answered by its own words; "heard" stays his whole
+    # request, which is what the action check reads.
+    who = turn_who.get(qid) or {}
+    heard = who.get("part") or who.get("heard", "")
     said = instant_answer(heard, qid) if heard and qid not in by_code else ""
     if said:
         return said
@@ -1534,6 +1541,9 @@ def take_lessons() -> str:
 responder = fast.Responder(QUICK_MODEL, lambda: _render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
 # Its own short check (fast.QuickCheck), so its answer isn't held for the full gate's judge.
 quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else None
+# The split judge (split.py): whether a request is several separate things, worked on side by side.
+SPLIT = os.environ.get("VOICE_SPLIT", "1") == "1"
+splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
 
 
 def stamped(question: str) -> str:
@@ -1634,6 +1644,122 @@ def may_race(heard: str, redirect_note: str = "") -> bool:
     return True
 
 
+def may_split(heard: str, redirect_note: str = "") -> bool:
+    """Whether the split judge looks at this: anything a model answers, but not a correction, or
+    something code answers on its own (the truck only when it is all he asked about)."""
+    if splitter is None or redirect_note or (truck_intent(heard) and not split.maybe_several(heard)):
+        return False
+    if instant is not None:
+        with contextlib.suppress(Exception):
+            if instant.about_talk(heard, turns_since(1800)) or instant.answer(heard, data_dir=DATA):
+                return False
+    return True
+
+
+def split_verdict(qid: str, got: dict, taken: bool, why_not: str = ""):
+    if got["by"] == "model":
+        log.info("split judge on %s in %d ms: %s%s", qid, got["ms"],
+                 " | ".join(f"{p['do']}: {p['text']}" for p in got["parts"]) or got["why"][:160],
+                 "" if taken or not got["parts"] else f" (left whole: {why_not})")
+
+
+def split_refused(collecting, tools: list, starts: int, now_entry: str, said: bool) -> str:
+    """Why a split the judge found can't take over now, or "" when it can."""
+    if collecting.done():
+        return "the answer was already in"
+    if said:
+        return "an answer had started"
+    if not nothing_done(tools, starts, now_entry):
+        return "the agent had already started something"
+    return ""
+
+
+_READS = re.compile(r"^(?:Checking|Searching|Reading|Looking)\b")
+
+
+def nothing_done(tools: list, starts: int, now_entry: str) -> bool:
+    """Whether the agent's turn on the whole request can be let go for its parts: every tool it
+    has started is known and only reads (the live picture, or one with a "Checking..." line)."""
+    ran = [e for e in tools if e != now_entry]
+    if starts > len(ran):
+        return False         # a tool has started whose command isn't known yet
+    return all(e.startswith(LIVE_ENTRY) or _READS.match(fast.waiting_line(e.split(" -> ")[0]) or "") for e in ran)
+
+
+def job_started(tools: list) -> bool:
+    return any(re.search(r"\bjobs\.py\s+start\b", e) and " -> ERROR" not in e for e in tools)
+
+
+async def his_sessions(n: int) -> list:
+    """Sessions for the parts of a spoken request: his own pool's free ones, then /ask's idle
+    warm ones, then his busy ones (a part there waits for the turn ahead of it, which beats a
+    cold start). (session, from /ask's pool)."""
+    free = [c for c in pool if not c.lock.locked()]
+    warm = [s for s in ask_pool if s not in asking and s.proc is not None and s.proc.returncode is None]
+    busy = [c for c in pool if c.lock.locked()]
+    out = [(c, False) for c in free[:n]]
+    for s in warm[:n - len(out)]:
+        asking.add(s)
+        s.ask_uses += 1
+        out.append((s, True))
+    while len(out) < n:
+        out.append(((busy or pool)[len(out) % len(busy or pool)], False))
+    return out
+
+
+async def ask_sessions(n: int) -> list:
+    """Sessions for the parts of a typed request: /ask's own, as a timed question gets."""
+    got = await asyncio.gather(*(ask_session() for _ in range(n)))
+    return [(s, True) for s in got]
+
+
+async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list:
+    """Each part of a split request answered on a session of its own, side by side, through the
+    whole answer path (ask_text: the quick voice, the agent, the speech gate, the action check
+    on his whole request). say(text, kind, unsaid) is called with the opening line
+    (split.opening_line) at once, so the first sound comes as soon as the split is known, then
+    with each part's answer as it comes back, in the order they come back.
+    A work part's answer is said only when it did not start its job, since the opening line
+    already said it was starting. Returns each part's ask_text result, in his order."""
+    base = dict(turn_who.get(qid) or {"source": "typed", "heard": heard})
+    # The line first: finding a session for every part can mean starting one.
+    await say(split.opening_line(parts), "line", "")
+    picked = await sessions(len(parts))
+
+    async def one(i: int, part: dict, thread) -> tuple:
+        sub = f"{qid}.{i + 1}"
+        text = split.part_request(part)
+        note_turn(sub, **{**base, "part": text})
+        try:
+            return i, await ask_text(text, thread=thread, qid=sub, timing=True, whole=False)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("part %d of %s failed: %s", i + 1, qid, text[:120])
+            return i, {"said": "", "unsaid": "", "tools": [], "error": f"{type(e).__name__}: {e}"[:200]}
+
+    tasks = [asyncio.ensure_future(one(i, p, t)) for i, (p, (t, _)) in enumerate(zip(parts, picked))]
+    results: list = [None] * len(parts)
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                i, out = t.result()
+                results[i] = out
+                if parts[i]["do"] == "work" and job_started(out.get("tools") or []):
+                    continue
+                if (out.get("said") or "").strip():
+                    await say(out["said"], "answer", out.get("unsaid") or "")
+        return results
+    finally:
+        for t in tasks:
+            t.cancel()
+        for thread, pooled in picked:
+            if pooled:
+                asking.discard(thread)
+
+
 async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int, voice: bool = False,
                         message: str = "") -> str:
     """The quick voice's answer once it is cleared, or "" for the agent to answer. The code
@@ -1674,14 +1800,19 @@ async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int
     return text
 
 
-async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None, timing: bool = False) -> dict:
+async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None, timing: bool = False,
+                   whole: bool = True) -> dict:
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
     nothing he hears. Given a thread (the phone's warm one from the pool), it answers there,
-    and given a qid, under the id the popups already show the question by."""
+    and given a qid, under the id the popups already show the question by. A whole request goes
+    past the split judge as well (split.py), and several separate things are answered as parts
+    side by side (answer_parts); whole=False is one of those parts."""
     t0 = time.monotonic()
     marks: dict = {}
+    started = {"n": 0}
+    parts, part_outs, part_said, part_unsaid, first_part = [], [], [], [], {}
     own = thread is None
     pooled = own and timing
     if pooled:
@@ -1698,6 +1829,8 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
     tools, uses = [], {}
 
     def follow(kind, delta, writing, answered):
+        if kind == "tool":
+            started["n"] += 1
         if kind == "tool" and "tool" not in marks:
             marks["tool"] = time.monotonic() - t0
 
@@ -1711,17 +1844,51 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         collecting = asyncio.ensure_future(again(question))
         quick_q = stamped(question)
         quick = asyncio.ensure_future(responder.answer(quick_q)) if may_race(heard) else None
+        splitting = asyncio.ensure_future(splitter.judge(heard)) if whole and may_split(heard) else None
         quick_said = ""
         try:
-            if quick is not None:
-                done, _ = await asyncio.wait({collecting, quick}, return_when=asyncio.FIRST_COMPLETED)
-                if quick in done:
+            waiting = {collecting} | ({quick} if quick else set()) | ({splitting} if splitting else set())
+            while waiting - {collecting} and not collecting.done():
+                done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+                if splitting is not None and splitting in done:
+                    waiting.discard(splitting)
+                    got = splitting.result()
+                    marks["split"] = got["ms"] / 1000
+                    why_not = split_refused(collecting, tools, started["n"], now_entry, False) if got["parts"] else ""
+                    split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
+                    if got["parts"] and not why_not:
+                        parts = got["parts"]
+                        break
+                if quick is not None and quick in done:
+                    waiting.discard(quick)
                     got = quick.result()
                     marks["quick"] = got["ms"] / 1000
                     if got["text"] and qid not in by_code:
                         quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], message=quick_q)
-                (collecting if quick_said else quick).cancel()
-            if quick_said:
+                    if quick_said:
+                        break
+            for t in (quick, splitting):
+                if t is not None and not t.done():
+                    t.cancel()
+            if parts:
+                # Several separate things: the turn on the whole of it is let go, and each part
+                # is answered on its own, side by side.
+                collecting.cancel()
+
+                async def say(text, kind, unsaid):
+                    if not first_part:
+                        first_part.update(at=time.monotonic() - t0, text=voice_rules(text, True))
+                    if kind == "line" and not any(p["do"] == "work" for p in parts):
+                        return       # a line that covers the wait, not part of the answer
+                    part_said.append(text)
+                    if unsaid:
+                        part_unsaid.append(unsaid)
+                part_outs = await answer_parts(parts, heard, qid, ask_sessions, say)
+                answer, visual, marks["by"] = " ".join(part_said), None, "split"
+                for o in part_outs:
+                    tools.extend((o or {}).get("tools") or [])
+            elif quick_said:
+                collecting.cancel()
                 answer, visual, marks["by"] = quick_said, None, "quick"
             else:
                 answer, visual = shown_part(await collecting, qid)
@@ -1730,8 +1897,9 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
                 marks["by"] = "code" if qid in by_code else "agent"
         except BaseException:
             collecting.cancel()
-            if quick is not None:
-                quick.cancel()
+            for t in (quick, splitting):
+                if t is not None:
+                    t.cancel()
             raise
     finally:
         if own and thread.proc and thread.proc.returncode is None:
@@ -1741,10 +1909,22 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         if pooled:
             asking.discard(thread)
     answer_s = time.monotonic() - t0
-    said, unsaid = brief(answer.strip(), heard)
+    if parts:
+        # Each part's answer was already cut and kept to the voice's rules by its own ask_text.
+        said, unsaid = answer.strip(), " ".join(part_unsaid)
+    else:
+        said, unsaid = brief(answer.strip(), heard)
     out = {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
            "canvas": (visual or {}).get("title"), "tools": tools}
-    if timing:
+    if parts:
+        out["parts"] = [{**p, "said": (o or {}).get("said", ""), "error": (o or {}).get("error")}
+                        for p, o in zip(parts, part_outs)]
+    if timing and parts:
+        out["timing"] = {"first_line_s": round(first_part.get("at", answer_s), 2), "answer_s": round(answer_s, 2),
+                         "first_line": first_part.get("text", out["said"]), "by": "split",
+                         "steps": {k: round(v, 2) for k, v in marks.items() if k != "by"},
+                         "parts": [((o or {}).get("timing") or {}) for o in part_outs]}
+    elif timing:
         # The first useful thing a spoken turn says: the answer, or the waiting line it says
         # FILLER_AFTER into a lookup when the answer isn't in by then (filler, in turn()).
         first_s, first = answer_s, out["said"]
@@ -4286,13 +4466,14 @@ class CubeSession:
         held = None          # what was written but not yet spoken, once a reply runs long
         message = ""         # the assistant message being written now
 
-        async def release(text):
-            """Speak the final answer, sentence by sentence, exactly once."""
+        async def release(text, briefed: bool = False):
+            """Speak the final answer, sentence by sentence, exactly once. briefed: already cut to
+            what is said aloud (a part of a split request, by its own ask_text)."""
             nonlocal held
             first = True
             utt["_answered"] = True       # a filler that has made no sound yet is never said now
             text, unsaid = text.strip(), ""
-            if not spoken and held is None:
+            if not spoken and held is None and not briefed:
                 # The answer to a yes or no question is said as the word and a few words at most.
                 # The rest goes to his screen with it and is never read out; he asks if he wants it.
                 text, unsaid = brief(text, heard)
@@ -4376,6 +4557,7 @@ class CubeSession:
             thread = free_thread()
             tools: list = [now_entry] if now_entry else []   # every tool this turn ran, with what it was asked and what came back
             uses: dict = {}
+            started = {"n": 0}       # tools the agent has started, known or not yet
 
             async def collect(prompt: str, watch: dict | None = None) -> str:
                 """Run one message through the Sunday session and return its final answer (brain).
@@ -4388,6 +4570,7 @@ class CubeSession:
                     if kind == "text" and watch is not None and not answered:
                         watch_canvas(watch, message, qid, heard)
                     elif kind == "tool":
+                        started["n"] += 1
                         looking.set()
                         broadcast(type="status", id=qid, text=TOOL_LABELS.get(delta, "Working"), kind="tool")
                         task("update", "q-" + qid, status=TOOL_LABELS.get(delta, "Working"))
@@ -4407,11 +4590,26 @@ class CubeSession:
             # and the agent's turn is let go; anything else it passes on, and the agent answers.
             quick_q = stamped(question)
             quick = asyncio.create_task(responder.answer(quick_q)) if may_race(heard, redirect_note) else None
-            said_early, quick_said = "", ""
+            # The split judge reads the same words at the same moment (split.py). Several separate
+            # things are answered as parts side by side, but only while nothing has been said or
+            # done: the agent's turn has started nothing but reads, and no answer has begun.
+            splitting = asyncio.create_task(splitter.judge(heard)) if may_split(heard, redirect_note) else None
+            said_early, quick_said, parts = "", "", []
             try:
-                waiting = {collecting, seen} | ({quick} if quick else set())
+                waiting = {collecting, seen} | ({quick} if quick else set()) | ({splitting} if splitting else set())
                 while True:
                     done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+                    if splitting is not None and splitting in done:
+                        waiting.discard(splitting)
+                        got = splitting.result()
+                        why_not = split_refused(collecting, tools, started["n"], now_entry,
+                                                bool(spoken or early["text"])) if got["parts"] else ""
+                        split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
+                        if got["parts"] and not why_not:
+                            parts = got["parts"]
+                            break
+                        if not done - {splitting}:
+                            continue
                     if quick is None or quick not in done:
                         break
                     waiting.discard(quick)
@@ -4423,7 +4621,36 @@ class CubeSession:
                             break
                     else:
                         log.info("quick voice on %s passed in %d ms (%s)", qid, got["ms"], got["why"] or "the agent answers")
-                if quick_said:
+                if splitting is not None and not splitting.done():
+                    splitting.cancel()
+                if parts:
+                    # Several separate things: the agent's turn on the whole of it is let go, and
+                    # each part is answered on its own, side by side, said as it comes back.
+                    hold.cancel()
+                    seen.cancel()
+                    collecting.cancel()
+                    if quick is not None:
+                        quick.cancel()
+                    answer, visual = "", None
+                    work = any(p["do"] == "work" for p in parts)
+
+                    async def say_part(text, kind, unsaid):
+                        if getattr(me, "cut_cause", ""):
+                            return
+                        if kind == "line" and not work:
+                            # Covers the wait, the way a lookup's line does; not part of the answer.
+                            if not spoken and not utt.get("_answered"):
+                                utt["filler"].append(text)
+                                await sentences.put(text)
+                                broadcast(type="status", id=qid, text=text, kind="filler")
+                            return
+                        await release(text, briefed=True)
+                        if unsaid and (shown := voice_rules(unsaid, False)):
+                            broadcast(type="reply", id=qid, text=" " + shown)
+                    outs = await answer_parts(parts, heard, qid, his_sessions, say_part)
+                    for o in outs:
+                        tools.extend((o or {}).get("tools") or [])
+                elif quick_said:
                     # Said by the quick voice: the agent's turn on it is interrupted, not waited for.
                     hold.cancel()
                     seen.cancel()
@@ -4449,8 +4676,9 @@ class CubeSession:
                 # Cut off, superseded or failed: the session's turn goes with it, as before.
                 seen.cancel()
                 collecting.cancel()
-                if quick is not None:
-                    quick.cancel()
+                for t in (quick, splitting):
+                    if t is not None:
+                        t.cancel()
                 raise
             if said_early:
                 answer = ""          # already said; the canvas below is all that is left
@@ -4468,7 +4696,7 @@ class CubeSession:
                 broadcast(type="status", id=qid, text="Rewriting the answer", kind="retry")
                 task("update", "q-" + qid, status="Working")
 
-            if not quick_said:       # the quick voice's answer has already passed the gate
+            if not quick_said and not parts:       # those answers have already passed the gate
                 answer, visual = await gated(answer, visual, heard, tools, qid, collect, retrying, voice=True)
             # The answer is decided: no filler goes in front of it from here.
             hold.cancel()
@@ -4490,7 +4718,7 @@ class CubeSession:
             ms = lambda t: int((t - t_end0) * 1000) if t else None   # noqa: E731
             stopwatch = {"kind": "timing", "at": time.time(), "qid": qid, "device": self.device, "heard": heard,
                          "text_ms": ms(t_text), "first_sound_ms": ms(utt.get("_first")), "answer_ms": ms(t_ready),
-                         "by": "quick" if quick_said else "code" if qid in by_code else "agent",
+                         "by": "split" if parts else "quick" if quick_said else "code" if qid in by_code else "agent",
                          "waiting_line": (utt.get("filler") or [""])[0], "end_check": end_why0}
             speech_log(stopwatch)
             log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
@@ -6169,6 +6397,8 @@ async def main():
     if responder is not None:
         asyncio.get_running_loop().create_task(responder.spares.keep(log))
         asyncio.get_running_loop().create_task(quick_check.spares.keep(log))
+    if splitter is not None:
+        asyncio.get_running_loop().create_task(splitter.spares.keep(log))
     if live is not None:
         asyncio.get_running_loop().create_task(keep_live())
     if jobs is not None:
