@@ -19,7 +19,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/fast.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/system_prompt.md server/requirements.txt"
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/fast.py server/split.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/system_prompt.md server/requirements.txt"
 # Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
 # imports the copy this puts next to it.
 TETHER=${TETHER_DIR:-../tether}
@@ -66,10 +66,10 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/py
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_fallback.py; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fallback check failed on the host, so the server was not restarted" >&2; exit 1; }
 # The fast path, each part on its own fixtures before the restart: the quick voice, Tether's
-# judge and the waiting lines (fast.py), what code answers alone (instant.py), the live picture
+# judge and the waiting lines (fast.py), the split judge's code half (split.py), what code answers alone (instant.py), the live picture
 # (live.py), the background jobs and the hook that keeps spoken turns short (jobs.py), and the
 # end-of-turn check (turn_end.py).
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for m in fast instant live jobs; do venv/bin/python $m.py selftest >/dev/null || { echo "$m.py selftest failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python turn_end.py selftest models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
+ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for m in fast split instant live jobs; do venv/bin/python $m.py selftest >/dev/null || { echo "$m.py selftest failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python turn_end.py selftest models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fast path checks failed on the host, so the server was not restarted" >&2; exit 1; }
 # Sunday acts without asking: whose words started a send, a payment or a deletion, and the
 # independent check that it makes sense, decide it (server/action_gate.py). Before the restart,
