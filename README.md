@@ -42,7 +42,7 @@ Sunday starts answering within two and a half seconds, and nothing is skipped to
 
 ## Jobs
 
-Real work doesn't fit in a spoken turn. A change to a site, a fix, research, a pile of checks: the turn starts a job, says in one sentence what it started, and ends. `jobs.py` runs four at once and queues the rest, and says what a job found as a late answer when it lands. He can ask what's running, change a job's course while it runs, or stop it, by voice. A change of course is written into the running session and taken at its next tool boundary.
+Real work doesn't fit in a spoken turn. A change to a site, a fix, research, a pile of checks: the turn starts a job, says in one sentence what it started, and ends. `jobs.py` starts every job the moment it's asked for, all of them side by side, and says what a job found as a late answer when it lands. He can ask what's running, change a job's course while it runs, or stop it, by voice. A change of course is written into the running session and taken at its next tool boundary.
 
 A job runs on the Pi or on the Mac. A Pi job is a headless Claude Code session in the job's folder, behind `action_gate.py`, judged by the question that started it, which is why that question's turn file is copied to the job and kept fresh: a job an hour in is still answering that question. A Mac job goes to the desk chat if the desk is open and to a headless session over ssh if it isn't, and either way the answer comes back through this list, so it's said once. Everything is in `data/jobs.sqlite3`. A job still running when the server stopped is marked failed on the next start and said once; one still queued starts.
 

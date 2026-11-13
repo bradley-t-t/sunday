@@ -3,8 +3,8 @@
 
 A spoken turn has to start answering within a couple of seconds, so real work - a change to
 one of his sites, a fix, research, a pile of checks - is never done inside the turn. The turn
-starts a job, says in one sentence what started, and is over. The job runs on its own, up to
-four at once with the rest waiting their turn, and what it found is said as a late answer
+starts a job, says in one sentence what started, and is over. The job runs on its own, every
+job at once from the moment it is asked for, and what it found is said as a late answer
 when it lands. He can ask what is running, change a job's course, or stop it, by voice.
 
     jobs.py start [--where pi|mac] [--folder <path>] [--label "<a few words>"] "<task>"
@@ -40,7 +40,7 @@ Where the work runs
        its own stream. So a Mac job's result has one owner, this list's report, and is said once.
 
 Everything is kept in data/jobs.sqlite3. A job left running when the server stopped is marked
-failed when it starts again and said once; one waiting in the queue starts; one the desk on the
+failed when it starts again and said once; one left waiting by an older server starts; one the desk on the
 Mac has is still the desk's, and its answer is taken whenever it comes.
 
 What he hears goes through `report(items)`, the server's own coroutine, which says the items
@@ -732,7 +732,7 @@ class JobRunner:
     """The job list, inside the voice server's event loop. `report` is the server's
     `async def report(items: list[dict])`, which says them as late answers."""
 
-    def __init__(self, data_dir, report, max_jobs: int = 4, here=HERE, *, port: int | None = None,
+    def __init__(self, data_dir, report, max_jobs: int | None = None, here=HERE, *, port: int | None = None,
                  python: str = sys.executable, model: str | None = None, batch: float = 15.0,
                  commands: dict | None = None):
         self.data = Path(data_dir)
@@ -740,7 +740,9 @@ class JobRunner:
         self.turns = self.data / "turns"
         self.turns.mkdir(parents=True, exist_ok=True)
         self.report = report
-        self.max_jobs = max(1, int(max_jobs))
+        # No cap by default: every job starts the moment it is asked for. A cap (a test's) makes
+        # the rest wait their turn, first in, first out.
+        self.max_jobs = None if max_jobs is None else max(1, int(max_jobs))
         self.here = Path(here)
         self.port = int(port if port is not None else PORT)
         self.python = python
@@ -900,7 +902,7 @@ class JobRunner:
         if self._closed:
             return
         running =self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
-        while running < self.max_jobs:
+        while self.max_jobs is None or running < self.max_jobs:
             row = self.db.execute("select * from jobs where status = 'queued' order by n limit 1").fetchone()
             if not row:
                 return
@@ -1994,10 +1996,10 @@ def selftest() -> int:
         (d1 / "turns").mkdir(parents=True)
         (d1 / "turns" / "t0.json").write_text(json.dumps({"at": time.time(), "qid": "q9", "source": "voice",
                                                           "voice": "pass", "heard": "fix all the things"}))
-        r = JobRunner(d1, report, max_jobs=4, here=HERE, batch=0.3, commands=commands, port=18794)
+        r = JobRunner(d1, report, here=HERE, batch=0.3, commands=commands, port=18794)
         jobs = [r.start(f"SLEEP=1.2 job {i}", folder=str(work), thread="t0") for i in range(6)]
         st = [j["status"] for j in r.status()]
-        expect("four run at once, the rest wait", (st.count("running"), st.count("queued")), (4, 2))
+        expect("all six start at once, none waits", (st.count("running"), st.count("queued")), (6, 0))
         expect("ids are short and speakable", [j["id"] for j in jobs], ["j1", "j2", "j3", "j4", "j5", "j6"])
         expect("the question is tied to the job", (jobs[0]["qid"], jobs[0]["asked"]), ("q9", "fix all the things"))
         tf = d1 / "turns" / "job-j1.json"
@@ -2009,10 +2011,7 @@ def selftest() -> int:
         recs = {j["id"]: j for j in r.status()}
         expect("all six finished", sorted(j["status"] for j in recs.values()), ["done"] * 6)
         overlap = max(sum(1 for o in recs.values() if o["started"] <= x["started"] < o["ended"]) for x in recs.values())
-        expect_true("never more than four at once", overlap <= 4, f"peak {overlap}")
-        expect_true("the queue runs first in, first out", recs["j5"]["started"] <= recs["j6"]["started"])
-        expect_true("a waiting job starts only when a slot frees",
-                    recs["j5"]["started"] >= min(recs[f"j{i}"]["ended"] for i in range(1, 5)) - 0.01)
+        expect("all six ran side by side", overlap, 6)
         expect("the job's result is its last words", recs["j1"]["result"], "I finished the job.")
         expect("its turn file is gone once it ends", tf.exists(), False)
         await until(lambda: sum(len(x) for x in reports) >= 6, 5)
