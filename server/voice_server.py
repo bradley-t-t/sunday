@@ -1200,7 +1200,8 @@ def instant_answer(heard: str, qid: str) -> str:
     if instant is None:
         return ""
     try:
-        got = instant.answer(heard, data_dir=DATA)
+        # "What did you say?" and "Did you get my last message?" from the conversation's record.
+        got = instant.about_talk(heard, turns_since(1800)) or instant.answer(heard, data_dir=DATA)
     except Exception:
         log.exception("instant answer failed; the model answers instead")
         return ""
@@ -1244,7 +1245,12 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     action = truck_intent(heard) if heard and qid not in by_code else ""
     if action:
         # The truck needs no model: start, stop, lock, unlock and its status are truck.py's.
+        # Reading it takes the truck a few seconds, so it is a lookup like any other: the
+        # waiting line ("Checking the truck.") covers it.
         by_code.add(qid)
+        tools.append(f"Bash: {SUNDAY_CAR}/truck.py {action}")
+        if on is not None:
+            on("tool", "", message, False)
         return await run_truck(action)
     if time.time() < claude_limited["until"]:
         return await grok_brain(thread, prompt, qid, claude_limited["why"])
@@ -1597,7 +1603,7 @@ def may_race(heard: str, redirect_note: str = "") -> bool:
         return False
     if instant is not None:
         with contextlib.suppress(Exception):
-            if instant.answer(heard, data_dir=DATA):
+            if instant.about_talk(heard, turns_since(1800)) or instant.answer(heard, data_dir=DATA):
                 return False
     return True
 
