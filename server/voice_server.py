@@ -1686,6 +1686,9 @@ def nothing_done(tools: list, starts: int, now_entry: str) -> bool:
     return all(e.startswith(LIVE_ENTRY) or _READS.match(fast.waiting_line(e.split(" -> ")[0]) or "") for e in ran)
 
 
+PART_HOLD = 1.5      # how long an answer that is back waits for the parts asked before it
+
+
 def job_started(tools: list) -> bool:
     return any(re.search(r"\bjobs\.py\s+start\b", e) and " -> ERROR" not in e for e in tools)
 
@@ -1718,7 +1721,9 @@ async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list
     whole answer path (ask_text: the quick voice, the agent, the speech gate, the action check
     on his whole request). say(text, kind, unsaid) is called with the opening line
     (split.opening_line) at once, so the first sound comes as soon as the split is known, then
-    with each part's answer as it comes back, in the order they come back.
+    with each part's answer in the order he asked them, so "Yes, it's up. Yes, it's running."
+    follows his question; an answer that is back is held for the parts asked before it at
+    most PART_HOLD, then said, and a slow part is said when it comes.
     A work part's answer is said only when it did not start its job, since the opening line
     already said it was starting. Returns each part's ask_text result, in his order."""
     base = dict(turn_who.get(qid) or {"source": "typed", "heard": heard})
@@ -1740,17 +1745,31 @@ async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list
 
     tasks = [asyncio.ensure_future(one(i, p, t)) for i, (p, (t, _)) in enumerate(zip(parts, picked))]
     results: list = [None] * len(parts)
+
+    async def said(i: int):
+        out = results[i]
+        if parts[i]["do"] == "work" and job_started(out.get("tools") or []):
+            return
+        if (out.get("said") or "").strip():
+            await say(out["said"], "answer", out.get("unsaid") or "")
     try:
-        pending = set(tasks)
-        while pending:
-            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        pending, ready, unsaid = set(tasks), {}, set(range(len(parts)))
+        while unsaid:
+            done = set()
+            if pending:
+                hold = max(0.0, min(ready.values()) + PART_HOLD - time.monotonic()) if ready else None
+                done, pending = await asyncio.wait(pending, timeout=hold, return_when=asyncio.FIRST_COMPLETED)
             for t in done:
                 i, out = t.result()
                 results[i] = out
-                if parts[i]["do"] == "work" and job_started(out.get("tools") or []):
-                    continue
-                if (out.get("said") or "").strip():
-                    await say(out["said"], "answer", out.get("unsaid") or "")
+                ready[i] = time.monotonic()
+            late = not pending or (bool(ready) and min(ready.values()) + PART_HOLD <= time.monotonic())
+            for i in sorted(ready):
+                if i != min(unsaid) and not late:
+                    break
+                del ready[i]
+                unsaid.discard(i)
+                await said(i)
         return results
     finally:
         for t in tasks:
