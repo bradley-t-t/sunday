@@ -1432,6 +1432,66 @@ def answer(heard: str, now: float | None = None, data_dir: str | Path | None = N
     return None
 
 
+
+# --- the conversation itself ------------------------------------------------------------
+#
+# "What did you say?" and "Did you get my last message?" are answered from the conversation's
+# own record (the turns table, history.py's rows), which is the source for what was said. A
+# model asked them goes looking through transcripts and his accounts for something the record
+# already holds.
+
+_REPEAT = re.compile(r"^(?:sorry |huh |what |pardon )?(?:what did you (?:just )?say|what was it you (?:just )?said|"
+                     r"say that again|say it again|repeat that|repeat it|repeat that again|come again)(?: please)?$")
+_GOT_MINE = re.compile(r"^(?:did|have) you (?:get|got|receive|received|see|hear|heard) (?:my|the) last "
+                       r"(?:message|text|question|thing i said|one)(?: i sent)?$")
+REPEAT_WITHIN = 600     # what he can mean by "what did you just say"
+MINE_WITHIN = 1800
+
+
+def _said_text(role: str, text: str) -> str:
+    text = re.sub(r"\s*\[(?:interrupted|on the iphone)\]", "", (text or "").strip(), flags=re.I).strip()
+    if role == "late":
+        text = text.partition(" -> ")[2].strip()
+    if not text or text.startswith("[") or text.startswith("("):
+        return ""
+    return text
+
+
+def _clip(text: str, words: int = 40) -> str:
+    parts = text.split()
+    if len(parts) <= words:
+        return text
+    first = re.match(r"(.+?[.!?])(?:\s|$)", text)
+    if first and len(first.group(1).split()) <= words:
+        return first.group(1)
+    return " ".join(parts[:words]).rstrip(",;:") + "."
+
+
+def about_talk(heard: str, rows, now: float | None = None) -> dict | None:
+    """{"say", "kind"} for a question about the conversation itself, from its rows ((when,
+    role, text), oldest first, as voice_server's turns_since gives them), else None."""
+    try:
+        text = clean(heard)
+        now = time.time() if now is None else float(now)
+        rows = list(rows or [])
+        if _REPEAT.match(text):
+            for at, role, said in reversed(rows):
+                if now - at > REPEAT_WITHIN:
+                    break
+                if role in ("assistant", "said", "late") and (line := _said_text(role, said)):
+                    return {"kind": "repeat", "say": line}
+            return {"kind": "repeat", "say": "I haven't said anything in the last ten minutes."}
+        if _GOT_MINE.match(text):
+            mine = [(at, t.strip()) for at, role, t in rows if role == "user" and now - at <= MINE_WITHIN and (t or "").strip()]
+            if mine and clean(mine[-1][1]) == text:
+                mine.pop()          # the question itself, already in the record
+            if mine:
+                return {"kind": "got_mine", "say": f"Yes. The last one I got from you was: {_clip(mine[-1][1])}"}
+            return {"kind": "got_mine", "say": "Nothing from you has come through in the last half hour."}
+    except Exception:  # only saves time; anything odd goes to the model
+        return None
+    return None
+
 # --- selftest -------------------------------------------------------------------------
 
 def _at(y, mo, d, h, mi):
@@ -1721,6 +1781,36 @@ def _data_for(tmp: Path, now: float, which: str | None) -> Path:
     return d
 
 
+def _talk_cases() -> tuple:
+    """about_talk() on a made-up conversation: (failures, cases, cases it answers)."""
+    now = 1_800_000_000.0
+    rows = [(now - 900, "user", "What's the weather tomorrow?"), (now - 899, "assistant", "Overcast, a high of seventy-four."),
+            (now - 120, "user", "Who wrote Pride and Prejudice?"), (now - 118, "assistant", "Jane Austen."),
+            (now - 5, "user", "What did you just say?")]
+    cases = [
+        ("What did you just say?", rows, "Jane Austen."),
+        ("Sorry, say that again.", rows + [(now - 3, "said", "Your timer is done.")], "Your timer is done."),
+        ("Can you repeat that?", rows[:2], "I haven't said anything in the last ten minutes."),
+        ("What did you say?", [(now - 60, "late", "the deploys -> Both deploys went out.")], "Both deploys went out."),
+        ("What did you say?", [(now - 60, "assistant", "Six minutes. [interrupted]")], "Six minutes."),
+        ("Did you get my last message?", rows[:4] + [(now - 1, "user", "Did you get my last message?")],
+         "Yes. The last one I got from you was: Who wrote Pride and Prejudice?"),
+        ("Did you get my last message?", [(now - 2000, "user", "Is it raining?"), (now - 1999, "assistant", "No.")],
+         "Nothing from you has come through in the last half hour."),
+        ("What did you say about the truck?", rows, None),
+        ("What did he say?", rows, None),
+        ("Did you get my last email?", rows, None),
+    ]
+    bad = 0
+    for heard, given, want in cases:
+        got = about_talk(heard, given, now=now)
+        said = got and got.get("say")
+        if said != want or (said and spoken.form(said) != said):
+            bad += 1
+            print(f"FAIL  talk {heard!r}: {said!r} != {want!r}")
+    return bad, len(cases), sum(1 for c in cases if c[2])
+
+
 def selftest() -> int:
     bad, times = 0, []
     with tempfile.TemporaryDirectory() as tmp:
@@ -1756,8 +1846,10 @@ def selftest() -> int:
             if problems:
                 bad += 1
                 print(f"FAIL  {heard!r}: " + "; ".join(problems))
-    total = len(CASES)
-    positives = sum(1 for c in CASES if c[1])
+    talk_bad, talk_total, talk_answered = _talk_cases()
+    bad += talk_bad
+    total = len(CASES) + talk_total
+    positives = sum(1 for c in CASES if c[1]) + talk_answered
     times.sort()
     print(f"{total - bad}/{total} cases pass ({positives} answered, {total - positives} left to the model); "
           f"answer() median {times[len(times) // 2] * 1000:.3f} ms, slowest {times[-1] * 1000:.3f} ms")
