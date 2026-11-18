@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 import wave
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 
 import numpy as np
@@ -497,7 +497,12 @@ EL_VOICE_NAME = os.environ.get("ELEVENLABS_VOICE_NAME", "Emma")
 EL_MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_flash_v2_5")
 EL_RATE = int(os.environ.get("ELEVENLABS_RATE", "24000"))            # asks for pcm_<rate>
 EL_HOST = os.environ.get("ELEVENLABS_HOST", "api.elevenlabs.io")
-EL_FIRST_AUDIO = float(os.environ.get("ELEVENLABS_FIRST_AUDIO", "1.5"))  # past this, Kokoro says the clause
+# Sunday's voice is ElevenLabs'; Kokoro is only for when it can't be had at all. On 2026-11-18
+# a 1.5 s limit on the first audio handed seven clauses in a row to Kokoro, so he heard another
+# voice mid-reply, and Kokoro on a busy Pi took longer to say them than ElevenLabs would have.
+# So a slow start is waited out, and a slow, busy or dropped one is tried once more.
+EL_FIRST_AUDIO = float(os.environ.get("ELEVENLABS_FIRST_AUDIO", "5"))   # past this, the clause is tried again
+EL_TRIES = int(os.environ.get("ELEVENLABS_TRIES", "2"))                  # tries before Kokoro says it
 EL_STALL = float(os.environ.get("ELEVENLABS_STALL", "3"))
 EL_FAILS = int(os.environ.get("ELEVENLABS_FAILS", "3"))                 # failures in a row before backing off
 EL_BACKOFF = float(os.environ.get("ELEVENLABS_BACKOFF", "300"))
@@ -739,32 +744,47 @@ eleven = ElevenLabs()
 kokoro = {"busy": 0}     # clauses the local voice is making right now
 
 
+def eleven_again(why: str, attempt: int) -> bool:
+    """Whether a clause ElevenLabs didn't start is tried once more in the same voice: it was
+    slow, busy (too many at once) or the connection dropped. A refusal (quota, no such voice)
+    is not."""
+    return attempt + 1 < EL_TRIES and why.startswith(
+        ("no audio within", "connection", "empty response", "http 429", "http 5"))
+
+
 async def tts_stream(text: str, sentence: str | None = None, at: int = 0, before: str = ""):
-    """One clause as 48 kHz audio chunks: ElevenLabs while it is on and answering in time,
-    otherwise Kokoro in one piece. A fallback is never spoken about, only logged. Each voice
-    is handed the clause through the pronunciation pass for that voice, read against the
-    whole sentence it was cut from; ElevenLabs is also given the words around it (before is
-    the sentence said just ahead of this one)."""
+    """One clause as 48 kHz audio chunks: ElevenLabs while it is on, a slow or busy start tried
+    once more, otherwise Kokoro in one piece. A fallback is never spoken about, only logged.
+    Each voice is handed the clause through the pronunciation pass for that voice, read
+    against the whole sentence it was cut from; ElevenLabs is also given the words around it
+    (before is the sentence said just ahead of this one)."""
     why = eleven.unavailable()
     if not why:
-        started = False
         ahead = " ".join(filter(None, [before, sentence[:at] if sentence else ""])).strip()[-400:]
         behind = (sentence[at + len(text):] if sentence else "").strip()[:400]
-        try:
-            async for pcm in eleven.stream(pronounce.respell(text, "eleven", sentence, at),
-                                           pronounce.respell(ahead, "eleven"), pronounce.respell(behind, "eleven")):
-                started = True
-                yield pcm
-            eleven.failures = 0
-            eleven.streamed += 1
-            return
-        except ElevenFail as e:
-            why = str(e)
-            eleven.failed(why, text)
-            if started:
-                # Part of the clause already played; repeating it in another voice would be worse.
-                log.info("elevenlabs failed mid-clause (%s): %s", why, text[:80])
+        for attempt in range(max(1, EL_TRIES)):
+            started = False
+            try:
+                async for pcm in eleven.stream(pronounce.respell(text, "eleven", sentence, at),
+                                               pronounce.respell(ahead, "eleven"), pronounce.respell(behind, "eleven")):
+                    started = True
+                    yield pcm
+                eleven.failures = 0
+                eleven.streamed += 1
                 return
+            except ElevenFail as e:
+                why = str(e)
+                if started:
+                    # Part of the clause already played; repeating it in another voice would be worse.
+                    eleven.failed(why, text)
+                    log.info("elevenlabs failed mid-clause (%s): %s", why, text[:80])
+                    return
+                if eleven_again(why, attempt):
+                    log.info("elevenlabs try %d didn't start (%s); trying again: %s", attempt + 1, why, text[:80])
+                    await asyncio.sleep(0.3 * (attempt + 1))
+                    continue
+                eleven.failed(why, text)
+                break
     if why != "off":
         eleven.fell_back(why, text)
     kokoro["busy"] += 1
@@ -1618,8 +1638,10 @@ async def job_report(items: list):
                                     for i in items))
     started = [float(i["started"]) for i in items if isinstance(i.get("started"), (int, float))]
     asked = min(started) if started else time.time() - 3600
+    # Work asked for on the phone reports on the phone, not out loud in the house.
+    phone = all((turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
     try:
-        await tell_late(about, answer, asked)
+        await tell_late(about, answer, asked, source="phone" if phone else "")
     except Exception:
         log.exception("a job's report could not be said: %s", answer[:200])
 
@@ -2022,9 +2044,9 @@ PHONE_KEY = DATA / "phone_key"
 # How long the phone waits for the answer before it hears that the answer will follow. On
 # 2026-11-17 it waited 45 s, a long silence on the phone for an answer that was then only said
 # in the house. An answer still coming at PHONE_ANSWER_S is not dropped: the phone hears
-# PHONE_WORKING, and once the answer is in it is said in the house as a late answer and sent
-# to the Sunday app on the phone (followups.py), which shows it, notifies him and, when the app
-# is open, says it.
+# PHONE_WORKING, and once the answer is in it goes to the Sunday app on the phone
+# (followups.py), which shows it and notifies him, and says it only while he is still talking
+# to it. It is not said in the house: he asked the phone.
 PHONE_ANSWER_S = 15
 PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone as soon as it's in."
 # "What did you find": the phone's latest late answer, or that it's still coming.
@@ -2101,7 +2123,7 @@ def phone_shown(qid: str, line: str):
 
 
 async def phone_late(heard: str, work: asyncio.Future, asked: float):
-    """An answer the phone stopped waiting for, said in the house (and shown) once it is in."""
+    """An answer the phone stopped waiting for, sent to the phone (and shown) once it is in."""
     with contextlib.suppress(Exception):
         await work
     if said := phone_said(heard, work):
@@ -2115,22 +2137,43 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float):
 PHONE_RATES = (16000, 24000, OUT_RATE)
 
 
+phone_voices: "OrderedDict[tuple, bytes]" = OrderedDict()   # (text, rate) -> its WAV in the ElevenLabs voice
+PHONE_VOICES_KEPT = 64
+PHONE_VOICE_KEPT_CHARS = 240     # only short lines are kept: the ones said again and again
+
+
 async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
     """text as one WAV (48 kHz unless `rate` asks for less) in the ElevenLabs voice whatever the
-    house's voice mode, or in Kokoro's when ElevenLabs can't make it. The phone plays a finished
-    file, so it is read whole. No text is a tenth of a second of silence, which the phone plays
-    as nothing."""
+    house's voice mode, a slow or busy start tried once more, and in Kokoro's only when
+    ElevenLabs can't make it. The phone plays a finished file, so it is read whole. A short
+    line made in the ElevenLabs voice is kept, so the lines the phone hears again and again
+    ("That one's taking a while.") play at once. No text is a tenth of a second of silence,
+    which the phone plays as nothing."""
+    if text and (kept := phone_voices.get((text, rate))) is not None:
+        phone_voices.move_to_end((text, rate))
+        return kept
     pcm = b"" if text else b"\0\0" * (OUT_RATE // 10)
+    made_by_eleven = False
     if text and EL_KEY and time.time() >= eleven.backoff_until:
-        try:
-            async for chunk in eleven.stream(pronounce.respell(text, "eleven")):
-                pcm += chunk
-            eleven.failures = 0
-            eleven.streamed += 1
-        except ElevenFail as e:
-            eleven.failed(str(e), text)
-            eleven.fell_back(str(e), text)
-            pcm = b""
+        for attempt in range(max(1, EL_TRIES)):
+            got = b""
+            try:
+                async for chunk in eleven.stream(pronounce.respell(text, "eleven")):
+                    got += chunk
+                eleven.failures = 0
+                eleven.streamed += 1
+                pcm, made_by_eleven = got, True
+                break
+            except ElevenFail as e:
+                why = str(e)
+                if not got and eleven_again(why, attempt):
+                    log.info("elevenlabs try %d didn't start (%s); trying again: %s", attempt + 1, why, text[:80])
+                    await asyncio.sleep(0.3 * (attempt + 1))
+                    continue
+                eleven.failed(why, text)
+                eleven.fell_back(why, text)
+                pcm = b""
+                break
     if not pcm:
         pcm = await asyncio.get_running_loop().run_in_executor(
             None, synthesize, pronounce.respell(text, "kokoro"))
@@ -2143,7 +2186,25 @@ async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(pcm)
-    return out.getvalue()
+    wav = out.getvalue()
+    if made_by_eleven and len(text) <= PHONE_VOICE_KEPT_CHARS:
+        phone_voices[(text, rate)] = wav
+        while len(phone_voices) > PHONE_VOICES_KEPT:
+            phone_voices.popitem(last=False)
+    return wav
+
+
+# What the phone hears while an answer is still coming, made ahead in Sunday's voice: each
+# sentence as the streaming shortcut and the app ask for it (24 kHz), and the whole line as
+# the plain shortcut does (48 kHz).
+PHONE_LINES = (PHONE_WORKING, PHONE_NO_ANSWER, "Not yet, I'm still on it.")
+
+
+async def warm_phone_lines():
+    for line in PHONE_LINES:
+        for text, rate in [(s, 24000) for s in re.findall(r"[^.!?]+[.!?]+", line)] + [(line, OUT_RATE)]:
+            with contextlib.suppress(Exception):
+                await phone_voice(voice_rules(text.strip(), True), rate)
 
 
 def phone_rate(q: dict) -> int:
@@ -2285,8 +2346,12 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     the chat that answered can read it out itself through /say while relay.py is still
     holding the lookup open. Then the two are one late answer, said once (late_find). The
     phone gets it either way, since nothing said in the house reached the phone. `source` is
-    "phone" for a question asked on the phone."""
+    "phone" for a question asked on the phone, whose answer goes to the phone alone: on
+    2026-11-18 two phone questions' answers were also read out on the Mac, where nobody had asked."""
     follow_up_on_phone(about, answer, source)
+    if source == "phone":
+        notes.log("late", f"{about} -> (sent to the phone)")
+        return
     qid = new_qid()
     if (item := late_find(answer)) is not None:
         late_join(item, "/late")
@@ -6416,6 +6481,7 @@ async def main():
             log.exception("speaker check could not start; every wake passes")
     asyncio.get_running_loop().create_task(eleven.refresh_quota())
     asyncio.get_running_loop().create_task(eleven.warm())
+    asyncio.get_running_loop().create_task(warm_phone_lines())
     asyncio.get_running_loop().create_task(keep_in_sync())
     asyncio.get_running_loop().create_task(late_worker())
     async with serve(handler, HOST, PORT, process_request=health, max_size=None, ping_interval=PING_INTERVAL,

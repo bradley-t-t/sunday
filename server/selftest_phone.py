@@ -4,7 +4,7 @@ On 2026-11-03 the phone played "Sorry, I couldn't get you an answer just now." w
 took over PHONE_ANSWER_S, and the answer was dropped with it; the popups never showed a phone
 question at all. Here the answer comes back at once, after the phone has stopped waiting, and
 not at all. Each time the popups must show the question and what the phone said, and a late
-answer must go on to be said in the house. A shortcut set off by accident, hearing nothing,
+answer must go on to the phone as a late answer. A shortcut set off by accident, hearing nothing,
 must end in silence. Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/phone-test venv/bin/python selftest_phone.py
@@ -74,7 +74,7 @@ async def main():
     check("an answer after the phone stopped waiting: nothing said late yet", late, [])
     check("an answer after the phone stopped waiting: still being worked on", "What time is it?" in V.inflight, True)
     await asyncio.sleep(0.6)
-    check("once it is in: said in the house as a late answer", late, [("What time is it?", "It's three o'clock.")])
+    check("once it is in: passed on to the phone as a late answer", late, [("What time is it?", "It's three o'clock.")])
     check("once it is in: no longer being worked on", "What time is it?" in V.inflight, False)
     check("once it is in: nothing left for the popups' sync", V.phone_live, set())
 
