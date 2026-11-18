@@ -24,8 +24,10 @@ enum FollowUpFeed {
     private static let seenKey = "followups-seen"
     private static let stashKey = "followups-stash"
 
-    /// The ones newer than what this phone has seen, oldest first, marked seen. The first time,
-    /// none: it starts from now, not from everything the Pi has kept.
+    /// The ones newer than what this phone has seen, oldest first. The first time, none: it
+    /// starts from now, not from everything the Pi has kept. Nothing is marked seen here, only
+    /// once it is in the thread or a notification (markSeen): on 2026-11-18 one was marked seen
+    /// as it arrived, the app was stopped before it was filed, and it never showed anywhere.
     static func fetchNew(wait: Int) async throws -> [Item] {
         let defaults = UserDefaults.standard
         let seen = defaults.object(forKey: seenKey) as? Int
@@ -38,9 +40,12 @@ enum FollowUpFeed {
             defaults.set(got.latest, forKey: seenKey)   // the Pi started its list again
             return []
         }
-        let new = got.items.filter { $0.n > seen }.sorted { $0.n < $1.n }
-        if let last = new.last { defaults.set(last.n, forKey: seenKey) }
-        return new
+        return got.items.filter { $0.n > seen }.sorted { $0.n < $1.n }
+    }
+
+    static func markSeen(_ n: Int) {
+        let defaults = UserDefaults.standard
+        if n > (defaults.object(forKey: seenKey) as? Int ?? 0) { defaults.set(n, forKey: seenKey) }
     }
 
     /// Ones read while the app was asleep, kept for the thread the next time it's up.
@@ -86,6 +91,7 @@ enum FollowUpFeed {
                     let items = try await fetchNew(wait: 0)
                     for item in items { await notify(item) }
                     stash(items)
+                    for item in items { markSeen(item.n) }
                     task.setTaskCompleted(success: true)
                 } catch {
                     task.setTaskCompleted(success: false)
