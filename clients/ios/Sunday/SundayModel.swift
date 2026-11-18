@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct Exchange: Identifiable, Codable {
@@ -10,6 +11,8 @@ struct Exchange: Identifiable, Codable {
     var status: Status = .waiting
     var note: String?
     var said: String?
+    /// The Pi's number for the follow-up this entry carries, if it came as one.
+    var followUp: Int?
 
     enum Status: String, Codable { case waiting, speaking, done, failed }
 
@@ -100,7 +103,93 @@ final class SundayModel: ObservableObject {
         if Settings.alwaysListen { await voice.startWaiting() }
         if let p = voice.problem { error = p }
         updateActivity()
+        startFollowUps()
+        await FollowUpFeed.askForNotifications()
         await refreshStatus()
+    }
+
+    // MARK: Follow-ups
+
+    private var followUpTask: Task<Void, Never>?
+
+    /// Anything that took longer than its question could wait, from wherever it was asked (the
+    /// Pi's followups.py): it goes in the thread, it's said when the app is open and quiet (or
+    /// when it answers what he just asked the phone and the mic is waiting for "Sunday"), and
+    /// otherwise it's a notification. The Pi holds each request open until one lands.
+    private func startFollowUps() {
+        guard followUpTask == nil, !demo else { return }
+        caughtUp()
+        followUpTask = Task { [weak self] in
+            var misses = 0
+            while !Task.isCancelled, self != nil {
+                do {
+                    let items = try await FollowUpFeed.fetchNew(wait: 25)
+                    misses = 0
+                    for item in items { await self?.followUp(item) }
+                } catch {
+                    misses += 1
+                    try? await Task.sleep(for: .seconds(min(60, 5 * misses)))
+                }
+            }
+        }
+    }
+
+    /// The app is up again: what a background refresh read meanwhile goes in the thread (it
+    /// was already a notification).
+    func caughtUp() {
+        for item in FollowUpFeed.takeStash() { _ = file(item) }
+    }
+
+    /// Puts a follow-up in the thread: the question it answers gets the answer, anything else
+    /// comes in as its own entry. Nil when it's there already.
+    private func file(_ item: FollowUpFeed.Item) -> UUID? {
+        guard !history.contains(where: { $0.followUp == item.n }) else { return nil }
+        let key = Exchange(asked: item.asked).key
+        let id: UUID
+        if let i = history.lastIndex(where: { !key.isEmpty && $0.key == key && !$0.live
+                                              && Date().timeIntervalSince($0.when) < 12 * 3600 }) {
+            history[i].said = item.text
+            history[i].status = .done
+            history[i].note = nil
+            history[i].followUp = item.n
+            id = history[i].id
+        } else {
+            var e = Exchange(asked: item.asked.isEmpty ? "Follow-up" : item.asked, status: .done, said: item.text)
+            e.followUp = item.n
+            history.append(e)
+            id = e.id
+        }
+        save()
+        SharedStore.rememberAnswer(asked: item.asked, said: item.text)
+        WidgetCenter.shared.reloadAllTimelines()
+        return id
+    }
+
+    private func followUp(_ item: FollowUpFeed.Item) async {
+        guard let id = file(item) else { return }
+        let inFront = UIApplication.shared.applicationState == .active
+        let quiet = !busy && !speaking && voice.phase != .hearing
+        let fresh = Date().timeIntervalSince1970 - (item.at ?? 0) < 600
+        let say = quiet && ((inFront && fresh) || (item.phoneAskedJustNow && voice.phase == .waiting))
+        if !inFront { await FollowUpFeed.notify(item) }
+        guard say, let wav = try? await SundayClient().followUpAudio(item.n),
+              !busy, !speaking, voice.phase != .hearing else { return }
+        asking = item.asked
+        answer = item.text
+        replays[id] = [wav]
+        voice.hold()
+        player.enqueue(wav)
+        current = Task {
+            await player.drain()
+            if !Task.isCancelled { finished() }
+        }
+    }
+
+    /// A follow-up's notification was tapped: show it on the main screen.
+    func showFollowUp(asked: String, said: String) {
+        guard !busy, !speaking else { return }
+        asking = asked.isEmpty ? nil : asked
+        answer = said
     }
 
     func refreshStatus() async {

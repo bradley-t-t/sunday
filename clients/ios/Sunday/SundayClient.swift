@@ -76,6 +76,26 @@ struct SundayClient {
         try await get("/briefing", [.init(name: "force", value: "1")]).0
     }
 
+    struct FollowUps: Decodable {
+        let items: [FollowUpFeed.Item]
+        let latest: Int
+    }
+
+    /// What took longer than its question could wait, newer than `after`. The Pi holds the
+    /// request open up to `wait` seconds for one to land, so it comes as soon as it's in.
+    func followUps(after: Int, wait: Int) async throws -> FollowUps {
+        let (data, _) = try await get("/followups", [.init(name: "after", value: String(after)),
+                                                     .init(name: "wait", value: String(wait))])
+        return try JSONDecoder().decode(FollowUps.self, from: data)
+    }
+
+    /// A follow-up's words as sound, to say it in the app.
+    func followUpAudio(_ n: Int) async throws -> Data {
+        let (data, kind) = try await get("/followups/audio", [.init(name: "n", value: String(n))])
+        guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
+        return data
+    }
+
     func health() async -> Bool {
         guard let (data, _) = try? await Self.session.data(from: url("/health", [])) else { return false }
         return String(decoding: data, as: UTF8.self).contains("true")

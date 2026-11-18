@@ -1,0 +1,130 @@
+import BackgroundTasks
+import UIKit
+import UserNotifications
+
+/// Anything that took longer than its question could wait, from wherever it was asked (the
+/// Pi's followups.py, through the gateway's /car/followups). SundayModel reads it while the
+/// app runs, which with Always listen on is most of the time, and a background refresh reads
+/// it while the app is asleep. Apple's push isn't used: a personal team gets none.
+enum FollowUpFeed {
+    struct Item: Codable {
+        let n: Int
+        let asked: String
+        let text: String
+        let at: Double?
+        let from: String?
+
+        /// Asked on the phone in the last ten minutes: he is talking to the phone.
+        var phoneAskedJustNow: Bool {
+            from == "phone" && Date().timeIntervalSince1970 - (at ?? 0) < 600
+        }
+    }
+
+    static let refreshID = "com.trentontaylor.sunday.followups"
+    private static let seenKey = "followups-seen"
+    private static let stashKey = "followups-stash"
+
+    /// The ones newer than what this phone has seen, oldest first, marked seen. The first time,
+    /// none: it starts from now, not from everything the Pi has kept.
+    static func fetchNew(wait: Int) async throws -> [Item] {
+        let defaults = UserDefaults.standard
+        let seen = defaults.object(forKey: seenKey) as? Int
+        let got = try await SundayClient().followUps(after: seen ?? 0, wait: seen == nil ? 0 : wait)
+        guard let seen else {
+            defaults.set(got.latest, forKey: seenKey)
+            return []
+        }
+        if got.items.isEmpty && got.latest < seen {
+            defaults.set(got.latest, forKey: seenKey)   // the Pi started its list again
+            return []
+        }
+        let new = got.items.filter { $0.n > seen }.sorted { $0.n < $1.n }
+        if let last = new.last { defaults.set(last.n, forKey: seenKey) }
+        return new
+    }
+
+    /// Ones read while the app was asleep, kept for the thread the next time it's up.
+    static func stash(_ items: [Item]) {
+        guard !items.isEmpty else { return }
+        let all = takeStash() + items
+        if let data = try? JSONEncoder().encode(Array(all.suffix(50))) { UserDefaults.standard.set(data, forKey: stashKey) }
+    }
+
+    static func takeStash() -> [Item] {
+        let defaults = UserDefaults.standard
+        guard let data = defaults.data(forKey: stashKey) else { return [] }
+        defaults.removeObject(forKey: stashKey)
+        return (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+    }
+
+    // MARK: Notifications
+
+    static func askForNotifications() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    }
+
+    static func notify(_ item: Item) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Sunday"
+        if !item.asked.isEmpty { content.subtitle = item.asked }
+        content.body = item.text
+        content.sound = .default
+        content.threadIdentifier = "sunday-followups"
+        content.interruptionLevel = .active
+        let request = UNNotificationRequest(identifier: "followup-\(item.n)", content: content, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: Background refresh, while the app is asleep
+
+    static func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: nil) { task in
+            guard let task = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
+            scheduleRefresh()
+            let work = Task {
+                do {
+                    let items = try await fetchNew(wait: 0)
+                    for item in items { await notify(item) }
+                    stash(items)
+                    task.setTaskCompleted(success: true)
+                } catch {
+                    task.setTaskCompleted(success: false)
+                }
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    static func scheduleRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshID)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// A follow-up's notification was tapped: (the question, the answer).
+    @MainActor static var onOpen: (@MainActor (String, String) -> Void)?
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        FollowUpFeed.registerRefresh()
+        return true
+    }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        FollowUpFeed.scheduleRefresh()
+    }
+
+    /// With the app in front it says the follow-up itself, so nothing is shown for it.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        []
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        await MainActor.run { AppDelegate.onOpen?(content.subtitle, content.body) }
+    }
+}

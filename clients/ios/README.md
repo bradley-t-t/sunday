@@ -20,6 +20,10 @@ Typing is behind the small keyboard at the bottom left, or a swipe up, and opens
 
 Settings has always listen, the pause that ends a question, the endpoint and the phone key. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
 
+## Follow-ups
+
+When Sunday takes longer than a question can wait (a lookup, a job, a phone question past 15 seconds), the answer comes back to the phone when it's in. The app holds a request open on the gateway's `/car/followups`, so it hears about one the moment the Pi has it. Each goes in the thread, under the question it answers. With the app open it's said aloud, and so is the answer to something just asked on the phone while the mic waits for "Sunday". Otherwise it's a notification. While the app is asleep, a background refresh (`com.trentontaylor.sunday.followups`) looks now and then and notifies. Apple's push needs a paid developer account, and this app is signed by a personal team, so there is none.
+
 ## Widgets and controls
 
 `SundayWidgets/` is a WidgetKit extension.

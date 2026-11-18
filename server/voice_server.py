@@ -133,6 +133,10 @@ try:
     import split
 except Exception as _e:
     split, _missing = None, _missing + [f"split ({_e})"]
+try:
+    import followups
+except Exception as _e:
+    followups, _missing = None, _missing + [f"followups ({_e})"]
 
 _render = mtoa_config.render
 
@@ -162,7 +166,6 @@ NO_SPEECH_TIMEOUT = float(os.environ.get("VOICE_NO_SPEECH_TIMEOUT", "6"))
 PARTIAL_EVERY = float(os.environ.get("VOICE_PARTIAL_EVERY", "0.6"))
 SPOKEN_WORD_CAP = int(os.environ.get("VOICE_SPOKEN_WORD_CAP", "60"))
 ACK_MODEL = os.environ.get("VOICE_ACK_MODEL", "claude-haiku-4-5")
-LATE_MODEL = os.environ.get("VOICE_LATE_MODEL", "claude-haiku-4-5")
 FILLER_AFTER = float(os.environ.get("VOICE_FILLER_AFTER", "1.2"))
 # A spoken turn answers; it doesn't think first. Thinking cost 1.4 to 2.5 s before almost every
 # lookup, and anything that needs it goes to a job, which thinks as long as it likes.
@@ -2016,11 +2019,14 @@ async def warm_asks(n: int) -> int:
 # dictates his question and asks GET /phone?text=.. with this key in X-Sunday-Key, and it
 # plays the WAV that comes back. The key keeps a guest on the home network from asking.
 PHONE_KEY = DATA / "phone_key"
-# How long the phone waits for the answer. Its voice comes after it, and the phone gives up on
-# a request that sends nothing for a minute. An answer still coming then is not dropped: the
-# phone hears PHONE_WORKING, and the answer is said in the house as a late answer once it is in.
-PHONE_ANSWER_S = 45
-PHONE_WORKING = "Still working on that. Ask me what I found in a minute."
+# How long the phone waits for the answer before it hears that the answer will follow. On
+# 2026-11-17 it waited 45 s, a long silence on the phone for an answer that was then only said
+# in the house. An answer still coming at PHONE_ANSWER_S is not dropped: the phone hears
+# PHONE_WORKING, and once the answer is in it is said in the house as a late answer and sent
+# to the Sunday app on the phone (followups.py), which shows it, notifies him and, when the app
+# is open, says it.
+PHONE_ANSWER_S = 15
+PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone as soon as it's in."
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
@@ -2101,7 +2107,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float):
     if said := phone_said(heard, work):
         if phone_recall["work"] is work:
             phone_recall["said"] = said
-        await tell_late(heard, said, asked)
+        await tell_late(heard, said, asked, source="phone")
 
 
 # The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses
@@ -2244,59 +2250,48 @@ class Gatekeeper(SmallModel):
 gatekeeper = Gatekeeper()
 
 
-class LateTeller(SmallModel):
-    """Started only when needed: words a lookup that came back after its question was
-    already answered, under the same speech rules as every answer, or says SKIP."""
-
-    async def start(self):
-        self.proc = await asyncio.create_subprocess_exec(
-            "claude", "-p",
-            "--input-format", "stream-json", "--output-format", "stream-json",
-            "--include-partial-messages", "--verbose",
-            "--model", LATE_MODEL, "--tools", "", "--setting-sources", "",
-            "--system-prompt", _render((HERE / "system_prompt.md").read_text()),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            cwd=DATA, limit=1 << 22, env={**os.environ, "MAX_THINKING_TOKENS": "0"},
-        )
-        self.last_used = time.monotonic()
-        self.turns = 0
-
-    async def tell(self, about: str, answer: str, asked: float) -> str:
-        """The line to say, or "" when it is no longer worth saying."""
-        self.turns = getattr(self, "turns", 0) + 1
-        if self.turns > 20 and not self.lock.locked():
-            await self.retire_quietly()
-        since = notes.db.execute("select role, text from turns where at > ? and role != 'dropped' order by id",
-                                 (asked - 5,)).fetchall()
-        talk = "\n".join(f"- {'He' if r == 'user' else 'You'}: {(t or '').strip()[:300]}" for r, t in since[-10:])
-        out = ""
-        prompt = (f"LATE ANSWER. {int(time.time() - asked) // 60} minutes ago you looked into this and said the "
-                  f"rest was still being checked: {about}\n\nWhat you found: {answer}\n\n"
-                  + (f"What has been said since:\n{talk}\n\n" if talk else "")
-                  + "Follow your rules for a late answer.")
-        async with contextlib.aclosing(self.ask(prompt)) as deltas:
-            async for kind, delta in deltas:
-                if kind == "text":
-                    out += delta
-        out = " ".join(out.split()).strip('"')
-        return "" if not out or re.match(r"^\W*SKIP\b", out, re.I) else out
+LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole
 
 
-late_teller = LateTeller()
+def late_words(answer: str) -> str:
+    """What is said for a late answer: its own sentences, the first LATE_SENTENCES of them.
+    On 2026-11-17 a model worded late answers, and with nothing new to say it made up
+    progress: "the Mac is back online, I'm patching the ones using Java now" for a job that
+    had failed, and the next morning "I hit a snag with two projects" for work that never
+    started. A late answer is only ever what was found, in the words it was found in."""
+    flat = " ".join(answer.split())
+    sentences = re.findall(r"[^.!?]+(?:[.!?]+|$)", flat)
+    return voice_rules(" ".join(s.strip() for s in sentences[:LATE_SENTENCES] if s.strip()) or flat[:400], True)
 
 
-async def tell_late(about: str, answer: str, asked: float):
-    """Say a late lookup on its own, the way an announcement is said. It answers a question
-    he asked, so it is never dropped for being old news: a line the gate refuses is worded
-    again once, and only a second refusal keeps it unsaid, logged as an error. It is dropped
-    only when the same answer already reached him since he asked: the chat that answered can
-    read it out itself through /say while relay.py is still holding the lookup open. Then the
-    two are one late answer, said once (late_find)."""
+def follow_up_on_phone(about: str, answer: str, source: str = ""):
+    """A late answer goes to the Sunday app on the phone as well as into the house: it took
+    longer than its question could wait, so he hears or sees it wherever he is."""
+    if followups is None:
+        return
+    text = voice_rules(answer, True) or " ".join(answer.split())
+    try:
+        item = followups.add(about, text, source, data=DATA)
+        if item:
+            log.info("follow-up %s for the phone: %s", item["n"], text[:120])
+    except Exception:
+        log.exception("a follow-up could not be kept for the phone: %s", text[:160])
+
+
+async def tell_late(about: str, answer: str, asked: float, source: str = ""):
+    """Say a late lookup on its own, the way an announcement is said, and send it to the
+    phone. It answers a question he asked, so it is never dropped for being old news. In the
+    house it is dropped only when the same answer already reached him there since he asked:
+    the chat that answered can read it out itself through /say while relay.py is still
+    holding the lookup open. Then the two are one late answer, said once (late_find). The
+    phone gets it either way, since nothing said in the house reached the phone. `source` is
+    "phone" for a question asked on the phone."""
+    follow_up_on_phone(about, answer, source)
     qid = new_qid()
     if (item := late_find(answer)) is not None:
         late_join(item, "/late")
         return
-    # Every sentence of the answer already said word for word since he asked: nothing to word.
+    # Every sentence of the answer already said word for word since he asked: nothing to say.
     kept, refused = await precheck(answer, asked, qid, "late", use_judge=False, quiet=True)
     if not kept:
         if refused:
@@ -2304,33 +2299,18 @@ async def tell_late(about: str, answer: str, asked: float):
                            {"question": about}, asked)
         notes.log("late", f"{about} -> (already said)")
         return
-    try:
-        line = voice_rules(await asyncio.wait_for(late_teller.tell(about, answer, asked), 60), True)
-    except Exception as e:
-        log.info("could not word a late answer (%s); saying the answer itself", e)
-        line = ""
-    if not line:
-        # The teller skipped it, but he asked: say the answer's first two sentences.
-        line = voice_rules(" ".join(re.findall(r"[^.!?]+[.!?]", " ".join(answer.split()))[:2]) or answer[:300], True)
-    line, _ = await precheck(line, asked, qid, "late")
+    line, _ = await precheck(late_words(answer), asked, qid, "late")
     if not line:
         notes.log("late", f"{about} -> (already said)")
         return
-    for attempt in range(2):
-        prog = in_progress()
-        verdict = await speech_gate.check(line, about, [], prog, "late answer")
-        gate_log(verdict, line, qid, "late", attempt, about, [], prog)
-        if verdict["verdict"] != "broken":
-            break
-        if attempt == 1:
-            log.error("late answer not said: refused twice by the speech gate: %s", line[:160])
-            return
-        try:
-            line = voice_rules(await asyncio.wait_for(late_teller.tell(
-                about, answer + "\n\n" + speech_gate.retry_prompt(verdict, line, prog), asked), 60), True) or line
-        except Exception as e:
-            log.error("late answer not said: could not reword it (%s): %s", e, line[:160])
-            return
+    prog = in_progress()
+    verdict = await speech_gate.check(line, about, [], prog, "late answer")
+    gate_log(verdict, line, qid, "late", 0, about, [], prog)
+    if verdict["verdict"] == "broken":
+        # Never worded again: a rewording is how a late answer came to claim work that never
+        # happened. The phone already has the answer itself.
+        log.error("late answer not said in the house: refused by the speech gate: %s", line[:160])
+        return
     # The chat may have read the same answer out through /say while this was being worded.
     if (item := late_find(answer, line)) is not None:
         late_join(item, "/late")
@@ -6231,7 +6211,8 @@ async def health(connection, request):
                 asked = float(q.get("asked", "0")) or time.time()
             except ValueError:
                 asked = time.time()
-            asyncio.get_running_loop().create_task(tell_late(q.get("about", ""), q["text"].strip(), asked))
+            asyncio.get_running_loop().create_task(tell_late(q.get("about", ""), q["text"].strip(), asked,
+                                                             source="phone" if q.get("from") == "phone" else ""))
         return Response(200 if ok else 400, "OK" if ok else "Bad Request",
                         Headers({"Content-Type": "application/json"}), json.dumps({"ok": ok}).encode())
     if path == "/enroll" and connection.remote_address[0] in ("127.0.0.1", "::1"):
