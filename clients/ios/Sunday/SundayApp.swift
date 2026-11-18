@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SundayApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = SundayModel()
     @ObservedObject private var bridge = IntentBridge.shared
     @Environment(\.scenePhase) private var phase
@@ -21,12 +22,17 @@ struct SundayApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Palette.cyan)
                 .onChange(of: bridge.pending) { _, _ in handle() }
-                .onChange(of: phase) { _, now in if now == .active { handle() } }
+                .onChange(of: phase) { _, now in if now == .active { model.caughtUp(); handle() } }
                 .onOpenURL { url in
                     if url.host == "listen" { bridge.pending = .listen }
                     handle()
                 }
-                .task { await model.start(); handle() }
+                .task {
+                    let shown = model
+                    AppDelegate.onOpen = { asked, said in shown.showFollowUp(asked: asked, said: said) }
+                    await model.start()
+                    handle()
+                }
         }
     }
 
