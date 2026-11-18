@@ -24,6 +24,7 @@
 		5B9411F78B4D88831B73F3DD /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */; };
 		5FB88316B1066163492FD225 /* SundayWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FECD6882A2E0764E3838E3D /* SundayWidgets.swift */; };
 		61EF17527FE51CD117574A89 /* SundayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C609551D4F657E7080E4F72B /* SundayApp.swift */; };
+		68EB9952C192888D19F6A96D /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4900732704AA683ECBFCF526 /* FollowUps.swift */; };
 		69F862B049554B0EDF54EF0C /* Rajdhani-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F81BF2E5A943BE5DC4B0BA8D /* Rajdhani-SemiBold.ttf */; };
 		72F7A3DFC10A03C67C727C1E /* Rajdhani-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8989080C883E7A9882481184 /* Rajdhani-Bold.ttf */; };
 		76314E227B243DE42D87AC59 /* Deck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A7AAC3CA4C70520B2334A6 /* Deck.swift */; };
@@ -81,6 +82,7 @@
 		2DB0773506F5270C40666E03 /* SundayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayClient.swift; sourceTree = "<group>"; };
 		2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
 		48C0AE8E1733E20F13388B65 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		4900732704AA683ECBFCF526 /* FollowUps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUps.swift; sourceTree = "<group>"; };
 		56CE62828FC404A608EA486C /* SundayWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SundayWidgets.entitlements; sourceTree = "<group>"; };
 		57A7AAC3CA4C70520B2334A6 /* Deck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Deck.swift; sourceTree = "<group>"; };
 		5CB91BD824D78A399EC7C99B /* JetBrainsMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Medium.ttf"; sourceTree = "<group>"; };
@@ -158,6 +160,7 @@
 				CCF298CC7E826D1281C7AB07 /* Assets.xcassets */,
 				FE518365605351BCD812B818 /* ContentView.swift */,
 				C5903FCE89450260DDFDE881 /* Demo.swift */,
+				4900732704AA683ECBFCF526 /* FollowUps.swift */,
 				2399F55A17408F61FDD78DEB /* Info.plist */,
 				6716A70070B31C376AD67073 /* Intents.swift */,
 				48C0AE8E1733E20F13388B65 /* Player.swift */,
@@ -331,6 +334,7 @@
 				EB7E57FD27575C93673874EB /* ContentView.swift in Sources */,
 				76314E227B243DE42D87AC59 /* Deck.swift in Sources */,
 				A05CCE9B2D9B2F18F525407B /* Demo.swift in Sources */,
+				68EB9952C192888D19F6A96D /* FollowUps.swift in Sources */,
 				350903177D035796416BB452 /* Intents.swift in Sources */,
 				38EA82FCE0D05842BA183D13 /* Player.swift in Sources */,
 				98E91800CC4B10E3205B78B7 /* Reactor.swift in Sources */,

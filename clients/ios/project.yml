@@ -46,7 +46,8 @@ targets:
     info:
       path: Sunday/Info.plist
       properties:
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.trentontaylor.sunday.followups]
         UIAppFonts: [Orbitron-Medium.ttf, Orbitron-SemiBold.ttf, Orbitron-Bold.ttf, Rajdhani-Medium.ttf, Rajdhani-SemiBold.ttf, Rajdhani-Bold.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Medium.ttf]
         NSSupportsLiveActivities: true
         AppIdentifierPrefix: $(AppIdentifierPrefix)
