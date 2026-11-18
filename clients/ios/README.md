@@ -4,7 +4,7 @@ My own SwiftUI app for Sunday, not for the App Store. It talks to the Pi's car g
 
 ## Listening
 
-With Always listen on, which is the default, the mic stays open and iOS shows the orange dot. On-device speech recognition waits for "Sunday", and whatever follows up to a pause is the question. "Sunday" on its own opens the mic for the question.
+With Always listen on, which is the default, the mic stays open and iOS shows the orange dot. On-device speech recognition waits for "Sunday" said to it, and whatever follows up to a pause is the question. It counts only when it opens what was said: at the start, at the start of a sentence, or after a pause. "See you Sunday at the game" and "Sunday night" in talk across the room are left alone. "Sunday" on its own opens the mic for the question.
 
 The `audio` background mode keeps it listening with the phone locked or another app in front, for as long as iOS lets it hold the audio session. A call, Siri or another app taking the mic stops it, and the app reopens the mic when the interruption ends. A Live Activity shows when it's listening. iOS won't let an app start the mic from the background, so once the app is closed it listens again the next time it opens, from the Action button, the control, a widget or the icon.
 
@@ -22,7 +22,7 @@ Settings has always listen, the pause that ends a question, the endpoint and the
 
 ## Follow-ups
 
-When Sunday takes longer than a question can wait (a lookup, a job, a phone question past 15 seconds), the answer comes back to the phone when it's in. The app holds a request open on the gateway's `/car/followups`, so it hears about one the moment the Pi has it. Each goes in the thread, under the question it answers. With the app open it's said aloud, and so is the answer to something just asked on the phone while the mic waits for "Sunday". Otherwise it's a notification. While the app is asleep, a background refresh (`com.trentontaylor.sunday.followups`) looks now and then and notifies. Apple's push needs a paid developer account, and this app is signed by a personal team, so there is none.
+When Sunday takes longer than a question can wait (a lookup, a job, a phone question past 15 seconds), the answer comes back to the phone when it's in. The app holds a request open on the gateway's `/car/followups`, so it hears about one the moment the Pi has it. Each goes in the thread, under the question it answers. It's said aloud only while you're talking to the app: it's open in front of you, nothing else is playing, and it answers the question you asked it in the last three minutes. Otherwise it waits on the screen and in the thread, and it's a notification when the app isn't in front. The app never starts talking on its own. While the app is asleep, a background refresh (`com.trentontaylor.sunday.followups`) looks now and then and notifies. Apple's push needs a paid developer account, and this app is signed by a personal team, so there is none.
 
 ## Widgets and controls
 

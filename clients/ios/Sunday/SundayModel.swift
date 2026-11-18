@@ -113,9 +113,9 @@ final class SundayModel: ObservableObject {
     private var followUpTask: Task<Void, Never>?
 
     /// Anything that took longer than its question could wait, from wherever it was asked (the
-    /// Pi's followups.py): it goes in the thread, it's said when the app is open and quiet (or
-    /// when it answers what he just asked the phone and the mic is waiting for "Sunday"), and
-    /// otherwise it's a notification. The Pi holds each request open until one lands.
+    /// Pi's followups.py): it goes in the thread, and it's a notification while the app isn't
+    /// in front. It's said aloud only while he's talking to the app (`stillTalking`), never on
+    /// its own. The Pi holds each request open until one lands.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -168,18 +168,34 @@ final class SundayModel: ObservableObject {
         return id
     }
 
+    /// How recently his last question on this phone was asked for an answer to it to be said
+    /// aloud when it lands: past this he has moved on, and it waits in the thread.
+    static let talkingWindow: TimeInterval = 180
+
+    /// The last thing he asked this phone (by voice, tap or typing), and when.
+    private var lastAsked: (id: UUID, at: Date)?
+
+    /// He is talking to the app: it's open in front of him, nothing else is being said or heard,
+    /// and `id` is the question he asked it a moment ago, still the last thing in the thread. On
+    /// 2026-11-18 the app read out follow-ups nobody had just asked it for, only for being open.
+    private func stillTalking(_ id: UUID) -> Bool {
+        guard UIApplication.shared.applicationState == .active, !busy, !speaking,
+              voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id else { return false }
+        return Date().timeIntervalSince(last.at) < Self.talkingWindow
+    }
+
     private func followUp(_ item: FollowUpFeed.Item) async {
         guard let id = file(item) else { return }
         let inFront = UIApplication.shared.applicationState == .active
-        let quiet = !busy && !speaking && voice.phase != .hearing
-        let fresh = Date().timeIntervalSince1970 - (item.at ?? 0) < 600
-        let say = quiet && ((inFront && fresh) || (item.phoneAskedJustNow && voice.phase == .waiting))
         if !inFront { await FollowUpFeed.notify(item) }
         FollowUpFeed.markSeen(item.n)     // in the thread, and a notification when the app isn't in front
-        guard say, let wav = try? await SundayClient().followUpAudio(item.n),
-              !busy, !speaking, voice.phase != .hearing else { return }
+        guard inFront, !busy, !speaking, voice.phase != .hearing else { return }
         asking = item.asked
         answer = item.text
+        // Said aloud only when it answers the last question he asked this phone, while he's
+        // still talking to it; anything else waits on the screen and in the thread.
+        guard stillTalking(id), let wav = try? await SundayClient().followUpAudio(item.n),
+              stillTalking(id) else { return }
         replays[id] = [wav]
         voice.hold()
         player.enqueue(wav)
@@ -248,6 +264,7 @@ final class SundayModel: ObservableObject {
         error = nil
         asking = text
         answer = nil
+        lastAsked = (exchange.id, Date())
         history.append(exchange)
         save()
         let id = exchange.id
