@@ -102,8 +102,10 @@ LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|e
                    r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
 
 TRUCK_WORD = r"(?:truck|ram|car|pickup)"
-LEAD = re.compile(r"^(?:(?:hey|ok|okay|sunday|please|can you|could you|would you|go ahead and|i need you to|"
-                  r"i want you to)[\s,]+)+", re.I)
+# Words that come before a command without changing it. "Also start my truck" on 2026-11-18 had
+# no command at its head, so it went to Claude and took a minute instead of being run at once.
+LEAD = re.compile(r"^(?:(?:hey|ok|okay|sunday|please|also|and|then|now|oh|can you|could you|would you|go ahead and|"
+                  r"i need you to|i want you to)[\s,]+)+", re.I)
 COMMANDS = [
     ("unlock", re.compile(r"^unlock\b.*\b(?:%s|doors?)\b" % TRUCK_WORD, re.I)),
     ("lock", re.compile(r"^lock\b.*\b(?:%s|doors?)\b" % TRUCK_WORD, re.I)),
