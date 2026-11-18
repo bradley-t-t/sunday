@@ -479,6 +479,12 @@ log = logging.getLogger("jobs")
 JOB_MODEL = os.environ.get("VOICE_JOB_MODEL", "claude-sonnet-5-5")
 JOB_HOURS = float(os.environ.get("VOICE_JOB_HOURS", "4"))          # a Pi or headless job is stopped after this
 MAC_HOURS = float(os.environ.get("VOICE_JOB_MAC_HOURS", "4"))      # how long the desk's answer is waited on
+# A Mac job whose Mac doesn't answer (asleep, off the network) waits for it and starts the
+# moment it does, trying every MAC_RETRY_S for MAC_WAIT_HOURS. On 2026-11-17 a Mac job failed
+# in the second it was asked for, while the turn promised to do it "once the Mac is back".
+MAC_WAIT_HOURS = float(os.environ.get("VOICE_JOB_MAC_WAIT_HOURS", "12"))
+MAC_RETRY_S = float(os.environ.get("VOICE_JOB_MAC_RETRY_S", "60"))
+MAC_WAITING = "waiting for your Mac to answer"
 RECENT = 2 * 3600          # finished jobs status() and describe() still mention
 REUSE_AFTER = 24 * 3600    # a job's id is free to be used again this long after it ended
 TURN_REFRESH = 300         # how often a running job's turn file is made fresh again
@@ -624,7 +630,9 @@ def describe_jobs(records: list, now: float | None = None) -> str:
     if running:
         n = len(running)
         parts.append(f"{_cap(words(n))} job{'s' if n != 1 else ''} running: "
-                     + "; ".join(f"{_name(r)}, {since_phrase(now - (r.get('started') or now))}" for r in running) + ".")
+                     + "; ".join(f"{_name(r)}, " + (MAC_WAITING if r.get("progress") == MAC_WAITING
+                                                     else since_phrase(now - (r.get('started') or now)))
+                                 for r in running) + ".")
     if queued:
         n = len(queued)
         lead = f"{_cap(words(n))} more waiting: " if running else f"{_cap(words(n))} job{'s' if n != 1 else ''} waiting: "
@@ -662,7 +670,7 @@ def failure_line(label: str, error: str) -> str:
         "auth": f"{lab} couldn't run, because I couldn't sign in.",
         "limit": f"{lab} stopped partway: I've hit the usage limit.",
         "no_folder": f"{lab} couldn't start, because its folder isn't on your Mac.",
-        "unreachable": f"{lab} couldn't start, because I couldn't reach your Mac.",
+        "unreachable": f"{lab} couldn't start: your Mac didn't answer for {words(round(MAC_WAIT_HOURS))} hours.",
         "no_word": f"{lab} on your Mac never reported back, so I've stopped waiting on it.",
     }.get(code, f"{lab} stopped before it finished.")
 
@@ -696,6 +704,7 @@ class _Live:
         self.route = ""             # a Mac job: "desk" or "headless" once known
         self.early = []             # changes for a Mac job that came before its route was known
         self.folder_checked = False
+        self.mac_waiting = False    # a Mac job whose Mac isn't answering yet (MAC_WAIT_HOURS)
         self.caller_waiting = False  # a start call is waiting on this job's first word
         self.progress_at = 0.0
 
@@ -1184,6 +1193,22 @@ class JobRunner:
         return [self.python, str(JOBS_FILE), "_mac_tell", json.dumps({"here": str(self.here), "message": message})]
 
     async def _run_mac(self, n: int, live: _Live):
+        """Start a Mac job, waiting for the Mac while it doesn't answer (MAC_WAIT_HOURS)."""
+        while await self._try_mac(n, live):
+            row = self._row(n)
+            if live.stopping or row["status"] != "running":
+                return
+            if time.time() - (row["started"] or row["created"] or time.time()) > MAC_WAIT_HOURS * 3600:
+                self._finish(n, "failed", error=f"unreachable: the Mac didn't answer for {MAC_WAIT_HOURS:g} hours")
+                return
+            if not live.mac_waiting:
+                log.info("job %s: the Mac isn't answering; trying again every %gs", row["id"], MAC_RETRY_S)
+            live.mac_waiting = True
+            self._update(n, progress=MAC_WAITING, how="waiting")
+            await asyncio.sleep(MAC_RETRY_S)
+
+    async def _try_mac(self, n: int, live: _Live) -> bool:
+        """One try at starting a Mac job. True when the Mac didn't answer, so it is tried again."""
         row = self._row(n)
         proc = await asyncio.create_subprocess_exec(
             *self.commands["mac_start"](self._rec(row)), stdin=asyncio.subprocess.DEVNULL,
@@ -1206,6 +1231,9 @@ class JobRunner:
                     return
                 what = ev.get("event")
                 if what == "folder":
+                    if not ev.get("ok") and ev.get("why") == "unreachable":
+                        await proc.wait()
+                        return True
                     live.folder_checked = True
                     if not ev.get("ok"):
                         self._finish(n, "failed", error=f"{ev.get('why') or 'error'}: {ev.get('detail') or ''}".strip())
@@ -1234,6 +1262,8 @@ class JobRunner:
             await proc.wait()
             if self._row(n)["status"] == "running" and not live.stopping:
                 tail = " ".join(errs)[-400:]
+                if _error_code(tail) == "unreachable" and not live.folder_checked:
+                    return True
                 self._finish(n, "failed", error=f"{_error_code(tail)}: starting it on the Mac ended with no word "
                                                 f"(exit {proc.returncode}) {tail}".strip())
         finally:
@@ -1503,6 +1533,9 @@ class JobRunner:
         if rec["status"] == "queued":
             ahead = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
             return f"Queued {rec['id']} {where} behind {words(ahead)} running: {rec['label']}. It starts when one finishes."
+        if rec["status"] == "running" and rec.get("progress") == MAC_WAITING:
+            return (f"Your Mac isn't answering, so {rec['id']} is waiting for it and starts the moment it's back: "
+                    f"{rec['label']}.")
         if rec["status"] == "running":
             return f"Started {rec['id']} {where}: {rec['label']}."
         return f"{rec['id']} is {rec['status']}: {rec['label']}."
@@ -1517,7 +1550,8 @@ class JobRunner:
         live.caller_waiting = True
         deadline = time.monotonic() + wait
         try:
-            while time.monotonic() < deadline and not live.folder_checked and self._row(n)["status"] == "running":
+            while time.monotonic() < deadline and not live.folder_checked and not live.mac_waiting \
+                    and self._row(n)["status"] == "running":
                 await asyncio.sleep(0.1)
         finally:
             live.caller_waiting = False

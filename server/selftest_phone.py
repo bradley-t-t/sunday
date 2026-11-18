@@ -42,7 +42,7 @@ async def main():
 
     late = []
 
-    async def tell_late(about, answer, asked):
+    async def tell_late(about, answer, asked, **kw):
         late.append((about, answer))
     V.tell_late = tell_late
     V.free_thread = lambda: None

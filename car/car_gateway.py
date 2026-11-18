@@ -49,6 +49,14 @@ arm is still fresh:
 The words come from briefing.py (weather, calendar, due follow-ups, notable truck
 status, a new email only when it looks like a real person), with no model. It
 debounces to once per 30 minutes. ?force=1 reads it again anyway, without an arm.
+
+The Sunday app follows up on anything that took longer than its question could wait (the
+voice server's followups.py keeps them: a late answer, a job's result, a phone question
+the phone stopped waiting for):
+
+    GET /car/followups?after=<n>&wait=<s>   JSON {"items": [...], "latest": n}: those newer
+                                            than n, waiting up to s seconds (25 at most) for one
+    GET /car/followups/audio?n=<n>          that one's words as a WAV, to say in the app
 """
 import hmac
 import json
@@ -77,7 +85,13 @@ TRUCK = [sys.executable, str(HERE / "truck.py")]   # it fetches its login and ve
 STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
 LOG = Path(os.environ.get("SUNDAY_CAR_LOG", str(HERE / "car-gateway.log")))
 
-PHONE_WAIT_S = 50       # the phone drops a request that sends nothing for about a minute
+VOICE_DATA = Path(os.environ.get("SUNDAY_VOICE_DATA", str(HOME / "voice-assistant" / "data")))
+FOLLOWUPS = VOICE_DATA / "followups.json"      # followups.py writes it, the app reads it here
+FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
+
+PHONE_WAIT_S = 15       # how long the phone waits before it hears the answer will follow
+STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
+PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone as soon as it's in."
 GROK_WAIT_S = 4 * 3600  # how long a Grok Bot answer is still worth keeping for "what did you find"
 LIMIT_FRESH_S = 3600    # a limit refusal in the fallback log this recent means Claude is out
 PROBE_EVERY_S = 600     # with nothing that recent, one tiny claude turn decides, at most this often
@@ -360,10 +374,26 @@ def grok_answer(heard):
     def work():
         job["answer"] = ask_grok(heard)
         job["done"].set()
+        if job.get("late") and job["answer"]:
+            tell_late(heard, job["answer"], job["asked"])
     threading.Thread(target=work, daemon=True).start()
     if job["done"].wait(PHONE_WAIT_S):
         return job["answer"] or "Sorry, I couldn't get you an answer just now."
-    return "Still working on that. Say Sunday, what did you find, in a minute."
+    job["late"] = True
+    if job["done"].is_set() and job["answer"]:
+        tell_late(heard, job["answer"], job["asked"])     # it came in between the wait and the flag
+    return PHONE_WORKING
+
+
+def tell_late(heard, said, asked):
+    """An answer the phone stopped waiting for goes to the voice server's /late, which says it
+    in the house and sends it to the Sunday app (followups.py), as it does for its own."""
+    q = urllib.parse.urlencode({"about": heard, "text": said, "asked": "%.3f" % asked, "from": "phone"})
+    try:
+        with urllib.request.urlopen(VOICE + "/late?" + q, timeout=10) as r:
+            r.read()
+    except OSError as e:
+        log("late answer not passed on: %s" % e)
 
 
 def recall():
@@ -495,6 +525,25 @@ def stream_start(sid, heard):
     return job
 
 
+def followups_after(after, wait=0.0):
+    """(the follow-ups newer than `after`, the newest n), waiting up to `wait` seconds for one."""
+    end = time.time() + min(max(wait, 0.0), FOLLOWUP_WAIT_S)
+    while True:
+        items = _read_json(FOLLOWUPS).get("items") or []
+        newer = [i for i in items if isinstance(i, dict) and int(i.get("n", 0)) > after]
+        latest = int(items[-1].get("n", 0)) if items else 0
+        if newer or time.time() >= end:
+            return newer, latest
+        time.sleep(0.5)
+
+
+def followup_text(n):
+    for i in _read_json(FOLLOWUPS).get("items") or []:
+        if isinstance(i, dict) and int(i.get("n", 0)) == n:
+            return i.get("text") or ""
+    return ""
+
+
 def remember_answer(heard, said, how):
     """The last answer's words, for the phone's widgets (/car/status)."""
     try:
@@ -547,7 +596,8 @@ class Handler(BaseHTTPRequestHandler):
         path = path[4:] if path.startswith("/car/") else path
         if path == "/health":
             return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
-        if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status"):
+        if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
+                        "/followups", "/followups/audio"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -567,6 +617,8 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(query)
         if path == "/status":
             return self.send(200, json.dumps(cached_status()).encode(), "application/json")
+        if path.startswith("/followups"):
+            return self.followups(path, q)
         if path.startswith("/briefing"):
             return self.briefing(path, q)
         if path != "/phone":
@@ -580,6 +632,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, b"sunday failed\n")
         log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
         self.send(200, wav, "audio/wav")
+
+    def followups(self, path, q):
+        """The Sunday app's follow-ups: what's new, and one's words as sound."""
+        def number(name):
+            try:
+                return float(q.get(name, ["0"])[0] or 0)
+            except ValueError:
+                return 0.0
+        if path == "/followups/audio":
+            text = followup_text(int(number("n")))
+            if not text:
+                return self.send(404, b"no such follow-up\n")
+            try:
+                return self.send(200, speak(text, STREAM_RATE), "audio/wav")
+            except OSError as e:
+                log("follow-up not voiced: %s" % e)
+                return self.send(502, b"sunday failed\n")
+        items, latest = followups_after(int(number("after")), number("wait"))
+        return self.send(200, json.dumps({"items": items, "latest": latest}).encode(), "application/json")
 
     def briefing(self, path, q):
         """Arm on CarPlay, speak when Driving Focus asks, or return the words as text."""
@@ -628,7 +699,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/phone/stream":
             started = time.time()
             job = stream_start(sid, q.get("text", [""])[0].strip())
-            wav = stream_piece(job, PHONE_WAIT_S + 20)
+            wav = stream_piece(job, STREAM_WAIT_S + 20)
             log("stream first piece in %.1fs" % (time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}
             if not wav:
@@ -641,7 +712,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, wav, "audio/wav", said)
         with lock:
             job = streams.get(sid)
-        wav = stream_piece(job, PHONE_WAIT_S) if job else None
+        wav = stream_piece(job, STREAM_WAIT_S) if job else None
         if wav:
             return self.send(200, wav, "audio/wav")
         with lock:
