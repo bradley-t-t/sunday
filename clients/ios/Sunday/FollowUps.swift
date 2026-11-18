@@ -13,11 +13,6 @@ enum FollowUpFeed {
         let text: String
         let at: Double?
         let from: String?
-
-        /// Asked on the phone in the last ten minutes: he is talking to the phone.
-        var phoneAskedJustNow: Bool {
-            from == "phone" && Date().timeIntervalSince1970 - (at ?? 0) < 600
-        }
     }
 
     static let refreshID = "com.trentontaylor.sunday.followups"
