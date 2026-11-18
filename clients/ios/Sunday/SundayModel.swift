@@ -125,7 +125,10 @@ final class SundayModel: ObservableObject {
                 do {
                     let items = try await FollowUpFeed.fetchNew(wait: 25)
                     misses = 0
-                    for item in items { await self?.followUp(item) }
+                    for item in items {
+                        await self?.followUp(item)
+                        FollowUpFeed.markSeen(item.n)
+                    }
                 } catch {
                     misses += 1
                     try? await Task.sleep(for: .seconds(min(60, 5 * misses)))
@@ -172,6 +175,7 @@ final class SundayModel: ObservableObject {
         let fresh = Date().timeIntervalSince1970 - (item.at ?? 0) < 600
         let say = quiet && ((inFront && fresh) || (item.phoneAskedJustNow && voice.phase == .waiting))
         if !inFront { await FollowUpFeed.notify(item) }
+        FollowUpFeed.markSeen(item.n)     // in the thread, and a notification when the app isn't in front
         guard say, let wav = try? await SundayClient().followUpAudio(item.n),
               !busy, !speaking, voice.phase != .hearing else { return }
         asking = item.asked
