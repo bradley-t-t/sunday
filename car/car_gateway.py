@@ -57,6 +57,13 @@ the phone stopped waiting for):
     GET /car/followups?after=<n>&wait=<s>   JSON {"items": [...], "latest": n}: those newer
                                             than n, waiting up to s seconds (25 at most) for one
     GET /car/followups/audio?n=<n>          that one's words as a WAV, to say in the app
+
+The truck routine (routine.py) starts, then unlocks, the truck on weekday mornings at home
+and evenings at work, asked by the app's Run Truck Routine action from his automations:
+
+    GET /car/routine?slot=morning|evening&wait=s[&test=1]   start or find today's run, with where the
+                                                            phone is in X-Sunday-Lat and X-Sunday-Lon
+    GET /car/routine/result?id=<run>&wait=s                 that run, once it's finished
 """
 import hmac
 import json
@@ -72,6 +79,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import briefing
+import routine
 
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
@@ -599,7 +607,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
-                        "/followups", "/followups/audio"):
+                        "/followups", "/followups/audio", "/routine", "/routine/result"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -621,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(cached_status()).encode(), "application/json")
         if path.startswith("/followups"):
             return self.followups(path, q)
+        if path.startswith("/routine"):
+            return self.routine(path, q)
         if path.startswith("/briefing"):
             return self.briefing(path, q)
         if path != "/phone":
@@ -653,6 +663,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(502, b"sunday failed\n")
         items, latest = followups_after(int(number("after")), number("wait"))
         return self.send(200, json.dumps({"items": items, "latest": latest}).encode(), "application/json")
+
+    def routine(self, path, q):
+        """The truck routine (routine.py): the app's Run Truck Routine action, then its result."""
+        def one(name):
+            return (q.get(name, [""])[0] or "").strip()
+
+        def number(name, default=None):
+            try:
+                return float(one(name))
+            except ValueError:
+                return default
+        def header(name):
+            try:
+                return float(self.headers.get(name, ""))
+            except ValueError:
+                return None
+        wait = number("wait", 20.0)
+        if path == "/routine/result":
+            out = routine.result(one("id"), wait)
+        else:
+            # Where the phone is comes in headers, so it never sits in a URL or a log.
+            lat, lon = header("X-Sunday-Lat"), header("X-Sunday-Lon")
+            phone = (lat, lon) if lat is not None and lon is not None else None
+            out = routine.ask(one("slot"), phone, one("test").lower() in ("1", "true", "yes"), wait)
+        return self.send(200 if out.get("ok") else 400, json.dumps(out).encode(), "application/json")
 
     def briefing(self, path, q):
         """Arm on CarPlay, speak when Driving Focus asks, or return the words as text."""

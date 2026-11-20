@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// The Pi's car gateway, the same door the Sunday shortcut uses (sunday-car/car_gateway.py).
@@ -37,9 +38,11 @@ struct SundayClient {
         return (data, kind)
     }
 
-    private func fetch(_ path: String, _ items: [URLQueryItem] = []) async throws -> (Data, String, String?) {
+    private func fetch(_ path: String, _ items: [URLQueryItem] = [],
+                       headers: [String: String] = [:]) async throws -> (Data, String, String?) {
         var request = URLRequest(url: url(path, items))
         request.setValue(key, forHTTPHeaderField: "X-Sunday-Key")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await Self.session.data(for: request)
         let http = response as? HTTPURLResponse
         switch http?.statusCode ?? 0 {
@@ -94,6 +97,35 @@ struct SundayClient {
         let (data, kind) = try await get("/followups/audio", [.init(name: "n", value: String(n))])
         guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
         return data
+    }
+
+    /// One run of the truck routine as the Pi tells it (sunday-car/routine.py).
+    struct RoutineRun: Decodable {
+        let id: String
+        let stage: String?
+        let done: Bool
+        let title: String
+        let body: String
+        let `repeat`: Bool
+    }
+
+    /// Start (or find) today's run for slot. Where the phone is goes in headers, never the URL.
+    func routine(slot: String, at place: CLLocationCoordinate2D?, test: Bool, wait: Int) async throws -> RoutineRun {
+        var items: [URLQueryItem] = [.init(name: "slot", value: slot), .init(name: "wait", value: String(wait))]
+        if test { items.append(.init(name: "test", value: "1")) }
+        var headers: [String: String] = [:]
+        if let place {
+            headers["X-Sunday-Lat"] = String(format: "%.6f", place.latitude)
+            headers["X-Sunday-Lon"] = String(format: "%.6f", place.longitude)
+        }
+        let (data, _, _) = try await fetch("/routine", items, headers: headers)
+        return try JSONDecoder().decode(RoutineRun.self, from: data)
+    }
+
+    /// That run once it's finished, waiting up to `wait` seconds.
+    func routineResult(_ id: String, wait: Int) async throws -> RoutineRun {
+        let (data, _) = try await get("/routine/result", [.init(name: "id", value: id), .init(name: "wait", value: String(wait))])
+        return try JSONDecoder().decode(RoutineRun.self, from: data)
     }
 
     func health() async -> Bool {

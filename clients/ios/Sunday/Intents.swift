@@ -46,6 +46,10 @@ struct SundayShortcuts: AppShortcutsProvider {
                     phrases: ["Listen for \(.applicationName)"],
                     shortTitle: "Listen for Sunday",
                     systemImageName: "ear")
+        AppShortcut(intent: RunTruckRoutineIntent(),
+                    phrases: ["Run the \(.applicationName) truck routine"],
+                    shortTitle: "Truck Routine",
+                    systemImageName: "car")
     }
 }
 

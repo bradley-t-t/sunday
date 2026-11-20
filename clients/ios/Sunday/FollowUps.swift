@@ -118,10 +118,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         FollowUpFeed.scheduleRefresh()
     }
 
-    /// With the app in front it says the follow-up itself, so nothing is shown for it.
+    /// With the app in front it says a follow-up itself, so nothing is shown for it. The truck
+    /// routine's notification is shown anyway: it is the only word of what the truck did.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        []
+        notification.request.content.threadIdentifier == TruckRoutine.thread ? [.banner, .list, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

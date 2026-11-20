@@ -32,6 +32,7 @@
 		7C109B921D0F66B62997D489 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */; };
 		7ED3EA601949CE373D7A118D /* Orbitron-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */; };
 		7F0D95297DDD67B46CC32068 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCF1ACA52CA85CBB5868FC2F /* Settings.swift */; };
+		8358AA894517EC636928321E /* TruckRoutine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29CFD2E51BEDA052AAE9F16 /* TruckRoutine.swift */; };
 		8B47E7C5475BB732204CAF6D /* Rajdhani-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EF3DB892E59A3B403828BE7A /* Rajdhani-Medium.ttf */; };
 		98E91800CC4B10E3205B78B7 /* Reactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DB2472CF44AEE61C6024AE /* Reactor.swift */; };
 		9985044582B0C93F959ED496 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D57A87CC5820CDCEB329A11B /* JetBrainsMono-Regular.ttf */; };
@@ -99,6 +100,7 @@
 		B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sunday.entitlements; sourceTree = "<group>"; };
 		B87630AACDAA8908B2CAD6F0 /* Orbitron-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Orbitron-Bold.ttf"; sourceTree = "<group>"; };
 		BCF1ACA52CA85CBB5868FC2F /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		C29CFD2E51BEDA052AAE9F16 /* TruckRoutine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TruckRoutine.swift; sourceTree = "<group>"; };
 		C5903FCE89450260DDFDE881 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		C609551D4F657E7080E4F72B /* SundayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayApp.swift; sourceTree = "<group>"; };
 		CCF298CC7E826D1281C7AB07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				C609551D4F657E7080E4F72B /* SundayApp.swift */,
 				2DB0773506F5270C40666E03 /* SundayClient.swift */,
 				B6DE4A344C984C6E1196469E /* SundayModel.swift */,
+				C29CFD2E51BEDA052AAE9F16 /* TruckRoutine.swift */,
 				2AA455575E25E0137BE365A2 /* Voice.swift */,
 			);
 			path = Sunday;
@@ -345,6 +348,7 @@
 				DA7FD9B0160A6F75EBC3735A /* SundayModel.swift in Sources */,
 				2BE2DD4469EC746F3A24E39A /* TalkIntent.swift in Sources */,
 				B41598B145A8A82AF7D0D8EF /* Theme.swift in Sources */,
+				8358AA894517EC636928321E /* TruckRoutine.swift in Sources */,
 				FF3C58FDE5D4CB3881F0F1D8 /* Voice.swift in Sources */,
 				5B9411F78B4D88831B73F3DD /* WidgetViews.swift in Sources */,
 			);
