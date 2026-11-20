@@ -2,7 +2,7 @@
 """The truck: remote start and stop, lock, unlock, horn and a status read, through the
 Uconnect cloud the Ram app uses (py-uconnect, github.com/hass-uconnect/py-uconnect).
 
-    truck.py status | start | stop | lock | unlock | horn
+    truck.py status | start | stop | lock | unlock | horn | where
 
 Prints one JSON object, {"ok": bool, "say": "<one spoken sentence>"}, and nothing else, so
 car_gateway.py (and Claude, for a truck request it hears) can speak it whatever happened.
@@ -523,6 +523,14 @@ async def run(action):
             v = vehicles.get(vin)
             if v is None:
                 return {"ok": False, "say": "The truck's VIN isn't on your Ram account."}
+            if action == "where":
+                # Where Ram's service last saw it parked. A read of the cloud, never a command
+                # to the truck (this Ram refuses the live location refresh, VF, anyway).
+                loc = v.location
+                if not loc or loc.latitude is None or loc.longitude is None:
+                    return {"ok": False, "say": "Ram's service doesn't know where the truck is."}
+                return {"ok": True, "say": "", "lat": loc.latitude, "lon": loc.longitude,
+                        "at": loc.updated.timestamp() if loc.updated else None}
             if action == "status":
                 v, _ = await request_live(client, vin, v)
                 events = merge_events(load_local_events(), await fetch_notifications(client, vin))
@@ -553,9 +561,9 @@ async def run(action):
                     ok = verdict
             if ok is None:
                 record_event(action, False)
-                return {"ok": True, "say": "Sent. The truck hasn't confirmed yet."}
+                return {"ok": True, "confirmed": False, "say": "Sent. The truck hasn't confirmed yet."}
             record_event(action, ok)
-            return {"ok": ok, "say": done if ok else "The truck refused %s." % doing}
+            return {"ok": ok, "confirmed": ok is True, "say": done if ok else "The truck refused %s." % doing}
     except PinAuthenticationError:
         return {"ok": False, "say": "The Ram app PIN I have is wrong."}
     except AuthenticationError:
@@ -681,7 +689,7 @@ def main():
     action = sys.argv[1] if len(sys.argv) > 1 else ""
     if action == "--selftest":
         return selftest()
-    if action not in ACTIONS and action != "status":
+    if action not in ACTIONS and action not in ("status", "where"):
         print(json.dumps({"ok": False, "say": "I don't know that truck command."}))
         return 2
     if not configured():

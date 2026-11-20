@@ -45,7 +45,7 @@ rm -f deploy/.autodeploy.sh
 if [ -d car ]; then
   stamp=$(date +%Y%m%d-%H%M)
   restart=
-  for f in car_gateway.py briefing.py truck.py requirements.txt README.md; do
+  for f in car_gateway.py briefing.py truck.py routine.py requirements.txt README.md; do
     [ -f "car/$f" ] || continue
     cmp -s "car/$f" "$HOME/sunday-car/$f" && continue
     [ -f "$HOME/sunday-car/$f" ] && cp -p "$HOME/sunday-car/$f" "$HOME/sunday-car/$f.bak-$stamp"
