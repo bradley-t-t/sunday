@@ -24,6 +24,14 @@ struct SundayApp: App {
                 .onChange(of: bridge.pending) { _, _ in handle() }
                 .onChange(of: phase) { _, now in if now == .active { model.caughtUp(); handle() } }
                 .onOpenURL { url in
+                    if url.host == "truck-test" {
+                        // sunday://truck-test?slot=evening: the truck routine, deciding and
+                        // notifying only, with nothing sent to the truck.
+                        let slot = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                            .first { $0.name == "slot" }?.value.flatMap(RoutineSlot.init) ?? .morning
+                        Task { await TruckRoutine.run(slot: slot, location: nil, test: true) }
+                        return
+                    }
                     if url.host == "listen" { bridge.pending = .listen }
                     handle()
                 }

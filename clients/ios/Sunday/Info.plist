@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Sunday checks whether you're home or at work before it starts the truck.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sunday keeps the mic open for its name, “Sunday,” and for what you ask it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
