@@ -14,7 +14,7 @@ Everything Sunday lives in this one repo:
 - `cube/`: the speaker cube's wake word and audio
 - `popup/`: the desktop app for Mac and Windows
 - `clients/`: the iPhone app (`clients/ios`), extra mic ears, and the Mac's minute push of calendar, mail and presence (`mac_live.py`)
-- `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings)
+- `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings, the truck's morning and evening routine)
 - `ops/`: the Pi jobs that keep Sunday deployed and healthy on every device (`voice-autodeploy.sh`, `sunday-device-check.py`)
 - `deploy/`, `tools/`: deploy scripts and the shortcut builders
 
@@ -72,11 +72,15 @@ Without the app, a Vocal Shortcut (Settings, Accessibility) listens for "Sunday"
 
 `tools/phone_shortcut.py --arm` and `--briefing` build the two Sunday Briefing shortcuts. CarPlay often connects while he's still walking up after a remote start, so Arm only asks `/car/briefing/arm` and plays nothing. Briefing asks `/car/briefing` and plays the summary, but only while that arm is fresh. Both files go in `~/Documents/Shortcuts`, or iCloud Drive if that folder is missing.
 
-A script can't make Personal Automations, so three steps stay on the phone:
+The truck starts itself on a schedule the same way. The app has a Run Truck Routine action, and two Time of Day automations call it and hand the Pi where the phone is in headers. `car/routine.py` decides from there, starts the truck, and unlocks it only once the truck has confirmed it's running: weekday mornings at 6:35, skipped on the holidays he doesn't work and unless the phone is near home, and 5pm every day, only when the truck is parked at work. Ram's service failed at sign-in for a whole evening on 2026-11-19, so a failed call is tried again for about two minutes. Each slot runs once a day. The result comes back as a notification, or as a follow-up in the app when iOS stopped the action before the run was done.
+
+A script can't make Personal Automations, so five steps stay on the phone:
 
 - When CarPlay connects, run Sunday Briefing Arm.
 - When Driving Focus turns on, run Sunday Briefing, with Ask Before Running and Notify When Run off.
 - In Settings, Focus, Driving, set While Driving to Automatically, so motion turns it on and not CarPlay or Bluetooth.
+- Weekdays at 6:35, run Run Truck Routine with Routine set to Morning, Location set to Current Location and Run Immediately on.
+- Every day at 5pm, the same with Evening.
 
 ## What an answer goes through before it's spoken
 
