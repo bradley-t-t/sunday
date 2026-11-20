@@ -1,0 +1,106 @@
+import AppIntents
+import CoreLocation
+import UserNotifications
+
+/// Which run of the truck routine: weekday mornings at home, or evenings at work.
+enum RoutineSlot: String, AppEnum {
+    case morning, evening
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Truck routine"
+    static let caseDisplayRepresentations: [RoutineSlot: DisplayRepresentation] = [
+        .morning: "Morning, at home",
+        .evening: "Evening, at work",
+    ]
+}
+
+/// For the two Time of Day automations (weekdays at 6:35 with Morning, every day at 5pm with
+/// Evening): hands the Pi where the phone is, and shows what the Pi did as a notification. The
+/// Pi decides everything (sunday-car/routine.py); the app never opens for it.
+struct RunTruckRoutineIntent: AppIntent {
+    static let title: LocalizedStringResource = "Run Truck Routine"
+    static let description = IntentDescription(
+        "Asks Sunday to start the truck, then unlock it, if it should, and shows what happened as a notification.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Routine", default: .morning)
+    var slot: RoutineSlot
+
+    @Parameter(title: "Location")
+    var location: CLPlacemark?
+
+    @Parameter(title: "Test only", description: "Decide and notify, but send nothing to the truck.", default: false)
+    var test: Bool
+
+    func perform() async throws -> some IntentResult {
+        await TruckRoutine.run(slot: slot, location: location?.location, test: test)
+        return .result()
+    }
+}
+
+enum TruckRoutine {
+    static let thread = "sunday-truck"
+
+    /// Ask the Pi, show its answer, and keep waiting on a run that's starting the truck so the
+    /// notification ends on what happened. If iOS stops this first, the Pi sends the result as
+    /// a follow-up instead.
+    static func run(slot: RoutineSlot, location: CLLocation?, test: Bool) async {
+        await FollowUpFeed.askForNotifications()
+        var place = location
+        if place == nil { place = await OneLocation.get(timeout: 12) }
+        let day = Date().formatted(.iso8601.year().month().day())
+        let id = "truck-\(slot.rawValue)-\(day)" + (test ? "-test-\(Int(Date().timeIntervalSince1970))" : "")
+        let client = SundayClient()
+        do {
+            var got = try await client.routine(slot: slot.rawValue, at: place?.coordinate, test: test, wait: 20)
+            if got.repeat { return }
+            if !got.title.isEmpty { await notify(id, got.title, got.body, quiet: !got.done) }
+            let deadline = Date().addingTimeInterval(240)
+            while !got.done, Date() < deadline {
+                got = try await client.routineResult(got.id, wait: 20)
+                if got.done, !got.title.isEmpty { await notify(id, got.title, got.body, quiet: false) }
+            }
+        } catch {
+            await notify(id, "Truck routine didn't run", "Sunday couldn't reach the Pi. \(error.localizedDescription)",
+                         quiet: false)
+        }
+    }
+
+    /// One notification per run: the "starting" one is replaced by how it ended.
+    static func notify(_ id: String, _ title: String, _ body: String, quiet: Bool) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.threadIdentifier = thread
+        content.sound = quiet ? nil : .default
+        content.interruptionLevel = quiet ? .passive : .active
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+}
+
+/// Where the phone is right now, when the automation didn't hand one over.
+enum OneLocation {
+    static func get(timeout: Double) async -> CLLocation? {
+        let session = CLServiceSession(authorization: .whenInUse)
+        defer { session.invalidate() }
+        return await withTaskGroup(of: CLLocation?.self) { group in
+            group.addTask {
+                do {
+                    for try await update in CLLocationUpdate.liveUpdates() {
+                        if let loc = update.location, loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 200 { return loc }
+                        if update.authorizationDenied || update.authorizationDeniedGlobally || update.authorizationRestricted {
+                            return nil
+                        }
+                    }
+                } catch {}
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+}
