@@ -113,9 +113,9 @@ final class SundayModel: ObservableObject {
     private var followUpTask: Task<Void, Never>?
 
     /// Anything that took longer than its question could wait, from wherever it was asked (the
-    /// Pi's followups.py): it goes in the thread, and it's a notification while the app isn't
-    /// in front. It's said aloud only while he's talking to the app (`stillTalking`), never on
-    /// its own. The Pi holds each request open until one lands.
+    /// Pi's followups.py): it goes in the thread and it's a notification, in front or not. It's
+    /// said aloud only while he's talking to the app (`stillTalking`), never on its own. The Pi
+    /// holds each request open until one lands.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -187,8 +187,8 @@ final class SundayModel: ObservableObject {
     private func followUp(_ item: FollowUpFeed.Item) async {
         guard let id = file(item) else { return }
         let inFront = UIApplication.shared.applicationState == .active
-        if !inFront { await FollowUpFeed.notify(item) }
-        FollowUpFeed.markSeen(item.n)     // in the thread, and a notification when the app isn't in front
+        await FollowUpFeed.notify(item)
+        FollowUpFeed.markSeen(item.n)     // in the thread and a notification, always
         guard inFront, !busy, !speaking, voice.phase != .hearing else { return }
         asking = item.asked
         answer = item.text

@@ -1630,6 +1630,15 @@ async def job_report(items: list):
     """Jobs that finished, failed, stopped or found news, close together: said as one late
     answer where he is, the way a lookup that came back late is."""
     job_reports.extend({**i, "said_at": time.time()} for i in items)
+    # A job finding a phone question's answer reports only the answer: no news on the way.
+    items = [i for i in items if not (i.get("kind") == "news" and str(i.get("id")) in phone_jobs)]
+    found = [i for i in items if str(i.get("id")) in phone_jobs]
+    for i in found:
+        phone_jobs.pop(str(i.get("id")), None)
+        if phone_recall["job"] == i.get("id"):
+            phone_recall["said"] = " ".join(str(i.get("text") or "").split())
+    if not items:
+        return
     texts = [" ".join(str(i.get("text") or "").split()) for i in items]
     answer = " ".join(t for t in texts if t)
     if not answer:
@@ -1639,7 +1648,7 @@ async def job_report(items: list):
     started = [float(i["started"]) for i in items if isinstance(i.get("started"), (int, float))]
     asked = min(started) if started else time.time() - 3600
     # Work asked for on the phone reports on the phone, not out loud in the house.
-    phone = all((turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
+    phone = all(i in found or (turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
     try:
         await tell_late(about, answer, asked, source="phone" if phone else "")
     except Exception:
@@ -2052,8 +2061,20 @@ PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone a
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
-phone_recall: dict = {"work": None, "said": ""}
+phone_recall: dict = {"work": None, "said": "", "job": None}
 PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
+# A phone question whose answer came to nothing (every answer broke the speech gate's rules,
+# or the answer failed) is not left there: a job finds the answer, and its report goes to the
+# phone as the follow-up. On 2026-11-20 two questions the phone had stopped waiting for came
+# back as the gate's "I don't have a straight answer for that yet.", which reached the phone
+# as the follow-up, and nothing came after it.
+PHONE_JOB = ("A question asked on {his} phone, still waiting on its answer: \"%s\". The quick answer couldn't "
+             "find it, so find the real answer now. Check live sources (the web, status pages, the services "
+             "themselves) rather than going by memory. End with the answer itself in one to three plain "
+             "sentences, as you'd tell {him}: what you found, or plainly that it isn't known yet and what you "
+             "checked. No promises of more work.")
+PHONE_GAVE_UP = "I couldn't find an answer to that one."
+phone_jobs: dict = {}       # job id -> the phone question it answers, so its report goes to the phone
 phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
@@ -2077,7 +2098,7 @@ async def phone_answer(heard: str) -> str:
     plays: the answer, PHONE_WORKING when it is still coming, or "" when it failed."""
     if PHONE_RECALL.search(heard) and phone_recall["work"] is not None:
         work = phone_recall["work"]
-        if not work.done():
+        if not work.done() or phone_recall["job"] in phone_jobs:
             return "Not yet, I'm still on it."
         return phone_recall["said"] or "Sorry, that one didn't come back."
     notes.log("user", heard)
@@ -2092,14 +2113,40 @@ async def phone_answer(heard: str) -> str:
     if not work.done():
         log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
         phone_shown(qid, PHONE_WORKING)
-        phone_recall.update(work=work, said="")
-        later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked))
+        phone_recall.update(work=work, said="", job=None)
+        later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked, qid))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
         return PHONE_WORKING
     said = phone_said(heard, work)
+    if phone_unanswered(said) and phone_find(heard, qid):
+        phone_recall.update(work=work, said="")
+        phone_shown(qid, PHONE_WORKING)
+        return PHONE_WORKING
     phone_shown(qid, said or PHONE_NO_ANSWER)
     return said
+
+
+def phone_unanswered(said: str) -> bool:
+    """The answer path came to nothing: no answer, or the gate's line for when every answer broke its rules."""
+    flat = " ".join((said or "").split()).lower()
+    return not flat or flat in {speech_gate.fallback_line().lower(), voice_rules(speech_gate.fallback_line(), True).lower()}
+
+
+def phone_find(heard: str, qid: str) -> bool:
+    """Start a job that finds the answer to a phone question; its report goes to the phone
+    (job_report). False when none could be started."""
+    if job_runner is None:
+        return False
+    try:
+        rec = job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label="finding that answer")
+    except Exception:
+        log.exception("phone: no job could be started to answer %r", heard[:80])
+        return False
+    phone_jobs[rec["id"]] = heard
+    phone_recall["job"] = rec["id"]
+    log.info("phone: %r came to no answer; job %s is finding it", heard[:80], rec["id"])
+    return True
 
 
 def phone_said(heard: str, work: asyncio.Future) -> str:
@@ -2122,14 +2169,19 @@ def phone_shown(qid: str, line: str):
     phone_live.discard(qid)
 
 
-async def phone_late(heard: str, work: asyncio.Future, asked: float):
-    """An answer the phone stopped waiting for, sent to the phone (and shown) once it is in."""
+async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = ""):
+    """An answer the phone stopped waiting for, sent to the phone (and shown) once it is in.
+    One that came to nothing is never sent: a job finds the answer, and that is sent."""
     with contextlib.suppress(Exception):
         await work
-    if said := phone_said(heard, work):
-        if phone_recall["work"] is work:
-            phone_recall["said"] = said
-        await tell_late(heard, said, asked, source="phone")
+    said = phone_said(heard, work)
+    if phone_unanswered(said):
+        if not phone_find(heard, qid):
+            await tell_late(heard, PHONE_GAVE_UP, asked, source="phone")
+        return
+    if phone_recall["work"] is work:
+        phone_recall["said"] = said
+    await tell_late(heard, said, asked, source="phone")
 
 
 # The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses

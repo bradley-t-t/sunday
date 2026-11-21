@@ -87,7 +87,8 @@ async def main():
     said, shown, _ = await ask(0.5, fail=True)
     await asyncio.sleep(0.4)
     check("a late answer that failed: the phone heard it was coming", said, V.PHONE_WORKING)
-    check("a late answer that failed: nothing said late", late, [])
+    check("a late answer that failed, with no job to find it: the phone hears it's over", late,
+          [("What time is it?", V.PHONE_GAVE_UP)])
     check("a late answer that failed: no longer being worked on", "What time is it?" in V.inflight, False)
 
     # Set off by accident, the shortcut hears nothing and plays a moment of silence, no line.
