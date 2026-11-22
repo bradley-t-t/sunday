@@ -30,6 +30,10 @@ house), which the app shows the next time it looks.
 
 test=1 makes every check the same way and sends nothing to the truck.
 
+    GET /car/routine/status   the slots with when each runs next, the latest runs, the next
+                              holidays skipped (the app's Truck screen)
+
+    routine.py status                                                      what the app is shown
     routine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]   what a run would decide,
                                                                           without Ram's service
 """
@@ -378,7 +382,52 @@ def result(run_id, wait=20.0) -> dict:
     return _held(job, wait, until_stage=False)
 
 
+# --- What the app's Truck screen shows ----------------------------------------------------------
+
+# When his phone's two automations ask (the Pi never asks on its own).
+ASKS_AT = {"morning": (6, 35), "evening": (17, 0)}
+SLOT_TEXT = {
+    "morning": ("Weekday mornings", "6:35 AM, Monday to Friday, when your phone is at home"),
+    "evening": ("Evenings", "5:00 PM every day, when the truck is parked at work"),
+}
+
+
+def next_ask(slot, now=None) -> float:
+    """When the slot next runs: the morning one on the next weekday that isn't a holiday, the
+    evening one every day."""
+    now = now or datetime.datetime.now(CT)
+    h, m = ASKS_AT[slot]
+    day = now.date()
+    for _ in range(400):
+        at = datetime.datetime.combine(day, datetime.time(h, m), CT)
+        if at > now and (slot == "evening" or (day.weekday() < 5 and day not in holidays(day.year))):
+            return at.timestamp()
+        day += datetime.timedelta(days=1)
+    return 0.0
+
+
+def status(now=None) -> dict:
+    """The two slots with when each runs next, the latest runs, and the next mornings skipped
+    for a holiday."""
+    now = now or datetime.datetime.now(CT)
+    keep = ("id", "slot", "day", "test", "outcome", "title", "body", "asked", "finished")
+    runs = sorted(_runs(), key=lambda r: r.get("asked") or 0, reverse=True)[:20]
+    skipped = [{"date": d.isoformat(), "name": name}
+               for year in (now.year, now.year + 1) for d, name in sorted(holidays(year).items())
+               if d >= now.date() and d.weekday() < 5]
+    return {
+        "ok": True,
+        "slots": [{"slot": s, "title": SLOT_TEXT[s][0], "detail": SLOT_TEXT[s][1], "next": next_ask(s, now)}
+                  for s in SLOTS],
+        "runs": [{k: r.get(k) for k in keep} for r in runs],
+        "holidays": skipped[:3],
+    }
+
+
 def main(argv):
+    if argv[:1] == ["status"]:
+        print(json.dumps(status(), indent=1))
+        return 0
     if len(argv) >= 2 and argv[0] == "plan" and argv[1] in SLOTS:
         rest = argv[2:]
         when = datetime.datetime.now(CT)

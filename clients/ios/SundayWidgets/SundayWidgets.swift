@@ -40,14 +40,9 @@ struct StatusProvider: TimelineProvider {
 private let listenURL = URL(string: "sunday://listen")!
 
 private extension View {
+    /// The system's own card color: white in light, dark gray in dark.
     func sundayBackground() -> some View {
-        containerBackground(for: .widget) {
-            ZStack {
-                Palette.field
-                EllipticalGradient(colors: [Color(hex: 0x0F5275, opacity: 0.38), Color(hex: 0x062234, opacity: 0)],
-                                   center: UnitPoint(x: 0.5, y: 0.3), startRadiusFraction: 0, endRadiusFraction: 0.7)
-            }
-        }
+        containerBackground(for: .widget) { Color(.secondarySystemGroupedBackground) }
     }
 }
 
@@ -118,46 +113,31 @@ struct SundayTalkControl: ControlWidget {
     }
 }
 
-// MARK: Live Activity while the mic is open: the deck's head bar
+// MARK: Live Activity while the mic is open: the sun mark and the voice state's words
 
 struct ListeningLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningAttributes.self) { context in
             LiveActivityFace(mood: context.state.mood, line: context.state.line)
-                .padding(.horizontal, 18).padding(.vertical, 16)
-                .activityBackgroundTint(Palette.field.opacity(0.92))
-                .activitySystemActionForegroundColor(Palette.cyan)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .activitySystemActionForegroundColor(Theme.accent)
                 .widgetURL(listenURL)
         } dynamicIsland: { context in
             let mood = context.state.mood
-            let tone = mood.active ? mood.tone : Palette.cyan
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Reactor(mood: mood, mini: true, animated: false).frame(width: 46, height: 46).padding(.leading, 4)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            DeckDot(color: tone, size: 7)
-                            DeckLabel(mood.active ? mood.label : "Sunday", color: tone, size: 9.5, spacing: 0.3, glow: true)
-                        }
-                        Text(context.state.line).font(DeckFont.body(17)).foregroundStyle(Palette.text).lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    DeckWave(tone: tone, on: mood == .listening || mood == .speaking, count: 36, height: 14, barWidth: 2, animated: false)
-                        .padding(.horizontal, 8)
+                    Island.Expanded(mood: mood, line: context.state.line)
+                        .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Reactor(mood: mood, mini: true, animated: false).frame(width: 22, height: 22)
+                Island.Leading()
             } compactTrailing: {
-                DeckWave(tone: tone, on: mood == .listening || mood == .speaking, count: 8, height: 16, barWidth: 2.2, animated: false)
-                    .frame(width: 36)
+                Island.Trailing(mood: mood)
             } minimal: {
-                Reactor(mood: mood, mini: true, animated: false).frame(width: 22, height: 22)
+                Island.Leading()
             }
-            .keylineTint(tone)
+            .keylineTint(Theme.accent)
             .widgetURL(listenURL)
         }
     }

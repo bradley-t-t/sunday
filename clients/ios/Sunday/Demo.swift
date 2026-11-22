@@ -1,77 +1,129 @@
 #if DEBUG
 import SwiftUI
 
-/// The design check: `-demo <state>` shows a screen from the Figma file (page "v4 — Voice first,
-/// overlay look") with sample data, no mic and no network.
+/// The design check: `-demo <state>` shows a screen with sample data, no mic and no network.
+/// States: chat, chat-empty, chat-listening, chat-thinking, chat-speaking, chat-trouble, truck,
+/// truck-running, truck-done, routine-runs, activity, followup, settings and widgets
+/// (SundayModel.setUpDemo puts the data in place).
 struct DemoRoot: View {
     var name: String
-    @EnvironmentObject var model: SundayModel
-    @State private var typing = false
-    @State private var settings = false
-    @State private var history = false
 
     var body: some View {
-        switch name {
-        case "settings": SettingsView()
-        case "history": HistorySheet()
-        case "widgets": WidgetGallery()
-        default:
-            MainScreen(voice: model.voice, typing: $typing, showSettings: $settings, showHistory: $history)
-                .onAppear { if name == "type" || name == "typelong" { typing = true } }
+        if name == "widgets" {
+            WidgetGallery()
+        } else {
+            ContentView()
         }
     }
 }
 
-struct WidgetGallery: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                DeckLabel("Home Screen", color: Palette.cyan, size: 10.5, spacing: 0.2)
-                HStack(spacing: 16) {
-                    tile(.talkSmall, 160, 160)
-                    tile(.statusSmall, 160, 160)
-                }
-                tile(.medium, 338, 160)
-                DeckLabel("Lock Screen", color: Palette.cyan, size: 10.5, spacing: 0.2).padding(.top, 8)
-                HStack(spacing: 12) {
-                    WidgetFaceView(face: .circularTalk, status: .sample).frame(width: 72, height: 72)
-                    WidgetFaceView(face: .circularStatus, status: .sample).frame(width: 72, height: 72)
-                    WidgetFaceView(face: .rectangular, status: .sample).padding(10).frame(width: 162, height: 72)
-                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
-                }
-                .foregroundStyle(.white)
-                WidgetFaceView(face: .inline, status: .sample).foregroundStyle(.white).font(DeckFont.body(16))
-                DeckLabel("Live Activity", color: Palette.cyan, size: 10.5, spacing: 0.2).padding(.top, 8)
-                LiveActivityFace(mood: .listening, line: "Listening…")
-                    .padding(.horizontal, 18).padding(.vertical, 16)
-                    .background(Palette.field.opacity(0.92), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(DeckGlass.rim, lineWidth: 1))
-                HStack(spacing: 12) {
-                    Reactor(mood: .speaking, mini: true, animated: false).frame(width: 22, height: 22)
-                    Spacer()
-                    DeckWave(tone: Palette.mint, on: true, count: 8, height: 16, barWidth: 2.2, animated: false).frame(width: 36)
-                }
-                .padding(.horizontal, 10).frame(width: 250, height: 37)
-                .background(.black, in: Capsule())
-            }
-            .padding(24)
-        }
-        .background(DeckField(center: UnitPoint(x: 0.3, y: 0.15)))
+extension View {
+    /// Starts a long screen scrolled to the end when the demo was launched with `-bottom`.
+    @ViewBuilder func demoBottom() -> some View {
+        if DemoLaunch.bottom { defaultScrollAnchor(.bottom) } else { self }
     }
 
-    private func tile(_ f: WidgetFace, _ w: CGFloat, _ h: CGFloat) -> some View {
-        WidgetFaceView(face: f, status: .sample)
-            .padding(16)
-            .frame(width: w, height: h)
-            .background {
-                ZStack {
-                    Palette.field
-                    EllipticalGradient(colors: [Color(hex: 0x0F5275, opacity: 0.38), Color(hex: 0x062234, opacity: 0)],
-                                       center: UnitPoint(x: 0.5, y: 0.3), startRadiusFraction: 0, endRadiusFraction: 0.7)
+    /// The same for a List, which only moves by row: scrolls `proxy` to the row `id`.
+    func demoBottom(_ proxy: ScrollViewProxy, to id: String) -> some View {
+        task {
+            guard DemoLaunch.bottom else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            proxy.scrollTo(id, anchor: .bottom)
+        }
+    }
+}
+
+/// Every widget face, the Live Activity and the Dynamic Island, drawn the way the system shows them.
+struct WidgetGallery: View {
+    private let status = StatusSnapshot.sample
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    header("Home Screen")
+                    HStack(spacing: 16) {
+                        home(.talkSmall, width: 170)
+                        home(.statusSmall, width: 170)
+                    }
+                    home(.medium, width: 356)
+
+                    header("Lock Screen")
+                    VStack(alignment: .leading, spacing: 14) {
+                        WidgetFaceView(face: .inline, status: status)
+                            .font(.subheadline.weight(.medium))
+                        HStack(spacing: 12) {
+                            WidgetFaceView(face: .circularTalk, status: status).frame(width: 72, height: 72)
+                            WidgetFaceView(face: .circularStatus, status: status).frame(width: 72, height: 72)
+                            WidgetFaceView(face: .rectangular, status: status).frame(width: 170, height: 72)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(wallpaper, in: .rect(cornerRadius: 24, style: .continuous))
+
+                    header("Live Activity")
+                    VStack(spacing: 10) {
+                        activity(.idle, "Listening for “Sunday”")
+                        activity(.speaking, Mood.speaking.label)
+                    }
+                    .padding(12)
+                    .background(wallpaper, in: .rect(cornerRadius: 24, style: .continuous))
+
+                    header("Dynamic Island")
+                    VStack(spacing: 14) {
+                        HStack {
+                            Island.Leading()
+                            Spacer()
+                            Island.Trailing(mood: .listening)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(width: 250, height: 37)
+                        .background(.black, in: .capsule)
+                        Island.Expanded(mood: .thinking, line: Mood.thinking.label)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 18)
+                            .frame(width: 340)
+                            .background(.black, in: .rect(cornerRadius: 44, style: .continuous))
+                    }
+                    .environment(\.colorScheme, .dark)
+                    .padding(.vertical, 18)
+                    .frame(maxWidth: .infinity)
+                    .background(wallpaper, in: .rect(cornerRadius: 24, style: .continuous))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(16)
             }
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DeckGlass.rim, lineWidth: 1))
+            .background(Color(.systemGroupedBackground))
+            .demoBottom()
+            .navigationTitle("Widgets")
+        }
+    }
+
+    private var wallpaper: LinearGradient {
+        LinearGradient(colors: [Color(hex: 0x4B5B7E), Color(hex: 0x1F2738)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 10)
+            .padding(.leading, 4)
+    }
+
+    private func home(_ face: WidgetFace, width: CGFloat) -> some View {
+        WidgetFaceView(face: face, status: status)
+            .padding(16)
+            .frame(width: width, height: 170)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24, style: .continuous))
+    }
+
+    private func activity(_ mood: Mood, _ line: String) -> some View {
+        LiveActivityFace(mood: mood, line: line)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(.regularMaterial, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 #endif

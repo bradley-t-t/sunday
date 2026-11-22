@@ -1,33 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <radialGradient id="core" cx="42%" cy="38%" r="70%">
-      <stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#b4f6ff"/><stop offset="1" stop-color="#35e0ff"/>
-    </radialGradient>
-    <linearGradient id="arc" x1="0" y1="-262" x2="262" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#bff8ff"/><stop offset="1" stop-color="#35e0ff"/>
-    </linearGradient>
-    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
-      <feGaussianBlur stdDeviation="26" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
+    <linearGradient id="accent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5C7CFA"/><stop offset="1" stop-color="#3B5BDB"/></linearGradient>
   </defs>
-  <g transform="translate(512 512) scale(0.9626)">
-    <line x1="0.0" y1="-318.0" x2="0.0" y2="-384.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
-    <line x1="167.0" y1="-289.3" x2="184.0" y2="-318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="289.3" y1="-167.0" x2="318.7" y2="-184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="318.0" y1="0.0" x2="384.0" y2="0.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
-    <line x1="289.3" y1="167.0" x2="318.7" y2="184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="167.0" y1="289.3" x2="184.0" y2="318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="0.0" y1="318.0" x2="0.0" y2="384.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
-    <line x1="-167.0" y1="289.3" x2="-184.0" y2="318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="-289.3" y1="167.0" x2="-318.7" y2="184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="-318.0" y1="0.0" x2="-384.0" y2="0.0" stroke="#35e0ff" stroke-width="18" stroke-linecap="round" opacity="0.95"/>
-    <line x1="-289.3" y1="-167.0" x2="-318.7" y2="-184.0" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <line x1="-167.0" y1="-289.3" x2="-184.0" y2="-318.7" stroke="#35e0ff" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <circle r="262" fill="none" stroke="#35e0ff" stroke-width="12" opacity="0.42"/>
-    <path d="M0 -262 A262 262 0 0 1 262 0" fill="none" stroke="url(#arc)" stroke-width="44" stroke-linecap="round" filter="url(#soft)"/>
-    <circle r="104" fill="url(#core)" filter="url(#glow)"/>
+  <rect x="12.0" y="12.0" width="1000.0" height="1000.0" rx="223.7" fill="url(#accent)"/>
+  <g transform="translate(512 512) scale(0.6200)">
+    <circle r="190" fill="#ffffff"/>
+    <line x1="0.0" y1="-290.0" x2="0.0" y2="-390.0" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="205.1" y1="-205.1" x2="275.8" y2="-275.8" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="290.0" y1="0.0" x2="390.0" y2="0.0" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="205.1" y1="205.1" x2="275.8" y2="275.8" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="0.0" y1="290.0" x2="0.0" y2="390.0" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="-205.1" y1="205.1" x2="-275.8" y2="275.8" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="-290.0" y1="0.0" x2="-390.0" y2="0.0" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
+    <line x1="-205.1" y1="-205.1" x2="-275.8" y2="-275.8" stroke="#ffffff" stroke-width="74" stroke-linecap="round"/>
   </g>
 </svg>
