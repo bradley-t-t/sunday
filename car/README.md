@@ -121,6 +121,22 @@ Each slot runs once a day. `test=1` makes every check and sends nothing to the t
 Runs are in `state/routine.json` and the gateway log. A result the app didn't collect goes to
 the phone as a follow-up.
 
+    GET /car/routine/status    the two slots with when each runs next, the latest runs and the
+                               next mornings skipped for a holiday, for the app's Truck screen
+    python3 routine.py status  the same, on the Pi
+
+## The app's Truck and Activity screens
+
+    GET /car/truck?do=start|stop|lock|unlock|horn|status   runs it on the truck through truck.py
+                                                           (up to a minute) and answers
+                                                           {"ok", "say", "action", "status"}, status
+                                                           being what /car/status says after
+    GET /car/jobs                                          the voice server's background jobs
+    GET /car/jobs/stop?id=<job>                            stop one
+
+The buttons ask before they start, stop, unlock or honk the truck. The jobs come from the voice
+server's own `/jobs`, which answers only on the Pi itself, so the gateway passes them on.
+
 ## Status for the phone's widgets
 
     GET /car/status        header X-Sunday-Key: <phone key>

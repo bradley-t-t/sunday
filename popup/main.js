@@ -1,8 +1,8 @@
-// Sunday's overlay. A transparent deck over the screen draws the reactor, its orbit and the clock;
-// what is being said, the work in progress and the controls sit round it as panels of real
-// glass, each a window of its own. Focus mode folds all of it down to a
-// small bar that shows only while Sunday is listening or answering. The deck page owns the
-// connection to Sunday and opens the panels; this process places them and owns what the page
+// Sunday's overlay. A clear deck over the screen holds the panels: what is being said, the work in
+// progress, the status, the controls and the earlier answers, each a card on the system's own
+// material in a window of its own, light or dark as the system is. Focus mode folds all of it
+// down to a small bar that shows only while Sunday is listening or answering. The deck page owns
+// the connection to Sunday and opens the panels; this process places them and owns what the page
 // cannot: the details sheet, the screen frame, the hotkeys, the tray, the audio meter, the Mac
 // ear and the link to the brain.
 
@@ -52,7 +52,8 @@ let elevenlabs = null;   // unknown until the server says
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
 if (!app.requestSingleInstanceLock()) app.quit();
-nativeTheme.themeSource = "dark";
+// Light or dark, as the system is: every page follows prefers-color-scheme.
+nativeTheme.themeSource = "system";
 
 // ---------------------------------------------------------------- settings
 
@@ -75,10 +76,11 @@ function saveSettings() {
 // ---------------------------------------------------------------- the deck and its panels
 
 // The deck covers the work area of one screen, the one the cursor was on when it opened or was
-// last called to. It only draws: every click goes through it. The panels are opened by the
-// page, blank, and allowed here only by these names; each is real glass, vibrancy on the Mac
-// and acrylic on Windows, placed where the page asks relative to the deck.
-const PANELS = new Set(["caption", "task0", "task1", "task2", "task3", "status", "dock", "head", "toasts"]);
+// last called to. It draws next to nothing itself, and every click goes through it. The panels are
+// opened by the page, blank, and allowed here only by these names; each has the system's material
+// behind it, vibrancy on the Mac and acrylic on Windows, and is placed where the page asks
+// relative to the deck.
+const PANELS = new Set(["caption", "task0", "task1", "task2", "task3", "status", "dock", "head", "toasts", "recent"]);
 // Pass Clicks lets the pointer through every panel but these, so it can always be turned off.
 const ALWAYS_CLICKABLE = new Set(["status", "dock", "head"]);
 const panels = new Map();       // name -> its window
@@ -94,7 +96,7 @@ function allSpaces(w) {
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: regular });
 }
 
-function glass() {
+function panelWindow() {
   return {
     width: 400,
     height: 200,
@@ -110,8 +112,9 @@ function glass() {
     acceptFirstMouse: true,
     hasShadow: true,
     roundedCorners: true,
+    // The popover material follows the system's light or dark; the page lays its card colour over it.
     ...(isMac
-      ? { transparent: true, vibrancy: "hud", visualEffectState: "active" }
+      ? { transparent: true, vibrancy: "popover", visualEffectState: "active" }
       : { backgroundMaterial: "acrylic", backgroundColor: "#00000000" }),
   };
 }
@@ -147,7 +150,7 @@ function createDeck() {
   deck.webContents.setWindowOpenHandler(({ url, frameName }) => {
     const [name, mark] = nameOf(frameName);
     if (url !== "about:blank" || !PANELS.has(name) || (panels.has(name) && marks.get(name) === mark)) return { action: "deny" };
-    return { action: "allow", overrideBrowserWindowOptions: glass() };
+    return { action: "allow", overrideBrowserWindowOptions: panelWindow() };
   });
   deck.webContents.on("did-create-window", (w, details) => {
     const [name, mark] = nameOf(details.frameName);
@@ -215,7 +218,7 @@ function raisePanels() {
 }
 
 // The deck covers its screen's work area, and the whole screen while the menu bar and the Dock
-// are hidden, so the field it draws reaches every edge.
+// are hidden, so the panels can use every edge.
 function deckArea(display) {
   return barsHidden ? display.bounds : display.workArea;
 }
@@ -553,16 +556,13 @@ function applyOverlay(back = false) {
   updateTray();
 }
 
-// The overlay comes and goes in motion rather than at a cut. Opening, a veil comes down over what
-// he was doing, the desktop clears behind it, and the deck rises as the veil lifts. Closing it
-// himself reverses that: the deck sinks, the veil comes down, his apps come back behind it, and
-// the veil lifts onto them. Turning to another app only fades the deck away, since that app is
-// already in front. The panels fade as windows (their glass is the window's own); the deck page
-// draws the veil and moves its own drawing (overlay-anim).
-const VEIL_MS = 200;          // the veil coming down
-const VEIL_HOLD_MS = 320;     // the desktop clearing or coming back behind it
-const RISE_MS = 420;          // the deck rising, or the veil lifting, after it
-const SINK_MS = 220;          // the deck fading away
+// The overlay comes and goes with a short fade rather than at a cut. Opening, the desktop clears
+// first, and then the panels fade up as their cards settle into place. Closing, the panels fade
+// away, and when he closed it himself his apps come back. The panels fade as windows (their
+// material is the window's own); the deck page moves the cards (overlay-anim).
+const CLEAR_MS = 320;         // the desktop clearing before the panels come up
+const RISE_MS = 240;          // the panels fading up
+const SINK_MS = 180;          // the panels fading away
 let motion = 0;               // the transition under way; a newer one cancels it
 let overlayAlpha = 1;         // the panels' opacity
 let closing = false;
@@ -591,17 +591,15 @@ function openOverlay() {
   if (deck && !deck.isDestroyed() && !deck.webContents.isLoading()) deck.showInactive();
   if (!quick) overlayAlpha = 0;
   placePanels();
-  sendDeck("overlay-anim", "veil");
-  later(task, quick ? 0 : VEIL_MS, () => {
-    clearDesktop("overlay on");
-    raisePanels();
-    if (lit) for (const f of frames) if (!f.isDestroyed() && !f.webContents.isLoading()) showFrame(f);
-    later(task, quick ? 0 : VEIL_HOLD_MS, () => {
-      sendDeck("overlay-anim", "rise");
-      fadePanels(task, 1, quick ? 0 : RISE_MS);
-      if (canvasHeld && Date.now() - canvasHeld.at < CANVAS_HOLD_MS) openCanvas(canvasHeld.payload);
-      canvasHeld = null;
-    });
+  sendDeck("overlay-anim", "sink");
+  clearDesktop("overlay on");
+  raisePanels();
+  if (lit) for (const f of frames) if (!f.isDestroyed() && !f.webContents.isLoading()) showFrame(f);
+  later(task, quick ? 0 : CLEAR_MS, () => {
+    sendDeck("overlay-anim", "rise");
+    fadePanels(task, 1, quick ? 0 : RISE_MS);
+    if (canvasHeld && Date.now() - canvasHeld.at < CANVAS_HOLD_MS) openCanvas(canvasHeld.payload);
+    canvasHeld = null;
   });
 }
 
@@ -610,11 +608,11 @@ function closeOverlay(back) {
   const quick = reducedMotion();
   // Only a close he made himself goes back to where he was; turning to an app keeps that app.
   if (!back) returnTo = null;
-  const veil = back && !!returnTo;
+  const restore = back && !!returnTo;
   closing = true;
   for (const f of frames) if (!f.isDestroyed()) f.hide();
   holdCanvas();
-  sendDeck("overlay-anim", veil ? "veil" : "sink");
+  sendDeck("overlay-anim", "sink");
   fadePanels(task, 0, quick ? 0 : SINK_MS, () => {
     closing = false;
     for (const [name, w] of panels) if (name !== "head" && !w.isDestroyed()) w.hide();
@@ -622,13 +620,8 @@ function closeOverlay(back) {
     // While he is still talking to Sunday the head stays on as the small bar, so it comes back up.
     const head = panels.get("head");
     if (head && !head.isDestroyed() && head.isVisible()) riseHead(task, head, quick ? 0 : RISE_MS);
-    const gone = () => { if (deck && !deck.isDestroyed()) deck.hide(); };
-    if (!veil) return gone();
-    goBack();
-    later(task, quick ? 0 : VEIL_HOLD_MS, () => {
-      sendDeck("overlay-anim", "lift");
-      later(task, quick ? 0 : RISE_MS, gone);
-    });
+    if (deck && !deck.isDestroyed()) deck.hide();
+    if (restore) goBack();
   });
 }
 
@@ -697,12 +690,12 @@ ipcMain.on("overlay", (_e, on, by) => setOverlay(!!on, String(by || "voice")));
 
 // ---------------------------------------------------------------- the details sheet
 
-// The detail of an answer: tables, steps, code and charts on a sheet of the same glass. On the
-// deck it sits in the middle, under the live exchange and over the dock; in focus mode it comes
-// down from the top of the screen. It is as tall as its content, up to the room it has, and it
-// goes on Esc, its close button, the Details button, a dismissal said to Sunday, or his next
-// question; never on a timer. It follows the overlay switch and the game rule: held back while
-// the overlay is off, it comes up if he turns the overlay on within CANVAS_HOLD_MS.
+// The detail of an answer: tables, steps, code and charts, laid out as a document on a sheet of the
+// same material as the panels. On the deck it sits in the middle column, under the live exchange;
+// in focus mode it comes down from the top of the screen. It is as tall as its content, up to the
+// room it has, and it goes on Esc, its close button, the Details button, a dismissal said to
+// Sunday, or his next question; never on a timer. It follows the overlay switch and the game rule:
+// held back while the overlay is off, it comes up if he turns the overlay on within CANVAS_HOLD_MS.
 const CANVAS_HOLD_MS = 120000;
 const ESC = "Escape";
 let canvasWin = null;
@@ -733,7 +726,7 @@ function createCanvas() {
     hasShadow: true,
     roundedCorners: true,
     ...(isMac
-      ? { type: "panel", transparent: true, vibrancy: "hud", visualEffectState: "active" }
+      ? { type: "panel", transparent: true, vibrancy: "popover", visualEffectState: "active" }
       : { backgroundMaterial: "acrylic", backgroundColor: "#00000000" }),
     webPreferences: { preload: path.join(__dirname, "canvas-preload.js"), spellcheck: false },
   });
@@ -748,7 +741,7 @@ function createCanvas() {
 
 function detailsBounds() {
   const b = deck.getBounds();
-  const r = detailsAt || { x: 64, y: 52, width: Math.min(940, b.width - 128), height: b.height - 104 };
+  const r = detailsAt || { x: Math.round((b.width - Math.min(860, b.width - 128)) / 2), y: 52, width: Math.min(860, b.width - 128), height: b.height - 104 };
   const height = detailsHeight ? Math.min(r.height, Math.max(140, detailsHeight)) : r.height;
   return { x: Math.round(b.x + r.x), y: Math.round(b.y + r.y), width: Math.round(r.width), height: Math.round(height) };
 }
@@ -762,7 +755,7 @@ function report(id, shown, why = "") {
 }
 
 function fadeCanvas(to, ms, done) {
-  // The glass is the window's own, so the window's opacity is what fades it.
+  // The material is the window's own, so the window's opacity is what fades it.
   clearInterval(canvasFade);
   if (!isMac || !canvasWin) { done?.(); return; }
   const from = canvasWin.getOpacity(), t0 = Date.now();
@@ -920,13 +913,14 @@ ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
 // ---------------------------------------------------------------- the screen frame
 
-// While the cube's ring is lit, a cyan line runs around the edge of every screen.
+// While the cube's ring is lit, a thin line in the accent runs around the edge of every screen.
 // One click-through window per display, above everything, on every space.
 const FRAME_HTML = `<!doctype html><html><head><style>
+  :root { color-scheme: light dark; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-  body::before { content: ""; position: fixed; inset: 0; border: 2px solid #35e0ff;
-    box-shadow: inset 0 0 22px 2px rgba(53, 224, 255, 0.5), inset 0 0 3px 1px rgba(53, 224, 255, 0.9);
-    opacity: 0; transition: opacity 0.25s ease; }
+  body::before { content: ""; position: fixed; inset: 0; border: 3px solid rgba(59, 91, 219, 0.85);
+    opacity: 0; transition: opacity 0.2s ease-out; }
+  @media (prefers-color-scheme: dark) { body::before { border-color: rgba(116, 143, 252, 0.9); } }
   body.on::before { opacity: 1; }
 </style></head><body></body></html>`;
 let frames = [];
@@ -1136,15 +1130,16 @@ function openTunnel() {
 }
 
 function trayIcon() {
-  // The logo's mark (build/icons.py), drawn here so the tray ships no image file: the core, the
-  // ring and its quarter arc from the top round to the right. The ring is dashed while the brain
-  // can't be reached. The Mac's menu bar tints it; Windows shows it in the logo's cyan.
+  // Sunday's mark, drawn here so the tray ships no image file: a sun, a solid circle with eight
+  // short rounded rays. While the brain can't be reached the circle is only an outline. The Mac's
+  // menu bar tints it; Windows shows it in the accent, which reads on a light or a dark taskbar.
   const size = 32;
-  const ink = isMac ? "#000" : "#35e0ff";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
-    <circle cx="16" cy="16" r="11" fill="none" stroke="${ink}" stroke-width="2" ${connected ? "" : 'stroke-dasharray="3 3"'}/>
-    <path d="M16 5a11 11 0 0 1 11 11" fill="none" stroke="${ink}" stroke-width="4.5" stroke-linecap="round"/>
-    <circle cx="16" cy="16" r="5" fill="${ink}"/></svg>`;
+  const ink = isMac ? "#000" : "#5c7cfa";
+  const rays = Array.from({ length: 8 }, (_, i) => `<path d="M16 3.2v3.4" transform="rotate(${i * 45} 16 16)"/>`).join("");
+  const core = connected ? `<circle cx="16" cy="16" r="6.4" fill="${ink}"/>`
+    : `<circle cx="16" cy="16" r="5.6" fill="none" stroke="${ink}" stroke-width="2.2"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    ${core}<g stroke="${ink}" stroke-width="2.8" stroke-linecap="round">${rays}</g></svg>`;
   const img = nativeImage.createFromDataURL("data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"));
   const sized = img.resize({ width: 18, height: 18 });
   if (isMac) sized.setTemplateImage(true);
