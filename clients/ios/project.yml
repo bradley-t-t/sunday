@@ -42,13 +42,13 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SUNDAY_APP"
     info:
       path: Sunday/Info.plist
       properties:
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.trentontaylor.sunday.followups]
-        UIAppFonts: [Orbitron-Medium.ttf, Orbitron-SemiBold.ttf, Orbitron-Bold.ttf, Rajdhani-Medium.ttf, Rajdhani-SemiBold.ttf, Rajdhani-Bold.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Medium.ttf]
         NSSupportsLiveActivities: true
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         CFBundleURLTypes:
@@ -79,6 +79,5 @@ targets:
       path: SundayWidgets/Info.plist
       properties:
         AppIdentifierPrefix: $(AppIdentifierPrefix)
-        UIAppFonts: [Orbitron-Medium.ttf, Orbitron-SemiBold.ttf, Orbitron-Bold.ttf, Rajdhani-Medium.ttf, Rajdhani-SemiBold.ttf, Rajdhani-Bold.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Medium.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

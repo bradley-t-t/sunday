@@ -1,6 +1,6 @@
 # Sunday for iPhone
 
-My own SwiftUI app for Sunday, not for the App Store. It talks to the Pi's car gateway (`sunday-car/car_gateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. The design is in [Figma](https://www.figma.com/design/ZGsJSffop9oVA5MtEPKYBp).
+My own SwiftUI app for Sunday, not for the App Store. It talks to the Pi's car gateway (`sunday-car/car_gateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. It looks like a stock iOS app, the calm look it shares with the Mac and Windows app: system fonts and backgrounds, SF Symbols, light and dark following the phone, and one accent color (`#3B5BDB` in light, `#748FFC` in dark) kept for his own bubbles, the main buttons and the voice while it's busy.
 
 ## Listening
 
@@ -8,17 +8,21 @@ With Always listen on, which is the default, the mic stays open and iOS shows th
 
 The `audio` background mode keeps it listening with the phone locked or another app in front, for as long as iOS lets it hold the audio session. A call, Siri or another app taking the mic stops it, and the app reopens the mic when the interruption ends. A Live Activity shows when it's listening. iOS won't let an app start the mic from the background, so once the app is closed it listens again the next time it opens, from the Action button, the control, a widget or the icon.
 
-## The screen
+## The app
 
-The screen is one surface, voice first: the reactor is the orb and fills the middle, and the words, yours while you talk and Sunday's while it answers, are drawn straight on the field under it. There are no cards, no clock and no dock. The look comes from the overlay on the Mac and Windows: the reactor (tick rings, turning arcs with their triangle markers, the spoke ring that moves with the voice and a breathing core), the dark navy field, Orbitron for labels, Rajdhani for words and JetBrains Mono for times. Cyan is listening, sky blue is thinking, mint is answering and red is only for trouble. The Figma page is "v4 — Voice first, overlay look".
+There are four tabs: Chat, Truck, Activity and Settings.
 
-Nothing is ever cut off. When a question or answer won't fit under the full-size reactor, the reactor shrinks to the top and the words become a thread: your words on the right, dim in a faint bubble, Sunday's on the left as plain text, the newest at the bottom and scrolled to its start so a long answer reads from the top. Typing is always the thread, with the field over the keyboard like texting, and it stays open after you send. The thread stays up after a long answer until you talk again, swipe down on the small reactor or tap the ring glyph at the bottom. Tapping the last answer on the big screen opens it too.
+Chat is the conversation. His questions are on the right in the accent, Sunday's answers on the left, with the day over each day's first one and the time under each answer. An answer that came back later as a follow-up says so under it. While a question is being answered, three dots stand in for the answer, and once it's being said, "Speaking" shows under it. Press and hold a bubble to copy it, play the answer again or ask the question again. The newest is always in view. With no conversation yet there's the sun, "Ask Sunday anything" and four suggestions to tap.
 
-Tap the reactor to talk without the wake word, tap again to stop. It turns slowly while waiting, speeds up and spikes with your voice, turns sky blue while Sunday thinks and goes mint while it answers. The answer's words come from the Pi's `X-Sunday-Said` header. While waiting, the last answer sits faintly under the prompt.
+At the bottom is the "Ask Sunday" field, with a send button once there's text, and the mic. Tap the mic to talk without the wake word, tap again to stop. While Sunday is listening, thinking or speaking, a strip over the field says which, with level bars that follow the mic or the voice and a Stop button, and what the mic is taking down shows as his next bubble. When something went wrong the strip says why in red until it's dismissed. With Always listen on and nothing going on, a line under the field says it's listening for "Sunday". The answer's words come from the Pi's `X-Sunday-Said` header. The top bar says whether the Pi is online, offline or Claude is out (tap it to check again), and the menu has the driving briefing and Clear conversation. "Sunday, briefing" said out loud reads the briefing too.
 
-Typing is behind the small keyboard at the bottom left, or a swipe up, and opens the thread. Earlier is the small clock at the bottom right, or a swipe down. Settings is the small gear at the top right. Those sheets are the only glass. There are no truck buttons. Truck commands are spoken and go through the Pi's usual routing, `car_gateway.py` to `truck.py`, and "Sunday, briefing" reads the driving briefing. Earlier keeps the conversation with Replay and Retry. Always listen is in Settings.
+Truck has the truck's last-known state (locked, unlocked, running, off or unknown), range, tires, when that was and the Pi's sentence about it, all from `GET /car/status`. Under it are the buttons: Start, Stop, Lock, Unlock, Horn & lights and Refresh. They really go to the truck (`GET /car/truck?do=`, through `truck.py`, which can take up to a minute), so the pressed one shows a spinner, the others wait, and what the Pi answered shows under them in green or red. Start, Stop, Unlock and the horn ask "Are you sure?" first. Then the routine's two runs with when each is next, Recent runs (each run's title, what happened, when, a mark for how it ended and a Test tag on tests) and the holidays the morning run skips, from `GET /car/routine/status`. Last is the driving briefing: a row that plays it now and the words of the last one.
 
-Settings has always listen, the pause that ends a question, the endpoint and the phone key. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
+Activity is what Sunday is working on in the background, from `GET /car/jobs`: running and waiting jobs with where they run (the Pi or the Mac), how long they've been going and Stop (`GET /car/jobs/stop?id=`, after asking), then what finished in the last couple of hours with its result. Under that are the follow-ups that came to this phone, newest first; tap one to read it and play it. Pull down to read the list again; it also reads it every ten seconds while it's open.
+
+Settings has Always listen, the pause that ends a question, whether notifications are allowed (with a way to Settings when they're off), the server address and phone key with Test connection, what the truck routine does with a button that runs a test of it now, and the version, the Pi and Claude's usage. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
+
+The gateway's answers are read loosely: a field that's missing, empty or of another type is left out rather than failing the screen, and a gateway that doesn't have an endpoint yet says so on that screen.
 
 ## Follow-ups
 
@@ -35,9 +39,9 @@ Run Truck Routine is a Shortcuts action that runs without opening the app. Two T
 - Home Screen: Talk to Sunday (small) and Sunday Status (small, medium), which shows whether the Pi is up and the last answer. The widgets don't show the truck.
 - Lock Screen: talk and status circles, a last-answer rectangle, and the last answer inline.
 - Control Center, the Action button and the Lock Screen control: Talk to Sunday.
-- A Live Activity while the mic is open.
+- A Live Activity while the mic is open, with the sun and what the voice is doing in the same words as the app: Listening for "Sunday", Listening, Thinking or Speaking.
 
-Status only comes from `GET /car/status`, which reads files already on the Pi: the last truck status, the last command Sunday sent and the last answer. It never runs `truck.py`, so a widget never contacts Uconnect or wakes the truck.
+They use the system's own backgrounds and type with the sun and the accent. Status only comes from `GET /car/status`, which reads files already on the Pi: the last truck status, the last command Sunday sent and the last answer. It never runs `truck.py`, so a widget never contacts Uconnect or wakes the truck.
 
 The App Intents are one step each, so Shortcuts barely need anything. Talk to Sunday opens the app listening and goes straight on the Action button. Ask Sunday takes a question in words. Listen for Sunday opens the app with the mic waiting for "Sunday", for a CarPlay automation.
 
@@ -52,6 +56,6 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 
 Or open `Sunday.xcodeproj` in Xcode and run it. The project is committed. It came from `project.yml` with XcodeGen, so after changing `project.yml` run `xcodegen generate` and commit both.
 
-Debug builds take `-demo <state>` in the simulator, where state is `idle`, `listening`, `thinking`, `speaking`, `long` (an answer too long for the big orb), `type`, `typelong`, `history`, `settings` or `widgets`. It shows sample data with no mic and sends nothing.
+Debug builds take `-demo <state>` in the simulator, where state is `chat`, `chat-empty`, `chat-listening`, `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`, `routine-runs`, `activity`, `followup`, `settings` or `widgets`. It shows sample data with no mic and sends nothing. Add `-bottom` to start the long screens scrolled to the end.
 
 Built with SwiftUI, WidgetKit, ActivityKit, App Intents and the Speech framework.

@@ -7,16 +7,27 @@ const host = window.canvasHost;
 const $ = (id) => document.getElementById(id);
 const scrollEl = $("scroll");
 const innerEl = $("inner");
+const topEl = $("top");
 const blocksEl = $("blocks");
 const writingEl = $("writing");
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-// The categorical palette: the deck's own cyan, amber, mint and red first, then four more, in a
-// fixed order. A series never gets a colour outside it.
-const PALETTE = ["#35e0ff", "#ffb547", "#4df7c4", "#ff5c6c", "#9d8cff", "#ff8fd1", "#3d8bff", "#d7f36b"];
-const INK = "rgba(232,251,255,0.96)", INK2 = "rgba(224,245,255,0.82)", INK3 = "rgba(224,245,255,0.6)";
-const GRID = "rgba(255,255,255,0.08)", AXIS = "rgba(255,255,255,0.18)", SURFACE = "rgba(8,24,34,1)";
+const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 if (!host.isMac) document.body.classList.add("win");
+
+// The chart colours, from canvas.css for the light or dark look the system is in: the accent
+// first, then neutrals and lighter accents, in a fixed order. A series never gets a colour
+// outside them.
+function chartTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name) => cs.getPropertyValue(name).trim();
+  return {
+    palette: [1, 2, 3, 4, 5, 6].map((i) => v(`--chart-${i}`)),
+    ink: v("--text"), ink2: v("--text-body"), ink3: v("--text-2"),
+    grid: v("--chart-grid"), axis: v("--chart-axis"), surface: v("--chart-surface"),
+    tip: v("--tip-bg"), tipEdge: v("--hair-2"),
+  };
+}
 
 const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
@@ -61,7 +72,7 @@ function highlight(text, lang) {
 const NUMERIC = /^[-+−]?[$€£]?\d[\d,]*(?:\.\d+)?\s?(?:%|[a-zA-Z]{1,3})?$/;
 
 function finishProse(root) {
-  // Tables scroll sideways in their own glass frame, and number columns line up on the right.
+  // Tables scroll sideways in their own frame, and number columns line up on the right.
   for (const table of root.querySelectorAll("table")) {
     const wrap = document.createElement("div");
     wrap.className = "table-wrap";
@@ -69,7 +80,6 @@ function finishProse(root) {
     wrap.append(table);
     alignNumbers(table);
   }
-  for (const ol of root.querySelectorAll("ol[start]")) ol.style.counterReset = `n ${parseInt(ol.getAttribute("start"), 10) - 1}`;
 }
 
 function alignNumbers(table) {
@@ -210,8 +220,8 @@ function renderCode(b) {
   const wrap = el("div", "b-code");
   const head = el("div", "code-head");
   const lang = String(b.lang || "").toLowerCase();
-  head.append(el("span", "lang", LANG_NAMES[lang] || (lang ? lang.toUpperCase() : "Code")));
-  const copy = el("button", "chip-button", "Copy");
+  head.append(el("span", "lang", LANG_NAMES[lang] || (lang ? lang.replace(/^\w/, (c) => c.toUpperCase()) : "Code")));
+  const copy = el("button", "text-button", "Copy");
   copy.type = "button";
   copy.addEventListener("click", () => {
     host.copy(b.text);
@@ -230,8 +240,7 @@ function renderCode(b) {
 // ---------------------------------------------------------------- charts
 
 window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-window.Chart.defaults.font.size = 13;
-window.Chart.defaults.color = INK3;
+window.Chart.defaults.font.size = 12.5;
 
 function compact(v) {
   if (v == null || !Number.isFinite(v)) return "";
@@ -255,7 +264,7 @@ function renderChart(b) {
   const title = el("div", "chart-title", b.title || "");
   if (b.unit) title.append(el("span", "unit", b.unit));
   head.append(title);
-  const toggle = el("button", "chip-button", "Show Data");
+  const toggle = el("button", "text-button", "Show data");
   toggle.type = "button";
   head.append(toggle);
   const round = b.kind === "pie" || b.kind === "donut";
@@ -268,7 +277,7 @@ function renderChart(b) {
     [label, ...b.series.map((s) => (s.data[i] == null ? "" : withUnit(s.data[i], b.unit)))]), []));
   toggle.addEventListener("click", () => {
     data.hidden = !data.hidden;
-    toggle.textContent = data.hidden ? "Show Data" : "Hide Data";
+    toggle.textContent = data.hidden ? "Show data" : "Hide data";
   });
   wrap.append(head, box, data);
   wrap._chartSpec = b;
@@ -276,11 +285,13 @@ function renderChart(b) {
   return wrap;
 }
 
-function drawChart(wrap) {
+function drawChart(wrap, animate = true) {
   const b = wrap._chartSpec;
   if (!b || wrap._chart) return;
+  const T = chartTheme(), PALETTE = T.palette;
+  window.Chart.defaults.color = T.ink3;
   const canvas = document.createElement("canvas");
-  wrap._chartBox.append(canvas);
+  wrap._chartBox.replaceChildren(canvas);
   const round = b.kind === "pie" || b.kind === "donut";
   const multi = b.series.length > 1;
   const name = (s, i) => s.name || (multi ? `Series ${i + 1}` : b.title || "Value");
@@ -294,19 +305,19 @@ function drawChart(wrap) {
   }
   const datasets = round
     ? [{ label: name(b.series[0], 0), data: b.series[0].data, backgroundColor: b.labels.map((_, i) => PALETTE[i % PALETTE.length]),
-      borderColor: SURFACE, borderWidth: 2, hoverOffset: 6 }]
+      borderColor: T.surface, borderWidth: 2, hoverOffset: 6 }]
     : b.series.map((s, i) => (b.kind === "line"
-      ? { label: name(s, i), data: s.data, borderColor: PALETTE[i], backgroundColor: PALETTE[i], borderWidth: 2,
-        pointRadius: 4, pointHoverRadius: 6, pointBorderWidth: 2, pointBorderColor: SURFACE, pointHoverBorderColor: SURFACE,
+      ? { label: name(s, i), data: s.data, borderColor: PALETTE[i % PALETTE.length], backgroundColor: PALETTE[i % PALETTE.length], borderWidth: 2,
+        pointRadius: 3.5, pointHoverRadius: 5.5, pointBorderWidth: 2, pointBorderColor: T.surface, pointHoverBorderColor: T.surface,
         tension: 0.32, spanGaps: true, borderCapStyle: "round", borderJoinStyle: "round" }
-      : { label: name(s, i), data: s.data, backgroundColor: PALETTE[i], hoverBackgroundColor: PALETTE[i],
+      : { label: name(s, i), data: s.data, backgroundColor: PALETTE[i % PALETTE.length], hoverBackgroundColor: PALETTE[i % PALETTE.length],
         borderRadius: 4, borderSkipped: "start", maxBarThickness: 24, categoryPercentage: groupShare, barPercentage: 24 / 28 }));
   const value = b.horizontal ? "x" : "y", category = b.horizontal ? "y" : "x";
   const scales = round ? {} : {
-    [category]: { stacked: b.stacked, grid: { display: false }, border: { color: AXIS },
-      ticks: { color: INK3, padding: 8, maxRotation: 0, autoSkip: true, font: { size: 12 } } },
-    [value]: { stacked: b.stacked, beginAtZero: b.kind === "bar", grid: { color: GRID, drawTicks: false },
-      border: { display: false }, ticks: { color: INK3, padding: 10, maxTicksLimit: 6, callback: (v) => compact(v) } },
+    [category]: { stacked: b.stacked, grid: { display: false }, border: { color: T.axis },
+      ticks: { color: T.ink3, padding: 8, maxRotation: 0, autoSkip: true, font: { size: 12 } } },
+    [value]: { stacked: b.stacked, beginAtZero: b.kind === "bar", grid: { color: T.grid, drawTicks: false },
+      border: { display: false }, ticks: { color: T.ink3, padding: 10, maxTicksLimit: 6, callback: (v) => compact(v) } },
   };
   wrap._chart = new window.Chart(canvas, {
     type: round ? (b.kind === "donut" ? "doughnut" : "pie") : b.kind,
@@ -316,20 +327,20 @@ function drawChart(wrap) {
       maintainAspectRatio: false,
       indexAxis: b.horizontal ? "y" : "x",
       cutout: b.kind === "donut" ? "62%" : 0,
-      animation: reduced.matches ? false : {
-        duration: 950, easing: "easeOutQuart",
-        delay: (ctx) => (ctx.type === "data" && ctx.mode === "default" ? ctx.dataIndex * 40 + ctx.datasetIndex * 90 : 0),
+      animation: reduced.matches || !animate ? false : {
+        duration: 600, easing: "easeOutQuart",
+        delay: (ctx) => (ctx.type === "data" && ctx.mode === "default" ? ctx.dataIndex * 25 + ctx.datasetIndex * 60 : 0),
       },
       layout: { padding: { top: 2, right: 6, bottom: 0, left: 0 } },
       interaction: b.kind === "line" ? { mode: "index", intersect: false } : { mode: "nearest", intersect: true },
       plugins: {
         legend: {
           display: round || multi, position: "top", align: "start",
-          labels: { color: INK2, usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 16, font: { size: 12.5 } },
+          labels: { color: T.ink2, usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 16, font: { size: 12.5 } },
         },
         tooltip: {
-          backgroundColor: "rgba(16,18,26,0.94)", borderColor: "rgba(255,255,255,0.14)", borderWidth: 1,
-          cornerRadius: 10, padding: 10, titleColor: INK, bodyColor: INK2, titleFont: { weight: "600" },
+          backgroundColor: T.tip, borderColor: T.tipEdge, borderWidth: 1,
+          cornerRadius: 8, padding: 10, titleColor: T.ink, bodyColor: T.ink2, titleFont: { weight: "600" },
           usePointStyle: true, boxPadding: 5,
           callbacks: {
             label: (ctx) => {
@@ -354,6 +365,15 @@ function destroyCharts(node) {
   }
 }
 
+// The system turned light or dark: the charts are drawn again in the new colours, at once.
+darkScheme.addEventListener?.("change", () => {
+  for (const w of blocksEl.querySelectorAll(".b-chart")) {
+    if (!w._chart) continue;
+    destroyCharts(w);
+    drawChart(w, false);
+  }
+});
+
 // ---------------------------------------------------------------- filling the sheet
 
 let current = null;        // { id }
@@ -361,13 +381,13 @@ let closing = false;
 let entering = 0;          // blocks added in the current reveal, for the stagger
 
 function reveal(node, animate) {
-  const delay = animate ? 140 + Math.min(entering++, 10) * 55 : 0;
+  const delay = animate ? 80 + Math.min(entering++, 10) * 40 : 0;
   if (animate && !reduced.matches) {
-    node.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }],
-      { duration: 480, delay, easing: EASE_OUT, fill: "backwards" });
+    node.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+      { duration: 240, delay, easing: EASE_OUT, fill: "backwards" });
   }
   const charts = node.classList.contains("b-chart") ? [node] : [...node.querySelectorAll(".b-chart")];
-  if (charts.length) setTimeout(() => charts.forEach(drawChart), reduced.matches ? 0 : delay + 120);
+  if (charts.length) setTimeout(() => charts.forEach((w) => drawChart(w)), reduced.matches ? 0 : delay + 80);
 }
 
 function setBlocks(blocks, animate) {
@@ -418,15 +438,15 @@ function openSheet(p) {
   fill(p, true);
   scrollEl.scrollTop = 0;
   if (reduced.matches) return;
-  // The glass is the window's and fades with it; the contents settle in under it.
-  innerEl.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
-    { duration: 360, easing: EASE_OUT });
+  // The material is the window's and fades with it; the contents settle in under it.
+  innerEl.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+    { duration: 240, easing: EASE_OUT });
 }
 
 function update(p) {
   if (!current) return openSheet(p);
   if (p.id === current.id) return fill(p, true);
-  // A new canvas over the one up: the contents cross over, the glass stays.
+  // A new canvas over the one up: the contents cross over, the sheet stays.
   current = { id: p.id };
   const out = reduced.matches ? null : scrollEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: "forwards" });
   const swap = () => {
@@ -458,16 +478,22 @@ host.onClose((by) => closeSheet(by, false));
 host.onState((st) => {
   const speaking = !!(st && st.speaking && current && st.id === current.id);
   document.body.classList.toggle("speaking", speaking);
-  $("state").textContent = speaking ? "Answering" : "";
+  $("state").textContent = speaking ? "Speaking" : "";
 });
 
 $("close").addEventListener("click", () => closeSheet("button", true));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet("esc", true); });
 
-// The sheet is as tall as what is on it, up to the room the deck gives it.
-new ResizeObserver(() => {
+// The sheet is as tall as what is on it, its toolbar and the column under it, up to the room the
+// deck gives it.
+const fit = new ResizeObserver(() => {
   const cs = getComputedStyle(scrollEl);
-  host.height(innerEl.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
-}).observe(innerEl);
+  host.height(topEl.offsetHeight + innerEl.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
+});
+fit.observe(innerEl);
+fit.observe(topEl);
+
+// A hairline under the toolbar once the column has scrolled under it.
+scrollEl.addEventListener("scroll", () => topEl.classList.toggle("scrolled", scrollEl.scrollTop > 2), { passive: true });
 
 host.ready();
