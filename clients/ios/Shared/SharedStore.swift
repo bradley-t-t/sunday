@@ -61,7 +61,8 @@ enum SharedStore {
 }
 
 /// Last-known status. Nothing here ever comes from asking the truck: the Pi's /car/status
-/// reads only what it already has on file.
+/// reads only what it already has on file. Fields added later are optional, so a snapshot saved
+/// by an older build still decodes.
 struct StatusSnapshot: Codable, Equatable {
     var fetchedAt: Date?
     var piOnline = false
@@ -73,48 +74,137 @@ struct StatusSnapshot: Codable, Equatable {
     var lastAsked: String?
     var lastAnswer: String?
     var lastAnswerAt: Date?
+    /// The truck's last report as one sentence (truck.say).
+    var truckSay: String?
+    /// Tires reading low in that report ("front left"), empty when all are fine.
+    var lowTires: [String]?
+    /// The last driving briefing's words and when it was said.
+    var briefingSaid: String?
+    var briefingAt: Date?
 
     static let sample = StatusSnapshot(fetchedAt: Date(), piOnline: true, claudeOut: false, truckState: "Locked",
                                        truckAt: Date().addingTimeInterval(-3600 * 2), truckFromCommand: true,
                                        rangeMiles: 290, lastAsked: "Is the truck locked?",
                                        lastAnswer: "The truck was locked at 7:40 PM, from your last command.",
-                                       lastAnswerAt: Date().addingTimeInterval(-600))
+                                       lastAnswerAt: Date().addingTimeInterval(-600),
+                                       truckSay: "The truck is locked and off, with about 290 miles of range.",
+                                       lowTires: [],
+                                       briefingSaid: "Good morning. It's 54 and clear in Springfield, the drive to the office is 22 minutes, "
+                                           + "and the truck has 290 miles of range. You have a 10 AM call with Cody South.",
+                                       briefingAt: Calendar.current.date(bySettingHour: 7, minute: 2, second: 0, of: Date()))
 
     /// Reads the Pi's /car/status JSON.
     static func parse(_ data: Data, keeping old: StatusSnapshot?) -> StatusSnapshot {
+        parse(json: Loose.object(data), keeping: old)
+    }
+
+    /// Reads the same JSON already decoded (it also comes inside /car/truck's answer).
+    static func parse(json: [String: Any]?, keeping old: StatusSnapshot?) -> StatusSnapshot {
         var s = old ?? StatusSnapshot()
         s.fetchedAt = Date()
-        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return s }
-        s.piOnline = (json["ok"] as? Bool) ?? false
-        s.claudeOut = json["claude_out"] as? Bool
+        guard let json else { return s }
+        s.piOnline = Loose.bool(json["ok"]) ?? false
+        s.claudeOut = Loose.bool(json["claude_out"])
         let truck = json["truck"] as? [String: Any]
-        let readAt = (truck?["at"] as? Double).map { Date(timeIntervalSince1970: $0) }
+        let readAt = Loose.date(truck?["at"])
         var state: String?
-        if let locked = truck?["locked"] as? Bool { state = locked ? "Locked" : "Unlocked" }
-        if let on = truck?["ignition_on"] as? Bool, on { state = "Running" }
+        if let locked = Loose.bool(truck?["locked"]) { state = locked ? "Locked" : "Unlocked" }
+        if Loose.bool(truck?["ignition_on"]) == true { state = "Running" }
         s.truckState = state
         s.truckAt = state == nil ? nil : readAt
         s.truckFromCommand = false
-        s.rangeMiles = truck?["range_miles"] as? Int
-        if let cmd = json["last_command"] as? [String: Any], (cmd["ok"] as? Bool) == true,
-           let action = cmd["action"] as? String, let at = cmd["at"] as? Double {
-            let when = Date(timeIntervalSince1970: at)
-            if s.truckAt == nil || when > s.truckAt! {
-                s.truckState = ["lock": "Locked", "unlock": "Unlocked", "start": "Running", "stop": "Off"][action]
+        s.rangeMiles = Loose.double(truck?["range_miles"]).map { Int($0.rounded()) }
+        s.truckSay = Loose.string(truck?["say"])
+        s.lowTires = (truck?["low_tires"] as? [Any])?.compactMap { Loose.string($0) }
+        if s.truckState == nil, s.truckAt == nil { s.truckAt = readAt }
+        if let cmd = json["last_command"] as? [String: Any], Loose.bool(cmd["ok"]) == true,
+           let action = Loose.string(cmd["action"]), let when = Loose.date(cmd["at"]),
+           let after = ["lock": "Locked", "unlock": "Unlocked", "start": "Running", "stop": "Off"][action] {
+            // The horn changes nothing, so only a lock, unlock, start or stop newer than the report counts.
+            if state == nil || s.truckAt == nil || when > s.truckAt! {
+                s.truckState = after
                 s.truckAt = when
                 s.truckFromCommand = true
             }
         }
-        if let last = json["last_answer"] as? [String: Any], let said = last["said"] as? String,
-           let at = last["at"] as? Double {
-            let when = Date(timeIntervalSince1970: at)
+        if let brief = json["briefing"] as? [String: Any] {
+            s.briefingSaid = Loose.string(brief["said"])
+            s.briefingAt = Loose.date(brief["at"])
+        }
+        if let last = json["last_answer"] as? [String: Any], let said = Loose.string(last["said"]),
+           let when = Loose.date(last["at"]) {
             if s.lastAnswerAt == nil || when > s.lastAnswerAt! {
                 s.lastAnswer = said
-                s.lastAsked = last["heard"] as? String
+                s.lastAsked = Loose.string(last["heard"])
                 s.lastAnswerAt = when
             }
         }
         return s
+    }
+}
+
+/// Forgiving reads of the gateway's JSON: a field that's missing, null or of another type than
+/// expected comes back nil instead of failing the whole answer. The newer endpoints are brand
+/// new, so nothing about them is taken for granted.
+enum Loose {
+    static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    /// Text, or a number written as text; nil when empty.
+    static func string(_ v: Any?) -> String? {
+        switch v {
+        case let s as String:
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        case let n as NSNumber where CFGetTypeID(n) != CFBooleanGetTypeID():
+            return n.stringValue
+        default:
+            return nil
+        }
+    }
+
+    static func double(_ v: Any?) -> Double? {
+        switch v {
+        case let n as NSNumber where CFGetTypeID(n) != CFBooleanGetTypeID(): return n.doubleValue
+        case let s as String: return Double(s.trimmingCharacters(in: .whitespaces))
+        default: return nil
+        }
+    }
+
+    static func bool(_ v: Any?) -> Bool? {
+        switch v {
+        case let n as NSNumber: return n.boolValue
+        case let s as String:
+            switch s.lowercased() {
+            case "true", "1", "yes": return true
+            case "false", "0", "no": return false
+            default: return nil
+            }
+        default: return nil
+        }
+    }
+
+    /// Seconds since 1970 (milliseconds are recognized too); 0 and missing are nil.
+    static func date(_ v: Any?) -> Date? {
+        guard var t = double(v), t > 0 else {
+            if let s = v as? String { return ISO8601DateFormatter().date(from: s) }
+            return nil
+        }
+        if t > 100_000_000_000 { t /= 1000 }
+        return Date(timeIntervalSince1970: t)
+    }
+
+    /// A "YYYY-MM-DD" day, as that day's start here.
+    static func day(_ v: Any?) -> Date? {
+        guard let s = string(v) else { return nil }
+        let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    static func list(_ v: Any?) -> [[String: Any]] {
+        (v as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
     }
 }
 

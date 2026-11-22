@@ -1,8 +1,11 @@
 import SwiftUI
+#if !SUNDAY_APP
+import WidgetKit
+#endif
 
-/// The widgets' faces, shared so the app's design check can show them too. They only show
-/// what the Pi already had on file; nothing here reaches the truck. Drawn like the deck: the
-/// small reactor, Orbitron labels, Rajdhani words and mono times.
+/// The widgets' faces, shared so the app's design check can show them too. They only show what
+/// the Pi already had on file; nothing here reaches the truck. System fonts and backgrounds, the
+/// sun mark and the accent.
 enum WidgetFace: String, CaseIterable {
     case talkSmall, statusSmall, medium, circularTalk, circularStatus, rectangular, inline
 }
@@ -23,143 +26,216 @@ struct WidgetFaceView: View {
         }
     }
 
-    static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "h:mm"; return f }()
-
     static func time(_ d: Date?) -> String { d.map { $0.formatted(date: .omitted, time: .shortened) } ?? "" }
 
-    private func halo(_ size: CGFloat, _ c: Color = Palette.cyan) -> some View {
-        Circle().fill(RadialGradient(colors: [c.opacity(0.2), c.opacity(0)], center: .center, startRadius: 0, endRadius: size / 2))
-            .frame(width: size, height: size)
+    private var answer: String { status.lastAnswer ?? "Say “Sunday” and ask anything." }
+    private var onlineWord: String { status.piOnline ? "Online" : "Offline" }
+
+    private var statusDot: some View {
+        HStack(spacing: 4) {
+            Circle().fill(status.piOnline ? Theme.success : Theme.danger).frame(width: 7, height: 7)
+            Text(onlineWord).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func micDisc(_ size: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(Theme.accent)
+            Image(systemName: "mic.fill")
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
     }
 
     private var talkSmall: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                halo(110)
-                Reactor(mood: .idle, mini: true, animated: false).frame(width: 78, height: 78)
-            }
-            .frame(height: 88)
-            Spacer(minLength: 6)
-            Text("SUNDAY").font(DeckFont.display(14, .bold)).tracking(14 * 0.24).foregroundStyle(Palette.text)
-                .shadow(color: Palette.cyan.opacity(0.6), radius: 6)
-            DeckLabel("Tap to talk", color: Palette.cyan, size: 7.5, spacing: 0.24).padding(.top, 6)
+        VStack(alignment: .leading, spacing: 0) {
+            micDisc(46)
+            Spacer(minLength: 8)
+            Text("Talk to Sunday")
+                .font(.headline)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+            Text("Tap to ask anything")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.top, 1)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(DeckCorners(opacity: 0.5, length: 14, ticks: false).padding(-6))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private var statusSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                DeckLabel("Sunday", color: Palette.faint, size: 8)
+                Image(systemName: "sun.max.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
                 Spacer()
-                DeckDot(color: status.piOnline ? Palette.mint : Palette.red, size: 7)
+                statusDot
             }
-            Text(status.piOnline ? "ONLINE" : "OFFLINE").font(DeckFont.display(17, .bold)).tracking(1).foregroundStyle(Palette.text)
-                .padding(.top, 6)
-            Rectangle().fill(Palette.hair).frame(height: 1).padding(.vertical, 12)
-            DeckLabel(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Last answer", color: Palette.faint, size: 7, spacing: 0.2)
-            Text(status.lastAnswer ?? "Say “Sunday” and ask anything.").font(DeckFont.body(15)).foregroundStyle(Palette.text)
-                .lineLimit(3).minimumScaleFactor(0.85).padding(.top, 4)
-            Spacer(minLength: 0)
+            Spacer(minLength: 6)
+            Text(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Sunday")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(answer)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(4)
+                .minimumScaleFactor(0.9)
+                .padding(.top, 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var medium: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    DeckDot(color: Palette.mint, size: 7)
-                    DeckLabel("Last answer", color: Palette.mint, size: 8.5, spacing: 0.26, glow: true)
-                    if let at = status.lastAnswerAt { Text(Self.time(at)).font(DeckFont.mono(10.5)).foregroundStyle(Palette.faint) }
+                HStack(spacing: 6) {
+                    Image(systemName: "sun.max.fill").foregroundStyle(Theme.accent)
+                    Text("Sunday").font(.subheadline.weight(.semibold))
+                    statusDot.padding(.leading, 4)
                 }
-                Text(status.lastAnswer ?? "Say “Sunday” and ask anything.")
-                    .font(DeckFont.body(18)).foregroundStyle(Palette.text).lineLimit(3)
-                    .padding(.top, 8)
-                Spacer(minLength: 0)
-                HStack(spacing: 14) {
-                    dot(status.piOnline ? Palette.mint : Palette.red, status.piOnline ? "Pi online" : "Pi offline")
-                }
+                Spacer(minLength: 6)
+                Text(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Last answer")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(answer)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(3)
+                    .padding(.top, 2)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(spacing: 6) {
-                ZStack {
-                    halo(110)
-                    Reactor(mood: .idle, mini: true, animated: false).frame(width: 78, height: 78)
-                }
-                .frame(width: 90, height: 90)
-                DeckLabel("Talk", color: Palette.cyan, size: 8.5, spacing: 0.26)
+                micDisc(54)
+                Text("Talk").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func dot(_ c: Color, _ s: String) -> some View {
-        HStack(spacing: 6) {
-            DeckDot(color: c, size: 6)
-            Text(s).font(DeckFont.mono(10.5)).foregroundStyle(Palette.dim).lineLimit(1)
-        }
+    @ViewBuilder private var accessoryBackground: some View {
+        #if SUNDAY_APP
+        Circle().fill(.white.opacity(0.18))
+        #else
+        AccessoryWidgetBackground()
+        #endif
     }
 
     private var circularTalk: some View {
         ZStack {
-            Circle().fill(.white.opacity(0.16))
-            Reactor(mood: .idle, mini: true, animated: false, tint: .white).padding(10)
+            accessoryBackground
+            Image(systemName: "mic.fill").font(.system(size: 22, weight: .semibold))
         }
-        .widgetAccentableIfAvailable()
+        .accessibilityLabel("Talk to Sunday")
     }
 
     private var circularStatus: some View {
         ZStack {
-            Circle().fill(.white.opacity(0.16))
-            Circle().stroke(.white.opacity(status.piOnline ? 0.85 : 0.3), lineWidth: 2).padding(1)
-            Reactor(mood: .idle, mini: true, animated: false, tint: .white).padding(12)
+            accessoryBackground
+            VStack(spacing: 1) {
+                Image(systemName: "sun.max.fill").font(.system(size: 18, weight: .semibold))
+                Text(status.piOnline ? "On" : "Off").font(.system(size: 11, weight: .semibold))
+            }
         }
-        .widgetAccentableIfAvailable()
+        .accessibilityLabel("Sunday is \(onlineWord.lowercased())")
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            DeckLabel("Sunday · " + (status.piOnline ? "online" : "offline"), color: .white, size: 7.5, spacing: 0.2)
-            Text(status.lastAnswer ?? "Say “Sunday” and ask anything.").font(DeckFont.body(15, .bold)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 1) {
+            Label("Sunday · \(onlineWord)", systemImage: "sun.max.fill")
+                .font(.headline)
+                .lineLimit(1)
+            Text(answer)
+                .font(.subheadline)
+                .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var inline: some View {
-        Label(status.lastAnswerAt.map { "SUNDAY · " + Self.time($0) } ?? "SUNDAY", systemImage: "circle.circle")
+        Label(status.lastAnswerAt.map { "Sunday · " + Self.time($0) } ?? "Sunday · \(onlineWord)", systemImage: "sun.max.fill")
     }
 }
 
-/// The Live Activity's face: the deck's head bar, the small reactor and what is happening.
+/// The Live Activity on the Lock Screen while the mic is open: the sun mark, what the voice is
+/// doing in its words, and its mark.
 struct LiveActivityFace: View {
     var mood: Mood
     var line: String
 
     var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle().fill(RadialGradient(colors: [mood.reactor.opacity(0.18), mood.reactor.opacity(0)], center: .center, startRadius: 0, endRadius: 34))
-                    .frame(width: 68, height: 68)
-                Reactor(mood: mood, mini: true, animated: false).frame(width: 50, height: 50)
+        HStack(spacing: 12) {
+            SunDisc(size: 44)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Sunday")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(line)
+                    .font(.headline)
+                    .foregroundStyle(mood.active ? mood.color : Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .frame(width: 52, height: 52)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    DeckDot(color: mood.active ? mood.tone : Palette.cyan, size: 7)
-                    DeckLabel(mood.active ? mood.label : "Sunday", color: mood.active ? mood.tone : Palette.cyan, size: 9.5, spacing: 0.3, glow: true)
-                }
-                Text(line).font(DeckFont.body(18)).foregroundStyle(Palette.text).lineLimit(1)
-                DeckWave(tone: mood.active ? mood.tone : Palette.cyan, on: mood == .listening || mood == .speaking,
-                         count: 28, height: 14, barWidth: 2, animated: false)
-                    .frame(width: 150)
-            }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            VoiceMark(mood: mood == .off ? .idle : mood, level: 0.7, still: true, size: 20)
         }
     }
 }
 
-extension View {
-    @ViewBuilder func widgetAccentableIfAvailable() -> some View { self }
+/// The sun mark, white on an accent disc, the way the app icon draws it.
+struct SunDisc: View {
+    var size: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [Theme.iconTop, Theme.iconBottom], startPoint: .top, endPoint: .bottom))
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: size * 0.5, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The Dynamic Island's pieces, shared with the design check.
+enum Island {
+    struct Leading: View {
+        var body: some View {
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+        }
+    }
+
+    struct Trailing: View {
+        var mood: Mood
+        var body: some View {
+            switch mood {
+            case .listening, .speaking: LevelBars(level: 0.7, color: Theme.accent, height: 14)
+            case .thinking: Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary)
+            default: Image(systemName: "ear").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    struct Expanded: View {
+        var mood: Mood
+        var line: String
+        var body: some View {
+            HStack(spacing: 12) {
+                SunDisc(size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Sunday").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(line)
+                        .font(.headline)
+                        .foregroundStyle(mood.active ? mood.color : Color.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 8)
+                VoiceMark(mood: mood == .off ? .idle : mood, level: 0.7, still: true, size: 18)
+            }
+        }
+    }
 }

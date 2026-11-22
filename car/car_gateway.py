@@ -64,6 +64,16 @@ and evenings at work, asked by the app's Run Truck Routine action from his autom
     GET /car/routine?slot=morning|evening&wait=s[&test=1]   start or find today's run, with where the
                                                             phone is in X-Sunday-Lat and X-Sunday-Lon
     GET /car/routine/result?id=<run>&wait=s                 that run, once it's finished
+    GET /car/routine/status                                 the slots, when each runs next, the
+                                                            latest runs and the next holidays skipped
+
+The Sunday app's Truck and Activity screens:
+
+    GET /car/truck?do=start|stop|lock|unlock|horn|status    runs it on the truck (truck.py, up to a
+                                                            minute): {"ok", "say", "action", "status"},
+                                                            status being what /car/status answers after
+    GET /car/jobs                                           the voice server's background jobs
+    GET /car/jobs/stop?id=<job>                             stop one
 """
 import hmac
 import json
@@ -73,6 +83,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -330,14 +341,43 @@ def voice_text(heard):
         return json.loads(r.read().decode()).get("said", "")
 
 
-def run_truck(action):
+def truck_out(action):
+    """truck.py's whole answer to one action."""
     try:
         p = subprocess.run(TRUCK + [action], capture_output=True, text=True, timeout=55)
         out = json.loads(p.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
         out = {"ok": False, "say": "I couldn't reach the truck."}
     log("truck %s -> ok=%s %s" % (action, out.get("ok"), out.get("error", "")))
-    return out.get("say") or "I couldn't reach the truck."
+    return out
+
+
+def run_truck(action):
+    return truck_out(action).get("say") or "I couldn't reach the truck."
+
+
+TRUCK_BUTTONS = ("start", "stop", "lock", "unlock", "horn", "status")
+JOB_FIELDS = ("id", "label", "status", "where", "asked", "created", "started", "ended", "result", "error")
+
+
+def voice_jobs(path):
+    """The voice server's job list (localhost only there), as the app's Activity screen reads it."""
+    try:
+        with urllib.request.urlopen(VOICE + path, timeout=10) as r:
+            got = json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            got = json.loads(e.read().decode() or "{}")
+        except ValueError:
+            got = {}
+        got.setdefault("ok", False)
+    except (OSError, ValueError) as e:
+        log("jobs not read: %s" % e)
+        return {"ok": False, "reason": "Sunday's job list didn't answer."}
+    if isinstance(got.get("jobs"), list):
+        got["jobs"] = [{k: (str(j.get(k))[:600] if k in ("result", "error") and j.get(k) else j.get(k))
+                        for k in JOB_FIELDS} for j in got["jobs"] if isinstance(j, dict)]
+    return got
 
 
 GROK_PROMPT = """Trenton asked Sunday, his assistant, this out loud from his iPhone (he may be driving),
@@ -607,7 +647,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
-                        "/followups", "/followups/audio", "/routine", "/routine/result"):
+                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
+                        "/truck", "/jobs", "/jobs/stop"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -629,6 +670,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(cached_status()).encode(), "application/json")
         if path.startswith("/followups"):
             return self.followups(path, q)
+        if path == "/truck":
+            return self.truck(q)
+        if path.startswith("/jobs"):
+            return self.jobs(path, q)
         if path.startswith("/routine"):
             return self.routine(path, q)
         if path.startswith("/briefing"):
@@ -680,6 +725,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return None
         wait = number("wait", 20.0)
+        if path == "/routine/status":
+            return self.send(200, json.dumps(routine.status()).encode(), "application/json")
         if path == "/routine/result":
             out = routine.result(one("id"), wait)
         else:
@@ -688,6 +735,28 @@ class Handler(BaseHTTPRequestHandler):
             phone = (lat, lon) if lat is not None and lon is not None else None
             out = routine.ask(one("slot"), phone, one("test").lower() in ("1", "true", "yes"), wait)
         return self.send(200 if out.get("ok") else 400, json.dumps(out).encode(), "application/json")
+
+    def truck(self, q):
+        """A button on the app's Truck screen: the action on the truck, then the status after."""
+        action = (q.get("do", [""])[0] or "").strip().lower()
+        if action not in TRUCK_BUTTONS:
+            return self.send(400, json.dumps({"ok": False, "say": "That isn't something the truck does."}).encode(),
+                             "application/json")
+        out = truck_out(action)
+        body = {"ok": bool(out.get("ok")), "say": out.get("say") or "I couldn't reach the truck.", "action": action,
+                "status": cached_status()}
+        return self.send(200, json.dumps(body).encode(), "application/json")
+
+    def jobs(self, path, q):
+        """The app's Activity screen: the background jobs, and stopping one."""
+        if path == "/jobs/stop":
+            job = (q.get("id", [""])[0] or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job):
+                return self.send(400, json.dumps({"ok": False, "reason": "no such job"}).encode(), "application/json")
+            got = voice_jobs("/jobs/stop?" + urllib.parse.urlencode({"id": job, "tell": "0"}))
+        else:
+            got = voice_jobs("/jobs")
+        return self.send(200, json.dumps(got).encode(), "application/json")
 
     def briefing(self, path, q):
         """Arm on CarPlay, speak when Driving Focus asks, or return the words as text."""

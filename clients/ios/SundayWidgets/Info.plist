@@ -25,16 +25,5 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
-	<key>UIAppFonts</key>
-	<array>
-		<string>Orbitron-Medium.ttf</string>
-		<string>Orbitron-SemiBold.ttf</string>
-		<string>Orbitron-Bold.ttf</string>
-		<string>Rajdhani-Medium.ttf</string>
-		<string>Rajdhani-SemiBold.ttf</string>
-		<string>Rajdhani-Bold.ttf</string>
-		<string>JetBrainsMono-Regular.ttf</string>
-		<string>JetBrainsMono-Medium.ttf</string>
-	</array>
 </dict>
 </plist>

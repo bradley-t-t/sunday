@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-struct Exchange: Identifiable, Codable {
+struct Exchange: Identifiable, Codable, Equatable {
     var id = UUID()
     var asked: String
     var when = Date()
@@ -52,10 +52,9 @@ final class SundayModel: ObservableObject {
     @Published var speaking = false
     @Published var busy = false
     @Published var error: String?
-    /// The question being answered and the answer's words, for the main screen.
-    @Published var asking: String?
-    @Published var answer: String?
     @Published var status = SharedStore.snapshot ?? StatusSnapshot()
+    /// The tab in front.
+    @Published var tab: AppTab = .chat
 
     let voice = Voice()
     private let player = Player()
@@ -64,6 +63,8 @@ final class SundayModel: ObservableObject {
     private var started = false
     private var activity: Activity<ListeningAttributes>?
     var demo = false
+    /// The voice level the demo shows while "speaking", with no audio playing.
+    var demoLevel: Double?
 
     private static var saved: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("history.json")
@@ -76,14 +77,14 @@ final class SundayModel: ObservableObject {
             if tidy() { save() }
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
-        voice.onHeard = { [weak self] question in self?.heard(question) }
+        voice.onHeard = { [weak self] question in self?.submit(question) }
         voice.onWake = { [weak self] in self?.stopSpeaking(resume: false) }
         #if DEBUG
         demo = CommandLine.arguments.contains("-demo")
         #endif
     }
 
-    /// What the orb shows.
+    /// What the voice is doing (the composer's strip, the Live Activity).
     var mood: Mood {
         if speaking { return .speaking }
         if busy { return .thinking }
@@ -190,10 +191,8 @@ final class SundayModel: ObservableObject {
         await FollowUpFeed.notify(item)
         FollowUpFeed.markSeen(item.n)     // in the thread and a notification, always
         guard inFront, !busy, !speaking, voice.phase != .hearing else { return }
-        asking = item.asked
-        answer = item.text
         // Said aloud only when it answers the last question he asked this phone, while he's
-        // still talking to it; anything else waits on the screen and in the thread.
+        // still talking to it; anything else waits in the thread.
         guard stillTalking(id), let wav = try? await SundayClient().followUpAudio(item.n),
               stillTalking(id) else { return }
         replays[id] = [wav]
@@ -205,16 +204,35 @@ final class SundayModel: ObservableObject {
         }
     }
 
-    /// A follow-up's notification was tapped: show it on the main screen.
+    /// A follow-up's notification was tapped: it's in the conversation, so show that.
     func showFollowUp(asked: String, said: String) {
-        guard !busy, !speaking else { return }
-        asking = asked.isEmpty ? nil : asked
-        answer = said
+        tab = .chat
+    }
+
+    /// Plays an answer again: the sound kept from when it was said, or for a follow-up, its
+    /// words as sound from the Pi.
+    func play(_ e: Exchange) async {
+        if canReplay(e.id) { replay(e.id); return }
+        guard let n = e.followUp, !demo else { return }
+        do {
+            let wav = try await SundayClient().followUpAudio(n)
+            replays[e.id] = [wav]
+            replay(e.id)
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
     }
 
     func refreshStatus() async {
         guard !demo else { return }
         status = await StatusFetch.fetch()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// A status the Pi sent with something else (a truck button's answer).
+    func apply(_ newStatus: StatusSnapshot) {
+        status = newStatus
+        SharedStore.snapshot = newStatus
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -226,8 +244,8 @@ final class SundayModel: ObservableObject {
 
     // MARK: Talking
 
-    /// The orb was tapped: stop Sunday talking, stop listening, or start listening.
-    func tapOrb() async {
+    /// The mic button: stop Sunday talking, stop listening, or start listening.
+    func tapMic() async {
         if speaking || busy { stopSpeaking(resume: true); return }
         if voice.phase == .hearing { voice.cancelHearing(); updateActivity(); return }
         await listenNow()
@@ -241,7 +259,9 @@ final class SundayModel: ObservableObject {
         updateActivity()
     }
 
-    private func heard(_ question: String) {
+    /// Something said, typed or picked from a suggestion: "briefing" plays the driving briefing,
+    /// anything else is asked.
+    func submit(_ question: String) {
         let briefing = question.range(of: #"^(?:read me |give me |play )?(?:the |my )?(?:driving |morning )?briefing\W*$"#,
                                       options: [.regularExpression, .caseInsensitive]) != nil
         if briefing { self.briefing() } else { ask(question) }
@@ -262,8 +282,6 @@ final class SundayModel: ObservableObject {
         stopSpeaking(resume: false)
         voice.hold()
         error = nil
-        asking = text
-        answer = nil
         lastAsked = (exchange.id, Date())
         history.append(exchange)
         save()
@@ -277,7 +295,6 @@ final class SundayModel: ObservableObject {
             do {
                 let (first, said) = try await client.start(sid, text: text)
                 pieces.append(first)
-                answer = said
                 update(id) { $0.status = .speaking; $0.said = said }
                 if let said { SharedStore.rememberAnswer(asked: text, said: said) }
                 busy = false
@@ -305,8 +322,6 @@ final class SundayModel: ObservableObject {
         stopSpeaking(resume: false)
         voice.hold()
         error = nil
-        asking = "Briefing"
-        answer = nil
         let exchange = Exchange(asked: "Briefing")
         history.append(exchange)
         save()
@@ -317,7 +332,6 @@ final class SundayModel: ObservableObject {
             let client = SundayClient()
             do {
                 let said = try await client.briefingText()
-                answer = said
                 update(id) { $0.said = said; $0.status = .speaking }
                 let wav = try await client.briefingAudio()
                 replays[id] = [wav]
@@ -363,7 +377,15 @@ final class SundayModel: ObservableObject {
         if resume { voice.resume(); updateActivity() }
     }
 
-    var speakingLevel: Double { player.level }
+    var speakingLevel: Double { demoLevel ?? player.level }
+
+    /// Why the last thing didn't work, while nothing else is going on.
+    var trouble: String? { mood.active ? nil : (error ?? voice.problem) }
+
+    func dismissTrouble() {
+        error = nil
+        voice.problem = nil
+    }
 
     func clearHistory() {
         history.removeAll()
@@ -399,13 +421,7 @@ final class SundayModel: ObservableObject {
     func updateActivity() {
         guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let open = voice.phase != .off
-        let line: String
-        switch mood {
-        case .listening: line = "Listening…"
-        case .thinking: line = "Thinking…"
-        case .speaking: line = "Speaking"
-        default: line = "Listening for “Sunday”"
-        }
+        let line = mood.active ? mood.label : "Listening for “Sunday”"
         let state = ListeningAttributes.ContentState(mood: mood, line: line)
         let content = ActivityContent(state: state, staleDate: nil)
         if open {
@@ -423,37 +439,66 @@ final class SundayModel: ObservableObject {
     }
 
     #if DEBUG
-    /// Launch with `-demo idle|listening|thinking|speaking|long|type|typelong|history|settings|widgets` to see a
-    /// state for the design check, with no mic and nothing sent anywhere.
-    func setUpDemo(_ name: String) {
+    /// Launch with `-demo <state>` (see Demo.swift) to see a screen with sample data, no mic and
+    /// nothing sent anywhere.
+    func setUpDemo(_ name: String, pi: PiStore) {
         demo = true
         status = .sample
+        pi.demo = true
+        pi.routine = .sample
+        pi.jobs = .sample
+        let cal = Calendar.current
+        func at(_ days: Int, _ h: Int, _ m: Int) -> Date {
+            cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: days, to: Date())!)!
+        }
+        var followUp = Exchange(asked: "Why does Garden Club keep timing out?", when: at(-1, 16, 12), status: .done,
+                                said: "Found it: the Garden Club server's firewall drops ssh after the nightly backup starts. "
+                                    + "I moved the backup to 2 AM, and ssh answers again.")
+        followUp.followUp = 41
+        var calendarFollowUp = Exchange(asked: "When's the James Scott follow-up?", when: at(0, 7, 58), status: .done,
+                                        said: "It's tomorrow at 10 AM. I put it on your Work calendar with his number in the notes.")
+        calendarFollowUp.followUp = 42
         history = [
-            Exchange(asked: "Briefing", when: Date().addingTimeInterval(-11000), status: .done,
-                     said: "Jim Zuriga’s follow-up is two days overdue, and Cody South’s is due today."),
-            Exchange(asked: "Text Cody I’m running late", when: Date().addingTimeInterval(-6000), status: .done, said: "Sent."),
-            Exchange(asked: "What’s the weather tomorrow?", when: Date().addingTimeInterval(-1600), status: .done,
-                     said: "68 and cloudy in Springfield, rain likely after 3."),
+            Exchange(asked: "Text Cody I’m running late", when: at(-1, 15, 40), status: .done, said: "Sent to Cody South."),
+            followUp,
+            Exchange(asked: "Briefing", when: at(0, 7, 2), status: .done,
+                     said: "Good morning. It's 54 and clear in Springfield, the drive to the office is 22 minutes, "
+                        + "and the truck has 290 miles of range. You have a 10 AM call with Cody South."),
+            calendarFollowUp,
+            Exchange(asked: "What’s the weather tomorrow?", when: at(0, 12, 30), status: .done, note: "Stopped"),
             Exchange(asked: "Is the truck locked?", when: Date().addingTimeInterval(-600), status: .done,
-                     said: "Locked at 7:40 PM, from your last command.")
+                     said: "Locked at 7:40 PM, from your last command."),
         ]
+        voice.demo(.waiting, heard: "")
         switch name {
-        case "listening": voice.demo(.hearing, heard: "Is the truck locked and what’s on my calendar tomorrow?", level: 0.6)
-        case "thinking": voice.demo(.busy, heard: ""); busy = true; asking = "Is the truck locked and what’s on my calendar tomorrow?"
-        case "speaking":
-            voice.demo(.busy, heard: ""); speaking = true; asking = "Is the truck locked and what’s on my calendar tomorrow?"
-            answer = "The truck was locked at 7:40 PM. Tomorrow you have a 10 AM call with Cody South and the James Scott follow-up."
-        case "long", "typelong":
-            // An answer too long for the big orb: the orb moves up and the words become the thread.
-            let q = "What have you done today?"
-            let said = "This morning I fixed the truck start check, so a start that Uconnect reports twice now counts as running instead of refused. "
-                + "I rebuilt the iPhone app on the new voice-first screen and put it on your phone once Xcode was signed back in. "
-                + "The pipeline calendar sync is caught up, the James Scott follow-up is on the calendar for tomorrow, and the email check has been green all night. "
-                + "The truck is locked at home, and it's 68 and cloudy in Springfield with rain likely after 3. "
-                + "Two things still need you: the Microsoft mail credentials for rh-mail, and a look at the Garden Club server, which has been timing out on ssh."
-            history.append(Exchange(asked: q, when: Date().addingTimeInterval(-20), status: .speaking, said: said))
-            voice.demo(.busy, heard: ""); speaking = true; asking = q; answer = said
-        default: voice.demo(.waiting, heard: "")
+        case "chat-empty":
+            history = []
+        case "chat-listening":
+            voice.demo(.hearing, heard: "What’s on my calendar tomorrow", level: 0.62)
+        case "chat-thinking":
+            history.append(Exchange(asked: "What’s on my calendar tomorrow?", when: Date(), status: .waiting))
+            voice.demo(.busy, heard: "")
+            busy = true
+        case "chat-speaking":
+            history.append(Exchange(asked: "What’s on my calendar tomorrow?", when: Date(), status: .speaking,
+                                    said: "Tomorrow you have a 10 AM call with Cody South, then the James Scott follow-up at 2. "
+                                        + "Nothing after 4, and it should stay dry until evening."))
+            voice.demo(.busy, heard: "")
+            speaking = true
+            demoLevel = 0.7
+        case "chat-trouble":
+            error = "The Pi refused the key. Check it in Settings."
+        case "truck", "truck-running", "routine-runs":
+            tab = .truck
+        case "truck-done":
+            tab = .truck
+            pi.truckResult = (true, "The truck is locked.")
+        case "activity", "followup":
+            tab = .activity
+        case "settings":
+            tab = .settings
+        default:
+            break
         }
     }
     #endif

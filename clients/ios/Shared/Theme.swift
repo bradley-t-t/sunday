@@ -1,27 +1,24 @@
 import SwiftUI
+import UIKit
 
-/// The Sunday look (Figma "Sunday iOS — Voice First", page "v4 — Voice first, overlay look"), taken from the
-/// desktop overlay (popup/deck.css, popup/canvas.css): a deep navy field, glass panels with a
-/// specular rim, Orbitron for labels, Rajdhani for words, JetBrains Mono for times, and the
-/// deck's tones: cyan listening, sky thinking, mint answering, red trouble.
-enum Palette {
-    static let field = Color(hex: 0x03080E)
-    static let bg = Color(hex: 0x030E18)
-    static let bg2 = Color(hex: 0x051623)
-    static let glass = Color(hex: 0x0A2232)
-    static let sheet = Color(hex: 0x07161F)
-    static let hair = Color.white.opacity(0.12)
-    static let text = Color(hex: 0xE8FBFF)
-    static let dim = Color(hex: 0xC4D9E1)
-    static let faint = Color(hex: 0x8A9AA3)
-    static let faint2 = Color(hex: 0x6F8089)
-    static let cyan = Color(hex: 0x35E0FF)
-    static let ice = Color(hex: 0xB4F6FF)
-    static let mint = Color(hex: 0x4DF7C4)
-    static let sky = Color(hex: 0x96D0FF)
-    static let red = Color(hex: 0xFF5C6C)
-    /// Text and glyphs that sit on the cyan.
-    static let onCyan = Color(hex: 0x03141F)
+/// Sunday 5's tokens: one accent used sparingly, the system's own backgrounds and labels, and
+/// the system status colors. Light and dark both follow the phone.
+enum Theme {
+    /// The one accent: the primary button, his bubble, the active voice state, links, toggles.
+    /// Light #3B5BDB, dark #748FFC. The app's asset catalog has the same as AccentColor.
+    static let accent = Color(light: 0x3B5BDB, dark: 0x748FFC)
+    /// The app icon's gradient, top to bottom.
+    static let iconTop = Color(hex: 0x5C7CFA)
+    static let iconBottom = Color(hex: 0x3B5BDB)
+
+    /// The system colors read the same as the spec's success, warning and danger.
+    static let success = Color.green
+    static let warning = Color.orange
+    static let danger = Color.red
+
+    static let cardRadius: CGFloat = 12
+    static let bubbleRadius: CGFloat = 18
+    static let buttonRadius: CGFloat = 8
 }
 
 extension Color {
@@ -32,55 +29,109 @@ extension Color {
                   blue: Double(hex & 0xFF) / 255,
                   opacity: opacity)
     }
-}
 
-/// The overlay's three faces, bundled in Shared/Fonts and named in each target's Info.plist.
-enum DeckFont {
-    enum Weight { case medium, semibold, bold }
-
-    /// Orbitron: labels, the wordmark, the clock.
-    static func display(_ size: CGFloat, _ w: Weight = .semibold) -> Font {
-        .custom(w == .bold ? "Orbitron-Bold" : w == .medium ? "Orbitron-Medium" : "Orbitron-SemiBold", fixedSize: size)
-    }
-    /// Rajdhani: what is said, asked and written.
-    static func body(_ size: CGFloat, _ w: Weight = .semibold) -> Font {
-        .custom(w == .bold ? "Rajdhani-Bold" : w == .medium ? "Rajdhani-Medium" : "Rajdhani-SemiBold", fixedSize: size)
-    }
-    /// JetBrains Mono: times and values.
-    static func mono(_ size: CGFloat, strong: Bool = false) -> Font {
-        .custom(strong ? "JetBrainsMono-Medium" : "JetBrainsMono-Regular", fixedSize: size)
+    /// A color with a light and a dark value, resolved wherever it's drawn (app or widget).
+    init(light: UInt32, dark: UInt32) {
+        func ui(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
     }
 }
 
-/// What Sunday is doing, the way the deck's reactor shows it.
+/// What Sunday's voice is doing, with the same words and colors on every platform.
 enum Mood: String, Codable, Hashable {
-    case off, idle, listening, thinking, speaking
+    case off, idle, listening, thinking, speaking, trouble
 
-    /// The reactor's color (deck.css .reactor): cyan, sky while thinking, mint while answering.
-    var reactor: Color {
-        switch self {
-        case .thinking: return Palette.sky
-        case .speaking: return Palette.mint
-        default: return Palette.cyan
-        }
-    }
-    /// The state label's tone.
-    var tone: Color {
-        switch self {
-        case .off, .idle: return Palette.faint
-        case .listening: return Palette.cyan
-        case .thinking: return Palette.sky
-        case .speaking: return Palette.mint
-        }
-    }
     var label: String {
         switch self {
-        case .off: return "Mic Off"
-        case .idle: return "Standing By"
+        case .off: return "Mic off"
+        case .idle: return "Ready"
         case .listening: return "Listening"
         case .thinking: return "Thinking"
-        case .speaking: return "Answering"
+        case .speaking: return "Speaking"
+        case .trouble: return "Something went wrong"
         }
     }
+
+    var color: Color {
+        switch self {
+        case .listening, .speaking: return Theme.accent
+        case .trouble: return Theme.danger
+        default: return .secondary
+        }
+    }
+
+    /// Something is happening: hearing a question, working on it, or saying the answer.
     var active: Bool { self == .listening || self == .thinking || self == .speaking }
+    /// The level bars move with the mic or the voice.
+    var moves: Bool { self == .listening || self == .speaking }
+}
+
+/// Four level bars that follow the mic or the voice. `phase` (seconds) keeps them from moving in
+/// lockstep; without it they sit still, as in a widget.
+struct LevelBars: View {
+    var level: Double
+    var color: Color = Theme.accent
+    var height: CGFloat = 16
+    var phase: Double?
+
+    private static let shape: [Double] = [0.55, 1.0, 0.78, 0.42]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: height * 0.16) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(2.5, height * 0.19), height: bar(i))
+            }
+        }
+        .frame(height: height)
+        .animation(.easeOut(duration: 0.15), value: level)
+        .accessibilityHidden(true)
+    }
+
+    private func bar(_ i: Int) -> CGFloat {
+        let floor = 0.22
+        var s = Self.shape[i]
+        if let phase { s *= 0.72 + 0.28 * sin(phase * 7 + Double(i) * 1.7) }
+        let v = floor + (1 - floor) * min(1, max(0, level)) * s
+        return height * v
+    }
+}
+
+/// The voice state's mark: a gray dot when ready, `mic.slash` when the mic is off, bars while
+/// listening or speaking, a spinner while thinking, a triangle for trouble. `still` draws no
+/// spinner, for a widget or Live Activity.
+struct VoiceMark: View {
+    var mood: Mood
+    var level: Double = 0.5
+    var phase: Double?
+    var still = false
+    var size: CGFloat = 16
+
+    var body: some View {
+        Group {
+            switch mood {
+            case .off:
+                Image(systemName: "mic.slash").font(.system(size: size * 0.85, weight: .semibold))
+            case .idle:
+                Circle().frame(width: size * 0.5, height: size * 0.5)
+            case .listening, .speaking:
+                LevelBars(level: level, color: mood.color, height: size, phase: phase)
+            case .thinking:
+                if still {
+                    Image(systemName: "ellipsis").font(.system(size: size * 0.85, weight: .bold))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            case .trouble:
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: size * 0.85, weight: .semibold))
+            }
+        }
+        .foregroundStyle(mood.color)
+        .frame(minWidth: size, minHeight: size)
+        .accessibilityHidden(true)
+    }
 }

@@ -10,13 +10,8 @@ const files = [
   ["dompurify/dist/purify.min.js", "purify.min.js"],
   ["chart.js/dist/chart.umd.min.js", "chart.umd.min.js"],
   ["@highlightjs/cdn-assets/highlight.min.js", "highlight.min.js"],
-  ["@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2", "fonts/jetbrains-mono-latin.woff2"],
-  ["@fontsource-variable/orbitron/files/orbitron-latin-wght-normal.woff2", "fonts/orbitron-latin.woff2"],
-  ["@fontsource/rajdhani/files/rajdhani-latin-500-normal.woff2", "fonts/rajdhani-latin-500.woff2"],
-  ["@fontsource/rajdhani/files/rajdhani-latin-600-normal.woff2", "fonts/rajdhani-latin-600.woff2"],
-  ["@fontsource/rajdhani/files/rajdhani-latin-700-normal.woff2", "fonts/rajdhani-latin-700.woff2"],
 ];
-fs.mkdirSync(out("fonts"), { recursive: true });
+fs.mkdirSync(out(""), { recursive: true });
 for (const [from, to] of files) {
   fs.copyFileSync(nm(from), out(to));
   console.log(`${to}  ${fs.statSync(out(to)).size} bytes`);
