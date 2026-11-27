@@ -32,11 +32,16 @@ struct ChatView: View {
                         .accessibilityHint("Checks again")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            confirmClear = true
+                        } label: {
+                            Label("Clear chat", systemImage: "trash")
+                        }
+                        .disabled(model.history.isEmpty)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Driving briefing", systemImage: "car") { model.briefing() }
-                            Divider()
-                            Button("Clear conversation", systemImage: "trash", role: .destructive) { confirmClear = true }
-                                .disabled(model.history.isEmpty)
                         } label: {
                             Label("More", systemImage: "ellipsis")
                         }
@@ -45,8 +50,8 @@ struct ChatView: View {
                 .safeAreaBar(edge: .bottom) {
                     Composer(voice: model.voice)
                 }
-                .confirmationDialog("Clear the conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Clear conversation", role: .destructive) { model.clearHistory() }
+                .confirmationDialog("Clear the chat?", isPresented: $confirmClear, titleVisibility: .visible) {
+                    Button("Clear chat", role: .destructive) { model.clearHistory() }
                 } message: {
                     Text("Every question and answer on this iPhone is removed.")
                 }
@@ -333,10 +338,7 @@ private struct Composer: View {
         let mood = model.mood
         let trouble = model.trouble
         VStack(spacing: 8) {
-            if mood.active {
-                VoiceStrip(mood: mood, voice: voice) { Task { await model.tapMic() } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let trouble {
+            if let trouble {
                 TroubleStrip(text: trouble) { model.dismissTrouble() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -429,48 +431,6 @@ private struct Composer: View {
         typed = ""
         guard !text.isEmpty else { return }
         model.submit(text)
-    }
-}
-
-/// What the voice is doing while it's busy: listening (bars that follow the mic), thinking (a
-/// spinner) or speaking (bars that follow the voice), with Stop.
-private struct VoiceStrip: View {
-    @EnvironmentObject var model: SundayModel
-    var mood: Mood
-    @ObservedObject var voice: Voice
-    var stop: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            TimelineView(.animation(minimumInterval: 1 / 20, paused: !mood.moves)) { tl in
-                VoiceMark(mood: mood,
-                          level: mood == .speaking ? model.speakingLevel : voice.level,
-                          phase: tl.date.timeIntervalSinceReferenceDate,
-                          size: 18)
-            }
-            .frame(width: 26)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(mood.label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(mood == .thinking ? Color.primary : mood.color)
-                if mood == .listening {
-                    Text("Stops when you pause")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            Button("Stop", action: stop)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
-        .frame(minHeight: 48)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
-        .accessibilityElement(children: .contain)
     }
 }
 
