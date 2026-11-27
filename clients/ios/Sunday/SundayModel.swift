@@ -77,7 +77,7 @@ final class SundayModel: ObservableObject {
             if tidy() { save() }
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
-        voice.onHeard = { [weak self] question in self?.submit(question) }
+        voice.onHeard = { [weak self] question in self?.submit(question, spoken: true) }
         voice.onWake = { [weak self] in self?.stopSpeaking(resume: false) }
         #if DEBUG
         demo = CommandLine.arguments.contains("-demo")
@@ -260,15 +260,16 @@ final class SundayModel: ObservableObject {
     }
 
     /// Something said, typed or picked from a suggestion: "briefing" plays the driving briefing,
-    /// anything else is asked.
-    func submit(_ question: String) {
+    /// anything else is asked. Said by voice it's answered aloud; typed or tapped it's answered in
+    /// text only. Either way the answer lands in the chat.
+    func submit(_ question: String, spoken: Bool = false) {
         let briefing = question.range(of: #"^(?:read me |give me |play )?(?:the |my )?(?:driving |morning )?briefing\W*$"#,
                                       options: [.regularExpression, .caseInsensitive]) != nil
-        if briefing { self.briefing() } else { ask(question) }
+        if briefing { self.briefing() } else { ask(question, spoken: spoken) }
     }
 
     /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
-    func ask(_ text: String) {
+    func ask(_ text: String, spoken: Bool = true) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let exchange = Exchange(asked: text)
@@ -295,15 +296,15 @@ final class SundayModel: ObservableObject {
             do {
                 let (first, said) = try await client.start(sid, text: text)
                 pieces.append(first)
-                update(id) { $0.status = .speaking; $0.said = said }
+                update(id) { $0.status = spoken ? .speaking : .waiting; $0.said = said }
                 if let said { SharedStore.rememberAnswer(asked: text, said: said) }
                 busy = false
-                player.enqueue(first)
+                if spoken { player.enqueue(first) }
                 while !Task.isCancelled, let wav = try await client.next(sid) {
                     pieces.append(wav)
-                    player.enqueue(wav)
+                    if spoken { player.enqueue(wav) }
                 }
-                await player.drain()
+                if spoken { await player.drain() }
                 replays[id] = pieces
                 update(id) { $0.status = .done }
             } catch {
