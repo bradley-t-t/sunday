@@ -12,6 +12,9 @@ struct ChatView: View {
         NavigationStack {
             ChatBody(voice: model.voice)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .simultaneousGesture(TapGesture().onEnded {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                })
                 .background(Color(.systemGroupedBackground))
                 .navigationTitle("Sunday")
                 .navigationBarTitleDisplayMode(.inline)
@@ -317,6 +320,7 @@ private struct EmptyChat: View, Equatable {
                 .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 }
@@ -358,6 +362,7 @@ private struct Composer: View {
         .animation(.easeOut(duration: 0.2), value: mood)
         .animation(.easeOut(duration: 0.2), value: trouble)
         .animation(.easeOut(duration: 0.15), value: hasText)
+        .animation(.easeOut(duration: 0.15), value: focused)
     }
 
     private var field: some View {
@@ -372,6 +377,21 @@ private struct Composer: View {
                     if now.hasSuffix("\n") { typed = String(now.dropLast()); send() }
                 }
                 .padding(.vertical, 11)
+            if focused {
+                Button {
+                    focused = false
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 8)
+                .transition(.opacity)
+                .accessibilityLabel("Hide keyboard")
+            }
             if hasText {
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill")
