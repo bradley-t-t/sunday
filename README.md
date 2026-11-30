@@ -14,7 +14,7 @@ Everything Sunday lives in this one repo:
 
 - `server/`: the voice server on the Pi, and the checks every answer goes through
 - `cube/`: the speaker cube's wake word and audio
-- `popup/`: the desktop app: the menu bar app on the Mac, the overlay on Windows
+- `popup/`: the desktop app, in the Mac's menu bar and as an overlay on Windows
 - `clients/`: the iPhone app (`clients/ios`), extra mic ears, and the Mac's minute push of calendar, mail and presence (`mac_live.py`)
 - `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings, the truck's morning and evening routine)
 - `ops/`: the Pi jobs that keep Sunday deployed and healthy on every device (`voice-autodeploy.sh`, `sunday-device-check.py`)
@@ -58,9 +58,18 @@ Keeping turns short is a hook on the voice sessions, never on the job sessions. 
 
 ## The Mac
 
-Sunday's sun sits on the right of the menu bar. Clicking it drops a glass menu with everything Sunday: what it's looking into on its own, what it's hearing or saying now, a field to ask in words, switches for the microphone, the voice and listening on this computer, Stop, every conversation running on his machines, the truck, the work in progress, the last few answers and the devices connected. The sun moves with the voice, its rays rising and falling while Sunday hears or speaks and a longer ray going round while it thinks; it's hollow while the Pi can't be reached and struck through while the mic is off.
+Sunday's sun sits on the right of the menu bar. Clicking it drops a glass menu with everything Sunday: what it's looking into on its own, what it's hearing or saying now, a field to ask in words, switches for the microphone, the voice and listening on this computer, Stop, every conversation running on his machines, the truck, the work in progress, the last few answers and the devices connected. The sun moves with the voice: its rays rise and fall while Sunday hears or speaks, and a longer ray goes round while it thinks. It's hollow while the Pi can't be reached, and struck through while the mic is off.
 
-Some of the menu leads further, and then the menu grows into the app, filling the screen: Home is the whole dialogue with the field to ask, beside what Sunday has had on its mind, the switches, the conversations, the operations and the truck; Conversations is every conversation as a card; Details holds an answer's tables, steps, code and charts, Activity is the work in progress and the background jobs (which can be stopped), Truck has its status, the buttons that start, stop, lock, unlock and honk it, and the routine's runs, and Settings has this computer's switches, Sunday's own, the Core's state and what Sunday pays attention to. While the app is open Sunday is in the Dock and the app switcher; closing it puts Sunday back in the menu bar. A question typed there is answered on the screen and isn't said in the house.
+Some of the menu leads further, and then the menu grows into the app, filling the screen. Six screens:
+
+- Home: the whole dialogue with the field to ask, beside what Sunday has had on its mind, the switches, the conversations, the operations and the truck
+- Conversations: every conversation as a card
+- Details: an answer's tables, steps, code and charts
+- Activity: the work in progress and the background jobs, which can be stopped
+- Truck: its status, the buttons that start, stop, lock, unlock and honk it, and the routine's runs
+- Settings: this computer's switches, Sunday's own, the Core's state and what Sunday pays attention to
+
+While the app is open Sunday is in the Dock and the app switcher. Closing it puts Sunday back in the menu bar. A question typed there is answered on the screen and isn't said in the house.
 
 While he talks to Sunday with the window closed, a small glass caption under the sun shows his words and then the answer. An answer with details opens the app at Details by itself without taking the keyboard, and it goes again with them if he never touched it. There are no hotkeys, and nothing hides his other apps or the menu bar. The glass is macOS's own (`popup/native/glass.m`). The app reaches the voice server and the phone gateway through its one SSH tunnel to the Pi, reading the phone key from the Pi over SSH and keeping it in memory only.
 
@@ -80,7 +89,7 @@ It runs the other way too. A cube wake takes the question off an ear that went a
 
 ## The iPhone
 
-`clients/ios` is my own iPhone app, not on the App Store. It keeps the mic open for "Sunday", talks to the Pi through the `car/` gateway, and adds widgets and a Control Center control. Four tabs: Chat is the conversation, typed or spoken. Truck has the truck's status, the buttons that start, stop, lock, unlock and honk it through the gateway's `/car/truck`, the routine's schedule and its last runs, and the driving briefing. Activity is the background jobs, which can be stopped, and the follow-ups. Settings is how it listens and where it points. It's black, white and Liquid Glass like the rest of Sunday, light and dark following the phone. Its README has the build steps.
+`clients/ios` is my own iPhone app, not on the App Store. It keeps the mic open for "Sunday", talks to the Pi through the `car/` gateway, and adds widgets and a Control Center control. Four tabs: Chat is the conversation, typed or spoken. Truck has the truck's status, the buttons that start, stop, lock, unlock and honk it through the gateway's `/car/truck`, the routine's schedule and its last runs, and the driving briefing. Activity is the background jobs, which can be stopped, and the follow-ups. Settings is how it listens and where it points. A typed question is answered in text, a spoken one aloud. It's black, white and Liquid Glass like the rest of Sunday, light and dark following the phone. Its README has the build steps.
 
 Anything that took longer than its question could wait follows up on the phone too, wherever it was asked: a late answer, a job's result, a phone question the phone stopped waiting for. `server/followups.py` keeps each one, and the app holds a request open on the gateway's `/car/followups` until the next one lands. It goes in the app's thread and it's a notification, with the app in front or not. A phone question whose answer came to nothing (every answer broke the speech gate's rules, or it failed) is never sent as one: a job finds the real answer, and that is the follow-up. On 2026-11-20 the gate's "I don't have a straight answer for that yet" was sent instead, twice, and nothing came after it. The app says it aloud only while he's talking to it: open in front of him, quiet, and answering the question he asked it in the last three minutes. Anything asked on the phone, and the jobs it starts, answers on the phone alone, not in the house. A late answer is said in the words it was found in: on 2026-11-17 a model that reworded them made up progress on a job that had failed.
 
