@@ -6541,6 +6541,34 @@ async def health(connection, request):
         lines = await asyncio.to_thread(routines.log_tail, rid) if routines else None
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),
                         json.dumps({"ok": lines is not None, "lines": lines or []}).encode())
+    if path in ("/routines/chat", "/routines/delete") and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # The app changing a routine (routines.py): GET /routines/chat?id=core:<id>|new[&text=..][&reset=1] answers
+        # one chat message about a routine, making the change once he has agreed to it, or with no text gives
+        # the conversation so far (this machine only: the car gateway, with the phone's key, is the way in); GET /routines/delete?id=core:<id> removes a crontab routine.
+        from urllib.parse import parse_qs
+        q = parse_qs(query)
+        rid = q.get("id", [""])[0][:80]
+        text = q.get("text", [""])[0]
+
+        def reply(body):
+            return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps(body, default=str).encode())
+        if routines is None or not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
+            return reply({"ok": False, "reason": "That routine can't be changed from the app."})
+        try:
+            if path == "/routines/delete":
+                await asyncio.to_thread(routines.delete_routine, rid[5:]) if rid != "new" else None
+                routines.chat_reset(rid)
+                return reply({"ok": True})
+            if q.get("reset", [""])[0] == "1":
+                routines.chat_reset(rid)
+            if not text.strip():
+                return reply({"ok": True, "thread": routines.chat_thread(rid)})
+            return reply({"ok": True, **await asyncio.to_thread(routines.chat, rid, text)})
+        except routines.Refused as e:
+            return reply({"ok": False, "reason": str(e)})
+        except Exception:
+            log.exception("routines: %s failed", path)
+            return reply({"ok": False, "reason": "That didn't work. Try again in a moment."})
     if path == "/mind" and is_home(connection.remote_address[0]):
         # What Sunday has been looking into on its own (rhythm.py).
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),

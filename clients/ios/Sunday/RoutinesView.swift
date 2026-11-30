@@ -7,6 +7,7 @@ import SwiftUI
 struct RoutinesView: View {
     @EnvironmentObject var pi: PiStore
     @State private var path: [String] = []
+    @State private var adding = false
 
     private var shown: [RoutineList.Routine] { pi.routines?.all ?? [] }
 
@@ -19,8 +20,19 @@ struct RoutinesView: View {
             .demoBottom()
             #endif
             .navigationTitle("Routines")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { adding = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add a routine")
+                }
+            }
+            .sheet(isPresented: $adding) {
+                NewRoutineSheet()
+            }
             .navigationDestination(for: String.self) { id in
-                if let r = pi.routines?.all.first(where: { $0.id == id }) { RoutineDetail(routine: r) }
+                if let r = pi.routines?.all.first(where: { $0.id == id }) {
+                    RoutineDetail(routine: r) { path.removeAll() }
+                }
             }
             .refreshable { await pi.loadRoutines() }
             #if DEBUG
@@ -115,8 +127,21 @@ private struct RoutineMarkView: View {
 
 /// Everything about one routine: how it runs, how its last run went and what it does.
 private struct RoutineDetail: View {
+    @EnvironmentObject var pi: PiStore
     var routine: RoutineList.Routine
+    /// Leaves the detail once the routine is gone.
+    var gone: () -> Void = {}
     @State private var showAll = false
+    @StateObject private var chat: RoutineChat
+    @State private var confirmDelete = false
+    @State private var deleting = false
+    @State private var deleteError: String?
+
+    init(routine: RoutineList.Routine, gone: @escaping () -> Void = {}) {
+        self.routine = routine
+        self.gone = gone
+        _chat = StateObject(wrappedValue: RoutineChat(id: routine.id))
+    }
 
     var body: some View {
         GlassPage {
@@ -150,9 +175,221 @@ private struct RoutineDetail: View {
                     }
                 }
             }
+            if routine.editable {
+                if !chat.messages.isEmpty || chat.sending || chat.error != nil {
+                    GlassSection("Changing it") {
+                        RoutineThread(chat: chat)
+                    }
+                }
+                GlassSection(panel: false) {
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label(deleting ? "Deleting" : "Delete routine", systemImage: "trash")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .disabled(deleting || routine.protected)
+                } footer: {
+                    if let deleteError {
+                        Label(deleteError, systemImage: "exclamationmark.triangle")
+                    } else if routine.protected {
+                        Text("This one carries every change to Sunday's Core, so it can't be deleted here.")
+                    }
+                }
+            } else {
+                GlassSection(panel: false) { EmptyView() } footer: {
+                    Text(routine.inCloud ? "This routine lives in Claude, so change it there." : "The system runs this one, so it can't be changed here.")
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if routine.editable && !routine.protected {
+                RoutineComposer(chat: chat, prompt: "Tell Sunday what to change") {
+                    Task { await pi.loadRoutines() }
+                }
+            }
         }
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task { await chat.load() }
+        .confirmationDialog("Delete \(routine.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete routine", role: .destructive) {
+                Task {
+                    deleting = true
+                    deleteError = nil
+                    do {
+                        try await SundayClient().routineDelete(routine.id)
+                        await pi.loadRoutines()
+                        gone()
+                    } catch {
+                        deleteError = PiStore.message(error)
+                    }
+                    deleting = false
+                }
+            }
+        } message: {
+            Text("It stops running and is removed from the Core.")
+        }
+    }
+}
+
+// MARK: - Changing routines by chat
+
+/// The conversation about one routine (or "new", the one being made), kept on the Pi.
+@MainActor
+final class RoutineChat: ObservableObject {
+    let id: String
+    @Published var messages: [SundayClient.RoutineMessage] = []
+    @Published var sending = false
+    @Published var error: String?
+    /// The routine was made or changed by the last answer.
+    @Published var changed = false
+
+    init(id: String) { self.id = id }
+
+    func load(reset: Bool = false) async {
+        if let got = try? await SundayClient().routineThread(id, reset: reset) { messages = got }
+    }
+
+    /// Sends one message. Returns whether it made a change.
+    @discardableResult
+    func send(_ text: String) async -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return false }
+        sending = true
+        error = nil
+        messages.append(.init(mine: true, text: text))
+        defer { sending = false }
+        do {
+            let got = try await SundayClient().routineChat(id, text: text)
+            messages = got.thread.isEmpty ? messages + [.init(mine: false, text: got.reply)] : got.thread
+            changed = got.changed
+            if got.changed, id == "new" { messages.append(.init(mine: false, text: "It's in your list now.")) }
+            return got.changed
+        } catch {
+            self.error = PiStore.message(error)
+            return false
+        }
+    }
+}
+
+/// The messages of the conversation: his on the right in ink, Sunday's on glass, three dots while it thinks.
+private struct RoutineThread: View {
+    @ObservedObject var chat: RoutineChat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(chat.messages) { m in
+                HStack(spacing: 0) {
+                    if m.mine { Spacer(minLength: 44) }
+                    Bubble(text: m.text, mine: m.mine)
+                    if !m.mine { Spacer(minLength: 44) }
+                }
+            }
+            if chat.sending {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Working on it").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if let error = chat.error {
+                Label(error, systemImage: "exclamationmark.triangle").font(.footnote.weight(.semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The field at the bottom of a routine (or the new-routine sheet) to message Sunday from.
+private struct RoutineComposer: View {
+    @ObservedObject var chat: RoutineChat
+    var prompt: String
+    /// Called when an answer made a change.
+    var changed: () -> Void = {}
+    @State private var typed = ""
+    @FocusState private var focused: Bool
+
+    private var hasText: Bool { !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            TextField(prompt, text: $typed, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($focused)
+                .submitLabel(.send)
+                .onSubmit(send)
+                .padding(.vertical, 11)
+            if hasText {
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 30))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Theme.onAccent, Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(chat.sending)
+                .padding(.bottom, 7)
+                .accessibilityLabel("Send")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, hasText ? 7 : 16)
+        .frame(minHeight: 44)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private func send() {
+        guard hasText, !chat.sending else { return }
+        let text = typed
+        typed = ""
+        Task { if await chat.send(text) { changed() } }
+    }
+}
+
+/// The add button's sheet: a chat where Sunday helps make a new routine and adds it once he agrees.
+private struct NewRoutineSheet: View {
+    @EnvironmentObject var pi: PiStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var chat = RoutineChat(id: "new")
+
+    var body: some View {
+        NavigationStack {
+            GlassPage {
+                if chat.messages.isEmpty && !chat.sending {
+                    VStack(spacing: 8) {
+                        Image(systemName: "clock.badge.checkmark").font(.system(size: 34)).foregroundStyle(.secondary)
+                        Text("What should it do, and when?")
+                            .font(.title3.weight(.semibold))
+                        Text("Say it the way you'd tell a person: “Every Friday at 4, remind me to send my timesheet.” Sunday asks if anything is unclear and adds it to the list.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 48).padding(.horizontal, 12)
+                }
+                RoutineThread(chat: chat)
+            }
+            .safeAreaInset(edge: .bottom) {
+                RoutineComposer(chat: chat, prompt: "Describe the routine") {
+                    Task { await pi.loadRoutines() }
+                }
+            }
+            .navigationTitle("New routine")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Start over") { Task { await chat.load(reset: true) } }
+                        .disabled(chat.messages.isEmpty || chat.sending)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task { await chat.load() }
+        }
+        .presentationDetents([.large])
     }
 }
 
@@ -170,6 +407,10 @@ struct RoutineList {
         var on = "core"
         var enabled = true
         var model = ""
+        /// A crontab routine on the Core: the app can change it, by chat, or delete it.
+        var editable = false
+        /// The deploy that carries every change to the Core: shown, never changed or deleted here.
+        var protected = false
 
         var inCloud: Bool { on == "cloud" }
         var stateWord: String {
@@ -212,7 +453,8 @@ struct RoutineList {
                                last: Loose.date(r["last"]),
                                result: enabled ? (Loose.string(r["result"]) ?? "") : "paused",
                                summary: Loose.string(r["summary"]) ?? "", on: Loose.string(r["on"]) ?? "core",
-                               enabled: enabled, model: Loose.string(r["model"]) ?? "")
+                               enabled: enabled, model: Loose.string(r["model"]) ?? "",
+                               editable: Loose.bool(r["editable"]) ?? false, protected: Loose.bool(r["protected"]) ?? false)
             }
         }
         core = rows(json["core"])
@@ -260,7 +502,7 @@ struct RoutineList {
 extension RoutineList {
     static var sample: RoutineList {
         let now = Date()
-        return RoutineList(core: [
+        var list = RoutineList(core: [
             .init(id: "core:email-management-check", name: "Email Management Check", about: "Runs the Outlook filter every hour and checks the other mail readers.",
                   schedule: "Every hour", next: now.addingTimeInterval(2700), last: now.addingTimeInterval(-900), result: "running"),
             .init(id: "core:rh-grow", name: "RH grow", about: "Grows the employer record overnight and lands it on develop.",
@@ -277,6 +519,8 @@ extension RoutineList {
             .init(id: "cloud:aujs", name: "AUJS Order Notes Cleanup", schedule: "Monday to Saturday at 5 PM", result: "paused",
                   on: "cloud", enabled: false, model: "claude-opus-5-5"),
         ], cloudAt: now.addingTimeInterval(-1800))
+        list.core = list.core.map { var r = $0; r.editable = true; return r }
+        return list
     }
 }
 #endif
