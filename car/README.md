@@ -125,7 +125,7 @@ the phone as a follow-up.
                                next mornings skipped for a holiday, for the app's Truck screen
     python3 routine.py status  the same, on the Pi
 
-## The app's Truck, Activity and Routines screens
+## The app's Truck and Routines screens
 
     GET /car/truck?do=start|stop|lock|unlock|horn|status   runs it on the truck through truck.py
                                                            (up to a minute) and answers
@@ -135,10 +135,16 @@ the phone as a follow-up.
     GET /car/jobs/stop?id=<job>                            stop one
     GET /car/routines                                      every routine on the Core and in the cloud
     GET /car/routines/log?id=<id>                          the end of one Core routine's latest log
+    GET /car/routines/chat?id=<id|new>[&text=][&reset=1]   a message about a routine, or about the one
+                                                           being made, answered by Claude, which makes
+                                                           the change once he has agreed to it; with no
+                                                           text, the conversation so far
+    GET /car/routines/delete?id=<id>                       take one crontab routine off the Core
 
 The buttons ask before they start, stop, unlock or honk the truck. The jobs and the routines come
 from the voice server's own `/jobs` and `/routines`, which answer only on the Pi itself, so the
-gateway passes them on.
+gateway passes them on. A chat message goes the same way, and the gateway waits almost three minutes
+on it, since Claude answers it and then makes the change.
 
 ## Status for the phone's widgets
 
