@@ -1,0 +1,91 @@
+# Sunday
+
+Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the dot beside each conversation, which says whether it's in progress (green), waiting on him (orange), stopped (red) or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
+
+This system is built from the Sunday repo's redesign in progress (the menu-bar-panel working copy, Nov 29, 2026): `popup/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/Theme.swift` and `clients/ios/Sunday/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark. Values here are copied from those files.
+
+## Principles
+
+- **One ink, no hue.** `ink` is the only strong colour. It goes on his own chat bubbles, the main buttons, the selected nav item, a switch that's on, badges, and the mic while it's listening. Everything else is `text`, `text-2` or a film.
+- **Colour never means anything alone.** The conversation dots (`status-working`, `status-waiting`, `status-error`, `status-idle`) are the one place a hue says a state, and even there the word sits beside the dot.
+- **Symbols and words first.** Online is a solid ink dot, offline a hollow ring. A result is a check, a warning triangle or a cross, with the words beside it. A failure is said in bold: "Couldn't do it."
+- **Every surface is glass.** The glass itself is the platform's own: macOS `NSGlassEffectView` behind the window, SwiftUI `.glassEffect(.regular)` on iPhone panels, the system's tab bar and top bar. What Sunday draws on top is a film (`film`, `film-2`), a sheen (`sheen-top` → `sheen-bottom`), a thin specular `edge` and a soft `lift`.
+- **Something to bend.** On the iPhone every screen sits on a 3×3 gray mesh backdrop (`backdrop-1` … `backdrop-9`), soft white-to-gray in light and black-to-gray in dark, so the glass has light and shade to refract.
+- **Native first.** System fonts, SF Symbols on iPhone, the system's own controls and glass. Light and dark follow the device.
+- **Quiet, but alive.** Sunday never starts talking on its own. What it looks into on its own shows as a thought on the popup's Home, with a slow pulse while it's looking, and is never said out loud. Motion is short and respects reduced motion.
+
+## Colour
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `ink` | #000000 | #ffffff | his bubbles, main buttons, selected nav, switch on |
+| `on-ink` | #ffffff | #000000 | text and glyphs on ink |
+| `text` | #0b0b0c | #f6f6f7 | body text |
+| `text-2` | black 56% | white 60% | secondary text |
+| `text-3` | black 34% | white 34% | times and placeholders only (fails 4.5:1) |
+| `film` / `film-2` | white 42% / 62% | white 7% / 12% | glass surfaces, and their hover or focus |
+| `fill` / `fill-2` | black 4.5% / 8.5% | white 6% / 11% | chips, fields, hovers, lead discs |
+| `hair` / `hair-2` | black 8% / 13% | white 10% / 16% | row dividers, outlines |
+
+Contrast: `text` and `ink` pass easily in both themes. `text-2` passes on the backdrop and on film. `text-3` does not (about 2.3:1 on white); the source keeps it for timestamps and placeholders, and so should anything built from this.
+
+## Type
+
+System fonts only: SF Pro Text for text and SF Pro Display for titles (`--font-text`, `--font-display`), falling back to `system-ui`. Sizes are small and Mac-like: 13px body, 13.5px bubbles, 14.5px for what Sunday said, 20px bold page titles with -0.015em tracking. Times and counts use tabular figures. On iPhone the app uses the system's Dynamic Type styles (subheadline semibold for section titles, footnote for footers).
+
+## Shape and space
+
+Everything is round. Discs and pills (`radius-full`) for the mark, round buttons, the voice pill, the Ask field and switches; `radius-lg` 16px tiles; `radius-xl` 18px cards and bubbles; `radius-2xl` 22px for the big Now card and the truck hero; `radius-panel` 26px for an iPhone panel. A chat bubble tucks one corner to `radius-xs` on its speaker's side. Spacing runs 4, 8, 12, 14, 16, 18, 26: cards pad 12–14px, the popup's gutter is 12px, iPhone pages have a 16px gutter and 26px between sections.
+
+## Elevation
+
+A glass surface is always `background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift)` (the `.glass` class). An ink surface takes `ink-edge` and `lift`. There are no other shadows and no heavy ones.
+
+## Motion
+
+Two curves: `--ease` cubic-bezier(0.2, 0, 0, 1) for views arriving, and `--spring` cubic-bezier(0.34, 1.32, 0.5, 1) for presses (buttons scale to 0.92–0.96, tiles to 0.95). Hovers are 0.15s. The level bars follow the mic or the voice; the spinner turns in 8 steps; the live mark breathes to 1.06. All of it stops under reduced motion.
+
+## Voice and words
+
+Sunday is one being, not a stack of parts. Nothing on screen is named by the hardware or the service behind it, and no model is ever named. The words are general, a little science fiction, never a tinkerer's:
+
+| Say | Never |
+|---|---|
+| **Sunday**, *it* | the assistant, the app, the bot |
+| **the Core** (Sunday's own body, at home) | the Pi, the server, the host |
+| **Conversations** (sessions running on his machines) | Claude, chats, sessions |
+| **Dialogue** (what he and Sunday have said) | conversation, chat history |
+| **Operations** (long work Sunday runs) | background jobs, jobs, tasks |
+| **In progress** | working on, running |
+| **This computer**, **the laptop**, **the desktop**, **a speaker** | Mac, PC, Windows, cube |
+| **Natural voice**, **core voice** | ElevenLabs, Kokoro, built-in |
+| **Online**, **Core offline**, **Reaching the Core…** | connected to the Pi, can't reach the Pi |
+| **Hearing**, **Senses**, **Awake for**, **Mood** | microphone settings, devices, uptime, status |
+
+A conversation's state reads **Needs you**, **In progress**, **Stopped** or **At rest**. Sunday's mood heads the popup when nothing needs him: **Attentive** (something waits on him), **Keeping watch** (he's away), **Resting** (night), **Busy**, or a calm word for the hour (**Calm**, **Curious**, **Content**, **Thoughtful**, **At ease**). Its thoughts are short, plain and its own: "55° and overcast out. Rain likely around 3 PM." "Core at 48°, running light. Awake 55 days."
+
+
+- Plain, short and in Sunday's own voice. Labels are words he'd say: "Ask Sunday…", "Open Sunday", "Quit on this computer".
+- The voice states always read the same on every platform: **Mic off**, **Ready**, **Listening**, **Thinking**, **Speaking**, **Something went wrong**.
+- What he asked is shown in quotes; what Sunday said is plain text under it.
+- Failures lead with "Couldn't do it." in bold, then why.
+- Waiting lines say what's actually happening ("Checking your calendar."), never a promise.
+
+## Iconography
+
+- **The mark:** a solid sun with eight short rounded rays, white on a disc of ink (`Logos/sunday-logo.svg`, the app icon in `Logos/sunday-app-icon.png`). In the menu bar and the notification area it moves with the voice, goes hollow when the Core can't be reached, and is struck through when the mic is off.
+- **Mac and Windows:** line icons on a 24-point grid, 1.6 stroke, round caps and joins (`Icons/`). They take the text colour; the files are drawn in black.
+- **iPhone:** SF Symbols (`mic.slash`, `exclamationmark.triangle.fill`, `chevron.right`, …).
+- No emoji, no illustrations, no coloured icons.
+
+## Components
+
+Previews here use `components/bundle.css`, the popup's classes ported onto these tokens, over the `.backdrop` stand-in for the mesh: Mark, Button, VoicePill, NowCard, AskField, Tile, Card, Bubble, Switch, Nav, Status, ChatList and Thought.
+
+## Layout on the Mac and Windows
+
+All of Sunday on a computer is one popup from its mark: under it from the Mac's menu bar, over it from the Windows notification area. It is 400px wide and at most 640px tall, and widens to 680px for the details of an answer; there is no other window. Top to bottom: a header with the mark (or a round back button on a page pushed over the tabs), the page's name in 15px display semibold and one line about it, and the round Settings button; the tabs, a well of glyphs where the one he's on is lifted out as a glass pill with its name beside it, and an ink badge on a tab that has something for him; the page, with a 12px gutter and 14px between blocks; and on Home and the dialogue the Ask field at the foot. Home is a single column: the Now card only while there's an exchange, the mic off or the Core offline; a thought; the three tiles; up to five conversations; what's in progress; the rows into Routines, Operations and Truck; the last few answers. Conversations and Routines are a list with search and a segmented filter, grouped under quiet headings (what needs him first, then by time), with the selected row in ink; picking one pushes its detail over the list: the state pill, a 20px title, fact tiles two to a row, a "where it stands" card and the detail itself (the last exchange, or what a routine does and the end of its log). Settings is one column and ends with Sunday's attention: a meter for each thing it looks into on its own. Nothing sits alone in a wide row. The real glass under it all comes from the platform: Liquid Glass on the Mac, acrylic on Windows.
+
+## Where this lives
+
+These files are the design system's source, kept in the Sunday repository beside the code they describe, and published as the Sunday design system page. The design upkeep routine on the Core works on them every morning, one change at a time, together with the apps (`ops/design-upkeep.prompt.md`), and `popup/preview/shot.sh` renders the popup with sample data to check a change by eye.

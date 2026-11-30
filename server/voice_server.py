@@ -152,6 +152,10 @@ try:
     import rhythm
 except Exception as _e:
     rhythm, _missing = None, _missing + [f"rhythm ({_e})"]
+try:
+    import routines
+except Exception as _e:
+    routines, _missing = None, _missing + [f"routines ({_e})"]
 
 _render = mtoa_config.render
 
@@ -6469,6 +6473,32 @@ async def health(connection, request):
         # Every Claude chat running on his machines, as one list (chats.py).
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),
                         json.dumps({"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []}).encode())
+    if path == "/chats/history" and is_home(connection.remote_address[0]):
+        # Every conversation of the last month that is not live, on every machine (chats.py).
+        past = []
+        if chat_list is not None:
+            try:
+                past = await chat_list.history()
+            except Exception:
+                log.exception("chats: the history could not be read")
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                        json.dumps({"ok": chat_list is not None, "chats": chat_list.rows if chat_list else [],
+                                    "past": past}).encode())
+    if path == "/routines" and is_home(connection.remote_address[0]):
+        # Every routine: the Core's crontab and timers, and the ones in Claude (routines.py).
+        try:
+            body = await asyncio.to_thread(routines.view) if routines else {"ok": False, "core": [], "cloud": []}
+        except Exception:
+            log.exception("routines: the list could not be read")
+            body = {"ok": False, "core": [], "cloud": []}
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps(body, default=str).encode())
+    if path == "/routines/log" and is_home(connection.remote_address[0]):
+        # The end of one routine's latest log: GET /routines/log?id=core:<id>
+        from urllib.parse import parse_qs
+        rid = parse_qs(query).get("id", [""])[0][:80]
+        lines = await asyncio.to_thread(routines.log_tail, rid) if routines else None
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                        json.dumps({"ok": lines is not None, "lines": lines or []}).encode())
     if path == "/mind" and is_home(connection.remote_address[0]):
         # What Sunday has been looking into on its own (rhythm.py).
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),

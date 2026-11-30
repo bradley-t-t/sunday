@@ -1,22 +1,21 @@
 "use strict";
-// Sunday on the Mac. This page is the window that drops from Sunday's mark in the menu bar, and the
-// app that window grows into: the menu is the exchange now, what Sunday is looking into on its
-// own, a field to ask in words, the switches, every conversation running on his machines (the
-// Claude sessions, never named as such), the work in progress and the last few answers; the app
-// adds the whole dialogue, the details of an answer, the operations (background jobs), the truck
-// and the settings. The words on screen stay general on purpose: the Pi is the Core, Claude
-// sessions are conversations, computers are this computer, the laptop or the desktop, and no
-// service or model is ever named. It owns the connection to Sunday
-// and keeps running while the window is hidden, so the menu bar mark and the live caption under it
-// always know what Sunday is doing. main.js and menubar.js place the window; this page asks them.
+// Sunday on a computer. This page is the popup that opens from Sunday's mark in the Mac's menu bar
+// and the Windows notification area: Home (the exchange now, what Sunday is looking into on its
+// own, the switches, the conversations that matter, the work in progress, the last few answers and
+// a field to ask in words), Conversations, Routines, Operations (background jobs) and Truck as tabs,
+// and the dialogue, the settings and the details of an answer pushed over them. The words on screen
+// stay general on purpose: the Pi is the Core, Claude sessions are conversations, computers are this
+// computer, the laptop or the desktop, and no service or model is ever named. It owns the connection
+// to Sunday and keeps running while the popup is hidden, so the mark and the live caption by it
+// always know what Sunday is doing. main.js and menubar.js place the windows; this page asks them.
 
 const api = window.sunday;
 const $ = (id) => document.getElementById(id);
 
 const MAX_CARDS = 60;
 const STATUS_MIN_MS = 700;          // a status line stays this long before the next replaces it
-const ANSWER_LINGER_MS = 45000;     // an answer stays in the menu's "now" this long
-const CAPTION_LINGER_MS = 9000;     // and in the live caption under the menu bar this long
+const ANSWER_LINGER_MS = 45000;     // an answer stays on Home's "now" this long
+const CAPTION_LINGER_MS = 9000;     // and in the live caption by the mark this long
 const TASK_DONE_MS = 4000;
 const SETTLE_MS = 3000;
 const LOST_AFTER_MS = 20000;
@@ -45,6 +44,7 @@ const ICONS = {
   doc: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M13.5 3.5V8.5h5M9 12.5h6M9 16h4"/>',
   send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  repeat: '<path d="M4.5 11V9.5A3 3 0 0 1 7.5 6.5h11M15.5 3.5l3 3-3 3M19.5 13v1.5a3 3 0 0 1-3 3h-11M8.5 20.5l-3-3 3-3"/>',
   lock: '<rect x="5.5" y="10.5" width="13" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
   unlock: '<rect x="5.5" y="10.5" width="13" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.8-1.2"/>',
   engine: '<path d="M12 3.5v8"/><path d="M7.1 6.6a7 7 0 1 0 9.8 0"/>',
@@ -55,6 +55,7 @@ const ICONS = {
   skip: '<path d="M6 6l8 6-8 6zM17.5 6v12"/>',
   play: '<path d="M8 5.5l11 6.5-11 6.5z"/>',
   chev: '<path d="M9.5 6l6 6-6 6"/>',
+  back: '<path d="M14.5 6l-6 6 6 6"/>',
   sky: '<path d="M7 18h9.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 7.3 10.1 4 4 0 0 0 7 18Z"/>',
   day: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   sites: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.4-3.6-8.5s1-5.9 3.6-8.5Z"/>',
@@ -62,6 +63,7 @@ const ICONS = {
   core: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/>',
   rest: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/>',
   plus: '<path d="M12 6.5v11M6.5 12h11"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   minus: '<path d="M6.5 12h11"/>',
   chat: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-8.5L6 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8 10h8M8 13h5"/>',
 };
@@ -103,7 +105,7 @@ function ago(ms) {
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
   return dayOf(ms);
 }
 
@@ -389,7 +391,7 @@ function handle(e) {
   if (e.type === "light") { api.light(!!e.on); return; }
   if (e.type === "voice") { setVoice(e.elevenlabs); return; }
   if (e.type === "mute") { setMuted(e.muted); return; }
-  // "Sunday, overlay on" opens the menu here, and off closes the window.
+  // "Sunday, overlay on" opens the popup here, and off closes it.
   if (e.type === "overlay") { api.overlay(!!e.on); return; }
   if (e.type === "canvas_close") { api.canvasClose(e.id, e.by); return; }
   if (e.type === "task") {
@@ -551,114 +553,150 @@ async function pi(kind, args) {
   }
 }
 
-// ---------------------------------------------------------------- the window: menu or app
+// ---------------------------------------------------------------- the popup and its pages
 
-let mode = "menu";
+// One window, opened from Sunday's mark: a row of tabs (Home, Conversations, Routines, Operations,
+// Truck) and, pushed over them with a way back, the dialogue, the settings and the details of an
+// answer. A conversation or a routine picked in its list opens over that list the same way.
 let tab = "home";
+let page = null;                    // dialogue | settings | details, over the tab
 const shown = { visible: false };
-let settings = { ear: true, live: true, frame: true, login: true, version: "" };
+let settings = { ear: true, live: true, frame: true, login: true, version: "", platform: "" };
+// Only the Mac listens for its name itself; Windows has no ear, so no switch for one.
+const hears = () => settings.platform !== "win32";
 
 const TABS = [
   ["home", "Home", "home"],
   ["conversations", "Conversations", "chat"],
-  ["details", "Details", "doc"],
-  ["activity", "Activity", "activity"],
+  ["routines", "Routines", "repeat"],
+  ["activity", "Operations", "activity"],
   ["truck", "Truck", "truck"],
-  ["settings", "Settings", "gear"],
 ];
-
-function openApp(to) { api.expand(to || tab); }
-
-api.onMode(({ mode: m, tab: t, arriving }) => {
-  const was = mode;
-  mode = m === "app" ? "app" : "menu";
-  if (t) showTab(t);
-  document.body.classList.remove("leaving");
-  document.body.classList.toggle("mode-app", mode === "app");
-  document.body.classList.toggle("mode-menu", mode === "menu");
-  if (arriving !== false && was !== mode) {
-    document.body.classList.remove("arriving");
-    void document.body.offsetWidth;
-    document.body.classList.add("arriving");
-  }
-  render();
-  sizeMenu();
-  reportDetails();
-  if (mode === "app") refreshTab();
-});
-
-api.onLeaving?.(() => document.body.classList.add("leaving"));
+const PAGES = { dialogue: "Dialogue", settings: "Settings", details: "Details" };
+let convoOpen = false, routineOpen = false;
 
 api.onShown((visible) => {
   shown.visible = !!visible;
   reportOverlay();
   if (visible) {
-    if (mode === "menu") {
-      loadTruck(false);
-      if (Date.now() - jobsAt > 30000) loadJobs();
-      $("mAskText").focus();
-    } else refreshTab();
+    document.body.classList.remove("arriving");
+    void document.body.offsetWidth;
+    document.body.classList.add("arriving");
+    refreshTab();
+    if (tab === "home" && !page) setTimeout(() => $("aAskText").focus(), 30);
   }
   render();
 });
 
+// Where he is: a tab, or a page over it.
 function showTab(t) {
-  if (!TABS.some(([k]) => k === t)) t = "home";
-  tab = t;
-  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.dataset.view === t);
-  for (const b of document.querySelectorAll(".nav button")) b.classList.toggle("on", b.dataset.tab === t);
-  const title = TABS.find(([k]) => k === t)[1];
-  setText($("aTitle"), title);
+  if (PAGES[t]) page = t;
+  else if (TABS.some(([k]) => k === t)) { tab = t; page = null; }
+  else { tab = "home"; page = null; }
+  placePage();
+  refreshTab();
+}
+
+function back() {
+  if (page === "details" && detailsShown) { api.detailsClose(); return; }
+  if (page) page = null;
+  else if (tab === "conversations" && convoOpen) convoOpen = false;
+  else if (tab === "routines" && routineOpen) routineOpen = false;
+  else { api.hide(); return; }
+  placePage();
+  if (tab === "conversations") renderConvos(true);
+  if (tab === "routines") renderRoutines(true);
+}
+
+const deeper = () => !!page || (tab === "conversations" && convoOpen) || (tab === "routines" && routineOpen);
+
+function placePage() {
+  const on = page || tab;
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.dataset.view === on);
+  for (const b of nav.querySelectorAll("button")) {
+    const here = b.dataset.tab === tab;
+    b.classList.toggle("on", here);
+    b.setAttribute("aria-selected", String(here));
+  }
+  $("cStack").classList.toggle("detail", convoOpen);
+  $("rStack").classList.toggle("detail", routineOpen);
+  $("pBack").hidden = !deeper();
+  $("aMark").hidden = deeper();
+  $("pSettings").hidden = page === "settings" || page === "details";
+  $("pFoot").hidden = !(on === "home" || on === "dialogue");
+  // A page pushed over the tabs (the dialogue, the settings, the details) has the way back instead.
+  nav.hidden = !!page;
+  document.body.classList.toggle("wide", page === "details");
+  api.wide?.(page === "details");
+  headline();
   reportDetails();
-  if (t === "home") scrollThread(true);
+  if (on === "dialogue") scrollThread(true);
+}
+
+// The header names where he is, and says one thing about it.
+function headline() {
+  const on = page || tab;
+  const title = page ? PAGES[page] : tab === "home" ? "Sunday" : TABS.find(([k]) => k === tab)[1];
+  let sub = "";
+  if (on === "home") sub = statusLine();
+  else if (on === "conversations") sub = convoLine();
+  else if (on === "routines") sub = routinesLine();
+  else if (on === "activity") sub = workLine();
+  else if (on === "truck") sub = truckLine();
+  else if (on === "dialogue") sub = threadSize ? plural(threadSize, "message", "messages") : "Since Sunday opened here";
+  else if (on === "settings") sub = settings.version ? `Version ${settings.version}` : "";
+  else if (on === "details") sub = detailsShown?.title || "";
+  setText($("aTitle"), title);
+  setText($("aSub"), sub);
 }
 
 function refreshTab() {
-  if (tab === "activity") loadJobs();
-  if (tab === "truck") { loadTruck(true); loadRoutine(); }
-  if (tab === "settings") loadSettings(true);
+  if (!shown.visible) return;
+  const on = page || tab;
+  if (on === "activity") loadJobs();
+  if (on === "conversations") loadConvos();
+  if (on === "routines") loadRoutines();
+  if (on === "truck") { loadTruck(true); loadRoutine(); }
+  if (on === "settings") loadSettings(true);
+  if (on === "home") { loadTruck(false); if (Date.now() - jobsAt > 30000) loadJobs(); if (!routines) loadRoutines(); }
 }
-
-// The menu is as tall as what is in it.
-function sizeMenu() {
-  if (mode !== "menu") return;
-  api.size(Math.ceil($("menu").getBoundingClientRect().height));
-}
-new ResizeObserver(sizeMenu).observe($("menu"));
 
 // ---------------------------------------------------------------- building the static parts
 
-$("mMark").innerHTML = SUN;
 $("aMark").innerHTML = SUN;
-$("mExpand").innerHTML = icon("expand", "sm");
-$("aCollapse").innerHTML = icon("collapse", "sm");
-$("aClose").innerHTML = icon("close", "sm");
-$("mSettings").innerHTML = icon("gear");
-$("mQuit").innerHTML = icon("power");
+$("pBack").innerHTML = icon("back", "sm");
+$("pSettings").innerHTML = icon("gear", "sm");
 for (const f of document.querySelectorAll(".send")) f.innerHTML = icon("send", "sm") + SPINNER;
 $("detailsEmpty").querySelector(".empty-mark").innerHTML = SUN;
 
-$("mExpand").addEventListener("click", () => openApp("home"));
-$("aCollapse").addEventListener("click", () => api.collapse());
-$("aClose").addEventListener("click", () => api.hide());
-$("mSettings").addEventListener("click", () => openApp("settings"));
-$("mQuit").addEventListener("click", () => api.quit());
-for (const b of document.querySelectorAll("[data-open]")) b.addEventListener("click", () => openApp(b.dataset.open));
+$("pBack").addEventListener("click", back);
+$("pSettings").addEventListener("click", () => showTab("settings"));
 
 const nav = $("nav");
 for (const [key, label, ic] of TABS) {
-  const b = el("button");
+  const b = el("button", "tab");
   b.type = "button";
   b.dataset.tab = key;
+  b.title = label;
+  b.setAttribute("role", "tab");
+  b.setAttribute("aria-label", label);
   b.innerHTML = icon(ic);
-  const nd = el("span", "ndot");
-  nd.hidden = true;
-  b.append(el("span", "label", label), nd, el("span", "count"));
-  b.addEventListener("click", () => { showTab(key); refreshTab(); });
+  const badge = el("span", "badge");
+  badge.hidden = true;
+  b.append(el("span", "label", label), badge);
+  b.addEventListener("click", () => {
+    if (tab === key && !page) {
+      // Again on the tab he's on: back to its list.
+      if (key === "conversations" && convoOpen) { convoOpen = false; placePage(); renderConvos(true); }
+      if (key === "routines" && routineOpen) { routineOpen = false; placePage(); renderRoutines(true); }
+      return;
+    }
+    showTab(key);
+  });
   nav.append(b);
 }
 
-// The switches, Control Center style: three in the menu, four in the app's rail.
+// The switches, Control Center style.
 const tiles = [];
 function tile(box, key, glyph, onClick) {
   const b = el("button", "tile");
@@ -672,12 +710,9 @@ function tile(box, key, glyph, onClick) {
   box.append(b);
   tiles.push({ key, b, g, t1: b.querySelector(".t1"), t2: b.querySelector(".t2"), glyph });
 }
-for (const box of [$("mTiles"), $("aTiles")]) {
-  tile(box, "mic", "mic", () => send({ type: muted ? "unmute" : "mute" }));
-  tile(box, "voice", "voice", toggleVoice);
-  tile(box, "ear", "laptop", () => setSetting("ear", !settings.ear));
-  if (box.id === "aTiles") tile(box, "stop", "stop", stopTalking);
-}
+tile($("aTiles"), "mic", "mic", () => send({ type: muted ? "unmute" : "mute" }));
+tile($("aTiles"), "voice", "voice", toggleVoice);
+tile($("aTiles"), "ear", "laptop", () => setSetting("ear", !settings.ear));
 
 function setTile(key, { on, t1, t2, disabled, glyph }) {
   for (const t of tiles.filter((x) => x.key === key)) {
@@ -692,11 +727,11 @@ function setTile(key, { on, t1, t2, disabled, glyph }) {
 }
 
 // Stop, beside the voice state while Sunday is talking or working.
-for (const id of ["mStop", "aStop"]) $(id).addEventListener("click", () => stopTalking());
+$("aStop").addEventListener("click", () => stopTalking());
 
-// The menu's ways into the app: the truck and the activity.
+// Home's ways into the other tabs, each saying where that tab stands.
 const links = {};
-for (const [key, glyph, label, to] of [["truck", "truck", "Truck", "truck"], ["activity", "activity", "Activity", "activity"]]) {
+for (const [key, glyph, label] of [["routines", "repeat", "Routines"], ["activity", "activity", "Operations"], ["truck", "truck", "Truck"]]) {
   const b = el("button", "row");
   b.type = "button";
   const g = el("span", "glyph-sm");
@@ -707,14 +742,13 @@ for (const [key, glyph, label, to] of [["truck", "truck", "Truck", "truck"], ["a
   const chev = el("span", "chev");
   chev.innerHTML = icon("chev");
   b.append(g, what, sub, chev);
-  b.addEventListener("click", () => openApp(to));
-  $("mLinks").append(b);
+  b.addEventListener("click", () => showTab(key));
+  $("aLinks").append(b);
   links[key] = sub;
 }
-$("aChatsAll").addEventListener("click", () => { showTab("conversations"); refreshTab(); });
-$("aWorkAll").addEventListener("click", () => { showTab("activity"); refreshTab(); });
-$("aTruckAll").addEventListener("click", () => { showTab("truck"); refreshTab(); });
-$("aJobsAll").addEventListener("click", () => { showTab("activity"); refreshTab(); });
+$("aChatsAll").addEventListener("click", () => showTab("conversations"));
+$("aWorkAll").addEventListener("click", () => showTab("activity"));
+$("aEarlierAll").addEventListener("click", () => showTab("dialogue"));
 
 async function stopTalking() {
   await pi("stop");
@@ -743,7 +777,6 @@ function wireAsk(form, input, note) {
     }
   });
 }
-wireAsk($("mAsk"), $("mAskText"), $("mAskNote"));
 wireAsk($("aAsk"), $("aAskText"), $("aAskNote"));
 
 // ---------------------------------------------------------------- rendering
@@ -784,57 +817,77 @@ function render() {
   const view = describe(state);
 
   // The mark: lit while something is going on, hollow while offline.
-  for (const id of ["mMark", "aMark"]) {
-    $(id).classList.toggle("live", ["listening", "thinking", "speaking"].includes(state.kind));
-    $(id).classList.toggle("offline", state.kind === "offline");
-  }
-  setText($("mSub"), statusLine());
-  setText($("aSub"), statusLine());
-  renderNow("m", view, state);
+  $("aMark").classList.toggle("live", ["listening", "thinking", "speaking"].includes(state.kind));
+  $("aMark").classList.toggle("offline", state.kind === "offline");
   renderNow("a", view, state);
-  // In the app the conversation says what's been said: the big card shows only what's live.
+  // Home shows the voice only while there's something to see: an exchange, the mic off, offline.
   $("aNow").hidden = state.kind === "idle";
+  $("aNow").classList.toggle("quiet", !!view.quiet);
 
   const running = visibleTasks().filter((t) => !t.ended);
   setTile("mic", { on: !muted, t1: "Microphone", t2: muted ? "Off" : "On", glyph: muted ? "micOff" : "mic", disabled: !connected });
   setTile("voice", { on: !!elevenlabs, t1: "Voice", t2: elevenlabs == null ? "—" : elevenlabs ? "Natural" : "Core", disabled: !connected || elevenlabs == null });
   setTile("ear", { on: !!settings.ear, t1: "This computer", t2: settings.ear ? "Listening" : "Not listening" });
+  $("aTiles").classList.toggle("two", !hears());
   const talking = ["speaking", "thinking"].includes(state.kind);
-  setTile("stop", { on: false, t1: "Stop", t2: talking ? "Quiet now" : "Nothing playing", disabled: !connected || !talking });
-  for (const id of ["mStop", "aStop"]) $(id).hidden = !connected || !talking;
-  const busy = running.length + activeJobs();
+  $("aStop").hidden = !connected || !talking;
+  setText(links.routines, routinesLine());
+  setText(links.activity, workLine());
   setText(links.truck, truckLine());
-  setText(links.activity, running.length ? plural(running.length, "thing", "things") + " in progress" : jobsLine());
 
+  // The tabs carry what needs him: conversations waiting, operations going, routines failing.
   const waiting = chats.filter((c) => c.status === "waiting").length;
+  const failing = routines ? allRoutines().filter((r) => r.result === "failed").length : 0;
+  const busy = running.length + activeJobs();
   for (const b of nav.querySelectorAll("button")) {
-    const count = b.dataset.tab === "activity" ? busy : b.dataset.tab === "conversations" ? chats.length : 0;
-    setText(b.querySelector(".count"), count ? String(count) : "");
-    b.querySelector(".ndot").hidden = !(b.dataset.tab === "conversations" && waiting);
+    const k = b.dataset.tab;
+    const n = k === "conversations" ? waiting : k === "activity" ? busy : k === "routines" ? failing : 0;
+    const badge = b.querySelector(".badge");
+    badge.hidden = !n;
+    setText(badge, n ? String(n) : "");
   }
 
   renderWork(running);
   renderChats();
   renderMind();
-  renderTruckGlance();
-  setText($("threadCount"), threadSize ? plural(threadSize, "message", "messages") : "");
   renderEarlier(state);
-  renderDevices();
   renderThread();
   renderLiveTasks(running);
+  headline();
   const sKey = `${muted}:${elevenlabs}:${connected}:${unreachableSaid}:${JSON.stringify(deviceList())}:${mind?.mood}:${JSON.stringify(mind?.attention || {})}`;
-  if (mode === "app" && tab === "settings" && sKey !== settingsKey) { settingsKey = sKey; renderSettings(); }
+  if (page === "settings" && sKey !== settingsKey) { settingsKey = sKey; renderSettings(); }
 
-  // The menu bar mark moves with the voice; the caption under it follows an exchange he started.
+  // The mark moves with the voice; the caption by it follows an exchange he started.
   const trayKind = state.kind === "answered" || state.kind === "error" ? "idle" : state.kind;
   if (trayKind !== lastTray) { lastTray = trayKind; api.tray(trayKind); }
   const caption = captionFor();
   const key = JSON.stringify(caption);
   if (key !== lastCaption) { lastCaption = key; api.live(caption); }
-  sizeMenu();
 }
 
-// The caption under the menu bar: only for an exchange he started, never an announcement.
+// What each tab's header says about it, and Home's ways into them.
+function convoLine() {
+  const waiting = chats.filter((c) => c.status === "waiting").length;
+  if (waiting) return `${plural(waiting, "needs", "need")} you · ${chats.length} open`;
+  if (chats.length) return `${plural(chats.length, "conversation", "conversations")} open`;
+  return connected ? "None open right now" : "Reaching the Core…";
+}
+
+function routinesLine() {
+  if (!routines) return routinesError ? "Couldn’t read them" : "Reading the routines…";
+  const all = allRoutines();
+  const running = all.filter((r) => r.result === "running").length;
+  const failed = all.filter((r) => r.result === "failed").length;
+  return [plural(all.length, "routine", "routines"), running ? `${running} running` : "", failed ? `${failed} failed` : ""]
+    .filter(Boolean).join(" · ");
+}
+
+function workLine() {
+  const running = visibleTasks().filter((t) => !t.ended).length;
+  return running ? `${plural(running, "thing", "things")} in progress` : jobsLine();
+}
+
+// The caption by the mark: only for an exchange he started, never an announcement.
 const EXCHANGE = new Set(["listening", "thinking", "speaking", "answered", "error"]);
 function captionFor() {
   const state = liveState(CAPTION_LINGER_MS);
@@ -847,11 +900,10 @@ function captionFor() {
 
 function renderWork() {
   const list = visibleTasks().slice(0, 4);
-  $("mWork").hidden = !list.length;
   $("aWorkBlock").hidden = !list.length;
   const key = list.map((t) => `${t.id}:${t.label}:${t.status}:${!!t.ended}`).join("|");
-  for (const rows of [$("mWorkRows"), $("aWorkRows")]) {
-    if (rows.dataset.key === key) continue;
+  const rows = $("aWorkRows");
+  if (rows.dataset.key !== key) {
     rows.dataset.key = key;
     rows.replaceChildren(...list.map((t) => {
       const wrap = el("div", "task-row");
@@ -896,7 +948,8 @@ function chatSince(c) {
 }
 
 function chatRow(c) {
-  const row = el("div", "row chat-row");
+  const row = el("button", "row chat-row");
+  row.type = "button";
   row.title = `${c.title}: ${chatSince(c)}`;
   const dot = el("span", `cdot ${c.status}`);
   dot.setAttribute("aria-hidden", "true");
@@ -904,56 +957,683 @@ function chatRow(c) {
   return row;
 }
 
-// One conversation on the Conversations page: its state, its name, and how long it has been so.
-function chatCard(c) {
-  const card = el("div", `chat-card ${c.status}`);
-  const head = el("div", "head");
-  head.append(el("span", `cdot ${c.status}`), el("span", null, CHAT_WORDS[c.status] || ""),
-    el("span", "age", c.at ? `Active ${ago(c.at)}` : ""));
-  card.append(head, el("div", "title", c.title), el("div", "sub3", chatSince(c)));
-  return card;
-}
-
 function renderChats() {
   const key = JSON.stringify(chats.map((c) => [c.id, c.title, c.status])) + connected;
-  const none = () => el("div", "none", connected ? "No conversations open." : "The conversations come back with the Core.");
-  // The menu: the first six, and how many in all.
-  const menuBox = $("mChats");
-  if (menuBox.dataset.key !== key) {
-    menuBox.dataset.key = key;
-    $("mChatsGroup").hidden = !chats.length;
-    menuBox.replaceChildren(...chats.slice(0, 6).map((c) => chatRow(c)));
-    setText($("mChatsCount"), chats.length > 6 ? `All ${chats.length}` : chats.length ? String(chats.length) : "");
-  }
-  // The rail: up to ten.
-  const rail = $("aChats");
-  if (rail.dataset.key !== key) {
-    rail.dataset.key = key;
-    rail.replaceChildren(...(chats.length ? chats.slice(0, 10).map((c) => chatRow(c)) : [none()]));
-    setText($("aChatsAll"), chats.length > 10 ? `All ${chats.length}` : "All");
-  }
-  // The Conversations page: a count of each state, then each one with how long it's been so.
-  const page = $("chatsList");
-  const pageKey = key + Math.floor(Date.now() / 30000);
-  if (page.dataset.key !== pageKey) {
-    page.dataset.key = pageKey;
-    page.replaceChildren(...(chats.length ? chats.map(chatCard) : [none()]));
-    const sum = $("chatsSummary");
-    sum.replaceChildren(...["waiting", "working", "error", "idle"].map((st) => {
-      const b = el("div", "stat");
-      const words = el("div");
-      words.append(el("div", "n", String(chats.filter((c) => c.status === st).length)), el("div", "l", CHAT_WORDS[st]));
-      b.append(el("span", `cdot ${st}`), words);
-      return b;
+  // Home: the five that matter most, and the way to all of them.
+  const box = $("aChats");
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    $("aChatsBlock").hidden = !chats.length;
+    box.replaceChildren(...chats.slice(0, 5).map((c) => {
+      const row = chatRow(c);
+      row.addEventListener("click", () => { showTab("conversations"); openConvoDetail(c.id); });
+      return row;
     }));
+    setText($("aChatsAll"), chats.length > 5 ? `All ${chats.length}` : "All");
   }
+  // The Conversations page draws itself (renderConvos): it holds the history too.
+  renderConvos();
 }
-setInterval(() => { if (mode === "app" && tab === "conversations") renderChats(); }, 30000);
+
+// ---------------------------------------------------------------- the Conversations page
+
+// Every conversation he has had, everywhere, in one place: the live ones from the Core's list,
+// the last month of past sessions from every machine (the Core reads them on demand), and the
+// chats kept on claude.ai, read by this app with his own sign-in. On the left, the list to find
+// one in, searchable and filtered; on the right, the one he picked: where it stands, its last
+// exchange, and the way back into it.
+const DAY_MS = 86400000;
+let convoPast = null, convoPastAt = 0, convoPastError = "";
+let webChats = null, webState = "unknown", webError = "";   // unknown | connected | signin | error
+let convoPick = null, convoFilter = "all", convoQuery = "", convoShown = 120;
+let convoTimer = null, convoLoading = false;
+const convoExtra = new Map();      // chat id -> { asked, said, turns } fetched for the detail
+const FILTERS = [["all", "All"], ["needs", "Needs you"], ["active", "Active"], ["past", "Past"]];
+const STATE_WORDS = { ...CHAT_WORDS, closed: "Closed" };
+
+async function loadConvos(force) {
+  clearTimeout(convoTimer);
+  if (convoLoading) return;
+  convoLoading = true;
+  const [past, web] = await Promise.all([
+    !force && convoPast && Date.now() - convoPastAt < 60000 ? null : api.pi("history"),
+    api.webChats ? api.webChats() : null,
+  ]);
+  if (past) {
+    if (past.ok && Array.isArray(past.data?.past)) { convoPast = past.data.past; convoPastError = ""; convoPastAt = Date.now(); }
+    else convoPastError = past.error || "The past conversations didn’t answer.";
+  }
+  if (web) {
+    if (web.ok) { webChats = web.chats || []; webState = "connected"; webError = ""; }
+    else { webState = web.signin ? "signin" : "error"; webError = web.error || ""; if (web.signin) webChats = null; }
+  }
+  convoLoading = false;
+  renderConvos(true);
+  if (tab === "conversations" && !page && shown.visible) convoTimer = setTimeout(() => loadConvos(), 60000);
+}
+
+// One list: live first by how much they need him, then everything by its last activity.
+function allConvos() {
+  const out = [], ids = new Set();
+  for (const c of chats) { ids.add(c.id); out.push({ ...c, live: true }); }
+  for (const c of convoPast || []) if (!ids.has(c.id)) { ids.add(c.id); out.push(c); }
+  for (const c of webChats || []) {
+    if (ids.has(c.id)) continue;
+    ids.add(c.id);
+    out.push({ ...c, status: Date.now() - c.at < DAY_MS ? "idle" : "closed", on: "web" });
+  }
+  const rank = { waiting: 0, working: 1, error: 2 };
+  return out.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || (b.at || 0) - (a.at || 0));
+}
+
+const isActive = (c) => c.live || ["waiting", "working", "error"].includes(c.status) || (c.status === "idle" && Date.now() - (c.at || 0) < DAY_MS);
+const passes = {
+  all: () => true,
+  needs: (c) => c.status === "waiting" || c.status === "error",
+  active: isActive,
+  past: (c) => !isActive(c),
+};
+
+function matches(c, q) {
+  if (!q) return true;
+  const hay = `${c.title} ${c.summary || ""} ${c.project || ""} ${c.asked || ""} ${c.said || ""}`.toLowerCase();
+  return q.split(/\s+/).every((w) => hay.includes(w));
+}
+
+// Where a conversation falls in the list.
+function bucket(c, now) {
+  if (c.status === "waiting") return "Needs you";
+  if (c.status === "working") return "In progress";
+  if (c.status === "error") return "Stopped";
+  const d = new Date(c.at || 0), t = new Date(now);
+  const start = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  if (c.at >= start) return "Today";
+  if (c.at >= start - DAY_MS) return "Yesterday";
+  if (c.at >= start - 6 * DAY_MS) return "Earlier this week";
+  if (d.getFullYear() === t.getFullYear()) return d.toLocaleDateString(undefined, { month: "long" });
+  return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+// A time as short as a list can hold it: 4m, 2h, Tue, Nov 4.
+function shortWhen(ms) {
+  if (!ms) return "";
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  const d = new Date(ms);
+  if (s < 6 * 86400) return d.toLocaleDateString(undefined, { weekday: "short" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function longWhen(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit" });
+}
+
+function convoRow(c) {
+  const row = el("button", `c-row${convoPick === c.id ? " sel" : ""}`);
+  row.type = "button";
+  row.dataset.id = c.id;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", String(convoPick === c.id));
+  const dot = el("span", `cdot ${c.status}`);
+  dot.setAttribute("aria-hidden", "true");
+  const hot = c.status === "waiting" || c.status === "working" || c.status === "error";
+  row.append(dot, el("span", "c-title", c.title),
+    el("span", `c-time${c.status === "waiting" ? " waiting" : ""}`, hot ? STATE_WORDS[c.status] : shortWhen(c.at)));
+  const line = c.summary || c.asked || c.said || "";
+  if (c.project || line) {
+    const sub = el("span", "c-sub");
+    if (c.project) sub.append(el("b", null, c.project), document.createTextNode(line ? ` · ${line}` : ""));
+    else sub.textContent = line;
+    row.append(sub);
+  }
+  row.title = c.title;
+  row.addEventListener("click", () => openConvoDetail(c.id));
+  return row;
+}
+
+function pickConvo(id, scroll) {
+  convoPick = id;
+  renderConvos(true);
+  if (scroll) $("cList").querySelector(`.c-row[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+// A conversation picked in the list opens over it, with the way back in the header.
+function openConvoDetail(id) {
+  convoPick = id;
+  convoOpen = true;
+  placePage();
+  renderConvos(true);
+  $("cDetail").scrollTop = 0;
+}
+
+// It can be opened where it lives: the Claude app on this computer, for its own sessions and for
+// the chats.
+const canOpen = (c) => !!c.link && (c.on === "desk" || c.on === "web");
+function openConvo(c) { if (canOpen(c)) api.openLink(c.link); }
+
+function renderConvos(force) {
+  if (!$("cList")) return;
+  const now = Date.now();
+  const every = allConvos();
+  const q = convoQuery.trim().toLowerCase();
+  const found = every.filter((c) => matches(c, q));
+  const shownList = found.filter(passes[convoFilter]);
+  const key = JSON.stringify([shownList.map((c) => [c.id, c.status, c.title, c.at, c.summary]), convoPick, convoFilter, q,
+    convoShown, webState, connected, !!convoPast, convoPastError, Math.floor(now / 60000)]);
+  const list = $("cList");
+  if (!force && list.dataset.key === key) return;
+  list.dataset.key = key;
+
+  // The filter, with how many each holds under the search.
+  const seg = $("cFilter");
+  seg.replaceChildren(...FILTERS.map(([k, label]) => {
+    const b = el("button");
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(convoFilter === k));
+    b.className = convoFilter === k ? "on" : "";
+    const n = found.filter(passes[k]).length;
+    b.append(document.createTextNode(label), el("span", `n${k === "needs" && n ? " hot" : ""}`, n ? String(n) : ""));
+    b.addEventListener("click", () => { convoFilter = k; convoShown = 120; renderConvos(true); });
+    return b;
+  }));
+
+  // The list, grouped: what needs him, what's going, then by day and month.
+  const out = [];
+  let group = "", groupHead = null, count = 0;
+  for (const c of shownList.slice(0, convoShown)) {
+    const g = bucket(c, now);
+    if (g !== group) {
+      if (groupHead) groupHead.querySelector(".n").textContent = String(count);
+      group = g; count = 0;
+      groupHead = el("div", "cl-group");
+      groupHead.append(el("span", null, g), el("span", "n"));
+      out.push(groupHead);
+    }
+    count++;
+    out.push(convoRow(c));
+  }
+  if (groupHead) groupHead.querySelector(".n").textContent = String(count);
+  if (shownList.length > convoShown) {
+    const more = el("button", "cl-more", `Show ${Math.min(120, shownList.length - convoShown)} more`);
+    more.type = "button";
+    more.addEventListener("click", () => { convoShown += 120; renderConvos(true); });
+    out.push(more);
+  }
+  if (!out.length) {
+    const why = !connected && !convoPast ? "The conversations come back with the Core."
+      : q ? `Nothing matches “${convoQuery.trim()}”.`
+      : convoFilter === "needs" ? "Nothing needs you right now."
+      : convoFilter === "active" ? "Nothing is going on right now."
+      : convoPast == null && !convoPastError ? "Gathering every conversation…" : "No conversations yet.";
+    out.push(el("div", "cl-empty", why));
+  }
+  const scrollTop = list.scrollTop;
+  list.replaceChildren(...out);
+  list.scrollTop = scrollTop;
+
+  // The foot: how far back it reaches, and the chats' sign-in while there isn't one.
+  const foot = $("cFoot");
+  foot.replaceChildren();
+  const words = el("div", "grow");
+  if (webState === "signin" || webState === "unknown") {
+    words.append(el("b", null, "Bring in your chats"), document.createTextNode("Sign in once and they join this list."));
+    const b = el("button", "pillbtn ink", "Sign in");
+    b.type = "button";
+    b.disabled = webState === "unknown";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      setText(b, "Waiting…");
+      await api.webChatsSignIn();
+      loadConvos(true);
+    });
+    foot.append(words, b);
+  } else {
+    const n = every.length;
+    words.append(document.createTextNode(`${plural(n, "conversation", "conversations")} from the last month, from every computer`
+      + (webState === "connected" ? " and your chats" : "") + "."));
+    if (convoPastError || webState === "error") words.append(el("b", null, convoPastError || webError || "Some couldn’t be read."));
+    const r = el("button", "icon-btn");
+    r.type = "button";
+    r.title = "Refresh";
+    r.setAttribute("aria-label", "Refresh");
+    r.innerHTML = icon("refresh");
+    r.addEventListener("click", () => loadConvos(true));
+    foot.append(words, r);
+  }
+
+  renderConvoDetail(every.find((c) => c.id === convoPick) || null);
+}
+
+function fact(k, v) {
+  const f = el("div", "fact");
+  f.append(el("div", "k", k), el("div", "v", v));
+  return f;
+}
+
+function renderConvoDetail(c) {
+  const box = $("cDetail");
+  const extra = c && convoExtra.get(c.id);
+  const key = JSON.stringify([c && [c.id, c.status, c.title, c.summary, c.asked, c.said, c.at, c.turns], extra, Math.floor(Date.now() / 60000)]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.scrollTop = 0;
+  if (!c) {
+    const empty = el("div", "empty");
+    const m = el("div", "empty-mark");
+    m.innerHTML = icon("chat");
+    empty.append(m, el("div", "empty-title", "Pick a conversation"),
+      el("div", "empty-text", "Its state, where it stands and its last exchange show here."));
+    box.replaceChildren(empty);
+    return;
+  }
+  // A chat's last exchange is read when it's first picked.
+  if (c.on === "web" && !extra && c.org && c.uuid && api.webChat) {
+    convoExtra.set(c.id, { loading: true });
+    api.webChat(c.org, c.uuid).then((r) => { convoExtra.set(c.id, r?.ok ? r : { failed: true }); renderConvoDetail(c); });
+  }
+  const asked = c.asked || extra?.asked || "", said = c.said || extra?.said || "";
+  const turns = c.turns || extra?.turns || 0;
+
+  const inner = el("div", "cd-inner");
+  const top = el("div", "cd-top");
+  const pill = el("span", `state-pill ${c.status}`);
+  pill.append(el("span", `cdot ${c.status}`), document.createTextNode(STATE_WORDS[c.status] || "At rest"));
+  top.append(pill);
+  if (c.project) top.append(el("span", "meta", c.project));
+  top.append(el("span", "sp"));
+  if (canOpen(c)) {
+    const open = el("button", "pillbtn ink", "Open");
+    open.type = "button";
+    open.title = "Open it where it lives";
+    open.addEventListener("click", () => openConvo(c));
+    top.append(open);
+  }
+  inner.append(top, el("h2", "cd-title", c.title));
+
+  const facts = el("div", "cd-facts");
+  if (c.created) facts.append(fact("Started", longWhen(c.created)));
+  if (c.at) facts.append(fact("Last active", ago(c.at)));
+  if (["waiting", "working", "error"].includes(c.status) && c.since) facts.append(fact(STATE_WORDS[c.status], `for ${span(c.since)}`));
+  if (turns) facts.append(fact("Turns", String(turns)));
+  if (facts.childElementCount) inner.append(facts);
+
+  if (c.summary) {
+    const sec = el("div", "cd-sec");
+    const stands = el("div", "cd-stands");
+    const g = el("span", "glyph-sm");
+    g.innerHTML = icon(c.status === "error" ? "alert" : c.status === "waiting" ? "chat" : "check");
+    stands.append(g, el("div", "t", c.summary));
+    sec.append(el("div", "cd-label", "Where it stands"), stands);
+    inner.append(sec);
+  }
+
+  const sec = el("div", "cd-sec");
+  sec.append(el("div", "cd-label", "Last exchange"));
+  const ex = el("div", "cd-exchange");
+  if (asked) ex.append(el("div", "bubble you", asked));
+  if (said) ex.append(el("div", "bubble them", said));
+  if (!asked && !said) {
+    ex.append(el("div", "cd-loading", extra?.loading ? "Reading it…" : c.on === "web" && extra?.failed ? "It couldn’t be read just now." : "Nothing to show from it."));
+  }
+  sec.append(ex);
+  inner.append(sec);
+  box.replaceChildren(inner);
+}
+
+// The search, the filter keys and moving through the list from the keyboard.
+$("cSearchGlyph").innerHTML = icon("search");
+$("cSearch").addEventListener("input", (e) => { convoQuery = e.target.value; convoShown = 120; renderConvos(true); });
+document.addEventListener("keydown", (e) => {
+  if (tab !== "conversations" || page) return;
+  const inSearch = document.activeElement === $("cSearch");
+  if (e.key === "/" && !inSearch && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); $("cSearch").focus(); return; }
+  if (e.key === "Escape" && inSearch) { if (convoQuery) { $("cSearch").value = ""; convoQuery = ""; renderConvos(true); } else $("cSearch").blur(); e.stopPropagation(); return; }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+  if (e.key === "Enter") {
+    const c = allConvos().find((x) => x.id === convoPick);
+    if (!c) return;
+    e.preventDefault();
+    if (convoOpen) openConvo(c);
+    else openConvoDetail(c.id);
+    return;
+  }
+  if (convoOpen) return;
+  const rows = [...$("cList").querySelectorAll(".c-row")];
+  if (!rows.length) return;
+  const at = rows.findIndex((r) => r.dataset.id === convoPick);
+  e.preventDefault();
+  const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+  if (next) pickConvo(next.dataset.id, true);
+}, true);
+setInterval(() => { if (shown.visible && tab === "conversations") renderConvos(); }, 30000);
+
+// ---------------------------------------------------------------- the Routines page
+
+// Everything that runs on a clock, in one place: the Core's own routines (its crontab and
+// timers, read where they live by routines.py) and the routines in Claude, which this app reads
+// with the same claude.ai sign-in as the chats and hands to the Core, so the phone sees them too.
+// On the left, the list by what is happening and what runs next; on the right, the one picked:
+// its schedule, how its last run went, what it does, and the end of its log.
+let routines = null, routinesError = "", routinesAt = 0, routinesTimer = null, routinesLoading = false;
+let cloudState = "unknown";            // unknown | connected | signin | error
+let routinePick = null, routineFilter = "all", routineQuery = "";
+const routineLogs = new Map();         // id -> { lines, at } | { loading } | { failed }
+const ROUTINE_FILTERS = [["all", "All"], ["core", "Core"], ["cloud", "Cloud"], ["failing", "Failing"]];
+const ROUTINE_WORDS = { running: "Running", failed: "Failed", ok: "Healthy", paused: "Paused", "": "Scheduled" };
+const ROUTINE_DOT = { running: "working", failed: "error", ok: "idle", paused: "closed", "": "idle" };
+
+async function loadRoutines(force) {
+  clearTimeout(routinesTimer);
+  if (routinesLoading) return;
+  routinesLoading = true;
+  const first = await api.pi("routines");
+  takeRoutines(first);
+  routinesLoading = false;
+  renderRoutines(true);
+  // The routines in Claude are read now and then (every five minutes at most), and the list is
+  // read again from the Core once they have been passed on.
+  if (api.claudeRoutines) {
+    api.claudeRoutines(force).then(async (r) => {
+      cloudState = r?.ok ? "connected" : r?.signin ? "signin" : r?.connected === false ? "error" : cloudState;
+      if (r?.ok && r.fresh !== false) takeRoutines(await api.pi("routines"));
+      renderRoutines(true);
+    });
+  }
+  if (tab === "routines" && !page && shown.visible) routinesTimer = setTimeout(() => loadRoutines(), 60000);
+}
+
+function takeRoutines(r) {
+  if (r?.ok && Array.isArray(r.data?.core)) {
+    routines = r.data;
+    routinesError = "";
+    routinesAt = Date.now();
+    if (cloudState === "unknown" && (r.data.cloud || []).length) cloudState = "kept";
+  } else routinesError = r?.error || r?.data?.reason || "The routines didn’t answer.";
+}
+
+const msOf = (s) => (s ? s * 1000 : null);
+function allRoutines() {
+  const core = (routines?.core || []).map((r) => ({ ...r }));
+  const cloud = (routines?.cloud || []).map((r) => ({ ...r, result: r.enabled === false ? "paused" : r.result || "" }));
+  const rank = { running: 0, failed: 1 };
+  return [...core, ...cloud].sort((a, b) => (rank[a.result] ?? 5) - (rank[b.result] ?? 5)
+    || (a.next == null) - (b.next == null) || (a.next || 0) - (b.next || 0) || a.name.localeCompare(b.name));
+}
+
+const routinePasses = {
+  all: () => true,
+  core: (r) => r.on === "core",
+  cloud: (r) => r.on === "cloud",
+  failing: (r) => r.result === "failed",
+};
+
+function routineMatches(r, q) {
+  if (!q) return true;
+  const hay = `${r.name} ${r.schedule || ""} ${r.about || ""} ${r.summary || ""}`.toLowerCase();
+  return q.split(/\s+/).every((w) => hay.includes(w));
+}
+
+// Where a routine falls in the list: what is happening, then by when it runs next.
+function routineBucket(r, now) {
+  if (r.result === "running") return "Running now";
+  if (r.result === "failed") return "Failing";
+  if (r.result === "paused" || r.enabled === false) return "Paused";
+  const next = msOf(r.next);
+  if (!next) return "Not scheduled";
+  if (next - now < 3600000) return "Within the hour";
+  const t = new Date(now);
+  const end = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1).getTime();
+  if (next < end) return "Later today";
+  if (next < end + DAY_MS) return "Tomorrow";
+  return "This week";
+}
+
+// How long until a time, as short as a list can hold it: in 4m, in 2h, Tue.
+function untilShort(ms) {
+  if (!ms) return "";
+  const s = (ms - Date.now()) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return `in ${Math.round(s / 60)}m`;
+  if (s < 86400) return `in ${Math.round(s / 3600)}h`;
+  return new Date(ms).toLocaleDateString(undefined, { weekday: "short" });
+}
+function untilLong(ms) {
+  if (!ms) return "";
+  const s = (ms - Date.now()) / 1000;
+  const at = new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
+  if (s < 60) return "Any moment";
+  if (s < 3600) return `In ${Math.round(s / 60)} min · ${at}`;
+  if (s < 86400 && new Date(ms).getDate() === new Date().getDate()) return `Today at ${at}`;
+  if (s < 2 * 86400) return `Tomorrow at ${at}`;
+  return longWhen(ms);
+}
+
+function routineRow(r) {
+  const row = el("button", `c-row${routinePick === r.id ? " sel" : ""}`);
+  row.type = "button";
+  row.dataset.id = r.id;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", String(routinePick === r.id));
+  const dot = el("span", `cdot ${ROUTINE_DOT[r.result] || "idle"}`);
+  dot.setAttribute("aria-hidden", "true");
+  const hot = r.result === "running" || r.result === "failed";
+  row.append(dot, el("span", "c-title", r.name),
+    el("span", `c-time${r.result === "failed" ? " failed" : ""}`, hot ? ROUTINE_WORDS[r.result] : r.result === "paused" ? "Paused" : untilShort(msOf(r.next))));
+  const sub = el("span", "c-sub");
+  sub.append(el("b", null, r.on === "cloud" ? "Cloud" : "Core"), document.createTextNode(r.schedule ? ` · ${r.schedule}` : ""));
+  row.append(sub);
+  row.title = r.name;
+  row.addEventListener("click", () => openRoutineDetail(r.id));
+  return row;
+}
+
+function pickRoutine(id, scroll) {
+  routinePick = id;
+  renderRoutines(true);
+  if (scroll) $("rList").querySelector(`.c-row[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+function openRoutineDetail(id) {
+  routinePick = id;
+  routineOpen = true;
+  placePage();
+  renderRoutines(true);
+  $("rDetail").scrollTop = 0;
+}
+
+function renderRoutines(force) {
+  if (!$("rList")) return;
+  const now = Date.now();
+  const every = allRoutines();
+  const q = routineQuery.trim().toLowerCase();
+  const found = every.filter((r) => routineMatches(r, q));
+  const shownList = found.filter(routinePasses[routineFilter]);
+  const key = JSON.stringify([shownList.map((r) => [r.id, r.result, r.next, r.last, r.name]), routinePick, routineFilter, q,
+    cloudState, routinesError, !!routines, Math.floor(now / 60000)]);
+  const list = $("rList");
+  if (!force && list.dataset.key === key) return;
+  list.dataset.key = key;
+
+  $("rFilter").replaceChildren(...ROUTINE_FILTERS.map(([k, label]) => {
+    const b = el("button");
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(routineFilter === k));
+    b.className = routineFilter === k ? "on" : "";
+    const n = found.filter(routinePasses[k]).length;
+    b.append(document.createTextNode(label), el("span", `n${k === "failing" && n ? " bad" : ""}`, n ? String(n) : ""));
+    b.addEventListener("click", () => { routineFilter = k; renderRoutines(true); });
+    return b;
+  }));
+
+  const out = [];
+  let group = "", head = null, count = 0;
+  for (const r of shownList) {
+    const g = routineBucket(r, now);
+    if (g !== group) {
+      if (head) head.querySelector(".n").textContent = String(count);
+      group = g; count = 0;
+      head = el("div", "cl-group");
+      head.append(el("span", null, g), el("span", "n"));
+      out.push(head);
+    }
+    count++;
+    out.push(routineRow(r));
+  }
+  if (head) head.querySelector(".n").textContent = String(count);
+  if (!out.length) {
+    const why = !routines ? (routinesError || "Reading the routines…")
+      : q ? `Nothing matches “${routineQuery.trim()}”.`
+      : routineFilter === "failing" ? "Nothing is failing."
+      : routineFilter === "cloud" ? (cloudState === "signin" || cloudState === "unknown" ? "Sign in below to bring in the routines in the cloud." : "No routines in the cloud.")
+      : "No routines yet.";
+    out.push(el("div", "cl-empty", why));
+  }
+  const top = list.scrollTop;
+  list.replaceChildren(...out);
+  list.scrollTop = top;
+
+  // The foot: what the list holds, and the cloud's sign-in while there isn't one.
+  const foot = $("rFoot");
+  foot.replaceChildren();
+  const words = el("div", "grow");
+  const nCore = every.filter((r) => r.on === "core").length, nCloud = every.filter((r) => r.on === "cloud").length;
+  if (cloudState === "signin" || (cloudState === "unknown" && !nCloud)) {
+    words.append(el("b", null, "Bring in the cloud routines"), document.createTextNode("Sign in once and they join this list."));
+    const b = el("button", "pillbtn ink", "Sign in");
+    b.type = "button";
+    b.disabled = cloudState === "unknown";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      setText(b, "Waiting…");
+      await api.webChatsSignIn();
+      loadRoutines(true);
+    });
+    foot.append(words, b);
+  } else {
+    const kept = routines?.cloud_at ? msOf(routines.cloud_at) : null;
+    words.append(document.createTextNode(`${plural(nCore, "routine", "routines")} in the Core, ${nCloud} in the cloud.`));
+    if (routinesError) words.append(el("b", null, routinesError));
+    else if (kept && Date.now() - kept > 15 * 60000) words.append(el("b", null, `Cloud as of ${ago(kept)}`));
+    const r = el("button", "icon-btn");
+    r.type = "button";
+    r.title = "Refresh";
+    r.setAttribute("aria-label", "Refresh");
+    r.innerHTML = icon("refresh");
+    r.addEventListener("click", () => { routineLogs.clear(); loadRoutines(true); });
+    foot.append(words, r);
+  }
+
+  renderRoutineDetail(shownList.find((r) => r.id === routinePick) || null);
+}
+
+function renderRoutineDetail(r) {
+  const box = $("rDetail");
+  const logged = r && routineLogs.get(r.id);
+  const key = JSON.stringify([r && [r.id, r.result, r.next, r.last, r.summary, r.about, r.schedule], logged, Math.floor(Date.now() / 60000)]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.scrollTop = 0;
+  if (!r) {
+    const empty = el("div", "empty");
+    const m = el("div", "empty-mark");
+    m.innerHTML = icon("repeat");
+    empty.append(m, el("div", "empty-title", "Pick a routine"),
+      el("div", "empty-text", "Its schedule, its last run and what it does show here."));
+    box.replaceChildren(empty);
+    return;
+  }
+  // A Core routine's log is read when it's first picked, and again after a minute.
+  if (r.on === "core" && (!logged || (!logged.loading && Date.now() - (logged.at || 0) > 60000))) {
+    routineLogs.set(r.id, { ...(logged || {}), loading: !logged?.lines });
+    api.pi("routineLog", { id: r.id }).then((x) => {
+      routineLogs.set(r.id, x.ok && x.data?.ok ? { lines: x.data.lines || [], at: Date.now() } : { failed: true, at: Date.now() });
+      if (routinePick === r.id) renderRoutineDetail(r);
+    });
+  }
+
+  const inner = el("div", "cd-inner");
+  const top = el("div", "cd-top");
+  const state = r.result || (r.enabled === false ? "paused" : "");
+  const pill = el("span", `state-pill ${ROUTINE_DOT[state] || "idle"}`);
+  pill.append(el("span", `cdot ${ROUTINE_DOT[state] || "idle"}`), document.createTextNode(ROUTINE_WORDS[state] ?? "Scheduled"));
+  top.append(pill, el("span", "meta", r.on === "cloud" ? "Cloud" : "Core"));
+  inner.append(top, el("h2", "cd-title", r.name));
+
+  const facts = el("div", "cd-facts");
+  if (r.schedule) facts.append(fact("Runs", r.schedule));
+  facts.append(fact("Next", state === "paused" ? "Paused" : r.next ? untilLong(msOf(r.next)) : "Not scheduled"));
+  facts.append(fact("Last", r.last ? ago(msOf(r.last)) : "No record"));
+  if (r.model) facts.append(fact("Model", r.model.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase())));
+  inner.append(facts);
+
+  if (r.summary) {
+    const sec = el("div", "cd-sec");
+    const stands = el("div", "cd-stands");
+    const g = el("span", "glyph-sm");
+    g.innerHTML = icon(r.result === "failed" ? "alert" : "check");
+    stands.append(g, el("div", "t", r.summary));
+    sec.append(el("div", "cd-label", "How the last run went"), stands);
+    inner.append(sec);
+  }
+
+  if (r.about) {
+    const sec = el("div", "cd-sec");
+    const about = el("p", `cd-about${r.about.length > 420 ? " clamped" : ""}`, r.about);
+    sec.append(el("div", "cd-label", "What it does"), about);
+    if (r.about.length > 420) {
+      const more = el("button", "cd-more", "Show all");
+      more.type = "button";
+      more.addEventListener("click", () => { const open = about.classList.toggle("clamped"); setText(more, open ? "Show all" : "Show less"); });
+      sec.append(more);
+    }
+    inner.append(sec);
+  }
+
+  if (r.on === "core") {
+    const sec = el("div", "cd-sec");
+    sec.append(el("div", "cd-label", "Latest output"));
+    if (logged?.lines?.length) {
+      const pre = el("pre", "cd-log scroller");
+      pre.textContent = logged.lines.join("\n");
+      sec.append(pre);
+      requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+    } else {
+      sec.append(el("div", "cd-loading", logged?.loading ? "Reading it…" : logged?.failed ? "It couldn’t be read just now." : "Nothing written yet."));
+    }
+    inner.append(sec);
+  }
+  box.replaceChildren(inner);
+}
+
+$("rSearchGlyph").innerHTML = icon("search");
+$("rSearch").addEventListener("input", (e) => { routineQuery = e.target.value; renderRoutines(true); });
+document.addEventListener("keydown", (e) => {
+  if (tab !== "routines" || page) return;
+  const inSearch = document.activeElement === $("rSearch");
+  if (e.key === "/" && !inSearch && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); $("rSearch").focus(); return; }
+  if (e.key === "Escape" && inSearch) { if (routineQuery) { $("rSearch").value = ""; routineQuery = ""; renderRoutines(true); } else $("rSearch").blur(); e.stopPropagation(); return; }
+  if (e.key === "Enter" && !routineOpen && routinePick) { e.preventDefault(); openRoutineDetail(routinePick); return; }
+  if (routineOpen || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+  const rows = [...$("rList").querySelectorAll(".c-row")];
+  if (!rows.length) return;
+  e.preventDefault();
+  const at = rows.findIndex((x) => x.dataset.id === routinePick);
+  const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+  if (next) pickRoutine(next.dataset.id, true);
+}, true);
+setInterval(() => { if (shown.visible && tab === "routines") renderRoutines(); }, 30000);
 
 // ---------------------------------------------------------------- Sunday's own rhythm
 
 // What Sunday looks into on its own between exchanges, and what it came away with (rhythm.py on
-// the Pi): the menu shows the pursuit under way or the last thought, the rail the last few, each
+// the Pi): Home shows the pursuit under way or the last thought, each
 // answerable "more" or "less", which shifts what Sunday attends to from then on.
 let mind = null;
 const MIND_GLYPH = { conversations: "chat", sky: "sky", day: "day", truck: "truck", sites: "sites", mail: "mail",
@@ -971,7 +1651,7 @@ function react(t, how) {
   if (!t || !connected) return;
   t.reaction = how;
   send({ type: "react", id: t.id, how });
-  for (const id of ["mMind", "aMind"]) $(id).dataset.key = "";
+  $("aMind").dataset.key = "";
   dirty();
 }
 
@@ -992,7 +1672,7 @@ function reactButtons(t) {
 
 function thoughtRow(t, menu) {
   const row = el("div", `row thought${t.notable ? " notable" : ""}${menu ? " solo" : ""}${t.open ? " opens" : ""}`);
-  if (t.open) row.addEventListener("click", () => openApp(t.open));
+  if (t.open) row.addEventListener("click", () => showTab(t.open));
   const g = el("span", "glyph-sm");
   g.innerHTML = icon(MIND_GLYPH[t.kind] || "core");
   const body = el("span", "what");
@@ -1014,22 +1694,13 @@ function renderMind() {
   const lately = Array.isArray(mind?.lately) ? mind.lately.filter((t) => t && t.id) : [];
   const doing = connected && mind?.doing ? mind.doing : "";
   const key = JSON.stringify([doing, lately.map((t) => [t.id, t.reaction]), connected, Math.floor(Date.now() / 60000)]);
-  // The menu: the pursuit under way, else the last thought while it's still fresh.
-  const m = $("mMind");
+  // Home: the pursuit under way, else the last thought while it's still fresh.
+  const m = $("aMind");
   if (m.dataset.key !== key) {
     m.dataset.key = key;
     const last = lately[0] && Date.now() - lately[0].at < MIND_FRESH_MS ? lately[0] : null;
     m.hidden = !connected || !(doing || last);
     m.replaceChildren(...(doing ? [doingRow(doing)] : last ? [thoughtRow(last, true)] : []));
-  }
-  // The rail: what it's doing, then the last five thoughts.
-  const a = $("aMind");
-  if (a.dataset.key !== key) {
-    a.dataset.key = key;
-    const rows = [...(doing ? [doingRow(doing)] : []), ...lately.slice(0, doing ? 4 : 5).map((t) => thoughtRow(t))];
-    $("aMindBlock").hidden = !connected || !rows.length;
-    a.replaceChildren(...rows);
-    setText($("aMood"), mind?.mood || "");
   }
 }
 setInterval(() => { if (shown.visible) renderMind(); }, 60000);
@@ -1046,8 +1717,8 @@ function renderEarlier(state) {
   const done = [...cards.values()]
     .filter((c) => c.finished && !c.audible && c.reply && !c.filler && c !== showing)
     .sort((a, b) => b.at - a.at).slice(0, 3);
-  $("mEarlier").hidden = !done.length;
-  const rows = $("mEarlierRows");
+  $("aEarlier").hidden = !done.length;
+  const rows = $("aEarlierRows");
   const key = done.map((c) => `${c.id}:${c.reply}`).join("|");
   if (rows.dataset.key === key) return;
   rows.dataset.key = key;
@@ -1058,25 +1729,9 @@ function renderEarlier(state) {
     const chev = el("span", "chev");
     chev.innerHTML = icon("chev");
     b.append(el("span", "when", timeOf(c.at)), el("span", "what", c.reply), chev);
-    b.addEventListener("click", () => openApp("home"));
+    b.addEventListener("click", () => showTab("dialogue"));
     return b;
   }));
-}
-
-function renderDevices() {
-  const list = deviceList();
-  const key = JSON.stringify(list) + connected + unreachableSaid;
-  const shownList = connected ? list : [{ name: unreachableSaid ? "Core offline" : "Reaching the Core", on: false }];
-  for (const box of [$("mDevices"), $("aDevices")]) {
-    if (box.dataset.key === key) continue;
-    box.dataset.key = key;
-    box.replaceChildren(...shownList.map((d) => {
-      const s = el("span", `device${d.on ? "" : " off"}`);
-      s.title = d.note ? `${d.name}: ${d.note}` : `${d.name}: connected`;
-      s.append(el("span", "dot"), document.createTextNode(d.name));
-      return s;
-    }));
-  }
 }
 
 // The whole dialogue since Sunday opened on this computer, his words on the right.
@@ -1117,8 +1772,7 @@ function renderThread() {
       b.addEventListener("click", () => { $("aAskText").value = q; $("aAsk").requestSubmit(); });
       asks.append(b);
     }
-    empty.append(m, el("div", "empty-title", "Ask Sunday anything"),
-      el("div", "empty-text", "Say “Sunday” out loud, or type below. Answers typed here show here and aren’t said in the house."), asks);
+    empty.append(m, el("div", "empty-title", "Nothing said yet"), asks);
     out.push(empty);
   }
   thread.replaceChildren(...out);
@@ -1153,7 +1807,7 @@ async function loadJobs() {
   jobsAt = Date.now();
   renderJobs();
   dirty();
-  if (mode === "app" && tab === "activity" && shown.visible) jobsTimer = setTimeout(loadJobs, JOBS_EVERY_MS);
+  if (tab === "activity" && !page && shown.visible) jobsTimer = setTimeout(loadJobs, JOBS_EVERY_MS);
 }
 
 function group(title, children, extra) {
@@ -1198,31 +1852,7 @@ function renderLiveTasks(running) {
   }))));
 }
 
-// The jobs at a glance in Home's rail: what's running, then the last few that finished.
-function renderJobsGlance() {
-  const box = $("aJobs");
-  const list = jobs?.jobs || [];
-  const going = list.filter((j) => j.status === "running" || j.status === "queued");
-  const finished = list.filter((j) => !(j.status === "running" || j.status === "queued"))
-    .sort((a, b) => (toMs(b.ended) || 0) - (toMs(a.ended) || 0)).slice(0, Math.max(0, 4 - going.length));
-  const rows = [...going, ...finished].map((j) => {
-    const r = el("div", "row");
-    const g = el("span", `glyph-sm${j.status === "running" ? " ink" : ""}`);
-    g.innerHTML = icon(j.status === "running" ? "activity" : j.status === "queued" ? "clock" : j.status === "done" ? "check" : j.status === "stopped" ? "stop" : "alert");
-    const time = el("span", "sub2");
-    const started = toMs(j.started) || toMs(j.created);
-    if (j.status === "running" && started) { time.dataset.started = started; time.dataset.ended = 0; }
-    else time.textContent = j.status === "queued" ? "Waiting" : toMs(j.ended) ? ago(toMs(j.ended)) : "";
-    r.title = j.label || j.asked || "";
-    r.append(g, el("span", "what", j.label || j.asked || "An operation"), time);
-    return r;
-  });
-  box.replaceChildren(...(rows.length ? rows : [el("div", "none", jobs ? "No operations underway." : jobsError || "Loading…")]));
-  tickWork();
-}
-
 function renderJobs() {
-  renderJobsGlance();
   const live = $("actJobs"), done = $("actDone");
   live.replaceChildren();
   done.replaceChildren();
@@ -1295,7 +1925,7 @@ function truckWords(t) {
 function oldness(t) {
   const h = Number(t?.hours_old);
   if (!Number.isFinite(h) || h < 2) return "";
-  return h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} d ago`;
+  return h < 48 ? `${Math.round(h)} hr ago` : `${Math.round(h / 24)} d ago`;
 }
 
 function truckLine() {
@@ -1349,41 +1979,12 @@ function renderTruck() {
     b.addEventListener("click", () => truckAction(key, ask));
     return b;
   }));
-  renderTruckGlance();
   const res = $("truckResult");
   res.hidden = !truckResult;
   if (truckResult) {
     res.textContent = truckResult.say;
     res.classList.toggle("bad", !truckResult.ok);
   }
-}
-
-// The truck at a glance in Home's rail: its state and the three things he does most.
-function renderTruckGlance() {
-  const box = $("aTruck");
-  const t = truck?.truck;
-  const w = truckWords(t);
-  const key = JSON.stringify([w, t?.ignition_on, t?.locked, truckBusy, Object.keys(confirming), oldness(t)]);
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  const top = el("div", "top");
-  const disc = el("span", "disc");
-  disc.innerHTML = icon(t?.ignition_on ? "engine" : t?.locked === false ? "unlock" : t?.locked ? "lock" : "truck");
-  const words = el("div");
-  const old = oldness(t);
-  words.append(el("div", "state", t ? w.state : "Truck"),
-    el("div", "facts", t ? (old ? `Last heard from ${old}` : w.facts) : truck ? "No status yet" : "Reading the truck…"));
-  top.append(disc, words);
-  const acts = el("div", "acts");
-  for (const [k, label, , ask] of TRUCK_ACTIONS.filter(([k]) => ["start", "lock", "unlock"].includes(k))) {
-    const b = el("button", `pillbtn${confirming[k] ? " confirm" : ""}`, truckBusy === k ? "…" : confirming[k] ? "Sure?" : label);
-    b.type = "button";
-    b.disabled = !!truckBusy;
-    b.title = ask || label;
-    b.addEventListener("click", () => truckAction(k, ask));
-    acts.append(b);
-  }
-  box.replaceChildren(top, acts);
 }
 
 async function truckAction(key, ask) {
@@ -1489,8 +2090,8 @@ function renderSettings() {
   box.replaceChildren();
   const mac = el("div", "card-group");
   mac.append(group("This computer", [
-    switchItem({ lead: "laptop", title: "Hear its name here", text: "Listens for “Sunday” when no speaker is in reach.", on: settings.ear, onClick: () => setSetting("ear", !settings.ear) }),
-    switchItem({ lead: "voice", title: "Live captions", text: "What Sunday hears and says, just under the menu bar.", on: settings.live, onClick: () => setSetting("live", !settings.live) }),
+    ...(hears() ? [switchItem({ lead: "laptop", title: "Hear its name here", text: "Listens for “Sunday” when no speaker is in reach.", on: settings.ear, onClick: () => setSetting("ear", !settings.ear) })] : []),
+    switchItem({ lead: "voice", title: "Live captions", text: "What Sunday hears and says, beside its mark while this is closed.", on: settings.live, onClick: () => setSetting("live", !settings.live) }),
     switchItem({ lead: "expand", title: "Edge glow", text: "A thin light around the screen while Sunday listens.", on: settings.frame, onClick: () => setSetting("frame", !settings.frame) }),
     switchItem({ lead: "power", title: "Start with this computer", on: settings.login, onClick: () => setSetting("login", !settings.login) }),
   ]));
@@ -1532,17 +2133,14 @@ function renderSettings() {
   q.type = "button";
   q.addEventListener("click", () => api.quit());
   quit.append(q);
-  const left = el("div", "col"), right = el("div", "col");
-  left.append(mac, voice);
-  right.append(about, attention, quit);
-  box.append(left, right);
+  box.append(mac, voice, about, attention, quit);
   scroller.scrollTop = scroll;
 }
 
 // ---------------------------------------------------------------- the details of an answer
 
-// The detail of an answer (tables, steps, code, charts) opens in the app's Details, drawn by the
-// same page the Windows overlay uses, in a view main.js lays over the slot here.
+// The detail of an answer (tables, steps, code, charts) opens over the popup as Details, the popup
+// widening for it, drawn by canvas.html in a view main.js lays over the slot here.
 let detailsShown = null;            // { id, title } while details are up
 let lastDetails = null;
 
@@ -1552,7 +2150,8 @@ api.onCanvasOpen(({ id, open, title }) => {
   if (open) { detailsShown = { id, title: title || "Details" }; lastDetails = detailsShown; }
   else if (detailsShown?.id === id) detailsShown = null;
   document.querySelector('.view[data-view="details"]').classList.toggle("has-details", !!detailsShown);
-  if (tab === "details") showTab("details");
+  if (open) showTab("details");
+  else if (page === "details") { page = null; placePage(); }
   reportDetails();
   dirty();
 });
@@ -1562,7 +2161,7 @@ api.onOpenTab((t) => showTab(t));
 
 function reportDetails() {
   const slot = $("detailsSlot");
-  const on = mode === "app" && tab === "details" && !!detailsShown;
+  const on = shown.visible && page === "details" && !!detailsShown;
   if (!on) { api.detailsRect(null); return; }
   requestAnimationFrame(() => {
     const r = slot.getBoundingClientRect();
@@ -1576,12 +2175,13 @@ window.addEventListener("resize", reportDetails);
 
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => api.touched(), { capture: true, passive: true });
 
+// Cmd (Ctrl on Windows) and a number for the tabs, comma for the settings, Escape for back and,
+// at the top, for closing the popup.
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    if (mode === "menu") api.hide();
-    else if (tab === "details" && detailsShown) api.detailsClose();
-    return;
-  }
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); showTab(TABS[Number(e.key) - 1][0]); return; }
+  if (mod && e.key === ",") { e.preventDefault(); showTab("settings"); return; }
+  if (e.key === "Escape") { e.preventDefault(); back(); }
 });
 
 // ---------------------------------------------------------------- start
