@@ -102,7 +102,6 @@ final class SundayModel: ObservableObject {
         voice.alwaysListen = Settings.alwaysListen
         voice.quietToFinish = Settings.pause
         if Settings.alwaysListen { await voice.startWaiting() }
-        if let p = voice.problem { error = p }
         updateActivity()
         startFollowUps()
         await FollowUpFeed.askForNotifications()
