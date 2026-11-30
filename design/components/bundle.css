@@ -110,6 +110,7 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .item .title { font-size: 13.5px; font-weight: 600; line-height: 18px; }
 .item .text { margin-top: 2px; font-size: 12.5px; line-height: 17px; color: var(--text-2); }
 .item .side-text { flex: none; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 2px; }
+.item .aside { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .track { position: relative; height: 2px; border-radius: 1px; background: var(--fill-2); overflow: hidden; margin-top: 8px; }
 .track::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: 1px; background: var(--ink); animation: ds-sweep 1.6s ease-in-out infinite; }
 @keyframes ds-sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
