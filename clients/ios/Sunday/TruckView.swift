@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The truck: its last-known status, buttons that run on the truck through the Pi, the morning
-/// and evening routine, and the driving briefing.
+/// The truck: its last-known status, buttons that run on the truck through the Pi, and the
+/// morning and evening routine.
 struct TruckView: View {
     @EnvironmentObject var model: SundayModel
     @EnvironmentObject var pi: PiStore
@@ -16,7 +16,6 @@ struct TruckView: View {
                 controlsSection
                 routineSection
                 holidaysSection
-                briefingSection
             }
             #if DEBUG
             .demoBottom()
@@ -174,41 +173,6 @@ struct TruckView: View {
             } footer: {
                 Text("The weekday morning start doesn't run on these days.")
             }
-        }
-    }
-
-    // MARK: Briefing
-
-    private var briefingSection: some View {
-        let s = model.status
-        let playing = model.history.last.map { $0.asked == "Briefing" && $0.live } ?? false
-        return GlassSection("Briefing") {
-            Button {
-                model.briefing()
-            } label: {
-                HStack {
-                    Label("Driving briefing", systemImage: "play.circle.fill")
-                        .fontWeight(.medium)
-                    Spacer()
-                    if playing { ProgressView() }
-                }
-            }
-            .disabled(playing)
-            .rowButton()
-            if let said = s.briefingSaid {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(said)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let at = s.briefingAt {
-                        Text("\(at.dayName) at \(at.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        } footer: {
-            Text("Plays it now, the same one CarPlay reads when you start driving.")
         }
     }
 }

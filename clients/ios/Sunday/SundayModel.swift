@@ -259,13 +259,10 @@ final class SundayModel: ObservableObject {
         updateActivity()
     }
 
-    /// Something said, typed or picked from a suggestion: "briefing" plays the driving briefing,
-    /// anything else is asked. Said by voice it's answered aloud; typed or tapped it's answered in
-    /// text only. Either way the answer lands in the chat.
+    /// Something said, typed or picked from a suggestion. Said by voice it's answered aloud;
+    /// typed or tapped it's answered in text only. Either way the answer lands in the chat.
     func submit(_ question: String, spoken: Bool = false) {
-        let briefing = question.range(of: #"^(?:read me |give me |play )?(?:the |my )?(?:driving |morning )?briefing\W*$"#,
-                                      options: [.regularExpression, .caseInsensitive]) != nil
-        if briefing { self.briefing() } else { ask(question, spoken: spoken) }
+        ask(question, spoken: spoken)
     }
 
     /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
@@ -312,38 +309,6 @@ final class SundayModel: ObservableObject {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 update(id) { $0.status = Task.isCancelled ? .done : .failed; $0.note = Task.isCancelled ? ($0.said == nil ? "Stopped" : nil) : message }
                 if !Task.isCancelled { self.error = message }
-            }
-            busy = false
-            if !Task.isCancelled { finished() }
-        }
-    }
-
-    /// The driving briefing, read now whether or not CarPlay armed it (said by voice: "briefing").
-    func briefing() {
-        stopSpeaking(resume: false)
-        voice.hold()
-        error = nil
-        let exchange = Exchange(asked: "Briefing")
-        history.append(exchange)
-        save()
-        let id = exchange.id
-        busy = true
-        updateActivity()
-        current = Task {
-            let client = SundayClient()
-            do {
-                let said = try await client.briefingText()
-                update(id) { $0.said = said; $0.status = .speaking }
-                let wav = try await client.briefingAudio()
-                replays[id] = [wav]
-                busy = false
-                player.enqueue(wav)
-                await player.drain()
-                update(id) { $0.status = .done }
-            } catch {
-                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                update(id) { $0.status = .failed; $0.note = message }
-                self.error = message
             }
             busy = false
             if !Task.isCancelled { finished() }
@@ -463,9 +428,6 @@ final class SundayModel: ObservableObject {
         history = [
             Exchange(asked: "Text Cody I’m running late", when: at(-1, 15, 40), status: .done, said: "Sent to Cody South."),
             followUp,
-            Exchange(asked: "Briefing", when: at(0, 7, 2), status: .done,
-                     said: "Good morning. It's 54 and clear in Springfield, the drive to the office is 22 minutes, "
-                        + "and the truck has 290 miles of range. You have a 10 AM call with Cody South."),
             calendarFollowUp,
             Exchange(asked: "What’s the weather tomorrow?", when: at(0, 12, 30), status: .done, note: "Stopped"),
             Exchange(asked: "Is the truck locked?", when: Date().addingTimeInterval(-600), status: .done,

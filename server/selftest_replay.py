@@ -68,6 +68,17 @@ def offline():
     check("\"what did you say?\" finds the last thing said, a line said on its own",
           history.last_said(rows) == h["last_said"], history.last_said(rows))
 
+    # 2026-11-30: he came back to a phone thread 44 minutes on, and "Read what I said" has to
+    # reach Sunday with what he said, and when.
+    now = time.time()
+    rows = [(now - 2700, "user", "You need to build a system better aimed at tracking my truck status."),
+            (now - 2690, "assistant", "I couldn't get a current reading of the truck. [on the iPhone]"),
+            (now - 30, "user", "I didn't ask for a current reading"),
+            (now - 25, "assistant", "You're right. What did you want? [on the iPhone]")]
+    ctx = history.context([r for r in rows if r[0] > now - history.WITHIN], "Read what I said..", now=now)
+    check("a thread picked up 44 minutes on still carries what he said in it",
+          "tracking my truck status" in ctx and "He said (at " in ctx and "I didn't ask" in ctx, ctx)
+
     # 1:17: the folder as the Mac names it, and a failure said in words.
     import importlib.util
     spec = importlib.util.spec_from_file_location("relay", str(HERE / "relay.py"))

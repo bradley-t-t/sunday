@@ -5,8 +5,8 @@ enum AppTab: Hashable {
 }
 
 /// The app: five tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
-/// its buttons, the routine and the briefing; Activity is the Pi's background jobs and the
-/// follow-ups; Routines is everything that runs on a clock, in the Core and in the cloud;
+/// its buttons and the routine; Activity is the Pi's background jobs and the follow-ups;
+/// Routines is everything that runs on a clock, as one list;
 /// Settings is how Sunday listens and where it lives.
 struct ContentView: View {
     @EnvironmentObject var model: SundayModel

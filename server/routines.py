@@ -508,9 +508,39 @@ def core_routines(fresh=30.0):
     return rows
 
 
+_SMALL = {"a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "to", "of", "in",
+          "on", "at", "by", "as", "per", "via", "vs", "from", "into", "with"}
+
+
+def title_case(name):
+    """A routine's name in title case ("Transcripts Sync", "Call List to Pipeline"), every
+    screen alike. A word already carrying a capital past its first letter (RH, OneTickBot,
+    iPhone) is kept as written; small joining words stay lower unless they open or close it."""
+    words = str(name or "").split()
+    out = []
+    for i, w in enumerate(words):
+        if any(c.isupper() for c in w[1:]) or not w[:1].isalpha() and not w[1:2].isalpha():
+            out.append(w)
+            continue
+        parts = w.split("-")
+        edge = i == 0 or i == len(words) - 1
+        fixed = []
+        for j, part in enumerate(parts):
+            bare = part.lower().strip("\"'(),.:;!?")
+            if bare in _SMALL and not (edge and (j == 0 if i == 0 else j == len(parts) - 1)):
+                fixed.append(part.lower())
+            else:
+                k = next((n for n, c in enumerate(part) if c.isalpha()), None)
+                fixed.append(part if k is None else part[:k] + part[k].upper() + part[k + 1:])
+        out.append("-".join(fixed))
+    return " ".join(out)
+
+
 def view():
     core = [{k: v for k, v in r.items() if not k.startswith("_")} for r in core_routines()]
     cloud, cloud_at = claude_routines()
+    for r in core + cloud:
+        r["name"] = title_case(r.get("name"))
     return {"ok": True, "core": core, "cloud": cloud, "cloud_at": cloud_at, "at": time.time()}
 
 
