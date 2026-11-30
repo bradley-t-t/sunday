@@ -165,6 +165,56 @@ struct SundayClient {
         return RoutineList(json: json)
     }
 
+    /// One line of the chat about a routine, as the Pi keeps it.
+    struct RoutineMessage: Identifiable, Equatable {
+        var id = UUID()
+        var mine: Bool
+        var text: String
+    }
+
+    /// What the Pi answered to a chat message about a routine: Sunday's words, whether a change
+    /// was made, and the conversation so far.
+    struct RoutineChatReply {
+        var reply: String
+        var changed: Bool
+        var thread: [RoutineMessage]
+    }
+
+    private func routineChatReply(_ data: Data) throws -> RoutineChatReply {
+        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
+        if Loose.bool(json["ok"]) == false {
+            throw Failure.refused(Loose.string(json["reason"]) ?? "That didn't work.")
+        }
+        let thread = Loose.list(json["thread"]).compactMap { m -> RoutineMessage? in
+            guard let text = Loose.string(m["text"]) else { return nil }
+            return RoutineMessage(mine: Loose.string(m["role"]) == "user", text: text)
+        }
+        return RoutineChatReply(reply: Loose.string(json["reply"]) ?? "", changed: Loose.bool(json["changed"]) ?? false, thread: thread)
+    }
+
+    /// The conversation so far about a routine, or about the new one (`id` "new"): `/car/routines/chat`.
+    func routineThread(_ id: String, reset: Bool = false) async throws -> [RoutineMessage] {
+        var items: [URLQueryItem] = [.init(name: "id", value: id)]
+        if reset { items.append(.init(name: "reset", value: "1")) }
+        let (data, _, _) = try await fetch("/routines/chat", items, timeout: 20)
+        return try routineChatReply(data).thread
+    }
+
+    /// Sends one message about a routine. Claude answers, and makes the change once he has agreed
+    /// to it, which can take a while.
+    func routineChat(_ id: String, text: String) async throws -> RoutineChatReply {
+        let (data, _, _) = try await fetch("/routines/chat", [.init(name: "id", value: id), .init(name: "text", value: text)], timeout: 175)
+        return try routineChatReply(data)
+    }
+
+    /// Deletes a routine from the Core's crontab (`/car/routines/delete`).
+    func routineDelete(_ id: String) async throws {
+        let (data, _, _) = try await fetch("/routines/delete", [.init(name: "id", value: id)], timeout: 40)
+        if let json = Loose.object(data), Loose.bool(json["ok"]) == false {
+            throw Failure.refused(Loose.string(json["reason"]) ?? "That didn't work.")
+        }
+    }
+
     // MARK: Settings
 
     enum Check: Equatable {
