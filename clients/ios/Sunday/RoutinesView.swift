@@ -2,35 +2,17 @@ import SwiftUI
 
 /// Every routine Sunday knows of: what the Core runs on a clock (its crontab and timers) and the
 /// routines in the cloud (the Claude app's scheduled tasks, which a computer's Sunday app reads
-/// and hands to the Core). Grouped by what is happening and what runs next, each one opening to
-/// its schedule, its last run, what it does and the end of its log.
+/// and hands to the Core), as one list wherever each runs. Grouped by what is happening and what
+/// runs next, each one opening to its schedule, its last run, what it does and the end of its log.
 struct RoutinesView: View {
     @EnvironmentObject var pi: PiStore
-    @State private var show: Show = .all
     @State private var path: [String] = []
 
-    enum Show: String, CaseIterable, Identifiable {
-        case all = "All", core = "Core", cloud = "Cloud"
-        var id: String { rawValue }
-    }
-
-    private var shown: [RoutineList.Routine] {
-        let all = pi.routines?.all ?? []
-        switch show {
-        case .all: return all
-        case .core: return all.filter { !$0.inCloud }
-        case .cloud: return all.filter(\.inCloud)
-        }
-    }
+    private var shown: [RoutineList.Routine] { pi.routines?.all ?? [] }
 
     var body: some View {
         NavigationStack(path: $path) {
             GlassPage {
-                Picker("Show", selection: $show) {
-                    ForEach(Show.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 4)
                 sections
             }
             #if DEBUG
@@ -69,11 +51,7 @@ struct RoutinesView: View {
             let groups = RoutineList.grouped(shown)
             if groups.isEmpty {
                 GlassSection {
-                    Text(show == .cloud ? "No routines in the cloud yet" : "No routines").foregroundStyle(.secondary)
-                } footer: {
-                    if show == .cloud {
-                        Text("Open Sunday on a computer and sign in on its Routines page to bring them in.")
-                    }
+                    Text("No routines").foregroundStyle(.secondary)
                 }
             }
             ForEach(groups, id: \.title) { group in
@@ -86,9 +64,6 @@ struct RoutinesView: View {
             }
             if let error = pi.routinesError {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 18)
-            } else if let kept = pi.routines?.cloudAt, show != .core {
-                Text("Cloud routines as of \(kept.relativeName).")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 18)
             }
         }
@@ -106,10 +81,12 @@ private struct RoutineRow: View {
                 Text(routine.name)
                     .font(.body.weight(.semibold))
                     .lineLimit(2)
-                Text([routine.inCloud ? "Cloud" : "Core", routine.schedule].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if !routine.schedule.isEmpty {
+                    Text(routine.schedule)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength: 8)
             Text(routine.sideText)
@@ -153,7 +130,6 @@ private struct RoutineDetail: View {
                         Text(routine.stateWord)
                     }
                 }
-                LabeledContent("Where", value: routine.inCloud ? "The cloud" : "The Core")
                 if !routine.schedule.isEmpty { LabeledContent("Runs", value: routine.schedule) }
                 LabeledContent("Next", value: routine.result == "paused" ? "Paused" : routine.next?.nextName ?? "Not scheduled")
                 LabeledContent("Last", value: routine.last?.relativeName ?? "No record")

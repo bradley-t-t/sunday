@@ -42,13 +42,6 @@ struct ChatView: View {
                         }
                         .disabled(model.history.isEmpty)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button("Driving briefing", systemImage: "car") { model.briefing() }
-                        } label: {
-                            Label("More", systemImage: "ellipsis")
-                        }
-                    }
                 }
                 .safeAreaBar(edge: .bottom) {
                     Composer(voice: model.voice)
@@ -293,7 +286,6 @@ private struct EmptyChat: View, Equatable {
     static let suggestions = [
         "Is the truck locked?",
         "What's on my calendar today?",
-        "Give me my driving briefing",
         "What did you find?",
     ]
 

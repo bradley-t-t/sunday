@@ -863,10 +863,17 @@ def first_said(answer: str, heard: str) -> str:
 class Notes:
     """Long-term memory: what survives once a conversation session is retired."""
 
+    # Folding a session into the notes used to delete every turn, so 30 quiet minutes erased the
+    # conversation: on 2026-11-30 he came back to the phone after 44 minutes and Sunday had no
+    # record of what he had said in that thread. A fold now only marks how far it read; the turns
+    # stay, for history.context to carry, until they are TURNS_KEPT_S old.
+    TURNS_KEPT_S = 7 * 86400
+
     def __init__(self, path: Path):
         self.db = sqlite3.connect(path)
         self.db.execute("create table if not exists notes (id integer primary key check (id = 1), text text)")
         self.db.execute("create table if not exists turns (id integer primary key, at real, role text, text text)")
+        self.db.execute("create table if not exists folded (id integer primary key check (id = 1), upto integer)")
         self.db.commit()
 
     def text(self) -> str:
@@ -877,14 +884,23 @@ class Notes:
         self.db.execute("insert into turns (at, role, text) values (?, ?, ?)", (time.time(), role, text))
         self.db.commit()
 
-    def unfolded(self) -> list[tuple[str, str]]:
-        return self.db.execute("select role, text from turns order by id").fetchall()
+    def folded_upto(self) -> int:
+        row = self.db.execute("select upto from folded where id = 1").fetchone()
+        return row[0] if row and row[0] is not None else 0
 
-    def replace(self, text: str):
+    def unfolded(self) -> list[tuple[int, str, str]]:
+        """(id, role, text) of every turn no fold has read yet, oldest first."""
+        return self.db.execute("select id, role, text from turns where id > ? order by id",
+                               (self.folded_upto(),)).fetchall()
+
+    def replace(self, text: str, upto: int):
+        """The notes are now `text`, which has read every turn up to id `upto`. The turns stay."""
         self.db.execute(
             "insert into notes (id, text) values (1, ?) on conflict(id) do update set text = excluded.text", (text,)
         )
-        self.db.execute("delete from turns")
+        self.db.execute("insert into folded (id, upto) values (1, ?) on conflict(id) do update set upto = excluded.upto",
+                        (max(upto, self.folded_upto()),))
+        self.db.execute("delete from turns where id <= ? and at < ?", (upto, time.time() - self.TURNS_KEPT_S))
         self.db.commit()
 
 
@@ -896,7 +912,7 @@ async def fold_notes():
     turns = notes.unfolded()
     if not turns:
         return
-    transcript = "\n".join(f"{r}: {t}" for r, t in turns)
+    transcript = "\n".join(f"{r}: {t}" for _, r, t in turns)
     prompt = (
         "You maintain the long-term memory of a household voice assistant. Merge the existing notes with "
         "the new conversation into one concise list of what lasts: people, preferences, plans, ongoing "
@@ -913,7 +929,7 @@ async def fold_notes():
     )
     out, err = await proc.communicate(prompt.encode())
     if proc.returncode == 0 and out.strip():
-        notes.replace(out.decode().strip())
+        notes.replace(out.decode().strip(), turns[-1][0])
         log.info("memory folded (%d turns)", len(turns))
     else:
         log.error("memory fold failed: %s", err.decode()[-500:])
@@ -2139,6 +2155,22 @@ async def phone_answer(heard: str) -> str:
     return said
 
 
+def phone_noted(heard: str, said: str) -> bool:
+    """A phone exchange answered without this server (the truck gateway's own truck commands and
+    status), into the conversation and the popups as phone_answer keeps its own, so what he asks
+    next follows on from it. False when either side is empty."""
+    heard, said = " ".join((heard or "").split()), " ".join((said or "").split())
+    if not re.search(r"\w", heard) or not said:
+        return False
+    notes.log("user", heard)
+    notes.log("assistant", said + " [on the iPhone]")
+    qid = new_qid()
+    broadcast(type="heard", id=qid, text=heard)
+    broadcast(type="reply", id=qid, text=said)
+    broadcast(type="done", id=qid)
+    return True
+
+
 def phone_unanswered(said: str) -> bool:
     """The answer path came to nothing: no answer, or the gate's line for when every answer broke its rules."""
     flat = " ".join((said or "").split()).lower()
@@ -2289,12 +2321,12 @@ def turns_since(seconds: float) -> list:
 def shared_context(heard: str) -> str:
     """His new question, after what the other threads have heard and said, so each one
     follows the whole conversation (history.context)."""
-    return history.context(turns_since(1800)[-24:], heard, list(inflight))
+    return history.context(turns_since(history.WITHIN)[-24:], heard, list(inflight))
 
 
 def just_before(heard: str) -> str:
     """The exchanges just before his question, for the speech gate."""
-    return history.just_before(turns_since(1800)[-24:], heard)
+    return history.just_before(turns_since(history.WITHIN)[-24:], heard)
 
 
 class SmallModel(Claude):
@@ -6457,6 +6489,16 @@ async def health(connection, request):
         said = await phone_answer(heard) if heard else ""
         body = json.dumps({"said": said or (PHONE_NO_ANSWER if heard else "")}).encode()
         return Response(200, "OK", Headers({"Content-Type": "application/json", "Content-Length": str(len(body))}), body)
+    if path == "/phone/note" and connection.remote_address[0] in ("127.0.0.1", "::1"):
+        # A phone exchange the truck gateway answered itself (the truck, "what did you find"),
+        # kept in the conversation like one answered here (phone_noted).
+        from urllib.parse import parse_qs
+        if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
+            return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
+        q = parse_qs(query)
+        ok = phone_noted(q.get("heard", [""])[0], q.get("said", [""])[0])
+        return Response(200 if ok else 400, "OK" if ok else "Bad Request",
+                        Headers({"Content-Type": "application/json"}), json.dumps({"ok": ok}).encode())
     if path == "/speak" and connection.remote_address[0] in ("127.0.0.1", "::1"):
         # Another service on this machine answering the phone itself (the truck gateway, and
         # Grok Bot's answers while Claude is out): GET /speak?text=.. with the phone's key, back
