@@ -913,21 +913,14 @@ turn_who: dict = {}      # question id -> whose words they were and how they cam
 _thread_names = itertools.count()
 
 
-FABLE_GUARD = Path.home() / ".claude" / "hooks" / "no-unasked-fable.py"
-
-
 def gate_settings() -> str:
     """The whole of a voice session's settings. Its sessions read no user settings at all
     (--setting-sources ""): those are for his coding sessions, and they made every spoken answer
     run Tether on itself before replying, four to fourteen seconds a turn, on top of the check
     the server makes. What a voice session does need is here: action_gate in front of its
-    commands, the guard that keeps Fable out of anything he didn't ask for, and jobs.py's hook,
-    which keeps a spoken turn short by sending real work to a job."""
+    commands, and jobs.py's hook, which keeps a spoken turn short by sending real work to a job."""
     pre = [{"matcher": "Bash", "hooks": [
         {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}]}]
-    if FABLE_GUARD.exists():
-        pre.append({"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Agent|Workflow", "hooks": [
-            {"type": "command", "command": f"python3 \"{FABLE_GUARD}\"", "timeout": 10}]})
     if jobs is not None:
         pre.append(jobs.voice_hook(sys.executable))
     text = json.dumps({"hooks": {"PreToolUse": pre}})
