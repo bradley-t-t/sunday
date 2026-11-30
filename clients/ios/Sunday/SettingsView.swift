@@ -157,8 +157,6 @@ struct SettingsView: View {
             }
             .disabled(checking)
             .rowButton()
-        } footer: {
-            Text("The key is kept in the Keychain and shared with the widgets. Each build carries the Core's key, so a fresh install already has it.")
         }
     }
 
@@ -259,7 +257,6 @@ struct SettingsView: View {
                     Text(s.fetchedAt == nil ? "Not checked yet" : s.piOnline ? "Online" : "Offline")
                 }
             }
-            LabeledContent("Mind", value: s.claudeOut == true ? "On reserve" : s.claudeOut == false ? "Clear" : "Unknown")
             LabeledContent("Checked", value: s.fetchedAt.map { $0.relativeName.prefix(1).uppercased() + $0.relativeName.dropFirst() } ?? "Never")
         }
     }

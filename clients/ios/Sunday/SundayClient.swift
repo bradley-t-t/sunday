@@ -187,15 +187,6 @@ struct SundayClient {
         return RoutineList(json: json)
     }
 
-    /// The end of one routine's latest log (`/car/routines/log?id=`).
-    func routineLog(_ id: String) async throws -> [String] {
-        let (data, _, _) = try await fetch("/routines/log", [.init(name: "id", value: id)], timeout: 20)
-        guard let json = Loose.object(data), Loose.bool(json["ok"]) == true else {
-            throw Failure.refused("The log couldn't be read.")
-        }
-        return (json["lines"] as? [Any])?.compactMap { $0 as? String } ?? []
-    }
-
     // MARK: Settings
 
     enum Check: Equatable {
