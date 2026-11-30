@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The design check: `-demo <state>` shows a screen with sample data, no mic and no network.
 /// States: chat, chat-empty, chat-listening, chat-thinking, chat-speaking, chat-trouble, truck,
-/// truck-running, truck-done, routine-runs, activity, followup, routines, routine-detail, settings and widgets
+/// truck-running, truck-done, routine-runs, followup, routines, routine-detail, settings and widgets
 /// (SundayModel.setUpDemo puts the data in place).
 struct DemoRoot: View {
     var name: String

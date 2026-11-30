@@ -1,14 +1,11 @@
 import Foundation
 
-/// What the Truck, Activity and Routines screens read from the Pi: the truck routine's status,
-/// the background jobs, every routine, and the truck button that's running. In demo mode it holds sample data and sends nothing.
+/// What the Truck and Routines screens read from the Pi: the truck routine's status,
+/// every routine, and the truck button that's running. In demo mode it holds sample data and sends nothing.
 @MainActor
 final class PiStore: ObservableObject {
     @Published var routine: RoutineStatus?
     @Published var routineError: String?
-    @Published var jobs: JobList?
-    @Published var jobsError: String?
-    @Published var loadingJobs = false
     @Published var routines: RoutineList?
     @Published var routinesError: String?
 
@@ -28,18 +25,6 @@ final class PiStore: ObservableObject {
         }
     }
 
-    func loadJobs() async {
-        guard !demo else { return }
-        loadingJobs = true
-        defer { loadingJobs = false }
-        do {
-            jobs = try await SundayClient().jobs()
-            jobsError = nil
-        } catch {
-            jobsError = Self.message(error)
-        }
-    }
-
     func loadRoutines() async {
         guard !demo else { return }
         do {
@@ -47,25 +32,6 @@ final class PiStore: ObservableObject {
             routinesError = nil
         } catch {
             routinesError = Self.message(error)
-        }
-    }
-
-    /// Stops a job and reads the list again. Nil when it went through, else why not.
-    func stop(_ job: JobList.Job) async -> String? {
-        if demo {
-            if let i = jobs?.jobs.firstIndex(where: { $0.id == job.id }) {
-                jobs?.jobs[i].status = "stopped"
-                jobs?.jobs[i].ended = Date()
-            }
-            return nil
-        }
-        do {
-            try await SundayClient().stopJob(job.id)
-            await loadJobs()
-            return nil
-        } catch {
-            await loadJobs()
-            return Self.message(error)
         }
     }
 
@@ -144,27 +110,6 @@ extension RoutineStatus {
                 .init(date: Loose.day("2026-11-27"), dateText: "2026-11-27", name: "Day after Thanksgiving"),
                 .init(date: Loose.day("2026-12-25"), dateText: "2026-12-25", name: "Christmas Day"),
             ])
-    }
-}
-
-extension JobList {
-    static var sample: JobList {
-        let now = Date()
-        return JobList(jobs: [
-            .init(id: "j4", label: "Find the Garden Club server's ssh timeout", status: "running", whereRun: "mac",
-                  asked: "Why does Garden Club keep timing out?", created: now.addingTimeInterval(-420),
-                  started: now.addingTimeInterval(-401)),
-            .init(id: "j5", label: "Compare truck insurance quotes", status: "queued", whereRun: "pi",
-                  asked: "Compare the insurance quotes in my email", created: now.addingTimeInterval(-60)),
-            .init(id: "j3", label: "Sync the pipeline calendar", status: "done", whereRun: "pi",
-                  created: now.addingTimeInterval(-3000), started: now.addingTimeInterval(-2990), ended: now.addingTimeInterval(-2750),
-                  result: "The pipeline calendar is caught up. The James Scott follow-up is on tomorrow at 10 AM."),
-            .init(id: "j2", label: "Check the rh-mail credentials", status: "failed", whereRun: "mac",
-                  created: now.addingTimeInterval(-5400), started: now.addingTimeInterval(-5390), ended: now.addingTimeInterval(-5100),
-                  error: "The Microsoft sign-in needs you: the app password was revoked."),
-            .init(id: "j1", label: "Draft the Hillside proposal", status: "stopped", whereRun: "mac",
-                  created: now.addingTimeInterval(-7000), started: now.addingTimeInterval(-6990), ended: now.addingTimeInterval(-6600)),
-        ], describe: "One operation underway on your laptop and one waiting.")
     }
 }
 #endif

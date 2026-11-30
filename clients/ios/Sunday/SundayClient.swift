@@ -153,28 +153,6 @@ struct SundayClient {
         return RoutineStatus(json: json)
     }
 
-    // MARK: The Activity screen
-
-    /// The voice server's background jobs (`/car/jobs`). When its list didn't answer the Pi says
-    /// why, and that's what's thrown.
-    func jobs() async throws -> JobList {
-        let (data, _, _) = try await fetch("/jobs", timeout: 20)
-        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        if Loose.bool(json["ok"]) == false, json["jobs"] == nil {
-            throw Failure.refused(Loose.string(json["reason"]) ?? "The operations didn't answer.")
-        }
-        return JobList(json: json)
-    }
-
-    /// Stops one job (`/car/jobs/stop?id=`). Throws with the reason when it couldn't.
-    func stopJob(_ id: String) async throws {
-        let (data, _, _) = try await fetch("/jobs/stop", [.init(name: "id", value: id)], timeout: 20)
-        let json = Loose.object(data)
-        guard Loose.bool(json?["ok"]) == true else {
-            throw Failure.refused(Loose.string(json?["reason"]) ?? Loose.string(json?["error"]) ?? "Sunday couldn't stop that operation.")
-        }
-    }
-
     // MARK: The Routines screen
 
     /// Every routine on the Core and in the cloud (`/car/routines`).
@@ -337,53 +315,4 @@ struct RoutineStatus {
             return Holiday(date: Loose.day(text), dateText: text, name: name)
         }
     }
-}
-
-/// `/car/jobs`: what the voice server is working on, and what it finished in the last while.
-struct JobList {
-    struct Job: Identifiable {
-        var id: String
-        var label: String
-        var status: String
-        var whereRun: String
-        var asked: String?
-        var created: Date?
-        var started: Date?
-        var ended: Date?
-        var result: String?
-        var error: String?
-
-        var running: Bool { status == "running" }
-        var queued: Bool { status == "queued" }
-        var active: Bool { running || queued }
-        var onMac: Bool { whereRun == "mac" }
-        var placeText: String { onMac ? "On your laptop" : "In the Core" }
-    }
-
-    var jobs: [Job] = []
-    var describe: String?
-
-    init(jobs: [Job] = [], describe: String? = nil) {
-        self.jobs = jobs
-        self.describe = describe
-    }
-
-    init(json: [String: Any]) {
-        jobs = Loose.list(json["jobs"]).enumerated().map { i, j in
-            Job(id: Loose.string(j["id"]) ?? "job-\(i)",
-                label: Loose.string(j["label"]) ?? Loose.string(j["asked"]) ?? "An operation",
-                status: Loose.string(j["status"])?.lowercased() ?? "queued",
-                whereRun: Loose.string(j["where"])?.lowercased() ?? "pi",
-                asked: Loose.string(j["asked"]),
-                created: Loose.date(j["created"]),
-                started: Loose.date(j["started"]),
-                ended: Loose.date(j["ended"]),
-                result: Loose.string(j["result"]),
-                error: Loose.string(j["error"]))
-        }
-        describe = Loose.string(json["describe"])
-    }
-
-    var active: [Job] { jobs.filter(\.active) }
-    var finished: [Job] { jobs.filter { !$0.active }.sorted { ($0.ended ?? .distantPast) > ($1.ended ?? .distantPast) } }
 }
