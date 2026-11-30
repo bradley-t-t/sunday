@@ -39,7 +39,8 @@ LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/develop"
 APP_FILES = ["main.js", "preload.js", "deck.html", "deck.css", "deck.js",
-             "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js"]
+             "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
+             "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js"]
 WIN_RES = ["audio-playing.ps1", "game-watch.ps1", "front-watch.ps1"]
 WIN = "trentons-desktop"
 MAC = "trenton-mac"

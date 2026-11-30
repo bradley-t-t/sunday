@@ -7,9 +7,9 @@ struct SundayClient {
         case wrongKey, shutOut, missing, server(Int), notAudio(String), refused(String)
         var errorDescription: String? {
             switch self {
-            case .wrongKey: return "The Pi refused the key. Check it in Settings."
-            case .shutOut: return "Too many wrong keys. The Pi will let you back in shortly."
-            case .missing: return "The Pi doesn't have this yet. Update sunday-car on the Pi."
+            case .wrongKey: return "The Core refused the key. Check it in Settings."
+            case .shutOut: return "Too many wrong keys. The Core will let you back in shortly."
+            case .missing: return "The Core doesn't know this yet. It needs an update."
             case .refused(let why): return why
             case .server(let code): return "Sunday failed (HTTP \(code))."
             case .notAudio(let text): return "Unexpected reply: \(text)"
@@ -171,7 +171,7 @@ struct SundayClient {
         let (data, _, _) = try await fetch("/jobs", timeout: 20)
         guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
         if Loose.bool(json["ok"]) == false, json["jobs"] == nil {
-            throw Failure.refused(Loose.string(json["reason"]) ?? "Sunday's job list didn't answer.")
+            throw Failure.refused(Loose.string(json["reason"]) ?? "The operations didn't answer.")
         }
         return JobList(json: json)
     }
@@ -181,7 +181,7 @@ struct SundayClient {
         let (data, _, _) = try await fetch("/jobs/stop", [.init(name: "id", value: id)], timeout: 20)
         let json = Loose.object(data)
         guard Loose.bool(json?["ok"]) == true else {
-            throw Failure.refused(Loose.string(json?["reason"]) ?? Loose.string(json?["error"]) ?? "Sunday couldn't stop that job.")
+            throw Failure.refused(Loose.string(json?["reason"]) ?? Loose.string(json?["error"]) ?? "Sunday couldn't stop that operation.")
         }
     }
 
@@ -201,7 +201,7 @@ struct SundayClient {
         } catch Failure.shutOut {
             return .unreachable(Failure.shutOut.errorDescription ?? "")
         } catch {
-            return .unreachable("Can't reach the Pi.")
+            return .unreachable("Can't reach the Core.")
         }
     }
 }
@@ -355,7 +355,7 @@ struct JobList {
         var queued: Bool { status == "queued" }
         var active: Bool { running || queued }
         var onMac: Bool { whereRun == "mac" }
-        var placeText: String { onMac ? "On your Mac" : "On the Pi" }
+        var placeText: String { onMac ? "On your laptop" : "In the Core" }
     }
 
     var jobs: [Job] = []
@@ -369,7 +369,7 @@ struct JobList {
     init(json: [String: Any]) {
         jobs = Loose.list(json["jobs"]).enumerated().map { i, j in
             Job(id: Loose.string(j["id"]) ?? "job-\(i)",
-                label: Loose.string(j["label"]) ?? Loose.string(j["asked"]) ?? "A job",
+                label: Loose.string(j["label"]) ?? Loose.string(j["asked"]) ?? "An operation",
                 status: Loose.string(j["status"])?.lowercased() ?? "queued",
                 whereRun: Loose.string(j["where"])?.lowercased() ?? "pi",
                 asked: Loose.string(j["asked"]),

@@ -22,15 +22,6 @@ extension View {
     @ViewBuilder func demoBottom() -> some View {
         if DemoLaunch.bottom { defaultScrollAnchor(.bottom) } else { self }
     }
-
-    /// The same for a List, which only moves by row: scrolls `proxy` to the row `id`.
-    func demoBottom(_ proxy: ScrollViewProxy, to id: String) -> some View {
-        task {
-            guard DemoLaunch.bottom else { return }
-            try? await Task.sleep(for: .milliseconds(700))
-            proxy.scrollTo(id, anchor: .bottom)
-        }
-    }
 }
 
 /// Every widget face, the Live Activity and the Dynamic Island, drawn the way the system shows them.
@@ -94,14 +85,15 @@ struct WidgetGallery: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { Backdrop() }
             .demoBottom()
             .navigationTitle("Widgets")
         }
     }
 
+    /// A plain black-and-gray Lock Screen wallpaper.
     private var wallpaper: LinearGradient {
-        LinearGradient(colors: [Color(hex: 0x4B5B7E), Color(hex: 0x1F2738)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [Color(hex: 0x4A4A4A), Color(hex: 0x0D0D0D)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     private func header(_ text: String) -> some View {
@@ -116,14 +108,18 @@ struct WidgetGallery: View {
         WidgetFaceView(face: face, status: status)
             .padding(16)
             .frame(width: width, height: 170)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24, style: .continuous))
+            .background(Theme.widgetBackground, in: .rect(cornerRadius: 24, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            }
     }
 
     private func activity(_ mood: Mood, _ line: String) -> some View {
         LiveActivityFace(mood: mood, line: line)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(.regularMaterial, in: .rect(cornerRadius: 22, style: .continuous))
+            .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 #endif

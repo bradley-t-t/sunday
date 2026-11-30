@@ -60,7 +60,7 @@ enum TruckRoutine {
                 if got.done, !got.title.isEmpty { await notify(id, got.title, got.body, quiet: false) }
             }
         } catch {
-            await notify(id, "Truck routine didn't run", "Sunday couldn't reach the Pi. \(error.localizedDescription)",
+            await notify(id, "Truck routine didn't run", "Sunday couldn't reach its Core. \(error.localizedDescription)",
                          quiet: false)
         }
     }

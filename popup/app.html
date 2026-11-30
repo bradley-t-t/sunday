@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src ws:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+<title>Sunday</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="mode-menu">
+
+  <!-- The menu: what drops down from Sunday's mark in the menu bar. -->
+  <section class="menu" id="menu">
+    <header class="m-head">
+      <span class="mark" id="mMark"></span>
+      <div class="m-title">
+        <div class="name">Sunday</div>
+        <div class="sub" id="mSub">Reaching the Core…</div>
+      </div>
+      <button class="round" id="mExpand" type="button" title="Open Sunday" aria-label="Open Sunday"></button>
+    </header>
+
+    <div class="mind" id="mMind" hidden></div>
+
+    <div class="now" id="mNow">
+      <div class="now-top"><span class="pill" id="mPill"></span><span class="meta" id="mMeta"></span><button class="pillbtn stop-now" id="mStop" type="button" hidden>Stop</button></div>
+      <div class="asked" id="mAsked"></div>
+      <div class="said" id="mSaid"></div>
+      <div class="steps" id="mSteps"></div>
+    </div>
+
+    <form class="ask" id="mAsk" autocomplete="off">
+      <input id="mAskText" type="text" placeholder="Ask Sunday…" spellcheck="false" aria-label="Ask Sunday">
+      <button class="send" type="submit" title="Ask" aria-label="Ask"></button>
+    </form>
+    <div class="ask-note" id="mAskNote" hidden></div>
+
+    <div class="tiles" id="mTiles"></div>
+
+    <div class="block" id="mChatsGroup" hidden>
+      <div class="group-title"><span>Conversations</span><button class="link" type="button" data-open="conversations" id="mChatsCount"></button></div>
+      <div class="card rows-card" id="mChats"></div>
+    </div>
+
+    <div class="block" id="mWork" hidden>
+      <div class="group-title"><span>In progress</span><button class="link" type="button" data-open="activity">All</button></div>
+      <div class="card rows-card" id="mWorkRows"></div>
+    </div>
+
+    <div class="card rows-card" id="mLinks"></div>
+
+    <div class="block" id="mEarlier" hidden>
+      <div class="group-title"><span>Earlier</span><button class="link" type="button" data-open="home">Dialogue</button></div>
+      <div class="card rows-card" id="mEarlierRows"></div>
+    </div>
+
+    <footer class="m-foot">
+      <div class="devices" id="mDevices"></div>
+      <button class="icon-btn" type="button" id="mSettings" title="Settings" aria-label="Settings"></button>
+      <button class="icon-btn" type="button" id="mQuit" title="Quit on this computer" aria-label="Quit on this computer"></button>
+    </footer>
+  </section>
+
+  <!-- The app: the same window, grown to fill the screen. -->
+  <section class="app" id="app">
+    <nav class="side">
+      <div class="side-head drag">
+        <span class="mark" id="aMark"></span>
+        <div class="m-title">
+          <div class="name">Sunday</div>
+          <div class="sub" id="aSub">Reaching the Core…</div>
+        </div>
+      </div>
+      <div class="nav" id="nav"></div>
+      <div class="side-foot">
+        <div class="devices stacked" id="aDevices"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <header class="bar drag">
+        <h1 id="aTitle">Home</h1>
+        <div class="bar-tools">
+          <button class="round" id="aCollapse" type="button" title="Back to the menu bar" aria-label="Back to the menu bar"></button>
+          <button class="round" id="aClose" type="button" title="Close" aria-label="Close"></button>
+        </div>
+      </header>
+
+      <div class="view" data-view="home">
+        <div class="home">
+          <div class="home-main">
+            <div class="now big" id="aNow">
+              <div class="now-top"><span class="pill" id="aPill"></span><span class="meta" id="aMeta"></span><button class="pillbtn stop-now" id="aStop" type="button" hidden>Stop</button></div>
+              <div class="asked" id="aAsked"></div>
+              <div class="said" id="aSaid"></div>
+              <div class="steps" id="aSteps"></div>
+            </div>
+            <section class="convo glass-card">
+              <div class="convo-head"><span class="group-label">Dialogue</span><span class="meta" id="threadCount"></span></div>
+              <div class="scroller thread-scroll" id="homeScroll"><div class="thread" id="thread"></div></div>
+              <div class="convo-foot">
+                <div class="ask-note" id="aAskNote" hidden></div>
+                <form class="ask big" id="aAsk" autocomplete="off">
+                  <input id="aAskText" type="text" placeholder="Ask Sunday…" spellcheck="false" aria-label="Ask Sunday">
+                  <button class="send" type="submit" title="Ask" aria-label="Ask"></button>
+                </form>
+              </div>
+            </section>
+          </div>
+          <aside class="rail scroller">
+            <div class="block" id="aMindBlock" hidden>
+              <div class="group-title"><span>On its mind</span><span class="mood" id="aMood"></span></div>
+              <div class="card rows-card mind-list" id="aMind"></div>
+            </div>
+            <div class="tiles two" id="aTiles"></div>
+            <div class="block" id="aChatsBlock">
+              <div class="group-title"><span>Conversations</span><button class="link" type="button" id="aChatsAll">All</button></div>
+              <div class="card rows-card" id="aChats"></div>
+            </div>
+            <div class="block" id="aWorkBlock" hidden>
+              <div class="group-title"><span>In progress</span><button class="link" type="button" id="aWorkAll">Activity</button></div>
+              <div class="card rows-card" id="aWorkRows"></div>
+            </div>
+            <div class="block" id="aJobsBlock">
+              <div class="group-title"><span>Operations</span><button class="link" type="button" id="aJobsAll">All</button></div>
+              <div class="card rows-card" id="aJobs"></div>
+            </div>
+            <div class="block">
+              <div class="group-title"><span>Truck</span><button class="link" type="button" id="aTruckAll">More</button></div>
+              <div class="card truck-glance" id="aTruck"></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div class="view" data-view="conversations">
+        <div class="scroller page">
+          <div class="page-grid one">
+            <div class="claude-summary" id="chatsSummary"></div>
+            <div class="chat-grid" id="chatsList"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" data-view="details">
+        <div class="details-slot" id="detailsSlot"></div>
+        <div class="empty" id="detailsEmpty">
+          <div class="empty-mark"></div>
+          <div class="empty-title">Nothing to show yet</div>
+          <div class="empty-text">When an answer has tables, steps, code or charts, they open here.</div>
+        </div>
+      </div>
+
+      <div class="view" data-view="activity">
+        <div class="scroller page">
+          <div class="page-grid">
+            <div class="col">
+              <div class="card-group" id="actLive"></div>
+              <div class="card-group" id="actJobs"></div>
+            </div>
+            <div class="col">
+              <div class="card-group" id="actDone"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" data-view="truck">
+        <div class="scroller page">
+          <div class="page-grid">
+            <div class="col">
+              <div class="truck-hero" id="truckHero"></div>
+              <div class="truck-buttons" id="truckButtons"></div>
+              <div class="truck-result" id="truckResult" hidden></div>
+            </div>
+            <div class="col">
+              <div class="card-group" id="truckRoutine"></div>
+              <div class="card-group" id="truckRuns"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" data-view="settings">
+        <div class="scroller page">
+          <div class="page-grid" id="settingsBody"></div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
