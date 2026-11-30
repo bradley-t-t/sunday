@@ -1830,12 +1830,16 @@ function item({ lead, leadInk, title, text, clip, side, actions, track }) {
   if (text) body.append(el("div", `text${clip ? " clip" : ""}`, text));
   if (track) body.append(el("div", "track"));
   row.append(l, body);
+  // The time and the row's buttons share one column at the right, the time level with the title
+  // and the buttons under it, so the title and its track keep the row's width.
+  const aside = side && actions ? el("div", "aside") : row;
   if (side) {
     const s = el("span", "side-text", side.text || "");
     if (side.started) { s.dataset.started = side.started; s.dataset.ended = 0; }
-    row.append(s);
+    aside.append(s);
   }
-  if (actions) { const a = el("div", "actions"); a.append(...actions); row.append(a); }
+  if (actions) { const a = el("div", "actions"); a.append(...actions); aside.append(a); }
+  if (aside !== row) row.append(aside);
   return row;
 }
 
