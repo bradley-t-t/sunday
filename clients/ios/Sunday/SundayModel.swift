@@ -488,7 +488,7 @@ final class SundayModel: ObservableObject {
             speaking = true
             demoLevel = 0.7
         case "chat-trouble":
-            error = "The Pi refused the key. Check it in Settings."
+            error = "The Core refused the key. Check it in Settings."
         case "truck", "truck-running", "routine-runs":
             tab = .truck
         case "truck-done":

@@ -30,24 +30,22 @@ struct ContentView: View {
     }
 }
 
-/// Where the Pi stands, for the Chat toolbar and Settings: Online, Offline or Claude is out.
+/// Where the Pi stands, for the Chat toolbar: Online, Offline or Claude is out. `up` is whether
+/// the Pi answers (a solid dot); the words carry Claude being out.
 struct Connection {
     var label: String
-    var color: Color
+    var up: Bool
 
     init(_ status: StatusSnapshot) {
+        up = status.fetchedAt != nil && status.piOnline
         if status.fetchedAt == nil {
             label = "Connecting"
-            color = .secondary
         } else if !status.piOnline {
             label = "Offline"
-            color = Theme.danger
         } else if status.claudeOut == true {
-            label = "Claude is out"
-            color = Theme.warning
+            label = "On reserve"
         } else {
             label = "Online"
-            color = Theme.success
         }
     }
 }

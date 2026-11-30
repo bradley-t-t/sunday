@@ -83,8 +83,8 @@ final class PiStore: ObservableObject {
 
     static func message(_ error: Error) -> String {
         if let e = error as? LocalizedError, let d = e.errorDescription { return d }
-        if (error as? URLError)?.code == .timedOut { return "The Pi didn't answer in time." }
-        if error is URLError { return "Can't reach the Pi." }
+        if (error as? URLError)?.code == .timedOut { return "The Core didn't answer in time." }
+        if error is URLError { return "Can't reach the Core." }
         return error.localizedDescription
     }
 
@@ -152,7 +152,7 @@ extension JobList {
                   error: "The Microsoft sign-in needs you: the app password was revoked."),
             .init(id: "j1", label: "Draft the Hillside proposal", status: "stopped", whereRun: "mac",
                   created: now.addingTimeInterval(-7000), started: now.addingTimeInterval(-6990), ended: now.addingTimeInterval(-6600)),
-        ], describe: "One job running on your Mac and one waiting.")
+        ], describe: "One operation underway on your laptop and one waiting.")
     }
 }
 #endif

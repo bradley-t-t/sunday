@@ -40,9 +40,10 @@ struct StatusProvider: TimelineProvider {
 private let listenURL = URL(string: "sunday://listen")!
 
 private extension View {
-    /// The system's own card color: white in light, dark gray in dark.
+    /// A pale pane in light, a dark one in dark (Theme.widgetBackground). In the clear and
+    /// tinted Home Screen looks the system takes it away and draws its own glass.
     func sundayBackground() -> some View {
-        containerBackground(for: .widget) { Color(.secondarySystemGroupedBackground) }
+        containerBackground(for: .widget) { Theme.widgetBackground }
     }
 }
 
@@ -121,7 +122,7 @@ struct ListeningLiveActivity: Widget {
             LiveActivityFace(mood: context.state.mood, line: context.state.line)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .activitySystemActionForegroundColor(Theme.accent)
+                .activitySystemActionForegroundColor(.primary)
                 .widgetURL(listenURL)
         } dynamicIsland: { context in
             let mood = context.state.mood
@@ -137,7 +138,7 @@ struct ListeningLiveActivity: Widget {
             } minimal: {
                 Island.Leading()
             }
-            .keylineTint(Theme.accent)
+            .keylineTint(.white)
             .widgetURL(listenURL)
         }
     }

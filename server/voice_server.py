@@ -59,6 +59,13 @@ Server -> popup: {"type":"canvas","id","title","subtitle","question","said","sou
                  "followup". "status" carries "kind": thinking, tool, filler or retry. An interrupted
                  "done" carries "cause", a command's "done" its "command". "hello" and "sync" carry
                  "devices": the cubes and ears connected and the cubes whose mute button is on.
+Server -> popup: {"type":"chats","chats":[{"id","title","status","since","at"}]} every Claude chat
+                 running on his machines, as one list (chats.py), whenever it changes; the same
+                 list as "chats" in "hello" and "sync". status: waiting, working, error or idle.
+Server -> popup: {"type":"mind","mind":{"mood","doing","thought","lately"}} Sunday's own rhythm
+                 (rhythm.py): what it is looking into on its own and what it came away with; the
+                 same as "mind" in "hello" and "sync".
+Popup -> server: {"type":"react","id","how":"more"|"less"} his answer to one of those thoughts.
 Popup -> server: {"type":"canvas_closed","id","by"} he closed it there (Esc, a click, the button);
                  {"type":"canvas_state","id","machine","shown","why"} where it landed or was held back.
 """
@@ -137,6 +144,14 @@ try:
     import followups
 except Exception as _e:
     followups, _missing = None, _missing + [f"followups ({_e})"]
+try:
+    import chats
+except Exception as _e:
+    chats, _missing = None, _missing + [f"chats ({_e})"]
+try:
+    import rhythm
+except Exception as _e:
+    rhythm, _missing = None, _missing + [f"rhythm ({_e})"]
 
 _render = mtoa_config.render
 
@@ -6133,7 +6148,46 @@ def live_ids() -> list:
 
 
 def snapshot() -> dict:
-    return {"active": list(active.values()), "live": live_ids(), "playing": sorted(sounding), "devices": devices_now()}
+    return {"active": list(active.values()), "live": live_ids(), "playing": sorted(sounding), "devices": devices_now(),
+            "chats": chat_list.rows if chat_list else [], "mind": mind.view() if mind else None}
+
+
+chat_list = None
+mind = None
+
+
+def chats_changed(rows):
+    broadcast(type="chats", chats=rows)
+    if mind is not None:
+        mind.saw_chats(rows)
+
+
+def start_rhythm():
+    """Sunday's own rhythm: what it looks into on its own between exchanges (rhythm.py)."""
+    global mind
+    try:
+        mind = rhythm.Rhythm(DATA, chats=lambda: chat_list.rows if chat_list else [],
+                             jobs=lambda: job_runner.status() if job_runner else [],
+                             on_change=lambda view: broadcast(type="mind", mind=view), log=log)
+    except Exception:
+        log.exception("the rhythm could not start")
+        mind = None
+        return
+    asyncio.get_running_loop().create_task(mind.keep())
+
+
+def start_chats():
+    """Every Claude chat on the Pi, the Mac and the PC, kept fresh and sent to the popups."""
+    global chat_list
+    try:
+        chat_list = chats.Chats(chats.hosts_from_config(mtoa_config),
+                                jobs=lambda: job_runner.status() if job_runner else [],
+                                on_change=chats_changed, log=log)
+    except Exception:
+        log.exception("the chat list could not start")
+        chat_list = None
+        return
+    asyncio.get_running_loop().create_task(chat_list.keep())
 
 
 SYNC_EVERY = float(os.environ.get("VOICE_SYNC_EVERY", "10"))
@@ -6411,6 +6465,14 @@ async def health(connection, request):
         said = voice_rules(q.get("text", [""])[0].strip(), True)
         wav = await phone_voice(said, phone_rate(q))
         return Response(200, "OK", Headers({"Content-Type": "audio/wav", "Content-Length": str(len(wav))}), wav)
+    if path == "/chats" and is_home(connection.remote_address[0]):
+        # Every Claude chat running on his machines, as one list (chats.py).
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                        json.dumps({"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []}).encode())
+    if path == "/mind" and is_home(connection.remote_address[0]):
+        # What Sunday has been looking into on its own (rhythm.py).
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                        json.dumps({"ok": mind is not None, "mind": mind.view() if mind else None}).encode())
     if path == "/health":
         body = json.dumps({
             "ok": True,
@@ -6454,6 +6516,8 @@ async def handler(ws):
                 elif d.get("type") == "voice":
                     if eleven.set(bool(d.get("elevenlabs")), "popup") and eleven.on:
                         asyncio.get_running_loop().create_task(eleven.warm())
+                elif d.get("type") == "react" and mind is not None:
+                    mind.react(str(d.get("id") or "")[:40], str(d.get("how") or ""))
                 elif d.get("type") == "audio":
                     set_computer_audio(ws, str(d.get("machine", "computer"))[:40], bool(d.get("playing")))
                 elif d.get("type") == "overlay":
@@ -6513,6 +6577,10 @@ async def main():
         asyncio.get_running_loop().create_task(keep_live())
     if jobs is not None:
         start_jobs()
+    if chats is not None:
+        start_chats()
+    if rhythm is not None:
+        start_rhythm()
     if _missing:
         log.error("running without part of the fast path: %s", "; ".join(_missing))
     seed_repeats()

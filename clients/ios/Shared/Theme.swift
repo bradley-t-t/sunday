@@ -1,24 +1,33 @@
 import SwiftUI
 import UIKit
 
-/// Sunday 5's tokens: one accent used sparingly, the system's own backgrounds and labels, and
-/// the system status colors. Light and dark both follow the phone.
+/// Sunday's tokens: black, white and glass, and no other color. The ink is black in light and
+/// white in dark, with the system's own labels on top. A state (online, the truck locked, a run
+/// that failed) is told by its symbol and its words, never by a color. Light and dark follow the
+/// phone.
 enum Theme {
-    /// The one accent: the primary button, his bubble, the active voice state, links, toggles.
-    /// Light #3B5BDB, dark #748FFC. The app's asset catalog has the same as AccentColor.
-    static let accent = Color(light: 0x3B5BDB, dark: 0x748FFC)
-    /// The app icon's gradient, top to bottom.
-    static let iconTop = Color(hex: 0x5C7CFA)
-    static let iconBottom = Color(hex: 0x3B5BDB)
+    /// The ink: his bubble, the main buttons, the active voice state, links, toggles. Black in
+    /// light, white in dark. The app's asset catalog has the same as AccentColor.
+    static let accent = Color(light: 0x000000, dark: 0xFFFFFF)
+    /// What sits on the ink: white in light, black in dark.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
+    /// A switch that's on: the ink in light, a mid gray in dark, where the switch's white knob
+    /// would vanish into white.
+    static let switchOn = Color(light: 0x000000, dark: 0x9A9A9A)
+    /// The app icon's gradient, top to bottom: near black to black, with the white sun on it.
+    static let iconTop = Color(hex: 0x1C1C1E)
+    static let iconBottom = Color(hex: 0x000000)
 
-    /// The system colors read the same as the spec's success, warning and danger.
-    static let success = Color.green
-    static let warning = Color.orange
-    static let danger = Color.red
+    /// A truck button, a glass card of rows, and a chat bubble.
+    static let cardRadius: CGFloat = 22
+    static let panelRadius: CGFloat = 26
+    static let bubbleRadius: CGFloat = 20
 
-    static let cardRadius: CGFloat = 12
-    static let bubbleRadius: CGFloat = 18
-    static let buttonRadius: CGFloat = 8
+    /// Behind a widget: a soft white-to-gray in light, gray-to-black in dark, so it reads as a
+    /// pane of glass. In the clear and tinted Home Screen looks the system swaps in its own glass.
+    static let widgetBackground = LinearGradient(
+        colors: [Color(light: 0xFFFFFF, dark: 0x2A2A2A), Color(light: 0xE9E9E9, dark: 0x0B0B0B)],
+        startPoint: .top, endPoint: .bottom)
 }
 
 extension Color {
@@ -55,10 +64,10 @@ enum Mood: String, Codable, Hashable {
         }
     }
 
+    /// The ink while it's hearing, speaking or in trouble (with the triangle), gray otherwise.
     var color: Color {
         switch self {
-        case .listening, .speaking: return Theme.accent
-        case .trouble: return Theme.danger
+        case .listening, .speaking, .trouble: return Theme.accent
         default: return .secondary
         }
     }
@@ -98,6 +107,25 @@ struct LevelBars: View {
         if let phase { s *= 0.72 + 0.28 * sin(phase * 7 + Double(i) * 1.7) }
         let v = floor + (1 - floor) * min(1, max(0, level)) * s
         return height * v
+    }
+}
+
+/// Whether something is up, without a color: a solid ink dot when it is, a hollow ring when it
+/// isn't. The words beside it say the rest.
+struct StatusDot: View {
+    var up: Bool
+    var size: CGFloat = 8
+
+    var body: some View {
+        Group {
+            if up {
+                Circle().fill(Theme.accent)
+            } else {
+                Circle().strokeBorder(Theme.accent, lineWidth: max(1.2, size * 0.18))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

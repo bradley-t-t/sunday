@@ -16,16 +16,13 @@ struct ActivityView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-                List {
-                    jobsSections
-                    followUpsSection
-                }
-                #if DEBUG
-                .demoBottom(proxy, to: "followups-end")
-                #endif
+            GlassPage {
+                jobsSections
+                followUpsSection
             }
-            .listStyle(.insetGrouped)
+            #if DEBUG
+            .demoBottom()
+            #endif
             .navigationTitle("Activity")
             .navigationDestination(for: UUID.self) { FollowUpDetail(id: $0) }
             .refreshable { await pi.loadJobs() }
@@ -36,15 +33,15 @@ struct ActivityView: View {
                     try? await Task.sleep(for: .seconds(10))
                 }
             }
-            .confirmationDialog("Stop this job?",
+            .confirmationDialog("Stop this operation?",
                                 isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
                                 titleVisibility: .visible, presenting: stopping) { job in
-                Button("Stop job", role: .destructive) {
+                Button("Stop operation", role: .destructive) {
                     Task { stopError = await pi.stop(job) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { job in
-                Text("“\(job.label)” \(job.onMac ? "on your Mac" : "on the Pi") stops where it is.")
+                Text("“\(job.label)” \(job.onMac ? "on your laptop" : "in the Core") stops where it is.")
             }
             .alert("Couldn't stop it", isPresented: Binding(get: { stopError != nil }, set: { if !$0 { stopError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -63,7 +60,7 @@ struct ActivityView: View {
 
     @ViewBuilder private var jobsSections: some View {
         let list = pi.jobs
-        Section {
+        GlassSection("Operations") {
             if let list, !list.active.isEmpty {
                 ForEach(list.active) { job in
                     ActiveJobRow(job: job) { stopping = job }
@@ -77,24 +74,23 @@ struct ActivityView: View {
                     Text("Loading").foregroundStyle(.secondary)
                 }
             } else {
-                Text("Nothing running")
+                Text("Nothing underway")
                     .foregroundStyle(.secondary)
             }
-        } header: {
-            Text("Running")
         } footer: {
             if list != nil, let error = pi.jobsError {
                 Label(error, systemImage: "exclamationmark.triangle")
             }
         }
         if let finished = list?.finished, !finished.isEmpty {
-            Section("Finished") {
+            GlassSection("Finished") {
                 ForEach(finished) { job in
                     NavigationLink {
                         JobDetail(job: job)
                     } label: {
                         FinishedJobRow(job: job)
                     }
+                    .rowButton(chevron: true)
                 }
             }
         }
@@ -103,7 +99,7 @@ struct ActivityView: View {
     // MARK: Follow-ups
 
     private var followUpsSection: some View {
-        Section {
+        GlassSection("Follow-ups") {
             if followUps.isEmpty {
                 Text("No follow-ups yet")
                     .foregroundStyle(.secondary)
@@ -124,13 +120,10 @@ struct ActivityView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 2)
                     }
-                    .id(e.id == followUps.last?.id ? "followups-end" : e.id.uuidString)
+                    .rowButton(chevron: true)
                 }
             }
-        } header: {
-            Text("Follow-ups")
         } footer: {
             Text("Answers that took longer than the question could wait. Each one is also a notification.")
         }
@@ -171,13 +164,11 @@ private struct ActiveJobRow: View {
                 stopButton
             }
         }
-        .padding(.vertical, 2)
     }
 
     private var stopButton: some View {
         Button("Stop", role: .destructive, action: stop)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.glass)
             .controlSize(.small)
     }
 
@@ -205,8 +196,8 @@ private struct FinishedJobRow: View {
                     .font(.body.weight(.semibold))
                 if let text = job.result ?? job.error {
                     Text(text)
-                        .font(.subheadline)
-                        .foregroundStyle(job.result == nil ? Theme.danger : .secondary)
+                        .font(.subheadline.weight(job.result == nil ? .semibold : .regular))
+                        .foregroundStyle(job.result == nil ? Color.primary : Color.secondary)
                         .lineLimit(3)
                 }
                 Text(meta)
@@ -214,7 +205,6 @@ private struct FinishedJobRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
     }
 
     private var meta: String {
@@ -231,8 +221,8 @@ struct JobMark {
 
     init(_ job: JobList.Job) {
         switch job.status {
-        case "done": (symbol, color, word) = ("checkmark.circle.fill", Theme.success, "Done")
-        case "failed": (symbol, color, word) = ("xmark.circle.fill", Theme.danger, "Failed")
+        case "done": (symbol, color, word) = ("checkmark.circle.fill", Theme.accent, "Done")
+        case "failed": (symbol, color, word) = ("exclamationmark.triangle.fill", Theme.accent, "Failed")
         case "stopped": (symbol, color, word) = ("stop.circle.fill", .secondary, "Stopped")
         case "running": (symbol, color, word) = ("circle.dotted", Theme.accent, "Running")
         case "queued": (symbol, color, word) = ("clock", .secondary, "Waiting")
@@ -246,13 +236,13 @@ private struct JobDetail: View {
     var job: JobList.Job
 
     var body: some View {
-        List {
-            Section {
+        GlassPage {
+            GlassSection {
                 LabeledContent("Status") {
                     Label(JobMark(job).word, systemImage: JobMark(job).symbol)
                         .foregroundStyle(JobMark(job).color)
                 }
-                LabeledContent("Where", value: job.onMac ? "Your Mac" : "The Pi")
+                LabeledContent("Where", value: job.onMac ? "Your laptop" : "The Core")
                 if let started = job.started, let ended = job.ended {
                     LabeledContent("Took", value: ended.timeIntervalSince(started).shortDuration)
                 }
@@ -261,25 +251,24 @@ private struct JobDetail: View {
                 }
             }
             if let asked = job.asked {
-                Section("You asked") {
+                GlassSection("You asked") {
                     Text(asked)
                 }
             }
             if let result = job.result {
-                Section("Result") {
+                GlassSection("Result") {
                     Text(result)
                         .textSelection(.enabled)
                 }
             }
             if let error = job.error {
-                Section("What went wrong") {
+                GlassSection("What went wrong") {
                     Text(error)
-                        .foregroundStyle(Theme.danger)
+                        .fontWeight(.semibold)
                         .textSelection(.enabled)
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle(job.label)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -292,40 +281,42 @@ private struct FollowUpDetail: View {
 
     var body: some View {
         if let e = model.history.first(where: { $0.id == id }) {
-            List {
+            GlassPage {
                 if e.asked != "Follow-up" {
-                    Section("You asked") {
+                    GlassSection("You asked") {
                         Text(e.asked)
                     }
                 }
-                Section {
+                GlassSection("Sunday") {
                     Text(e.said ?? "")
                         .textSelection(.enabled)
-                } header: {
-                    Text("Sunday")
                 } footer: {
                     Text("\(e.when.dayName), \(e.when.formatted(date: .omitted, time: .shortened))")
                 }
-                Section {
+                GlassSection {
                     Button {
                         Task { await model.play(e) }
                     } label: {
                         Label("Play", systemImage: "play.fill")
+                            .fontWeight(.medium)
                     }
                     .disabled(model.speaking || model.busy)
+                    .rowButton()
                     Button {
                         UIPasteboard.general.string = e.said
                     } label: {
                         Label("Copy", systemImage: "doc.on.doc")
+                            .fontWeight(.medium)
                     }
+                    .rowButton()
                 }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Follow-up")
             .navigationBarTitleDisplayMode(.inline)
         } else {
             ContentUnavailableView("Not here any more", systemImage: "text.bubble",
                                    description: Text("The conversation was cleared."))
+                .background { Backdrop() }
         }
     }
 }
