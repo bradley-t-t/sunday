@@ -10,7 +10,7 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The app
 
-There are four tabs: Chat, Truck, Activity and Settings.
+There are five tabs: Chat, Truck, Activity, Routines and Settings.
 
 Chat is the conversation. His questions are on the right in black (white in dark), Sunday's answers on the left on glass, with the day over each day's first one and the time under each answer. An answer that came back later as a follow-up says so under it. While a question is being answered, three dots stand in for the answer, and once it's being said, "Speaking" shows under it. Press and hold a bubble to copy it, play the answer again or ask the question again. The newest is always in view. With no conversation yet there's the sun, "Ask Sunday anything" and four suggestions to tap.
 
@@ -19,6 +19,8 @@ At the bottom is the "Ask Sunday" field, with a send button once there's text, a
 Truck has the truck's last-known state (locked, unlocked, running, off or unknown), range, tires, when that was and the Pi's sentence about it, all from `GET /car/status`. Under it are the buttons: Start, Stop, Lock, Unlock, Horn & lights and Refresh. They really go to the truck (`GET /car/truck?do=`, through `truck.py`, which can take up to a minute), so the pressed one shows a spinner, the others wait, and what the Pi answered shows under them with a check or a warning triangle. Start, Stop, Unlock and the horn ask "Are you sure?" first. Then the routine's two runs with when each is next, Recent runs (each run's title, what happened, when, a mark for how it ended and a Test tag on tests) and the holidays the morning run skips, from `GET /car/routine/status`. Last is the driving briefing: a row that plays it now and the words of the last one.
 
 Activity is what Sunday is working on in the background, from `GET /car/jobs`: running and waiting jobs with where they run (the Pi or the Mac), how long they've been going and Stop (`GET /car/jobs/stop?id=`, after asking), then what finished in the last couple of hours with its result. Under that are the follow-ups that came to this phone, newest first; tap one to read it and play it. Pull down to read the list again; it also reads it every ten seconds while it's open.
+
+Routines is everything that runs on a clock, from `GET /car/routines`: what the Core runs from its crontab and timers, and the scheduled tasks in the cloud, which a computer's Sunday app reads and hands to the Core. All, Core or Cloud, with the rows grouped under what's happening and what runs next. One opens to where it runs, its schedule, when it last ran and runs next, how that run went, what it does, and for a Core one the end of its latest log (`GET /car/routines/log?id=`). A failed routine is a warning triangle and bold text, and the tab badges how many failed. It reads the list again every 30 seconds and on a pull down.
 
 Settings has Always listen, the pause that ends a question, whether notifications are allowed (with a way to Settings when they're off), the server address and phone key with Test connection, what the truck routine does with a button that runs a test of it now, and the version, the Pi and Claude's usage. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
 
@@ -56,6 +58,6 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 
 Or open `Sunday.xcodeproj` in Xcode and run it. The project is committed. It came from `project.yml` with XcodeGen, so after changing `project.yml` run `xcodegen generate` and commit both.
 
-Debug builds take `-demo <state>` in the simulator, where state is `chat`, `chat-empty`, `chat-listening`, `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`, `routine-runs`, `activity`, `followup`, `settings` or `widgets`. It shows sample data with no mic and sends nothing. Add `-bottom` to start the long screens scrolled to the end.
+Debug builds take `-demo <state>` in the simulator, where state is `chat`, `chat-empty`, `chat-listening`, `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`, `routine-runs`, `activity`, `followup`, `routines`, `routine-detail`, `settings` or `widgets`. It shows sample data with no mic and sends nothing. Add `-bottom` to start the long screens scrolled to the end.
 
 Built with SwiftUI, WidgetKit, ActivityKit, App Intents and the Speech framework.
