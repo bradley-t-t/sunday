@@ -16,6 +16,7 @@ Everything Sunday lives in this one repo:
 - `cube/`: the speaker cube's wake word and audio
 - `popup/`: the desktop app, a popup from the Mac's menu bar and the Windows notification area
 - `clients/`: the iPhone app (`clients/ios`), extra mic ears, and the Mac's minute push of calendar, mail and presence (`mac_live.py`)
+- `design/`: the design system, its tokens and icons, and a preview of every component
 - `car/`: the phone and truck gateway behind `https://sunday.tail1f78d7.ts.net/car` (truck commands, briefings, the truck's morning and evening routine)
 - `ops/`: the Pi jobs that keep Sunday deployed and healthy on every device (`voice-autodeploy.sh`, `sunday-device-check.py`)
 - `deploy/`, `tools/`: deploy scripts and the shortcut builders
