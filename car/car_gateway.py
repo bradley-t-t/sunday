@@ -76,6 +76,10 @@ The Sunday app's Truck and Activity screens:
     GET /car/jobs/stop?id=<job>                             stop one
     GET /car/routines                                       every routine on the Core and in Claude
     GET /car/routines/log?id=<id>                           the end of one routine's latest log
+    GET /car/routines/chat?id=<id|new>[&text=..][&reset=1]  a chat message about a routine (or a new one), answered
+                                                            by Claude, which makes the change once he agrees; with
+                                                            no text, the conversation so far
+    GET /car/routines/delete?id=<id>                        delete a crontab routine
 """
 import hmac
 import json
@@ -388,10 +392,10 @@ def voice_jobs(path):
     return got
 
 
-def voice_get(path, what):
+def voice_get(path, what, timeout=15):
     """A read-only list from the voice server (localhost there), passed on as it is."""
     try:
-        with urllib.request.urlopen(VOICE + path, timeout=15) as r:
+        with urllib.request.urlopen(VOICE + path, timeout=timeout) as r:
             return json.loads(r.read().decode() or "{}")
     except (OSError, ValueError) as e:
         log("%s not read: %s" % (what, e))
@@ -683,7 +687,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
-                        "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log"):
+                        "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log", "/routines/chat",
+                        "/routines/delete"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -797,6 +802,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def routines(self, path, q):
         """The app's Routines screen: every routine on the Core and in Claude, and one's log."""
+        if path in ("/routines/chat", "/routines/delete"):
+            rid = (q.get("id", [""])[0] or "").strip()
+            if not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
+                return self.send(400, json.dumps({"ok": False, "reason": "no such routine"}).encode(), "application/json")
+            want = {"id": rid}
+            if path == "/routines/chat":
+                want.update(text=(q.get("text", [""])[0] or "")[:2000], reset=q.get("reset", [""])[0])
+            got = voice_get(path + "?" + urllib.parse.urlencode(want), "routine change", timeout=170)
+            return self.send(200, json.dumps(got).encode(), "application/json")
         if path == "/routines/log":
             rid = (q.get("id", [""])[0] or "").strip()
             if not re.fullmatch(r"[A-Za-z0-9:_.-]{1,80}", rid):
