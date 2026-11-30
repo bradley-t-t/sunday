@@ -1324,7 +1324,7 @@ let routines = null, routinesError = "", routinesAt = 0, routinesTimer = null, r
 let cloudState = "unknown";            // unknown | connected | signin | error
 let routinePick = null, routineFilter = "all", routineQuery = "";
 const routineLogs = new Map();         // id -> { lines, at } | { loading } | { failed }
-const ROUTINE_FILTERS = [["all", "All"], ["core", "Core"], ["cloud", "Cloud"], ["failing", "Failing"]];
+const ROUTINE_FILTERS = [["all", "All"], ["failing", "Failing"]];
 const ROUTINE_WORDS = { running: "Running", failed: "Failed", ok: "Healthy", paused: "Paused", "": "Scheduled" };
 const ROUTINE_DOT = { running: "working", failed: "error", ok: "idle", paused: "closed", "": "idle" };
 
@@ -1368,8 +1368,6 @@ function allRoutines() {
 
 const routinePasses = {
   all: () => true,
-  core: (r) => r.on === "core",
-  cloud: (r) => r.on === "cloud",
   failing: (r) => r.result === "failed",
 };
 
@@ -1426,7 +1424,7 @@ function routineRow(r) {
   row.append(dot, el("span", "c-title", r.name),
     el("span", `c-time${r.result === "failed" ? " failed" : ""}`, hot ? ROUTINE_WORDS[r.result] : r.result === "paused" ? "Paused" : untilShort(msOf(r.next))));
   const sub = el("span", "c-sub");
-  sub.append(el("b", null, r.on === "cloud" ? "Cloud" : "Core"), document.createTextNode(r.schedule ? ` · ${r.schedule}` : ""));
+  sub.append(document.createTextNode(r.schedule || ""));
   row.append(sub);
   row.title = r.name;
   row.addEventListener("click", () => openRoutineDetail(r.id));
@@ -1491,7 +1489,6 @@ function renderRoutines(force) {
     const why = !routines ? (routinesError || "Reading the routines…")
       : q ? `Nothing matches “${routineQuery.trim()}”.`
       : routineFilter === "failing" ? "Nothing is failing."
-      : routineFilter === "cloud" ? (cloudState === "signin" || cloudState === "unknown" ? "Sign in below to bring in the routines in the cloud." : "No routines in the cloud.")
       : "No routines yet.";
     out.push(el("div", "cl-empty", why));
   }
@@ -1505,7 +1502,7 @@ function renderRoutines(force) {
   const words = el("div", "grow");
   const nCore = every.filter((r) => r.on === "core").length, nCloud = every.filter((r) => r.on === "cloud").length;
   if (cloudState === "signin" || (cloudState === "unknown" && !nCloud)) {
-    words.append(el("b", null, "Bring in the cloud routines"), document.createTextNode("Sign in once and they join this list."));
+    words.append(el("b", null, "Bring in the rest of the routines"), document.createTextNode("Sign in once and they join this list."));
     const b = el("button", "pillbtn ink", "Sign in");
     b.type = "button";
     b.disabled = cloudState === "unknown";
@@ -1518,9 +1515,9 @@ function renderRoutines(force) {
     foot.append(words, b);
   } else {
     const kept = routines?.cloud_at ? msOf(routines.cloud_at) : null;
-    words.append(document.createTextNode(`${plural(nCore, "routine", "routines")} in the Core, ${nCloud} in the cloud.`));
+    words.append(document.createTextNode(`${plural(nCore + nCloud, "routine", "routines")}.`));
     if (routinesError) words.append(el("b", null, routinesError));
-    else if (kept && Date.now() - kept > 15 * 60000) words.append(el("b", null, `Cloud as of ${ago(kept)}`));
+    else if (kept && Date.now() - kept > 15 * 60000) words.append(el("b", null, `Some as of ${ago(kept)}`));
     const r = el("button", "icon-btn");
     r.type = "button";
     r.title = "Refresh";
@@ -1563,7 +1560,7 @@ function renderRoutineDetail(r) {
   const state = r.result || (r.enabled === false ? "paused" : "");
   const pill = el("span", `state-pill ${ROUTINE_DOT[state] || "idle"}`);
   pill.append(el("span", `cdot ${ROUTINE_DOT[state] || "idle"}`), document.createTextNode(ROUTINE_WORDS[state] ?? "Scheduled"));
-  top.append(pill, el("span", "meta", r.on === "cloud" ? "Cloud" : "Core"));
+  top.append(pill);
   inner.append(top, el("h2", "cd-title", r.name));
 
   const facts = el("div", "cd-facts");
