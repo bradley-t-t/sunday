@@ -38,10 +38,9 @@ REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/develop"
-APP_FILES = ["main.js", "preload.js", "deck.html", "deck.css", "deck.js",
-             "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
+APP_FILES = ["main.js", "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
              "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js"]
-WIN_RES = ["audio-playing.ps1", "game-watch.ps1", "front-watch.ps1"]
+WIN_RES = ["audio-playing.ps1"]
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
@@ -140,7 +139,7 @@ WIN_PROBE = r"""
 $ErrorActionPreference = 'SilentlyContinue'
 $ids = @((Get-Process Sunday).Id)
 $conn = @(Get-NetTCPConnection -State Established | ? { $ids -contains $_.OwningProcess -and $_.RemotePort -eq 8794 })
-$w = @(Get-CimInstance Win32_Process -Filter "name='powershell.exe'" | % CommandLine | Select-String -Pattern '(game|front)-watch|audio-playing' | % { $_.Matches[0].Value })
+$w = @(Get-CimInstance Win32_Process -Filter "name='powershell.exe'" | % CommandLine | Select-String -Pattern 'audio-playing' | % { $_.Matches[0].Value })
 [pscustomobject]@{ running = $ids.Count; connected = $conn.Count; watchers = ($w | Sort-Object -Unique) } | ConvertTo-Json -Compress
 """
 
@@ -218,7 +217,7 @@ def check_windows(state, tree, files, res):
     if isinstance(watchers, str):
         watchers = [watchers]
     if probe.get("running"):
-        missing = [w for w in ("game-watch", "front-watch", "audio-playing") if w not in watchers]
+        missing = [w for w in ("audio-playing",) if w not in watchers]
         if missing:
             out["problems"].append("watchers not running: " + ", ".join(missing))
 
