@@ -95,14 +95,14 @@ final class Voice: ObservableObject {
 
     /// Opens the mic and waits for "Sunday".
     func startWaiting() async {
-        guard await openMic() else { return }
+        guard await openMic(report: false) else { return }
         if phase == .off { phase = .waiting }
         restartTask(needingWake: true)
     }
 
     /// Listens for a question now, without the wake word (a tap, the Action button, a widget).
     func listenNow() async {
-        guard await openMic() else { return }
+        guard await openMic(report: true) else { return }
         restartTask(needingWake: false)
         heard = ""
         hearingSince = Date()
@@ -141,29 +141,32 @@ final class Voice: ObservableObject {
 
     // MARK: The mic
 
-    private func authorize() async -> Bool {
+    private func authorize(report: Bool) async -> Bool {
         let speech = SFSpeechRecognizer.authorizationStatus() == .authorized ? .authorized : await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
         }
         let mic = await AVAudioApplication.requestRecordPermission()
         if speech != .authorized || !mic {
-            problem = "Allow the microphone and speech recognition for Sunday in Settings."
+            if report { problem = "Allow the microphone and speech recognition for Sunday in Settings." }
             return false
         }
         return true
     }
 
-    private func openMic() async -> Bool {
+    /// `report` is true only when he asked for voice (a tap, the Action button). The mic
+    /// opening by itself in the background (launch, a call ending, a route change) fails
+    /// quietly: it must not put a message up while he's typing.
+    private func openMic(report: Bool) async -> Bool {
         if running { return true }
-        guard await authorize(), let recognizer, recognizer.isAvailable else {
-            problem = problem ?? "Speech recognition isn't available right now."
+        guard await authorize(report: report), let recognizer, recognizer.isAvailable else {
+            if report { problem = problem ?? "Speech recognition isn't available right now." }
             return false
         }
         Player.activateSession(ducking: false)
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else {
-            problem = "There's no microphone to listen with."
+            if report { problem = "There's no microphone to listen with." }
             return false
         }
         input.removeTap(onBus: 0)
@@ -172,7 +175,7 @@ final class Voice: ObservableObject {
         }
         engine.prepare()
         do { try engine.start() } catch {
-            problem = "The microphone wouldn't start."
+            if report { problem = "The microphone wouldn't start." }
             return false
         }
         problem = nil
@@ -206,7 +209,7 @@ final class Voice: ObservableObject {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         running = false
-        if await openMic() {
+        if await openMic(report: false) {
             restartTask(needingWake: was != .hearing)
             if was == .hearing { phase = .hearing } else if was != .busy { phase = .waiting }
         }
