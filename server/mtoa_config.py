@@ -82,6 +82,9 @@ DEFAULTS = {
     # directory, for the assistant's errands on it; and the session id of the standing
     # chat there that takes voice work, found by that id whatever it is titled.
     "desk": {"ssh": "", "home": "", "session": ""},
+    # The owner's other computer, when there is one (an ssh alias and the Python it
+    # runs), whose Claude chats join the list the voice server keeps (chats.py).
+    "pc": {"ssh": "", "python": "python"},
     "notify": {"slack_channel": "", "mail_from": "", "mail_credential": "resend-api-key"},
     "secrets": {"backend": "env"},
     # The studio or agency the owner builds sites under, when there is one: its

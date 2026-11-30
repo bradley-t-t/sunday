@@ -210,7 +210,7 @@ function dockButton(key, iconName, label, title, onClick) {
 }
 const dockSep = () => dock.root.append(make(dock.d, "div", "sep"));
 dockButton("mute", "mic", "Mute", "Mute the microphone", () => send({ type: muted ? "unmute" : "mute" }));
-dockButton("voice", "voice", "Voice", "ElevenLabs voice", toggleVoice);
+dockButton("voice", "voice", "Voice", "Natural voice", toggleVoice);
 dockSep();
 dockButton("details", "details", "Details", "Show the details", toggleDetails);
 dockButton("focus", "focus", "Focus", `Focus mode (${keyText(KEYS.mode)})`, () => setMode("focus"));
@@ -307,7 +307,7 @@ focusHint.append(keyCaps(document, KEYS.mode, "Brings the deck back"));
 
 // The devices the brain has connected, in the status capsule: each ear by its computer, each cube
 // as a speaker, orange while its mute button is on.
-const EARS = { mac: "Mac", pc: "PC", windows: "PC" };
+const EARS = { mac: "Laptop", pc: "Desktop", windows: "Desktop" };
 let devicesKey = "";
 function renderDevices() {
   const list = [];
@@ -703,7 +703,7 @@ function renderLive() {
   const view = describe(live);
   capPill.set(view);
   setText(capAsked, view.asked || "");
-  setText(capMeta, live.card && !view.quiet ? (live.card.ear ? (isMac ? "This Mac · " : "Mac · ") : "") + timeOf(live.card.at) : "");
+  setText(capMeta, live.card && !view.quiet ? (live.card.ear ? "Heard here · " : "") + timeOf(live.card.at) : "");
   setText(capSaid, view.said || "");
   capSaid.classList.toggle("quiet", !!view.quiet);
   capSaid.classList.toggle("tail", !!view.partial);
@@ -782,7 +782,7 @@ function renderDock() {
   const v = dockButtons.voice;
   v.b.disabled = !connected || elevenlabs == null;
   v.b.classList.toggle("on", !!elevenlabs);
-  v.b.title = elevenlabs ? "ElevenLabs voice is on" : "ElevenLabs voice";
+  v.b.title = elevenlabs ? "Natural voice is on" : "Natural voice";
   const dt = dockButtons.details;
   dt.b.disabled = !detailsOpen() && !lastShownId;
   dt.b.classList.toggle("on", detailsOpen());

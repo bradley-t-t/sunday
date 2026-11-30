@@ -11,19 +11,16 @@ struct TruckView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                List {
-                    statusSection
-                    controlsSection
-                    routineSection
-                    holidaysSection
-                    briefingSection
-                }
-                #if DEBUG
-                .demoBottom(proxy, to: "briefing-end")
-                #endif
+            GlassPage {
+                statusSection
+                controlsSection
+                routineSection
+                holidaysSection
+                briefingSection
             }
-            .listStyle(.insetGrouped)
+            #if DEBUG
+            .demoBottom()
+            #endif
             .navigationTitle("Truck")
             .navigationDestination(isPresented: $showRuns) { RoutineRunsView() }
             .refreshable {
@@ -53,13 +50,13 @@ struct TruckView: View {
     private var statusSection: some View {
         let s = model.status
         let look = TruckLook(s.truckState)
-        return Section {
+        return GlassSection("Status") {
             HStack(spacing: 14) {
                 Image(systemName: look.symbol)
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(look.color)
-                    .frame(width: 48, height: 48)
-                    .background(look.color.opacity(0.14), in: .circle)
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.accent, in: .circle)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(look.title)
                         .font(.title3.weight(.semibold))
@@ -68,7 +65,6 @@ struct TruckView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
             LabeledContent {
                 Text(s.rangeMiles.map { "\($0) mi" } ?? "Unknown")
@@ -76,13 +72,13 @@ struct TruckView: View {
                 Label("Range", systemImage: "fuelpump")
             }
             LabeledContent {
+                let low = s.lowTires?.isEmpty == false
                 Text(tires(s.lowTires))
-                    .foregroundStyle(s.lowTires?.isEmpty == false ? Theme.warning : .secondary)
+                    .fontWeight(low ? .semibold : .regular)
+                    .foregroundStyle(low ? Color.primary : Color.secondary)
             } label: {
                 Label("Tires", systemImage: s.lowTires?.isEmpty == false ? "exclamationmark.tirepressure" : "tirepressure")
             }
-        } header: {
-            Text("Status")
         } footer: {
             if let say = s.truckSay { Text(say) }
         }
@@ -104,25 +100,23 @@ struct TruckView: View {
 
     private var controlsSection: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 2 : 3)
-        return Section {
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(TruckAction.allCases) { action in
-                    TruckButton(action: action,
-                                running: pi.truckRunning == action,
-                                dimmed: pi.truckRunning != nil && pi.truckRunning != action) {
-                        if action.asksFirst { confirm = action } else { run(action) }
+        return GlassSection("Controls", panel: false) {
+            GlassEffectContainer(spacing: 10) {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(TruckAction.allCases) { action in
+                        TruckButton(action: action,
+                                    running: pi.truckRunning == action,
+                                    dimmed: pi.truckRunning != nil && pi.truckRunning != action) {
+                            if action.asksFirst { confirm = action } else { run(action) }
+                        }
                     }
                 }
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        } header: {
-            Text("Controls")
         } footer: {
             if let result = pi.truckResult {
                 Label(result.say, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(result.ok ? Theme.success : Theme.danger)
+                    .font(.subheadline.weight(result.ok ? .medium : .semibold))
+                    .foregroundStyle(Theme.accent)
                     .transition(.opacity)
             } else if pi.truckRunning != nil {
                 Text("Waiting on the truck. This can take up to a minute.")
@@ -140,7 +134,7 @@ struct TruckView: View {
     // MARK: Routine
 
     private var routineSection: some View {
-        Section {
+        GlassSection("Routine") {
             if let r = pi.routine {
                 ForEach(r.slots) { SlotRow(slot: $0) }
                 NavigationLink {
@@ -154,31 +148,29 @@ struct TruckView: View {
                         Label("Recent runs", systemImage: "clock.arrow.circlepath")
                     }
                 }
+                .rowButton(chevron: true)
             } else if let error = pi.routineError {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
                 Button("Try again") { Task { await pi.loadRoutine() } }
+                    .rowButton()
             } else {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Loading").foregroundStyle(.secondary)
                 }
             }
-        } header: {
-            Text("Routine")
         }
     }
 
     @ViewBuilder private var holidaysSection: some View {
         if let days = pi.routine?.holidays, !days.isEmpty {
-            Section {
+            GlassSection("Skipped holidays") {
                 ForEach(days) { day in
                     LabeledContent(day.name) {
                         Text(day.date.map { $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) } ?? day.dateText)
                     }
                 }
-            } header: {
-                Text("Skipped holidays")
             } footer: {
                 Text("The weekday morning start doesn't run on these days.")
             }
@@ -190,17 +182,19 @@ struct TruckView: View {
     private var briefingSection: some View {
         let s = model.status
         let playing = model.history.last.map { $0.asked == "Briefing" && $0.live } ?? false
-        return Section {
+        return GlassSection("Briefing") {
             Button {
                 model.briefing()
             } label: {
                 HStack {
                     Label("Driving briefing", systemImage: "play.circle.fill")
+                        .fontWeight(.medium)
                     Spacer()
                     if playing { ProgressView() }
                 }
             }
             .disabled(playing)
+            .rowButton()
             if let said = s.briefingSaid {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(said)
@@ -212,35 +206,31 @@ struct TruckView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.vertical, 2)
-                .id("briefing-end")
             }
-        } header: {
-            Text("Briefing")
         } footer: {
             Text("Plays it now, the same one CarPlay reads when you start driving.")
         }
     }
 }
 
-/// How the truck's state looks: its word, its symbol and its color.
+/// How the truck's state looks: its word and its symbol, on an ink disc.
 struct TruckLook {
     var title: String
     var symbol: String
-    var color: Color
 
     init(_ state: String?) {
         switch state {
-        case "Locked": (title, symbol, color) = ("Locked", "lock.fill", Theme.success)
-        case "Unlocked": (title, symbol, color) = ("Unlocked", "lock.open.fill", Theme.warning)
-        case "Running": (title, symbol, color) = ("Running", "engine.combustion.fill", Theme.accent)
-        case "Off": (title, symbol, color) = ("Off", "power", .secondary)
-        default: (title, symbol, color) = ("Unknown", "questionmark", .secondary)
+        case "Locked": (title, symbol) = ("Locked", "lock.fill")
+        case "Unlocked": (title, symbol) = ("Unlocked", "lock.open.fill")
+        case "Running": (title, symbol) = ("Running", "engine.combustion.fill")
+        case "Off": (title, symbol) = ("Off", "power")
+        default: (title, symbol) = ("Unknown", "questionmark")
         }
     }
 }
 
-/// A large truck button: its symbol and word, a spinner in place of the symbol while it runs.
+/// A large truck button on its own pane of glass: its symbol and word, a spinner in place of the
+/// symbol while it runs. The glass gives under the finger.
 private struct TruckButton: View {
     var action: TruckAction
     var running: Bool
@@ -267,27 +257,17 @@ private struct TruckButton: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
             }
+            .opacity(dimmed ? 0.35 : 1)
             .padding(.horizontal, 6)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 88)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
             .contentShape(.rect(cornerRadius: Theme.cardRadius, style: .continuous))
         }
-        .buttonStyle(TilePress())
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(!running && !dimmed), in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
         .disabled(running || dimmed)
-        .opacity(dimmed ? 0.4 : 1)
         .accessibilityLabel(action.title)
         .accessibilityValue(running ? "Waiting on the truck" : "")
-    }
-}
-
-/// Dims and settles a tile a touch while it's pressed.
-struct TilePress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -315,7 +295,6 @@ private struct SlotRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 }
@@ -339,14 +318,13 @@ struct RoutineRunsView: View {
     }
 
     var body: some View {
-        List {
+        GlassPage {
             ForEach(days, id: \.0) { day, runs in
-                Section(day.dayName) {
+                GlassSection(day.dayName) {
                     ForEach(runs) { RunRow(run: $0) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .overlay {
             if pi.routine != nil && days.isEmpty {
                 ContentUnavailableView("No runs yet", systemImage: "truck.pickup.side",
@@ -365,12 +343,14 @@ struct RoutineRunsView: View {
 private struct RunRow: View {
     var run: RoutineStatus.Run
 
+    /// How it ended, by shape: a check, a warning triangle, a cross, or gray for skipped and
+    /// still going.
     private var mark: (String, Color) {
         switch run.kind {
-        case .good: return ("checkmark.circle.fill", Theme.success)
-        case .skipped: return ("minus.circle.fill", .secondary)
-        case .partial: return ("exclamationmark.circle.fill", Theme.warning)
-        case .failed: return ("xmark.circle.fill", Theme.danger)
+        case .good: return ("checkmark.circle.fill", Theme.accent)
+        case .skipped: return ("minus.circle", .secondary)
+        case .partial: return ("exclamationmark.triangle.fill", Theme.accent)
+        case .failed: return ("xmark.circle.fill", Theme.accent)
         case .pending: return ("clock", .secondary)
         }
     }
@@ -407,7 +387,6 @@ private struct RunRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 }

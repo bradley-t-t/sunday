@@ -1,10 +1,11 @@
-// Sunday's overlay. A clear deck over the screen holds the panels: what is being said, the work in
-// progress, the status, the controls and the earlier answers, each a card on the system's own
-// material in a window of its own, light or dark as the system is. Focus mode folds all of it
-// down to a small bar that shows only while Sunday is listening or answering. The deck page owns
-// the connection to Sunday and opens the panels; this process places them and owns what the page
-// cannot: the details sheet, the screen frame, the hotkeys, the tray, the audio meter, the Mac
-// ear and the link to the brain.
+// Sunday's desktop app. On the Mac it lives in the menu bar: its mark there drops a glass menu with
+// everything Sunday, which grows into a full app window when he wants more (menubar.js, app.html).
+// On Windows it is the overlay: a clear deck over the screen holds the panels (what is being said,
+// the work in progress, the status, the controls and the earlier answers), each a card on the
+// system's own material in a window of its own, and focus mode folds all of it down to a small bar.
+// The deck page owns the connection to Sunday there and opens the panels; this process places them
+// and owns what the page cannot: the details sheet, the hotkeys, the tray and the game watch.
+// On both it keeps the link to the brain, the audio meter, the screen frame, and on the Mac the ear.
 
 const { spawn } = require("child_process");
 const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, globalShortcut, clipboard, systemPreferences } = require("electron");
@@ -14,6 +15,7 @@ const os = require("os");
 const path = require("path");
 
 const TUNNEL_PORT = 18794;
+const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter, the game watch and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
@@ -35,6 +37,7 @@ function hostSettings() {
 }
 const HOST = hostSettings();
 const VOICE_PORT = HOST.voice_port || 8794;
+const CAR_PORT = HOST.car_port || 8795;
 const SERVERS = DEV ? [DEV] : process.platform === "darwin"
   // On the Mac a new app needs Local Network permission to reach the LAN, and
   // this Mac's Tailscale is a localhost proxy. An SSH tunnel through the same
@@ -46,6 +49,7 @@ const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 let deck = null;
 let tray = null;
+let menubar = null;       // the Mac's menu bar app (menubar.js)
 let connected = false;
 let audioPlaying = false;
 let elevenlabs = null;   // unknown until the server says
@@ -61,7 +65,9 @@ const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 // mode: "deck" or "focus". pass: the panels let clicks through to what is under them.
 // layouts: the panels he has moved or resized, per screen size. gameHide: the overlay steps
 // aside while a game runs, on unless he turns it off. gameHideSet: set once the on-by-default was applied to saved settings.
-let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: true };
+// On the Mac: live, the caption under the menu bar while he talks to Sunday; frame, the line round
+// the screen while the speaker listens.
+let settings = { ear: true, mode: "deck", pass: false, layouts: {}, gameHide: true, live: true, frame: true };
 
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (_) {}
@@ -73,13 +79,89 @@ function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (_) {}
 }
 
-// ---------------------------------------------------------------- the deck and its panels
+// What the page that owns the connection is told: the deck on Windows, the menu bar window on the Mac.
+function sendPage(channel, ...data) {
+  if (menubar) menubar.send(channel, ...data);
+  else if (deck && !deck.isDestroyed()) deck.webContents.send(channel, ...data);
+}
+const sendDeck = sendPage;
+
+// ---------------------------------------------------------------- Sunday's mark
+
+// The sun, drawn here as pixels so nothing depends on an image file or an SVG decoder: a disc and
+// eight short rounded rays on a 32-unit grid. Hollow while the brain can't be reached, struck
+// through while the microphone is off. While Sunday listens or speaks its rays rise and fall like a
+// voice, and while it thinks a longer ray goes round. On the Mac it is a template image the menu
+// bar tints; on Windows it is white or black to suit the taskbar.
+const SUN_FRAMES = 24;
+const MOVING = new Set(["listening", "thinking", "speaking"]);
+const sunCache = new Map();
+
+function sunShapes(kind, f) {
+  const t = (f / SUN_FRAMES) * Math.PI * 2;
+  const shapes = [];
+  if (kind === "offline") shapes.push({ ring: [16, 16, 5.6, 0.95] });
+  else shapes.push({ disc: [16, 16, 6.3] });
+  for (let i = 0; i < 8; i++) {
+    let len = 3.2;
+    if (kind === "listening") len = 1.8 + 2.4 * (0.5 + 0.5 * Math.sin(t * 2 + i * 0.8));
+    else if (kind === "speaking") len = 1.5 + 2.9 * (0.5 + 0.5 * Math.sin(t * 3 + i * 1.7));
+    else if (kind === "thinking") {
+      const d = (((i - (f / SUN_FRAMES) * 8) % 8) + 8) % 8;
+      len = 1.3 + 3.1 * Math.pow(1 - d / 8, 2);
+    }
+    const a = (i * 45 - 90) * Math.PI / 180, r0 = 9.8, r1 = r0 + len;
+    shapes.push({ seg: [16 + r0 * Math.cos(a), 16 + r0 * Math.sin(a), 16 + r1 * Math.cos(a), 16 + r1 * Math.sin(a), 1.4] });
+  }
+  return shapes;
+}
+
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const k = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - k * dx, py - ay - k * dy);
+}
+
+function sunImage(kind, frame = 0) {
+  const f = MOVING.has(kind) ? ((frame % SUN_FRAMES) + SUN_FRAMES) % SUN_FRAMES : 0;
+  const dark = !isMac && (nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors);
+  const key = `${kind}:${f}:${dark ? 1 : 0}`;
+  if (sunCache.has(key)) return sunCache.get(key);
+  const px = isMac ? 36 : 32, s = px / 32, ink = dark ? 255 : 0;
+  const shapes = sunShapes(kind, f);
+  const slash = kind === "muted" ? [6.5, 6.5, 25.5, 25.5] : null;
+  const buf = Buffer.alloc(px * px * 4);
+  for (let y = 0; y < px; y++) {
+    for (let x = 0; x < px; x++) {
+      const ux = (x + 0.5) / s, uy = (y + 0.5) / s;
+      let d = Infinity;
+      for (const sh of shapes) {
+        if (sh.disc) d = Math.min(d, Math.hypot(ux - sh.disc[0], uy - sh.disc[1]) - sh.disc[2]);
+        else if (sh.ring) d = Math.min(d, Math.abs(Math.hypot(ux - sh.ring[0], uy - sh.ring[1]) - sh.ring[2]) - sh.ring[3]);
+        else d = Math.min(d, segDist(ux, uy, ...sh.seg.slice(0, 4)) - sh.seg[4]);
+      }
+      let a = Math.max(0, Math.min(1, 0.5 - d * s));
+      if (slash) {
+        const sd = segDist(ux, uy, ...slash);
+        a *= 1 - Math.max(0, Math.min(1, 0.5 - (sd - 2.9) * s));
+        a = Math.max(a, Math.max(0, Math.min(1, 0.5 - (sd - 1.35) * s)));
+      }
+      const o = (y * px + x) * 4, v = Math.round(ink * a);
+      buf[o] = v; buf[o + 1] = v; buf[o + 2] = v; buf[o + 3] = Math.round(255 * a);
+    }
+  }
+  const img = nativeImage.createFromBitmap(buf, { width: px, height: px, scaleFactor: 2 });
+  if (isMac) img.setTemplateImage(true);
+  sunCache.set(key, img);
+  return img;
+}
+
+// ---------------------------------------------------------------- the deck and its panels (Windows)
 
 // The deck covers the work area of one screen, the one the cursor was on when it opened or was
 // last called to. It draws next to nothing itself, and every click goes through it. The panels are
-// opened by the page, blank, and allowed here only by these names; each has the system's material
-// behind it, vibrancy on the Mac and acrylic on Windows, and is placed where the page asks
-// relative to the deck.
+// opened by the page, blank, and allowed here only by these names; each has acrylic behind it and
+// is placed where the page asks relative to the deck.
 const PANELS = new Set(["caption", "task0", "task1", "task2", "task3", "status", "dock", "head", "toasts", "recent"]);
 // Pass Clicks lets the pointer through every panel but these, so it can always be turned off.
 const ALWAYS_CLICKABLE = new Set(["status", "dock", "head"]);
@@ -90,10 +172,9 @@ const wantedAt = new Map();     // name -> where the page wants it, relative to 
 const cursorDisplay = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 const isRect = (r) => r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) && r.width > 0 && r.height > 0;
 
-// Every space, and over full-screen apps. Electron makes the app an agent app again with each
-// call, which it already is, except while it is a regular app to hide the bars (see syncBars).
+// Every space, and over full-screen apps.
 function allSpaces(w) {
-  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: regular });
+  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
 function panelWindow() {
@@ -112,15 +193,12 @@ function panelWindow() {
     acceptFirstMouse: true,
     hasShadow: true,
     roundedCorners: true,
-    // The popover material follows the system's light or dark; the page lays its card colour over it.
-    ...(isMac
-      ? { transparent: true, vibrancy: "popover", visualEffectState: "active" }
-      : { backgroundMaterial: "acrylic", backgroundColor: "#00000000" }),
+    backgroundMaterial: "acrylic",
+    backgroundColor: "#00000000",
   };
 }
 
 function createDeck() {
-  if (isMac) app.dock?.hide();
   deck = new BrowserWindow({
     ...deckArea(cursorDisplay()),
     show: false,
@@ -136,11 +214,10 @@ function createDeck() {
     skipTaskbar: true,
     focusable: false,
     enableLargerThanScreen: true,
-    ...(isMac ? { type: "panel" } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false, spellcheck: false },
   });
-  // Below the panels and the details on the Mac; on Windows the panels are raised over it.
-  deck.setAlwaysOnTop(true, isMac ? "floating" : "screen-saver");
+  // The panels are raised over it.
+  deck.setAlwaysOnTop(true, "screen-saver");
   allSpaces(deck);
   deck.setIgnoreMouseEvents(true);
   deck.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -179,10 +256,6 @@ function createDeck() {
   deck.once("ready-to-show", () => { if (overlayShown()) { deck.showInactive(); raisePanels(); clearDesktop("start"); } });
 }
 
-function sendDeck(channel, ...data) {
-  if (deck && !deck.isDestroyed()) deck.webContents.send(channel, ...data);
-}
-
 function closePanels() {
   for (const w of panels.values()) if (!w.isDestroyed()) w.destroy();
   panels.clear();
@@ -217,10 +290,8 @@ function raisePanels() {
   for (const w of panels.values()) if (!w.isDestroyed() && w.isVisible()) raise(w);
 }
 
-// The deck covers its screen's work area, and the whole screen while the menu bar and the Dock
-// are hidden, so the panels can use every edge.
 function deckArea(display) {
-  return barsHidden ? display.bounds : display.workArea;
+  return display.workArea;
 }
 
 function moveDeck(display) {
@@ -230,7 +301,7 @@ function moveDeck(display) {
 }
 
 function refitDeck() {
-  // A display came, went or changed, or the bars came or went: the deck takes its screen again.
+  // A display came, went or changed: the deck takes its screen again.
   if (!deck || deck.isDestroyed()) return;
   moveDeck(screen.getDisplayMatching(deck.getBounds()));
 }
@@ -241,47 +312,24 @@ function setPass(on) {
   for (const [name, w] of panels) if (!w.isDestroyed() && !ALWAYS_CLICKABLE.has(name)) w.setIgnoreMouseEvents(on);
 }
 
-ipcMain.on("place", (_e, name, r) => {
-  if (!PANELS.has(name)) return;
-  wantedAt.set(name, isRect(r) ? r : null);
-  placePanel(name);
-});
-ipcMain.on("pass", (_e, on) => setPass(!!on));
-ipcMain.on("ui", (_e, s) => {
-  if (!s || (s.mode !== "deck" && s.mode !== "focus")) return;
-  if (s.mode === "deck" && settings.mode === "focus" && overlayShown()) clearDesktop("deck");
-  settings.mode = s.mode;
-  settings.pass = !!s.pass;
-  if (s.layouts && typeof s.layouts === "object") settings.layouts = s.layouts;
-  saveSettings();
-  syncBars();
-  updateTray();
-});
-ipcMain.handle("ui-state", () => ({ mode: settings.mode, pass: !!settings.pass, layouts: settings.layouts || {} }));
-ipcMain.on("settings-menu", () => {
-  const owner = panels.get(settings.mode === "focus" ? "head" : "dock");
-  Menu.buildFromTemplate(menuItems()).popup(owner && !owner.isDestroyed() ? { window: owner } : {});
-});
-
 // Windows lets the taskbar, once used, cover even a topmost window, so the panels and the
 // frame take the top again whenever they appear.
 function raise(w) {
   if (isWindows && !w.isDestroyed()) w.setAlwaysOnTop(true, "screen-saver");
 }
 
-// ---------------------------------------------------------------- the hotkeys and the overlay switch
+// ---------------------------------------------------------------- the hotkeys and the overlay switch (Windows)
 
-// OVERLAY_KEY shows or hides the whole overlay: Option+Space on the Mac, Alt+Space on Windows,
-// two keys under one hand. DECK_KEY switches between the deck and focus, and from another
-// screen brings the deck to the screen the cursor is on.
+// OVERLAY_KEY shows or hides the whole overlay: Alt+Space, two keys under one hand. DECK_KEY
+// switches between the deck and focus, and from another screen brings the deck to the screen the
+// cursor is on.
 //
 // With Hide During Games on (it is on unless he turns it off, from the tray or Settings), the
-// overlay on Windows stays off while a game is running, unless he turns it on: by voice
-// ("Sunday, overlay on"), with OVERLAY_KEY, or from the tray. Turned on during a game, it stays on
-// until he turns it off or that game ends; then the default, on, comes back. Turned off with no
-// game running, it stays off, across restarts, until he turns it on. Sunday still hears and
-// answers him the whole time; only what is drawn on this screen waits. game-watch.ps1 says
-// which game.
+// overlay stays off while a game is running, unless he turns it on: by voice ("Sunday, overlay
+// on"), with OVERLAY_KEY, or from the tray. Turned on during a game, it stays on until he turns it
+// off or that game ends; then the default, on, comes back. Turned off with no game running, it
+// stays off, across restarts, until he turns it on. Sunday still hears and answers him the whole
+// time; only what is drawn on this screen waits. game-watch.ps1 says which game.
 const OVERLAY_KEY = "Alt+Space";
 const DECK_KEY = "Control+Alt+Shift+D";
 let gaming = null;          // { game, pid, why } while a game is running
@@ -345,137 +393,39 @@ function setGaming(g) {
 }
 
 // Whenever the overlay opens (at start, when it is turned back on, or when focus mode gives way
-// to the deck) every other app is put out of the way so the deck has the screen to itself:
-// hidden on the Mac, as Hide Others does, and minimized on Windows, as Win+M does.
-//
-// On the Mac, Sunday takes the front itself and sends Hide Others, so every other app goes at
-// once with nothing brought forward first. It keeps the front with a clear one-point
-// window, because macOS hands the front of an app with no window to the next app in line,
-// which would show that app again; the window goes once he picks something else.
+// to the deck) every other window is minimized, as Win+M does, so the deck has the screen.
 let clearedAt = 0;
-let holder = null;
-let hideAgain = [];
-let returnTo = null;      // where he was before the deck opened: { front, visible } on the Mac
+let returnTo = null;      // { minimized: true } once it has minimized his windows
 function clearDesktop(why) {
-  if (Date.now() - clearedAt < 1500) return;
+  if (!isWindows || Date.now() - clearedAt < 1500) return;
   clearedAt = Date.now();
   // Noted once for as long as the deck is up, before anything is hidden.
-  if (!returnTo) returnTo = isMac ? presentation?.snapshot() || null : isWindows ? { minimized: true } : null;
-  startSettle(isMac ? FRONT_SETTLE_MS : WIN_CLEAR_MAX_MS);
-  if (isMac) {
-    if (!holder || holder.isDestroyed()) {
-      holder = new BrowserWindow({ x: 0, y: 0, width: 1, height: 1, show: false, frame: false, transparent: true,
-        backgroundColor: "#00000000", hasShadow: false, resizable: false, movable: false, minimizable: false,
-        maximizable: false, fullscreenable: false, skipTaskbar: true });
-      holder.setIgnoreMouseEvents(true);
-      allSpaces(holder);
-      holder.loadURL("data:text/html,");
-    }
-    // macOS lets an app take the front only when it is opened, so Sunday opens itself through
-    // Launch Services (it is already running, so nothing new starts) and hides the rest from there.
-    const bundle = app.isPackaged ? path.resolve(process.execPath, "..", "..", "..") : null;
-    const hide = () => {
-      if (holder.isDestroyed()) return;
-      holder.show();
-      holder.focus();
-      Menu.sendActionToFirstResponder("hideOtherApplications:");
-      // An app that only just lost the front can take a moment to accept being hidden.
-      hideAgain = [250, 700].map((ms) => setTimeout(() => Menu.sendActionToFirstResponder("hideOtherApplications:"), ms));
-    };
-    // Everything but the app in front goes first, so whichever app macOS hands the front to
-    // afterwards is already hidden and stays that way.
-    Menu.sendActionToFirstResponder("hideOtherApplications:");
-    if (bundle) spawn("/usr/bin/open", [bundle], { stdio: "ignore" }).on("exit", hide);
-    else { app.focus({ steal: true }); hide(); }
-    console.log(`cleared the desktop (${why})`);
-  } else if (isWindows) {
-    const p = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command",
-      "(New-Object -ComObject Shell.Application).MinimizeAll()"], { stdio: "ignore", windowsHide: true });
-    p.on("exit", (code) => {
-      logOverlay(`minimized every other app (${why}, exit ${code})`);
-      // The overlay's own windows never minimize, but they take the top again after.
-      if (overlayShown() && deck && !deck.isDestroyed()) { deck.showInactive(); raisePanels(); }
-      if (settling) startSettle(FRONT_SETTLE_MS);
-    });
-  }
-}
-if (isMac) {
-  app.on("did-become-active", () => { inFront = true; syncBars(); });
-  app.on("did-resign-active", () => {
-    inFront = false;
-    syncBars();
-    if (holder && !holder.isDestroyed()) holder.hide();
+  if (!returnTo) returnTo = { minimized: true };
+  startSettle(WIN_CLEAR_MAX_MS);
+  const p = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command",
+    "(New-Object -ComObject Shell.Application).MinimizeAll()"], { stdio: "ignore", windowsHide: true });
+  p.on("exit", (code) => {
+    logOverlay(`minimized every other app (${why}, exit ${code})`);
+    // The overlay's own windows never minimize, but they take the top again after.
+    if (overlayShown() && deck && !deck.isDestroyed()) { deck.showInactive(); raisePanels(); }
+    if (settling) startSettle(FRONT_SETTLE_MS);
   });
 }
 
-// While the whole deck is up and Sunday has the front on the Mac, the menu bar and the Dock are
-// hidden so the deck has the screen. They are Sunday's own presentation options
-// (native/presentation.m), which macOS applies only while Sunday is the active app: they come
-// back by themselves when another app takes the front, and when Sunday quits or crashes. Focus
-// mode, the overlay off and losing the front give them back here.
-//
-// An agent app never owns the menu bar, so for as long as the bars are hidden Sunday is a regular
-// app, and it is an agent app again once another app has the front: changing back while still in
-// front would make macOS hand the front to the last app he used, so focus mode and the overlay
-// off first hand it to the desktop. Each change adds or takes away Sunday's Dock icon, which moves
-// the work area; the deck keeps its bounds through that, since it is clear where the bars were.
-let presentation = null;
-if (isMac) {
-  try {
-    presentation = require(app.isPackaged ? path.join(process.resourcesPath, "presentation.node")
-      : path.join(__dirname, "native", "presentation.node"));
-  } catch (e) { console.log(`menu bar and Dock stay: ${e.message}`); }
-}
-let inFront = false;      // Sunday is the active app
-let barsHidden = false;
-let regular = false;      // Sunday is a regular app rather than an agent app
-let barsMovedAt = 0;      // when the bars and Sunday's Dock icon last came or went
-
-function syncBars() {
-  if (!presentation) return;
-  const want = inFront && overlayShown() && settings.mode === "deck";
-  if (want && !barsHidden) {
-    // Regular first: options set before Sunday owns the menu bar leave the menu bar up.
-    if (!regular) { app.setActivationPolicy("regular"); regular = true; }
-    barsHidden = presentation.hideBars(true);
-    barsMovedAt = Date.now();
-    console.log("menu bar and Dock hidden");
-    refitDeck();
-  } else if (!want && barsHidden) {
-    barsHidden = presentation.hideBars(false);
-    barsMovedAt = Date.now();
-    console.log("menu bar and Dock shown");
-    refitDeck();
-    // Not when the app he turned to is what turned the overlay off: that app has the front.
-    // Focus mode hands the front to the desktop; the overlay off goes back to where he was (goBack).
-    if (overlayShown() && inFront && (!lastFront || ownApp(lastFront.pid))) presentation.toDesktop();
-  }
-  if (!want && regular && !inFront) {
-    app.dock.hide();
-    regular = false;
-    barsMovedAt = Date.now();
-  }
-}
-
-// When he turns to another app while the overlay is open, the overlay turns off so that app has
-// the screen; the hotkey brings it back. front-watch prints each app (Mac) or window (Windows)
-// that comes to the front. Sunday's own windows, the desktop and the taskbar never count.
-//
-// Clearing the desktop moves the front itself (on the Mac, Sunday takes it and then the desktop
-// does), so while it settles nothing turns the overlay off at once: whatever is in front when it
-// has settled is judged then, so an app he opens in that moment still counts. On the Mac, once
-// Sunday has had the front, any other app that comes forward is his pick, and the clear stops
-// there rather than hiding it again.
+// When he turns to another window while the overlay is open, the overlay turns off so that window
+// has the screen; the hotkey brings it back. front-watch.ps1 prints each window that comes to the
+// front. Sunday's own windows, the desktop and the taskbar never count. Clearing the desktop moves
+// the front itself, so while it settles nothing turns the overlay off at once: whatever is in
+// front when it has settled is judged then, so an app he opens in that moment still counts.
 const FRONT_SETTLE_MS = 1500;
-const WIN_CLEAR_MAX_MS = 10000;   // Windows: settles FRONT_SETTLE_MS after the minimize, or by this
+const WIN_CLEAR_MAX_MS = 10000;   // settles FRONT_SETTLE_MS after the minimize, or by this
 const DESKTOP_CLASSES = new Set(["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]);
 let frontWatch = null;
-let lastFront = null;     // { pid, what }: the last app or window to come to the front
+let lastFront = null;     // { pid, what }: the last window to come to the front
 let settling = null;      // the timer that ends the settle after the desktop is cleared
-let tookFront = false;    // Sunday has had the front since the clear began
 
 function startSettle(ms) {
-  if (!settling) { lastFront = null; tookFront = false; }
+  if (!settling) lastFront = null;
   clearTimeout(settling);
   settling = setTimeout(endSettle, ms);
 }
@@ -483,24 +433,17 @@ function startSettle(ms) {
 function endSettle() {
   clearTimeout(settling);
   settling = null;
-  for (const t of hideAgain) clearTimeout(t);
-  hideAgain = [];
   closeFor(lastFront);
 }
 
 const ownApp = (pid) => pid === process.pid || app.getAppMetrics().some((m) => m.pid === pid);
-const desktopApp = (what) => isMac ? what === "com.apple.finder" || what === "com.taylorurl.sunday-popup"
-  : DESKTOP_CLASSES.has(what);
+const desktopApp = (what) => DESKTOP_CLASSES.has(what);
 
 function startFrontWatch() {
-  if (app.isQuitting || (!isMac && !isWindows)) return;
+  if (app.isQuitting || !isWindows) return;
   const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, "native");
-  const [cmd, args] = isMac
-    ? [path.join(res, "front-watch"), []]
-    : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-        "-File", path.join(res, "front-watch.ps1")]];
-  if (isMac && !fs.existsSync(cmd)) return;
-  frontWatch = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  frontWatch = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+    "-File", path.join(res, "front-watch.ps1")], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   let buf = "";
   frontWatch.stdout.on("data", (d) => {
     buf += d.toString();
@@ -516,21 +459,18 @@ function frontChanged(line) {
   const pid = Number(pidText);
   if (!pid) return;
   lastFront = { pid, what };
-  if (!settling) return closeFor(lastFront);
-  if (ownApp(pid)) tookFront = true;
-  else if (isMac && tookFront && !desktopApp(what)) endSettle();
+  if (!settling) closeFor(lastFront);
 }
 
 function closeFor(front) {
   if (!front || ownApp(front.pid) || desktopApp(front.what) || !overlayShown()) return;
-  // He turned to that app, so it keeps the front and the rest stay out of the way.
+  // He turned to that window, so it keeps the front and the rest stay out of the way.
   returnTo = null;
   setOverlay(false, `${front.what || front.pid} coming to the front`);
 }
 
-// Closing the deck himself (the hotkey, the tray, by voice) puts back where he was before it
-// opened: on the Mac the apps that were showing, with the one he was in at the front; on Windows
-// the windows it minimized. A game hiding the overlay puts nothing back.
+// Closing the deck himself (the hotkey, the tray, by voice) puts back the windows it minimized.
+// A game hiding the overlay puts nothing back.
 function goBack() {
   const to = returnTo;
   returnTo = null;
@@ -538,9 +478,6 @@ function goBack() {
     spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command",
       "(New-Object -ComObject Shell.Application).UndoMinimizeALL()"], { stdio: "ignore", windowsHide: true });
     logOverlay("put back the windows it minimized");
-  } else if (isMac && presentation) {
-    if (to && presentation.restore(to.visible, to.front)) return;
-    if (inFront && (!lastFront || ownApp(lastFront.pid))) presentation.toDesktop();
   }
 }
 
@@ -551,14 +488,13 @@ function applyOverlay(back = false) {
     if (on) openOverlay();
     else closeOverlay(back);
   }
-  syncBars();
   sendDeck("overlay-state", overlayState());
   updateTray();
 }
 
 // The overlay comes and goes with a short fade rather than at a cut. Opening, the desktop clears
 // first, and then the panels fade up as their cards settle into place. Closing, the panels fade
-// away, and when he closed it himself his apps come back. The panels fade as windows (their
+// away, and when he closed it himself his windows come back. The panels fade as windows (their
 // material is the window's own); the deck page moves the cards (overlay-anim).
 const CLEAR_MS = 320;         // the desktop clearing before the panels come up
 const RISE_MS = 240;          // the panels fading up
@@ -686,9 +622,7 @@ function startKeys() {
   logOverlay(mode ? `hotkey ${DECK_KEY} registered` : `hotkey ${DECK_KEY} is taken by another app`);
 }
 
-ipcMain.on("overlay", (_e, on, by) => setOverlay(!!on, String(by || "voice")));
-
-// ---------------------------------------------------------------- the details sheet
+// ---------------------------------------------------------------- the details sheet (Windows)
 
 // The detail of an answer: tables, steps, code and charts, laid out as a document on a sheet of the
 // same material as the panels. On the deck it sits in the middle column, under the live exchange;
@@ -696,6 +630,7 @@ ipcMain.on("overlay", (_e, on, by) => setOverlay(!!on, String(by || "voice")));
 // room it has, and it goes on Esc, its close button, the Details button, a dismissal said to
 // Sunday, or his next question; never on a timer. It follows the overlay switch and the game rule:
 // held back while the overlay is off, it comes up if he turns the overlay on within CANVAS_HOLD_MS.
+// On the Mac the details open in the app window instead (menubar.js).
 const CANVAS_HOLD_MS = 120000;
 const ESC = "Escape";
 let canvasWin = null;
@@ -704,7 +639,6 @@ let canvasShown = null;       // the details on screen
 let canvasLast = null;        // the last shown, which Show Details can bring back
 let canvasHeld = null;        // { payload, at }: held back by the overlay switch or a game
 let canvasPending = null;     // waiting on the page to load
-let canvasFade = null;
 let canvasHideTimer = null;
 let canvasNext = null;        // arrived while the last one was still fading out
 let detailsAt = null;         // where the deck page wants the details, relative to the deck
@@ -725,13 +659,11 @@ function createCanvas() {
     acceptFirstMouse: true,
     hasShadow: true,
     roundedCorners: true,
-    ...(isMac
-      ? { type: "panel", transparent: true, vibrancy: "popover", visualEffectState: "active" }
-      : { backgroundMaterial: "acrylic", backgroundColor: "#00000000" }),
+    backgroundMaterial: "acrylic",
+    backgroundColor: "#00000000",
     webPreferences: { preload: path.join(__dirname, "canvas-preload.js"), spellcheck: false },
   });
-  // Over the deck and under the panels on the Mac; on Windows all of them are topmost.
-  canvasWin.setAlwaysOnTop(true, isMac ? "pop-up-menu" : "screen-saver");
+  canvasWin.setAlwaysOnTop(true, "screen-saver");
   allSpaces(canvasWin);
   canvasWin.webContents.on("will-navigate", (e) => e.preventDefault());
   canvasWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -752,18 +684,6 @@ function fitCanvas() {
 
 function report(id, shown, why = "") {
   sendDeck("canvas-report", { id, shown, why });
-}
-
-function fadeCanvas(to, ms, done) {
-  // The material is the window's own, so the window's opacity is what fades it.
-  clearInterval(canvasFade);
-  if (!isMac || !canvasWin) { done?.(); return; }
-  const from = canvasWin.getOpacity(), t0 = Date.now();
-  canvasFade = setInterval(() => {
-    const k = Math.min(1, (Date.now() - t0) / ms);
-    if (canvasWin && !canvasWin.isDestroyed()) canvasWin.setOpacity(from + (to - from) * (1 - (1 - k) ** 3));
-    if (k >= 1) { clearInterval(canvasFade); done?.(); }
-  }, 16);
 }
 
 function canvasArrived(payload) {
@@ -799,14 +719,10 @@ function openCanvas(payload) {
   const go = () => {
     if (canvasShown !== payload && canvasShown?.id !== payload.id) return;
     canvasWin.setBounds(detailsBounds());
-    if (isMac) canvasWin.setOpacity(0);
     canvasWin.webContents.send("show", canvasShown);
     canvasWin.showInactive();
-    if (isWindows) {
-      raisePanels();
-      for (const f of frames) if (lit && !f.isDestroyed() && f.isVisible()) raise(f);
-    }
-    fadeCanvas(1, 200);
+    raisePanels();
+    for (const f of frames) if (lit && !f.isDestroyed() && f.isVisible()) raise(f);
     if (!globalShortcut.isRegistered(ESC) && !globalShortcut.register(ESC, () => closeCanvas("esc", true))) {
       logOverlay("Esc is taken by another app; the details close by voice or their button");
     }
@@ -818,7 +734,6 @@ function openCanvas(payload) {
 }
 
 function hideCanvasNow() {
-  clearInterval(canvasFade);
   clearTimeout(canvasHideTimer);
   if (globalShortcut.isRegistered(ESC)) globalShortcut.unregister(ESC);
   if (canvasWin && !canvasWin.isDestroyed() && canvasWin.isVisible()) canvasWin.hide();
@@ -849,7 +764,6 @@ function closeCanvas(by, here, id) {
   logOverlay(`canvas closed by ${by}`);
   if (globalShortcut.isRegistered(ESC)) globalShortcut.unregister(ESC);
   canvasWin.webContents.send("close", by);
-  fadeCanvas(0, 200);
   // The page says when its own fade is done; if it never does, it goes anyway.
   clearTimeout(canvasHideTimer);
   canvasHideTimer = setTimeout(canvasGone, 700);
@@ -864,36 +778,61 @@ function holdCanvas() {
   canvasGone();
 }
 
-ipcMain.on("canvas", (_e, payload) => {
-  if (payload && typeof payload === "object" && payload.id != null) canvasArrived(payload);
-});
-ipcMain.on("canvas-close", (_e, id, by) => closeCanvas(String(by || "brain"), false, id));
-ipcMain.on("canvas-reopen", (_e, id) => {
-  if (canvasLast && canvasLast.id === id && !canvasShown) canvasArrived(canvasLast);
-});
-ipcMain.on("details-close", () => closeCanvas("button", true));
-ipcMain.on("details-rect", (_e, r) => {
-  detailsAt = isRect(r) ? r : null;
-  fitCanvas();
-});
-ipcMain.on("canvas-height", (_e, h) => {
-  detailsHeight = Math.max(0, Math.ceil(Number(h) || 0));
-  fitCanvas();
-});
-ipcMain.on("canvas-speaking", (_e, state) => {
-  if (canvasWin && !canvasWin.isDestroyed()) canvasWin.webContents.send("state", state);
-});
-ipcMain.on("canvas-ready", () => {
-  canvasReady = true;
-  const go = canvasPending;
-  canvasPending = null;
-  go?.();
-});
-ipcMain.on("canvas-closing", (_e, by) => closeCanvas(by || "click", true));
-ipcMain.on("canvas-closed", () => { if (!canvasShown || canvasShown.closing) canvasGone(); });
-ipcMain.on("canvas-copy", (_e, text) => clipboard.writeText(String(text)));
+// What the deck and the details sheet say. The Mac's menu bar window and its details view have
+// channels of their own (menubar.js).
+function overlayIpc() {
+  ipcMain.on("place", (_e, name, r) => {
+    if (!PANELS.has(name)) return;
+    wantedAt.set(name, isRect(r) ? r : null);
+    placePanel(name);
+  });
+  ipcMain.on("pass", (_e, on) => setPass(!!on));
+  ipcMain.on("ui", (_e, s) => {
+    if (!s || (s.mode !== "deck" && s.mode !== "focus")) return;
+    if (s.mode === "deck" && settings.mode === "focus" && overlayShown()) clearDesktop("deck");
+    settings.mode = s.mode;
+    settings.pass = !!s.pass;
+    if (s.layouts && typeof s.layouts === "object") settings.layouts = s.layouts;
+    saveSettings();
+    updateTray();
+  });
+  ipcMain.handle("ui-state", () => ({ mode: settings.mode, pass: !!settings.pass, layouts: settings.layouts || {} }));
+  ipcMain.on("settings-menu", () => {
+    const owner = panels.get(settings.mode === "focus" ? "head" : "dock");
+    Menu.buildFromTemplate(menuItems()).popup(owner && !owner.isDestroyed() ? { window: owner } : {});
+  });
+  ipcMain.on("overlay", (_e, on, by) => setOverlay(!!on, String(by || "voice")));
+  ipcMain.on("canvas", (_e, payload) => {
+    if (payload && typeof payload === "object" && payload.id != null) canvasArrived(payload);
+  });
+  ipcMain.on("canvas-close", (_e, id, by) => closeCanvas(String(by || "brain"), false, id));
+  ipcMain.on("canvas-reopen", (_e, id) => {
+    if (canvasLast && canvasLast.id === id && !canvasShown) canvasArrived(canvasLast);
+  });
+  ipcMain.on("details-close", () => closeCanvas("button", true));
+  ipcMain.on("details-rect", (_e, r) => {
+    detailsAt = isRect(r) ? r : null;
+    fitCanvas();
+  });
+  ipcMain.on("canvas-height", (_e, h) => {
+    detailsHeight = Math.max(0, Math.ceil(Number(h) || 0));
+    fitCanvas();
+  });
+  ipcMain.on("canvas-speaking", (_e, state) => {
+    if (canvasWin && !canvasWin.isDestroyed()) canvasWin.webContents.send("state", state);
+  });
+  ipcMain.on("canvas-ready", () => {
+    canvasReady = true;
+    const go = canvasPending;
+    canvasPending = null;
+    go?.();
+  });
+  ipcMain.on("canvas-closing", (_e, by) => closeCanvas(by || "click", true));
+  ipcMain.on("canvas-closed", () => { if (!canvasShown || canvasShown.closing) canvasGone(); });
+  ipcMain.on("canvas-copy", (_e, text) => clipboard.writeText(String(text)));
+}
 
-// ---------------------------------------------------------------- from the page
+// ---------------------------------------------------------------- from the page (both)
 
 ipcMain.on("connection", (_e, ok) => {
   connected = ok;
@@ -913,19 +852,21 @@ ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
 // ---------------------------------------------------------------- the screen frame
 
-// While the cube's ring is lit, a thin line in the accent runs around the edge of every screen.
-// One click-through window per display, above everything, on every space.
+// While the cube's ring is lit, a thin line runs around the edge of every screen: white with a
+// dark rim, so it reads on anything. One click-through window per display, above everything, on
+// every space. On Windows it follows the overlay switch; on the Mac it has its own (Settings).
 const FRAME_HTML = `<!doctype html><html><head><style>
-  :root { color-scheme: light dark; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-  body::before { content: ""; position: fixed; inset: 0; border: 3px solid rgba(59, 91, 219, 0.85);
+  body::before { content: ""; position: fixed; inset: 0; border: 3px solid rgba(255, 255, 255, 0.92);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.35);
     opacity: 0; transition: opacity 0.2s ease-out; }
-  @media (prefers-color-scheme: dark) { body::before { border-color: rgba(116, 143, 252, 0.9); } }
   body.on::before { opacity: 1; }
 </style></head><body></body></html>`;
 let frames = [];
 let lit = false;
 let unlitTimer = null;
+
+const frameWanted = () => (isMac ? settings.frame !== false : overlayShown());
 
 function closeFrames() {
   for (const f of frames) if (!f.isDestroyed()) f.destroy();
@@ -965,10 +906,17 @@ function makeFrames() {
 }
 
 function showFrame(f) {
-  if (f.isDestroyed() || !overlayShown()) return;
+  if (f.isDestroyed() || !frameWanted()) return;
   f.showInactive();
   raise(f);
   f.webContents.executeJavaScript("document.body.classList.add('on')").catch(() => {});
+}
+
+function hideFrames() {
+  for (const f of frames) if (!f.isDestroyed()) f.webContents.executeJavaScript("document.body.classList.remove('on')").catch(() => {});
+  // Hidden once the fade has finished, so nothing sits over the screen while dark.
+  clearTimeout(unlitTimer);
+  unlitTimer = setTimeout(() => { for (const f of frames) if (!f.isDestroyed()) f.hide(); }, 300);
 }
 
 function setLight(on) {
@@ -978,11 +926,14 @@ function setLight(on) {
   if (on) {
     if (!frames.length) makeFrames();
     for (const f of frames) if (!f.webContents.isLoading()) showFrame(f);
-  } else {
-    for (const f of frames) if (!f.isDestroyed()) f.webContents.executeJavaScript("document.body.classList.remove('on')").catch(() => {});
-    // Hidden once the fade has finished, so nothing sits over the screen while dark.
-    unlitTimer = setTimeout(() => { for (const f of frames) if (!f.isDestroyed()) f.hide(); }, 300);
-  }
+  } else hideFrames();
+}
+
+// The Mac's switch for the frame changed while the speaker's ring may be lit.
+function frameChanged() {
+  if (!lit) return;
+  if (frameWanted()) { clearTimeout(unlitTimer); for (const f of frames) if (!f.webContents.isLoading()) showFrame(f); }
+  else hideFrames();
 }
 
 function rebuildFrames() {
@@ -998,7 +949,7 @@ function rebuildFrames() {
 // for him. Mac: the level of a system audio process tap. Windows: the output
 // endpoint's peak meter.
 function sendAudio() {
-  sendDeck("computer-audio", audioPlaying);
+  sendPage("computer-audio", audioPlaying);
 }
 
 let meter = null;
@@ -1100,6 +1051,8 @@ function setEar(on) {
 
 // ---------------------------------------------------------------- tunnel, tray and settings menu
 
+// On the Mac, one SSH connection carries the voice server's port and the phone gateway's, so the
+// menu bar app reaches both as this machine.
 let tunnel = null;
 function openTunnel() {
   if (!isMac || app.isQuitting || !HOST.ssh) return;
@@ -1107,7 +1060,8 @@ function openTunnel() {
     "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
     "-o", "ConnectTimeout=15",
     "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
-    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${VOICE_PORT}`, HOST.ssh,
+    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${VOICE_PORT}`,
+    "-L", `127.0.0.1:${CAR_TUNNEL_PORT}:127.0.0.1:${CAR_PORT}`, HOST.ssh,
   ], { stdio: "ignore" });
   tunnel = proc;
   // A connect can hang inside the Tailscale SOCKS proxy without ever failing, so
@@ -1129,29 +1083,10 @@ function openTunnel() {
   });
 }
 
-function trayIcon() {
-  // Sunday's mark, drawn here so the tray ships no image file: a sun, a solid circle with eight
-  // short rounded rays. While the brain can't be reached the circle is only an outline. The Mac's
-  // menu bar tints it; Windows shows it in the accent, which reads on a light or a dark taskbar.
-  const size = 32;
-  const ink = isMac ? "#000" : "#5c7cfa";
-  const rays = Array.from({ length: 8 }, (_, i) => `<path d="M16 3.2v3.4" transform="rotate(${i * 45} 16 16)"/>`).join("");
-  const core = connected ? `<circle cx="16" cy="16" r="6.4" fill="${ink}"/>`
-    : `<circle cx="16" cy="16" r="5.6" fill="none" stroke="${ink}" stroke-width="2.2"/>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
-    ${core}<g stroke="${ink}" stroke-width="2.8" stroke-linecap="round">${rays}</g></svg>`;
-  const img = nativeImage.createFromDataURL("data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"));
-  const sized = img.resize({ width: 18, height: 18 });
-  if (isMac) sized.setTemplateImage(true);
-  return sized;
-}
-
-// The same choices in the tray and behind the Settings button.
+// The Windows tray's choices, also behind the deck's Settings button.
 function menuItems() {
   return [
-    ...(isMac ? [{ label: "Listen on This Mac", type: "checkbox", checked: !!settings.ear,
-      click: (item) => setEar(item.checked) }] : []),
-    { label: "ElevenLabs Voice", type: "checkbox", checked: !!elevenlabs, enabled: connected && elevenlabs !== null,
+    { label: "Natural Voice", type: "checkbox", checked: !!elevenlabs, enabled: connected && elevenlabs !== null,
       click: () => { sendDeck("toggle-voice"); updateTray(); } },
     { type: "separator" },
     { label: "Show Overlay", type: "checkbox", checked: overlayShown(), accelerator: OVERLAY_KEY,
@@ -1161,8 +1096,8 @@ function menuItems() {
         if (!overlayShown()) setOverlay(true, "tray");
         sendDeck("toggle-mode", item.checked ? "focus" : "deck");
       } },
-    ...(isWindows ? [{ label: "Hide During Games", type: "checkbox", checked: !!settings.gameHide,
-      click: (item) => setGameHide(item.checked) }] : []),
+    { label: "Hide During Games", type: "checkbox", checked: !!settings.gameHide,
+      click: (item) => setGameHide(item.checked) },
     ...(gaming && settings.gameHide ? [{ label: `Game Running: ${gaming.game}`, enabled: false }] : []),
     { label: "Reset Panel Layout", click: () => sendDeck("reset-layout") },
     { type: "separator" },
@@ -1174,8 +1109,9 @@ function menuItems() {
 }
 
 function updateTray() {
+  if (menubar) { menubar.update(); return; }
   if (!tray) return;
-  tray.setImage(trayIcon());
+  tray.setImage(sunImage(connected ? "idle" : "offline"));
   tray.setToolTip((connected ? "Sunday: Connected" : "Sunday: Not Connected") + (!overlayShown() ? ", Overlay Off" : ""));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: connected ? "Connected to Sunday" : "Not Connected", enabled: false },
@@ -1184,32 +1120,60 @@ function updateTray() {
   ]));
 }
 
+// The Mac's glass (native/glass.m), when it loads.
+function loadGlass() {
+  try {
+    return require(app.isPackaged ? path.join(process.resourcesPath, "glass.node") : path.join(__dirname, "native", "glass.node"));
+  } catch (e) {
+    console.log(`no Liquid Glass, the popover material instead: ${e.message}`);
+    return null;
+  }
+}
+
 app.on("before-quit", () => {
   app.isQuitting = true; frontWatch?.kill(); tunnel?.kill(); meter?.kill(); ear?.kill(); watcher?.kill();
   globalShortcut.unregisterAll();
-  if (barsHidden) presentation.hideBars(false);
 });
 
+app.on("second-instance", (_e, argv) => menubar?.opened(argv));
+
 app.whenReady().then(() => {
-  startFrontWatch();
   loadSettings();
-  overlayWas = overlayShown();
   if (!DEV) {
     openTunnel();
     startMeter();
     startEar();
-    startGameWatch();
   }
-  createDeck();
-  createCanvas();
-  startKeys();
-  tray = new Tray(trayIcon());
-  updateTray();
+  if (isMac) {
+    app.dock?.hide();
+    menubar = require("./menubar.js")({
+      settings: () => settings,
+      save: saveSettings,
+      setEar,
+      connected: () => connected,
+      audioPlaying: () => audioPlaying,
+      sunImage,
+      glass: loadGlass(),
+      host: HOST,
+      voicePort: TUNNEL_PORT,
+      carPort: CAR_TUNNEL_PORT,
+      frameChanged,
+    });
+  } else {
+    overlayIpc();
+    startFrontWatch();
+    overlayWas = overlayShown();
+    if (!DEV) startGameWatch();
+    createDeck();
+    createCanvas();
+    startKeys();
+    tray = new Tray(sunImage(connected ? "idle" : "offline"));
+    updateTray();
+    nativeTheme.on("updated", () => updateTray());
+  }
   makeFrames();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
-    screen.on(ev, (_e, _display, changed) => {
-      // The work area alone moving as the bars hide or come back is no change to the screen.
-      if (changed?.length === 1 && changed[0] === "workArea" && (regular || Date.now() - barsMovedAt < 3000)) return;
+    screen.on(ev, () => {
       rebuildFrames();
       refitDeck();
     });

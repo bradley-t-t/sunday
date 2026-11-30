@@ -1,19 +1,21 @@
 /* The deck and its panels share this sheet. The deck is a clear layer over the screen that draws
-   almost nothing itself; each panel is its own window with the system's material behind it
-   (vibrancy on the Mac, acrylic on Windows), so every panel here is a card in the card colour at
-   about 72% over that material, a hairline round its edge and system type on it. Light and dark
-   follow the system. */
+   almost nothing itself; each panel is its own window with acrylic behind it (the overlay is
+   Windows'; the Mac has the menu bar app, app.css), so every panel here is a card in the card colour at
+   about 72% over that material, a hairline round its edge and system type on it. Black, white and
+   glass only: what is on or live is a fill of ink, black in light and white in dark. Light and
+   dark follow the system. */
 
 :root {
   color-scheme: light dark;
-  --accent: #3b5bdb;
-  --accent-tint: rgba(59, 91, 219, 0.12);
-  --success: #2f9e44;
-  --warning: #e8590c;
-  --danger: #e03131;
-  --text: #1d1d1f;
-  --text-2: #6e6e73;
-  --text-3: rgba(29, 29, 31, 0.36);
+  --accent: #000;
+  --on-accent: #fff;
+  --accent-tint: rgba(0, 0, 0, 0.07);
+  --success: #000;
+  --warning: rgba(0, 0, 0, 0.45);
+  --danger: #000;
+  --text: #0b0b0c;
+  --text-2: rgba(0, 0, 0, 0.56);
+  --text-3: rgba(0, 0, 0, 0.34);
   --hair: rgba(0, 0, 0, 0.08);
   --hair-2: rgba(0, 0, 0, 0.12);
   --card: rgba(255, 255, 255, 0.72);
@@ -27,18 +29,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #748ffc;
-    --accent-tint: rgba(116, 143, 252, 0.16);
-    --success: #51cf66;
-    --warning: #ffa94d;
-    --danger: #ff6b6b;
-    --text: #f5f5f7;
-    --text-2: #a1a1a6;
-    --text-3: rgba(245, 245, 247, 0.34);
+    --accent: #fff;
+    --on-accent: #000;
+    --accent-tint: rgba(255, 255, 255, 0.1);
+    --success: #fff;
+    --warning: rgba(255, 255, 255, 0.5);
+    --danger: #fff;
+    --text: #f6f6f7;
+    --text-2: rgba(255, 255, 255, 0.6);
+    --text-3: rgba(255, 255, 255, 0.34);
     --hair: rgba(255, 255, 255, 0.1);
     --hair-2: rgba(255, 255, 255, 0.14);
-    --card: rgba(35, 35, 38, 0.72);
-    --card-solid: rgba(35, 35, 38, 0.96);
+    --card: rgba(28, 28, 30, 0.72);
+    --card-solid: rgba(28, 28, 30, 0.96);
     --fill: rgba(255, 255, 255, 0.06);
     --fill-2: rgba(255, 255, 255, 0.1);
     --shadow: 0 10px 30px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -100,8 +103,8 @@ svg.glyph { width: 13px; height: 13px; flex: none; fill: none; stroke: currentCo
   border-radius: 999px; font: 500 12px/1 var(--font); white-space: nowrap;
   color: var(--text-2); background: var(--fill);
 }
-.pill.tone-accent { color: var(--accent); background: var(--accent-tint); }
-.pill.tone-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.pill.tone-accent { color: var(--on-accent); background: var(--accent); }
+.pill.tone-danger { color: var(--text); background: var(--fill-2); }
 .pill .ind { display: grid; place-items: center; width: 13px; height: 13px; }
 .pill .ind > * { grid-area: 1 / 1; display: none; }
 .pill .ind .dot { width: 6px; height: 6px; background: currentColor; opacity: 0.7; }
@@ -184,8 +187,8 @@ body.panel { background: var(--card); height: 100vh; }
 .dock-button:hover { background: var(--fill); }
 .dock-button:active { background: var(--fill-2); }
 .dock-button .label { font-size: 11px; line-height: 13px; color: var(--text-2); }
-.dock-button.on { color: var(--accent); background: var(--accent-tint); }
-.dock-button.on .label { color: var(--accent); }
+.dock-button.on { color: var(--on-accent); background: var(--accent); }
+.dock-button.on .label { color: var(--on-accent); }
 /* The microphone off: a pressed, neutral look, the way the spec draws "Mic off". */
 .dock-button.alert { color: var(--text); background: var(--fill-2); }
 .dock-button.alert .label { color: var(--text); }
