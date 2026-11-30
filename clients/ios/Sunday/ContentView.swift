@@ -1,11 +1,11 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case chat, truck, activity, routines, settings
+    case chat, truck, routines, settings
 }
 
-/// The app: five tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
-/// its buttons and the routine; Activity is the Pi's background jobs and the follow-ups;
+/// The app: four tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
+/// its buttons and the routine;
 /// Routines is everything that runs on a clock, as one list;
 /// Settings is how Sunday listens and where it lives.
 struct ContentView: View {
@@ -20,10 +20,6 @@ struct ContentView: View {
             Tab("Truck", systemImage: "truck.pickup.side", value: AppTab.truck) {
                 TruckView()
             }
-            Tab("Activity", systemImage: "checklist", value: AppTab.activity) {
-                ActivityView()
-            }
-            .badge(pi.jobs?.active.count ?? 0)
             Tab("Routines", systemImage: "repeat", value: AppTab.routines) {
                 RoutinesView()
             }
