@@ -73,16 +73,6 @@ struct SundayClient {
         return kind.hasPrefix("audio") ? data : nil
     }
 
-    func briefingText() async throws -> String {
-        let (data, _) = try await get("/briefing/text", [.init(name: "force", value: "1")])
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return (json?["said"] as? String) ?? ""
-    }
-
-    func briefingAudio() async throws -> Data {
-        try await get("/briefing", [.init(name: "force", value: "1")]).0
-    }
-
     struct FollowUps: Decodable {
         let items: [FollowUpFeed.Item]
         let latest: Int

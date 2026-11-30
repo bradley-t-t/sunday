@@ -136,9 +136,15 @@ COMMANDS = [
                          r"|^remote start\b|^turn (?:the |my )?%s on\b" % (TRUCK_WORD, TRUCK_WORD), re.I)),
     ("horn", re.compile(r"^(?:honk|sound|beep|flash)\b.*\b(?:horn|lights|%s)\b|^find my %s\b"
                         % (TRUCK_WORD, TRUCK_WORD), re.I)),
-    ("status", re.compile(r"\b(?:is|are)\b.*\b(?:%s|doors?)\b.*\b(?:locked|unlocked|running|on|off)\b"
-                          r"|\bdid i lock\b.*\b(?:%s|doors?)\b"
-                          r"|\b%s(?:'s)? (?:status|range|fuel|gas)\b|\bhow much (?:gas|fuel|range)\b.*\b%s\b"
+    # A status check has to be the question itself, like every command above. On 2026-11-30
+    # "You need to build a system better aimed at tracking my truck status/variables. You seem to
+    # always be guessing." held "truck status" mid-sentence, so it was answered with a truck
+    # reading instead of going to Claude.
+    ("status", re.compile(r"^(?:is|are)\b.*\b(?:%s|doors?)\b.*\b(?:locked|unlocked|running|on|off)\b"
+                          r"|^did i lock\b.*\b(?:%s|doors?)\b"
+                          r"|^(?:(?:what(?:'s| is)|how(?:'s| is)|check|get|give me|tell me|read me)\s+)?"
+                          r"(?:the |my )?%s(?:'s)? (?:status|range|fuel|gas)(?: level)?(?: now| right now)?$"
+                          r"|^(?:tell me )?how much (?:gas|fuel|range)\b.*\b%s\b"
                           % (TRUCK_WORD, TRUCK_WORD, TRUCK_WORD, TRUCK_WORD), re.I)),
 ]
 RECALL = re.compile(r"\bwhat did you find\b|\bwhat(?:'s| is| was) the answer\b|\bany answer\b|\bdid you find\b", re.I)
@@ -458,6 +464,23 @@ def tell_late(heard, said, asked):
         log("late answer not passed on: %s" % e)
 
 
+def noted(heard, said):
+    """`said`, once the exchange is in Sunday's conversation (the voice server's /phone/note).
+    A phone question the gateway answers itself (the truck, "what did you find", Grok Bot) never
+    reached the voice server, so the next question, on the phone or anywhere else, was answered
+    as if it had never been asked: on 2026-11-30 "I didn't ask for a current reading" got "You're
+    right, I jumped in with weather and truck numbers", about a reading it had no record of."""
+    if heard and said:
+        q = urllib.parse.urlencode({"heard": heard, "said": said})
+        try:
+            req = urllib.request.Request(VOICE + "/phone/note?" + q, headers={"X-Sunday-Key": phone_key()})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                r.read()
+        except OSError as e:
+            log("exchange not kept in the conversation: %s" % e)
+    return said
+
+
 def recall():
     with lock:
         job = dict(pending)
@@ -474,15 +497,15 @@ def answer(heard):
         return "silence", speak("")
     action = truck_intent(heard)
     if action:
-        return "truck:" + action, speak(run_truck(action))
+        return "truck:" + action, speak(noted(heard, run_truck(action)))
     if RECALL.search(heard) and pending:
-        return "recall", speak(recall())
+        return "recall", speak(noted(heard, recall()))
     if not claude_out():
         try:
             return "claude", voice_phone(heard)
         except OSError as e:
             log("voice server /phone failed: %s" % e)
-    return "grok", speak(grok_answer(heard))
+    return "grok", speak(noted(heard, grok_answer(heard)))
 
 
 def answer_text(heard):
@@ -491,15 +514,15 @@ def answer_text(heard):
         return "silence", ""
     action = truck_intent(heard)
     if action:
-        return "truck:" + action, run_truck(action)
+        return "truck:" + action, noted(heard, run_truck(action))
     if RECALL.search(heard) and pending:
-        return "recall", recall()
+        return "recall", noted(heard, recall())
     if not claude_out():
         try:
             return "claude", voice_text(heard) or "Sorry, I couldn't get you an answer just now."
         except (OSError, ValueError) as e:
             log("voice server /phone/text failed: %s" % e)
-    return "grok", grok_answer(heard)
+    return "grok", noted(heard, grok_answer(heard))
 
 
 ABBREVIATION = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|Mt|Ft|Ave|Inc|Co|approx|e\.g|i\.e|[A-Z])\.$")
@@ -869,7 +892,11 @@ def selftest():
         ("Find my truck", "horn"), ("Is the truck locked?", "status"), ("did I lock the truck", "status"),
         ("how much gas is in the truck", "status"), ("How do I lock the truck from the app", ""),
         ("What time is it", ""), ("Start a timer for ten minutes", ""), ("unlock my phone", ""),
-        ("What's the weather tomorrow", ""),
+        ("What's the weather tomorrow", ""), ("Sunday, what's the truck's range?", "status"),
+        ("Check the truck status", "status"), ("Is my truck running right now", "status"),
+        ("You need to build a system better aimed at tracking my truck status/variables. You seem to always be "
+         "guessing.", ""),
+        ("Why does the truck status keep saying unknown", ""), ("I didn't ask for a current reading", ""),
     ]:
         check("intent of %r" % said, truck_intent(said), want)
     global FALLBACK_LOG

@@ -78,9 +78,6 @@ struct StatusSnapshot: Codable, Equatable {
     var truckSay: String?
     /// Tires reading low in that report ("front left"), empty when all are fine.
     var lowTires: [String]?
-    /// The last driving briefing's words and when it was said.
-    var briefingSaid: String?
-    var briefingAt: Date?
 
     static let sample = StatusSnapshot(fetchedAt: Date(), piOnline: true, claudeOut: false, truckState: "Locked",
                                        truckAt: Date().addingTimeInterval(-3600 * 2), truckFromCommand: true,
@@ -88,10 +85,7 @@ struct StatusSnapshot: Codable, Equatable {
                                        lastAnswer: "The truck was locked at 7:40 PM, from your last command.",
                                        lastAnswerAt: Date().addingTimeInterval(-600),
                                        truckSay: "The truck is locked and off, with about 290 miles of range.",
-                                       lowTires: [],
-                                       briefingSaid: "Good morning. It's 54 and clear in Springfield, the drive to the office is 22 minutes, "
-                                           + "and the truck has 290 miles of range. You have a 10 AM call with Cody South.",
-                                       briefingAt: Calendar.current.date(bySettingHour: 7, minute: 2, second: 0, of: Date()))
+                                       lowTires: [])
 
     /// Reads the Pi's /car/status JSON.
     static func parse(_ data: Data, keeping old: StatusSnapshot?) -> StatusSnapshot {
@@ -126,10 +120,6 @@ struct StatusSnapshot: Codable, Equatable {
                 s.truckAt = when
                 s.truckFromCommand = true
             }
-        }
-        if let brief = json["briefing"] as? [String: Any] {
-            s.briefingSaid = Loose.string(brief["said"])
-            s.briefingAt = Loose.date(brief["at"])
         }
         if let last = json["last_answer"] as? [String: Any], let said = Loose.string(last["said"]),
            let when = Loose.date(last["at"]) {
