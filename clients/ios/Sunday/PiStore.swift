@@ -50,14 +50,6 @@ final class PiStore: ObservableObject {
         }
     }
 
-    /// The end of one routine's log, newest last.
-    func routineLog(_ id: String) async throws -> [String] {
-        if demo {
-            return ["# Speech audit, 8:20 PM", "", "Last hour: 15 heard, 0 said, 0 cut off.", "", "No repeats or stale answers.", "", "ROUTINE-STATUS: ok"]
-        }
-        return try await SundayClient().routineLog(id)
-    }
-
     /// Stops a job and reads the list again. Nil when it went through, else why not.
     func stop(_ job: JobList.Job) async -> String? {
         if demo {
