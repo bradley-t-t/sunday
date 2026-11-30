@@ -125,7 +125,7 @@ the phone as a follow-up.
                                next mornings skipped for a holiday, for the app's Truck screen
     python3 routine.py status  the same, on the Pi
 
-## The app's Truck and Activity screens
+## The app's Truck, Activity and Routines screens
 
     GET /car/truck?do=start|stop|lock|unlock|horn|status   runs it on the truck through truck.py
                                                            (up to a minute) and answers
@@ -133,9 +133,12 @@ the phone as a follow-up.
                                                            being what /car/status says after
     GET /car/jobs                                          the voice server's background jobs
     GET /car/jobs/stop?id=<job>                            stop one
+    GET /car/routines                                      every routine on the Core and in the cloud
+    GET /car/routines/log?id=<id>                          the end of one Core routine's latest log
 
-The buttons ask before they start, stop, unlock or honk the truck. The jobs come from the voice
-server's own `/jobs`, which answers only on the Pi itself, so the gateway passes them on.
+The buttons ask before they start, stop, unlock or honk the truck. The jobs and the routines come
+from the voice server's own `/jobs` and `/routines`, which answer only on the Pi itself, so the
+gateway passes them on.
 
 ## Status for the phone's widgets
 
