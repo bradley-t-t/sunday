@@ -12,6 +12,10 @@ LOG=$HOME/routine-logs/voice-autodeploy.log
 mkdir -p "$HOME/routine-logs"
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# The voice server can't run crontab itself (its service allows no setgid helper), so its
+# Routines list reads this copy of the crontab, kept fresh here every run.
+crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
+  && mv "$HOME/voice-assistant/data/crontab.tmp" "$HOME/voice-assistant/data/crontab.txt"
 for r in Sunday tether; do
   git -C "$SRC/$r" fetch -q origin main || { echo "$(date -Is) fetch of $r failed"; exit 1; }
 done
