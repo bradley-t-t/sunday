@@ -1,13 +1,13 @@
 # Sunday
 
-Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the dot beside each conversation, which says whether it's in progress (green), waiting on him (orange), stopped (red) or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
+Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the status dot beside a conversation or a routine, which says whether it's in progress or running (green), waiting on him (orange), stopped or failed (red), or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
 
 This system is built from the Sunday repo's redesign in progress (the menu-bar-panel working copy, Nov 29, 2026): `popup/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/Theme.swift` and `clients/ios/Sunday/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark. Values here are copied from those files.
 
 ## Principles
 
 - **One ink, no hue.** `ink` is the only strong colour. It goes on his own chat bubbles, the main buttons, the selected nav item, a switch that's on, badges, and the mic while it's listening. Everything else is `text`, `text-2` or a film.
-- **Colour never means anything alone.** The conversation dots (`status-working`, `status-waiting`, `status-error`, `status-idle`) are the one place a hue says a state, and even there the word sits beside the dot.
+- **Colour never means anything alone.** The status dots (`status-working`, `status-waiting`, `status-error`, `status-idle`) are the one place a hue says a state, and even there the word sits beside the dot.
 - **Symbols and words first.** Online is a solid ink dot, offline a hollow ring. A result is a check, a warning triangle or a cross, with the words beside it. A failure is said in bold: "Couldn't do it."
 - **Every surface is glass.** The glass itself is the platform's own: macOS `NSGlassEffectView` behind the window, SwiftUI `.glassEffect(.regular)` on iPhone panels, the system's tab bar and top bar. What Sunday draws on top is a film (`film`, `film-2`), a sheen (`sheen-top` → `sheen-bottom`), a thin specular `edge` and a soft `lift`.
 - **Something to bend.** On the iPhone every screen sits on a 3×3 gray mesh backdrop (`backdrop-1` … `backdrop-9`), soft white-to-gray in light and black-to-gray in dark, so the glass has light and shade to refract.
