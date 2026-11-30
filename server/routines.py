@@ -37,6 +37,10 @@ HOME = Path.home()
 LOGS = HOME / "routine-logs"
 DATA = Path(os.environ.get("VOICE_DATA", Path(__file__).resolve().parent / "data"))
 CLAUDE_FILE = DATA / "claude-routines.json"
+# The voice server's service allows no setgid helper, so `crontab -l` fails inside it; cron keeps
+# a copy of the crontab here for it (ops/voice-autodeploy.sh, every five minutes), and every read
+# that works outside the service refreshes it.
+CRONTAB_COPY = DATA / "crontab.txt"
 
 DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -206,8 +210,20 @@ def _rid(stem):
 
 def _crontab():
     try:
-        return subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10).stdout
+        r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            try:
+                tmp = CRONTAB_COPY.with_suffix(".tmp")
+                tmp.write_text(r.stdout)
+                tmp.replace(CRONTAB_COPY)
+            except OSError:
+                pass
+            return r.stdout
     except Exception:
+        pass
+    try:
+        return CRONTAB_COPY.read_text()
+    except OSError:
         return ""
 
 

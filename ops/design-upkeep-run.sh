@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The design upkeep routine: one careful improvement a day to Sunday's design system and the
-# apps built on it - the menu-bar app on the Mac and Windows (popup/), the iPhone app and its
+# apps built on it - the popup on the Mac and Windows (popup/), the iPhone app and its
 # widgets (clients/ios/) and the design system itself (design/) - landed on develop.
 #
 # Installed at /home/sunday/bin/design-upkeep-run.sh from ops/ in bradley-t-t/Sunday, and fired
