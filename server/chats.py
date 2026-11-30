@@ -2,7 +2,9 @@
 """Every Claude chat running on his machines, as one list.
 
 A chat is a Claude Code session he is having: one in the Claude app's Code tab or one in a
-terminal, on the Pi, the Mac or the PC. Each running session leaves a record in
+terminal, on the Pi, the Mac or the PC. A chat open in the app but between turns, with no process
+of its own, still counts while it is not archived and was active in the last day. Each running
+session leaves a record in
 ~/.claude/sessions (its process id, its name, and whether it is busy or idle); SCAN below reads
 those on one machine, keeps the ones whose process is alive and that a person is driving (not
 the `claude -p` runs Sunday and its checks start), and works out from the end of each transcript
@@ -135,6 +137,7 @@ def short(text, n=70):
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 out = []
+seen = set()
 live = alive()
 try:
     names = os.listdir(REG)
@@ -172,6 +175,39 @@ for name in names:
     since = r.get("statusUpdatedAt") or r.get("updatedAt") or r.get("startedAt") or 0
     at = max(int(r.get("updatedAt") or 0), int(app.get("lastActivityAt") or 0), int(mtime * 1000))
     out.append({"id": sid, "title": short(title, 90), "status": status, "since": int(since), "at": at or int(since)})
+    seen.add(sid)
+
+# A chat open in the Claude app that is between turns may have no process at all: the app starts
+# one when he next writes. Every one not archived and active within IDLE_FOR is still his, so it
+# joins the list from the app's own record, idle unless it is waiting on him or failed.
+IDLE_FOR = 24 * 3600 * 1000
+now_ms = int(time.time() * 1000)
+for d in app_dirs():
+    for f in d.glob("*/*/*.json"):
+        try:
+            a = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(a, dict) or not a.get("sessionId") or a.get("isArchived"):
+            continue
+        sid = a.get("cliSessionId") or a.get("sessionId")
+        last = int(a.get("lastActivityAt") or 0)
+        if sid in seen or now_ms - last > IDLE_FOR:
+            continue
+        seen.add(sid)
+        lines, mtime = transcript(sid)
+        title, prompt, asking, failed = read(lines)
+        wrap = a.get("turnWrapUp") if isinstance(a.get("turnWrapUp"), dict) else {}
+        if asking or a.get("interruptedAwaitingPerson") or wrap.get("blocked"):
+            status = "waiting"
+        elif failed or (a.get("error") and (a.get("errorAt") or 0) >= (a.get("lastTurnEdgeAt") or 0)):
+            status = "error"
+        else:
+            status = "idle"
+        title = a.get("title") or title or short(prompt) or os.path.basename(str(a.get("cwd") or "").rstrip("/\\")) or "Conversation"
+        since = int(a.get("lastTurnEdgeAt") or last)
+        out.append({"id": sid, "title": short(title, 90), "status": status, "since": since,
+                    "at": max(last, int(mtime * 1000)) or since})
 print(json.dumps(out))
 '''
 
