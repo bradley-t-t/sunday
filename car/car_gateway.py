@@ -74,6 +74,8 @@ The Sunday app's Truck and Activity screens:
                                                             status being what /car/status answers after
     GET /car/jobs                                           the voice server's background jobs
     GET /car/jobs/stop?id=<job>                             stop one
+    GET /car/routines                                       every routine on the Core and in Claude
+    GET /car/routines/log?id=<id>                           the end of one routine's latest log
 """
 import hmac
 import json
@@ -380,6 +382,16 @@ def voice_jobs(path):
     return got
 
 
+def voice_get(path, what):
+    """A read-only list from the voice server (localhost there), passed on as it is."""
+    try:
+        with urllib.request.urlopen(VOICE + path, timeout=15) as r:
+            return json.loads(r.read().decode() or "{}")
+    except (OSError, ValueError) as e:
+        log("%s not read: %s" % (what, e))
+        return {"ok": False, "reason": "Sunday's %s didn't answer." % what}
+
+
 GROK_PROMPT = """Trenton asked Sunday, his assistant, this out loud from his iPhone (he may be driving),
 and he is waiting to hear the answer:
 
@@ -648,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
-                        "/truck", "/jobs", "/jobs/stop"):
+                        "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -674,6 +686,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.truck(q)
         if path.startswith("/jobs"):
             return self.jobs(path, q)
+        if path.startswith("/routines"):
+            return self.routines(path, q)
         if path.startswith("/routine"):
             return self.routine(path, q)
         if path.startswith("/briefing"):
@@ -756,6 +770,17 @@ class Handler(BaseHTTPRequestHandler):
             got = voice_jobs("/jobs/stop?" + urllib.parse.urlencode({"id": job, "tell": "0"}))
         else:
             got = voice_jobs("/jobs")
+        return self.send(200, json.dumps(got).encode(), "application/json")
+
+    def routines(self, path, q):
+        """The app's Routines screen: every routine on the Core and in Claude, and one's log."""
+        if path == "/routines/log":
+            rid = (q.get("id", [""])[0] or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9:_.-]{1,80}", rid):
+                return self.send(400, json.dumps({"ok": False, "reason": "no such routine"}).encode(), "application/json")
+            got = voice_get("/routines/log?" + urllib.parse.urlencode({"id": rid}), "routines log")
+        else:
+            got = voice_get("/routines", "routines")
         return self.send(200, json.dumps(got).encode(), "application/json")
 
     def briefing(self, path, q):

@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Sunday's menu bar window and its live caption (app.html, live.html), on the Mac.
+// Sunday's popup and its live caption (app.html, live.html), on the Mac and Windows.
 const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...args));
 contextBridge.exposeInMainWorld("sunday", {
   servers: () => ipcRenderer.invoke("servers"),
@@ -11,21 +11,24 @@ contextBridge.exposeInMainWorld("sunday", {
   onComputerAudio: on("computer-audio"),
   onToggleVoice: on("toggle-voice"),
   overlay: (on) => ipcRenderer.send("mb:overlay", on),
-  // the window
-  size: (h) => ipcRenderer.send("mb:size", h),
-  expand: (tab) => ipcRenderer.send("mb:expand", tab),
-  collapse: () => ipcRenderer.send("mb:collapse"),
+  // the popup
+  wide: (on) => ipcRenderer.send("mb:wide", !!on),
   hide: () => ipcRenderer.send("mb:hide"),
   quit: () => ipcRenderer.send("mb:quit"),
   touched: () => ipcRenderer.send("mb:touched"),
-  onMode: on("mb:mode"),
-  onLeaving: on("mb:leaving"),
   onShown: on("mb:shown"),
   onOpenTab: on("mb:tab"),
   tray: (kind) => ipcRenderer.send("mb:tray", kind),
   live: (caption) => ipcRenderer.send("mb:live", caption),
   // the Pi and the settings
   pi: (kind, args) => ipcRenderer.invoke("mb:pi", kind, args),
+  // the chats kept on claude.ai, and opening a conversation in the Claude app
+  webChats: () => ipcRenderer.invoke("mb:webchats"),
+  webChat: (org, uuid) => ipcRenderer.invoke("mb:webchat", org, uuid),
+  webChatsSignIn: () => ipcRenderer.invoke("mb:webchats-signin"),
+  // the routines in Claude, read with the same sign-in and handed to the Core
+  claudeRoutines: (force) => ipcRenderer.invoke("mb:claude-routines", !!force),
+  openLink: (url) => ipcRenderer.send("mb:open-link", url),
   settings: () => ipcRenderer.invoke("mb:settings"),
   set: (key, value) => ipcRenderer.invoke("mb:set", key, value),
   // the details of an answer

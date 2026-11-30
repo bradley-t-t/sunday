@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		006690C35AF42F015040614D /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */; };
 		01E819B233D8D8546F4906DE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4BADE2D2674FF5E4AAF8DF0 /* SettingsView.swift */; };
+		094C802E2D262594A94DEC63 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D66B6D0D91DE7C51C981E2 /* RoutinesView.swift */; };
 		2BE2DD4469EC746F3A24E39A /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */; };
 		350903177D035796416BB452 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A70070B31C376AD67073 /* Intents.swift */; };
 		3617963992A5A5F68C7BA744 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CCF298CC7E826D1281C7AB07 /* Assets.xcassets */; };
@@ -68,6 +69,7 @@
 		2AA455575E25E0137BE365A2 /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
 		2DB0773506F5270C40666E03 /* SundayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayClient.swift; sourceTree = "<group>"; };
 		2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
+		44D66B6D0D91DE7C51C981E2 /* RoutinesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutinesView.swift; sourceTree = "<group>"; };
 		48C0AE8E1733E20F13388B65 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		4900732704AA683ECBFCF526 /* FollowUps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUps.swift; sourceTree = "<group>"; };
 		539591F58315E8BFD43ED9FE /* PiStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiStore.swift; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 				6716A70070B31C376AD67073 /* Intents.swift */,
 				539591F58315E8BFD43ED9FE /* PiStore.swift */,
 				48C0AE8E1733E20F13388B65 /* Player.swift */,
+				44D66B6D0D91DE7C51C981E2 /* RoutinesView.swift */,
 				BCF1ACA52CA85CBB5868FC2F /* Settings.swift */,
 				C4BADE2D2674FF5E4AAF8DF0 /* SettingsView.swift */,
 				B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */,
@@ -289,6 +292,7 @@
 				350903177D035796416BB452 /* Intents.swift in Sources */,
 				6AEEBB3DC241D051CDD9AB23 /* PiStore.swift in Sources */,
 				38EA82FCE0D05842BA183D13 /* Player.swift in Sources */,
+				094C802E2D262594A94DEC63 /* RoutinesView.swift in Sources */,
 				7F0D95297DDD67B46CC32068 /* Settings.swift in Sources */,
 				01E819B233D8D8546F4906DE /* SettingsView.swift in Sources */,
 				E0CC26D7CD39D3B31D244CD3 /* SharedStore.swift in Sources */,

@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the Truck and Activity screens read from the Pi: the routine's status, the background
-/// jobs, and the truck button that's running. In demo mode it holds sample data and sends nothing.
+/// What the Truck, Activity and Routines screens read from the Pi: the truck routine's status,
+/// the background jobs, every routine, and the truck button that's running. In demo mode it holds sample data and sends nothing.
 @MainActor
 final class PiStore: ObservableObject {
     @Published var routine: RoutineStatus?
@@ -9,6 +9,8 @@ final class PiStore: ObservableObject {
     @Published var jobs: JobList?
     @Published var jobsError: String?
     @Published var loadingJobs = false
+    @Published var routines: RoutineList?
+    @Published var routinesError: String?
 
     /// The truck button that's waiting on the truck, and what the last one said.
     @Published var truckRunning: TruckAction?
@@ -36,6 +38,24 @@ final class PiStore: ObservableObject {
         } catch {
             jobsError = Self.message(error)
         }
+    }
+
+    func loadRoutines() async {
+        guard !demo else { return }
+        do {
+            routines = try await SundayClient().routines()
+            routinesError = nil
+        } catch {
+            routinesError = Self.message(error)
+        }
+    }
+
+    /// The end of one routine's log, newest last.
+    func routineLog(_ id: String) async throws -> [String] {
+        if demo {
+            return ["# Speech audit, 8:20 PM", "", "Last hour: 15 heard, 0 said, 0 cut off.", "", "No repeats or stale answers.", "", "ROUTINE-STATUS: ok"]
+        }
+        return try await SundayClient().routineLog(id)
     }
 
     /// Stops a job and reads the list again. Nil when it went through, else why not.

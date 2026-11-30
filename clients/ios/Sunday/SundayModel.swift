@@ -448,6 +448,7 @@ final class SundayModel: ObservableObject {
         pi.demo = true
         pi.routine = .sample
         pi.jobs = .sample
+        pi.routines = .sample
         let cal = Calendar.current
         func at(_ days: Int, _ h: Int, _ m: Int) -> Date {
             cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: days, to: Date())!)!
@@ -496,6 +497,8 @@ final class SundayModel: ObservableObject {
             pi.truckResult = (true, "The truck is locked.")
         case "activity", "followup":
             tab = .activity
+        case "routines", "routine-detail":
+            tab = .routines
         case "settings":
             tab = .settings
         default:

@@ -185,6 +185,27 @@ struct SundayClient {
         }
     }
 
+    // MARK: The Routines screen
+
+    /// Every routine on the Core and in the cloud (`/car/routines`).
+    func routines() async throws -> RoutineList {
+        let (data, _, _) = try await fetch("/routines", timeout: 30)
+        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
+        if Loose.bool(json["ok"]) == false, json["core"] == nil {
+            throw Failure.refused(Loose.string(json["reason"]) ?? "The routines didn't answer.")
+        }
+        return RoutineList(json: json)
+    }
+
+    /// The end of one routine's latest log (`/car/routines/log?id=`).
+    func routineLog(_ id: String) async throws -> [String] {
+        let (data, _, _) = try await fetch("/routines/log", [.init(name: "id", value: id)], timeout: 20)
+        guard let json = Loose.object(data), Loose.bool(json["ok"]) == true else {
+            throw Failure.refused("The log couldn't be read.")
+        }
+        return (json["lines"] as? [Any])?.compactMap { $0 as? String } ?? []
+    }
+
     // MARK: Settings
 
     enum Check: Equatable {
