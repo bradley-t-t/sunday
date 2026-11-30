@@ -3,7 +3,7 @@ import SwiftUI
 /// Every routine Sunday knows of: what the Core runs on a clock (its crontab and timers) and the
 /// routines in the cloud (the Claude app's scheduled tasks, which a computer's Sunday app reads
 /// and hands to the Core), as one list wherever each runs. Grouped by what is happening and what
-/// runs next, each one opening to its schedule, its last run, what it does and the end of its log.
+/// runs next, each one opening to its schedule, its last run and what it does.
 struct RoutinesView: View {
     @EnvironmentObject var pi: PiStore
     @State private var path: [String] = []
@@ -113,12 +113,9 @@ private struct RoutineMarkView: View {
     }
 }
 
-/// Everything about one routine, and the end of its log for one in the Core.
+/// Everything about one routine: how it runs, how its last run went and what it does.
 private struct RoutineDetail: View {
-    @EnvironmentObject var pi: PiStore
     var routine: RoutineList.Routine
-    @State private var log: [String]?
-    @State private var logError: String?
     @State private var showAll = false
 
     var body: some View {
@@ -133,7 +130,6 @@ private struct RoutineDetail: View {
                 if !routine.schedule.isEmpty { LabeledContent("Runs", value: routine.schedule) }
                 LabeledContent("Next", value: routine.result == "paused" ? "Paused" : routine.next?.nextName ?? "Not scheduled")
                 LabeledContent("Last", value: routine.last?.relativeName ?? "No record")
-                if let model = routine.modelName { LabeledContent("Model", value: model) }
             }
             if !routine.summary.isEmpty {
                 GlassSection("How the last run went") {
@@ -154,35 +150,9 @@ private struct RoutineDetail: View {
                     }
                 }
             }
-            if !routine.inCloud {
-                GlassSection("Latest output") {
-                    if let log, !log.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            Text(log.joined(separator: "\n"))
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    } else if log != nil {
-                        Text("Nothing written yet").foregroundStyle(.secondary)
-                    } else if let logError {
-                        Label(logError, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Reading it").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
         }
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard !routine.inCloud else { return }
-            do { log = try await pi.routineLog(routine.id) } catch { logError = PiStore.message(error) }
-        }
     }
 }
 
@@ -219,13 +189,6 @@ struct RoutineList {
                 if s < 86400 { return "in \(Int((s / 3600).rounded()))h" }
                 return next.formatted(.dateTime.weekday(.abbreviated))
             }
-        }
-        /// "Opus 5.5" from "claude-opus-5-5".
-        var modelName: String? {
-            guard !model.isEmpty else { return nil }
-            let parts = model.replacingOccurrences(of: "claude-", with: "").split(separator: "-")
-            guard let name = parts.first else { return model }
-            return ([name.capitalized] + [parts.dropFirst().joined(separator: ".")]).filter { !$0.isEmpty }.joined(separator: " ")
         }
     }
 
