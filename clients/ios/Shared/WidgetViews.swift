@@ -4,8 +4,8 @@ import WidgetKit
 #endif
 
 /// The widgets' faces, shared so the app's design check can show them too. They only show what
-/// the Pi already had on file; nothing here reaches the truck. System fonts and backgrounds, the
-/// sun mark and the accent.
+/// the Pi already had on file; nothing here reaches the truck. System fonts, black and white
+/// only: the sun mark and the mic in ink on a pale pane in light, white on a dark one in dark.
 enum WidgetFace: String, CaseIterable {
     case talkSmall, statusSmall, medium, circularTalk, circularStatus, rectangular, inline
 }
@@ -13,6 +13,19 @@ enum WidgetFace: String, CaseIterable {
 struct WidgetFaceView: View {
     var face: WidgetFace
     var status: StatusSnapshot
+    #if !SUNDAY_APP
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    #endif
+
+    /// The Home Screen's clear and tinted looks draw everything in one color, so the mic's disc
+    /// goes translucent there instead of solid ink, or the mic would vanish into it.
+    private var oneColor: Bool {
+        #if SUNDAY_APP
+        false
+        #else
+        renderingMode != .fullColor
+        #endif
+    }
 
     var body: some View {
         switch face {
@@ -33,17 +46,17 @@ struct WidgetFaceView: View {
 
     private var statusDot: some View {
         HStack(spacing: 4) {
-            Circle().fill(status.piOnline ? Theme.success : Theme.danger).frame(width: 7, height: 7)
+            StatusDot(up: status.piOnline, size: 7)
             Text(onlineWord).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
     }
 
     private func micDisc(_ size: CGFloat) -> some View {
         ZStack {
-            Circle().fill(Theme.accent)
+            Circle().fill(oneColor ? Color.white.opacity(0.22) : Theme.accent)
             Image(systemName: "mic.fill")
                 .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(oneColor ? Color.white : Theme.onAccent)
         }
         .frame(width: size, height: size)
     }
@@ -109,7 +122,7 @@ struct WidgetFaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(spacing: 6) {
                 micDisc(54)
-                Text("Talk").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                Text("Talk").font(.caption.weight(.semibold))
             }
         }
     }
@@ -183,12 +196,14 @@ struct LiveActivityFace: View {
     }
 }
 
-/// The sun mark, white on an accent disc, the way the app icon draws it.
+/// The sun mark, white on a black disc with a fine glass rim, the way the app icon draws it.
 struct SunDisc: View {
     var size: CGFloat
     var body: some View {
         ZStack {
             Circle().fill(LinearGradient(colors: [Theme.iconTop, Theme.iconBottom], startPoint: .top, endPoint: .bottom))
+            Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
             Image(systemName: "sun.max.fill")
                 .font(.system(size: size * 0.5, weight: .semibold))
                 .foregroundStyle(.white)
@@ -198,13 +213,14 @@ struct SunDisc: View {
     }
 }
 
-/// The Dynamic Island's pieces, shared with the design check.
+/// The Dynamic Island's pieces, shared with the design check. The island is always black, so
+/// the sun and the bars are white.
 enum Island {
     struct Leading: View {
         var body: some View {
             Image(systemName: "sun.max.fill")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(.white)
         }
     }
 
@@ -212,7 +228,7 @@ enum Island {
         var mood: Mood
         var body: some View {
             switch mood {
-            case .listening, .speaking: LevelBars(level: 0.7, color: Theme.accent, height: 14)
+            case .listening, .speaking: LevelBars(level: 0.7, color: .white, height: 14)
             case .thinking: Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary)
             default: Image(systemName: "ear").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
             }

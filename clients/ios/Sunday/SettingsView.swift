@@ -19,18 +19,16 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                Form {
-                    voiceSections
-                    notificationsSection
-                    connectionSection
-                    routineSection
-                    aboutSection
-                }
-                #if DEBUG
-                .demoBottom(proxy, to: "about-end")
-                #endif
+            GlassPage {
+                voiceSections
+                notificationsSection
+                connectionSection
+                routineSection
+                aboutSection
             }
+            #if DEBUG
+            .demoBottom()
+            #endif
             .navigationTitle("Settings")
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshStatus() }
@@ -45,15 +43,14 @@ struct SettingsView: View {
     // MARK: Voice
 
     @ViewBuilder private var voiceSections: some View {
-        Section {
+        GlassSection("Voice") {
             Toggle("Always listen", isOn: $always)
+                .tint(Theme.switchOn)
                 .onChange(of: always) { _, on in Task { await model.setAlwaysListen(on) } }
-        } header: {
-            Text("Voice")
         } footer: {
             Text("Sunday keeps the mic open for its name, so iOS shows the orange dot. It keeps listening with the phone locked until iOS ends the audio session, for example for a phone call.")
         }
-        Section {
+        GlassSection {
             VStack(alignment: .leading, spacing: 8) {
                 LabeledContent("Pause before answering") {
                     Text("\(pause, format: .number.precision(.fractionLength(1))) s")
@@ -71,7 +68,6 @@ struct SettingsView: View {
                     model.voice.quietToFinish = value
                 }
             }
-            .padding(.vertical, 4)
         } footer: {
             Text("How long you stop talking before Sunday takes the question as finished.")
         }
@@ -80,13 +76,15 @@ struct SettingsView: View {
     // MARK: Notifications
 
     private var notificationsSection: some View {
-        Section {
+        GlassSection("Notifications") {
             LabeledContent("Notifications", value: notificationWord)
             switch notifications {
             case .denied:
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                 }
+                .fontWeight(.medium)
+                .rowButton()
             case .notDetermined:
                 Button("Allow notifications") {
                     Task {
@@ -94,11 +92,11 @@ struct SettingsView: View {
                         await readNotifications()
                     }
                 }
+                .fontWeight(.medium)
+                .rowButton()
             default:
                 EmptyView()
             }
-        } header: {
-            Text("Notifications")
         } footer: {
             Text("Follow-ups and the truck routine's results come as notifications.")
         }
@@ -120,9 +118,9 @@ struct SettingsView: View {
     // MARK: Connection
 
     private var connectionSection: some View {
-        Section {
+        GlassSection("Connection") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Server address")
+                Text("Core address")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextField("Server address", text: $endpoint, prompt: Text(Settings.defaultEndpoint))
@@ -133,23 +131,22 @@ struct SettingsView: View {
                     .submitLabel(.done)
                     .onSubmit(save)
             }
-            .padding(.vertical, 2)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Phone key")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                SecureField("Phone key", text: $key, prompt: Text("From the Pi"))
+                SecureField("Phone key", text: $key, prompt: Text("From the Core"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit(save)
             }
-            .padding(.vertical, 2)
             Button {
                 test()
             } label: {
                 HStack {
                     Text("Test connection")
+                        .fontWeight(.medium)
                     Spacer()
                     if checking {
                         ProgressView()
@@ -159,21 +156,22 @@ struct SettingsView: View {
                 }
             }
             .disabled(checking)
-        } header: {
-            Text("Connection")
+            .rowButton()
         } footer: {
-            Text("The key is kept in the Keychain and shared with the widgets. Each build carries the Pi's key, so a fresh install already has it.")
+            Text("The key is kept in the Keychain and shared with the widgets. Each build carries the Core's key, so a fresh install already has it.")
         }
     }
 
     @ViewBuilder private func checkLabel(_ check: SundayClient.Check) -> some View {
         switch check {
         case .ok:
-            Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
+            Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
         case .wrongKey:
-            Label("Wrong key", systemImage: "xmark.circle.fill").foregroundStyle(Theme.danger)
+            Label("Wrong key", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.accent)
+                .fontWeight(.semibold)
         case .unreachable(let why):
-            Label(why, systemImage: "xmark.circle.fill").foregroundStyle(Theme.danger)
+            Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.accent)
+                .fontWeight(.semibold)
         }
     }
 
@@ -202,32 +200,38 @@ struct SettingsView: View {
     // MARK: Truck routine
 
     private var routineSection: some View {
-        Section {
-            Text("Two Shortcuts automations run Run Truck Routine: weekdays at 6:35 AM and every day at 5 PM. It tells the Pi where your phone is, and the Pi decides whether to start the truck and then unlock it. How it went comes as a notification.")
+        GlassSection("Truck routine") {
+            Text("Two Shortcuts automations run Run Truck Routine: weekdays at 6:35 AM and every day at 5 PM. It tells Sunday where your phone is, and Sunday decides whether to start the truck and then unlock it. How it went comes as a notification.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .padding(.vertical, 2)
-            Picker("Routine", selection: $testSlot) {
-                Text("Morning").tag(RoutineSlot.morning)
-                Text("Evening").tag(RoutineSlot.evening)
+                .fixedSize(horizontal: false, vertical: true)
+            LabeledContent("Routine") {
+                Picker("Routine", selection: $testSlot) {
+                    Text("Morning").tag(RoutineSlot.morning)
+                    Text("Evening").tag(RoutineSlot.evening)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .padding(.vertical, -8)
             }
             Button {
                 runTest()
             } label: {
                 HStack {
                     Text("Run a test now")
+                        .fontWeight(.medium)
                     Spacer()
                     if testing {
                         ProgressView()
                     } else if tested {
                         Label("Sent", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(Theme.success)
+                            .foregroundStyle(Theme.accent)
                     }
                 }
             }
             .disabled(testing)
-        } header: {
-            Text("Truck routine")
+            .rowButton()
         } footer: {
             Text("A test makes every check and sends the notification, but nothing goes to the truck.")
         }
@@ -247,19 +251,16 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         let s = model.status
-        return Section {
+        return GlassSection("About") {
             LabeledContent("Version", value: Self.version)
-            LabeledContent("Pi") {
+            LabeledContent("Core") {
                 HStack(spacing: 6) {
-                    Circle().fill(s.piOnline ? Theme.success : Theme.danger).frame(width: 8, height: 8)
+                    StatusDot(up: s.piOnline)
                     Text(s.fetchedAt == nil ? "Not checked yet" : s.piOnline ? "Online" : "Offline")
                 }
             }
-            LabeledContent("Claude usage", value: s.claudeOut == true ? "Out for now" : s.claudeOut == false ? "Available" : "Unknown")
+            LabeledContent("Mind", value: s.claudeOut == true ? "On reserve" : s.claudeOut == false ? "Clear" : "Unknown")
             LabeledContent("Checked", value: s.fetchedAt.map { $0.relativeName.prefix(1).uppercased() + $0.relativeName.dropFirst() } ?? "Never")
-                .id("about-end")
-        } header: {
-            Text("About")
         }
     }
 

@@ -14,9 +14,11 @@ const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 if (!host.isMac) document.body.classList.add("win");
+// In the Mac app the sheet is a pane of the app window rather than a window of its own.
+if (new URLSearchParams(location.search).has("embedded")) document.body.classList.add("embedded");
 
-// The chart colours, from canvas.css for the light or dark look the system is in: the accent
-// first, then neutrals and lighter accents, in a fixed order. A series never gets a colour
+// The chart colours, from canvas.css for the light or dark look the system is in: ink first, then
+// greys stepping away from it, in a fixed order. A series never gets a colour
 // outside them.
 function chartTheme() {
   const cs = getComputedStyle(document.documentElement);

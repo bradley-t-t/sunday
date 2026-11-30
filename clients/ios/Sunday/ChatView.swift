@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The conversation: his questions on the right in the accent, Sunday's answers on the left, and
-/// the composer at the bottom with the mic. With Always listen on, saying "Sunday" works from
-/// here too, and the strip over the field shows what the voice is doing.
+/// The conversation: his questions on the right in ink, Sunday's answers on the left on glass, and
+/// the glass composer floating at the bottom with the mic. With Always listen on, saying "Sunday"
+/// works from here too.
 struct ChatView: View {
     @EnvironmentObject var model: SundayModel
     @State private var confirmClear = false
@@ -15,7 +15,7 @@ struct ChatView: View {
                 .simultaneousGesture(TapGesture().onEnded {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 })
-                .background(Color(.systemGroupedBackground))
+                .background { Backdrop() }
                 .navigationTitle("Sunday")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -25,7 +25,7 @@ struct ChatView: View {
                             Task { await model.refreshStatus() }
                         } label: {
                             HStack(spacing: 6) {
-                                Circle().fill(c.color).frame(width: 8, height: 8)
+                                StatusDot(up: c.up)
                                 Text(c.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                             }
                             .padding(.horizontal, 4)
@@ -99,12 +99,15 @@ private struct ChatThread: View, Equatable {
         let history = model.history
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
+                // Lazy, so a long history (up to 200 exchanges) only builds the bubbles in view.
+                LazyVStack(spacing: 0) {
                     ForEach(Array(history.enumerated()), id: \.element.id) { i, e in
-                        if i == 0 || !Calendar.current.isDate(e.when, inSameDayAs: history[i - 1].when) {
-                            DaySeparator(date: e.when)
+                        VStack(spacing: 0) {
+                            if i == 0 || !Calendar.current.isDate(e.when, inSameDayAs: history[i - 1].when) {
+                                DaySeparator(date: e.when)
+                            }
+                            ExchangeRow(exchange: e, live: e.live && i == history.count - 1)
                         }
-                        ExchangeRow(exchange: e, live: e.live && i == history.count - 1)
                     }
                     if hearing {
                         HeardBubble(text: heard)
@@ -215,21 +218,23 @@ private struct ExchangeRow: View {
     }
 }
 
-/// A chat bubble: his in the accent with white text, Sunday's in the grouped secondary background.
+/// A chat bubble: his in ink (black in light, white in dark) with the text reversed out of it,
+/// Sunday's on clear glass.
 struct Bubble: View {
     var text: String
     var mine: Bool
 
+    private var shape: some Shape { .rect(cornerRadius: Theme.bubbleRadius, style: .continuous) }
+
     var body: some View {
         Text(text)
             .font(.body)
-            .foregroundStyle(mine ? Color.white : Color.primary)
+            .foregroundStyle(mine ? Theme.onAccent : Color.primary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(mine ? Theme.accent : Color(.secondarySystemGroupedBackground),
-                        in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
-            .contentShape(.contextMenuPreview, .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+            .glassEffect(mine ? .regular.tint(Theme.accent) : .regular, in: shape)
+            .contentShape(.contextMenuPreview, shape)
     }
 }
 
@@ -241,10 +246,14 @@ private struct HeardBubble: View {
             Spacer(minLength: 52)
             Text(text.isEmpty ? "Listening…" : text)
                 .font(.body)
-                .foregroundStyle(text.isEmpty ? Color.secondary : Theme.accent)
+                .foregroundStyle(text.isEmpty ? Color.secondary : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+                .glassEffect(.regular, in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.bubbleRadius, style: .continuous)
+                        .strokeBorder(Theme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
                 .contentTransition(.opacity)
         }
         .padding(.vertical, 5)
@@ -266,7 +275,7 @@ private struct TypingBubble: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+            .glassEffect(.regular, in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
         }
         .accessibilityElement()
         .accessibilityLabel("Sunday is working on it")
@@ -293,9 +302,11 @@ private struct EmptyChat: View, Equatable {
             ScrollView {
                 VStack(spacing: 0) {
                     Image(systemName: "sun.max.fill")
-                        .font(.system(size: 56))
+                        .font(.system(size: 46, weight: .semibold))
                         .foregroundStyle(Theme.accent)
-                        .padding(.bottom, 18)
+                        .frame(width: 104, height: 104)
+                        .glassEffect(.regular, in: .circle)
+                        .padding(.bottom, 22)
                         .accessibilityHidden(true)
                     Text("Ask Sunday anything")
                         .font(.title2.weight(.semibold))
@@ -305,12 +316,15 @@ private struct EmptyChat: View, Equatable {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.top, 6)
-                    VStack(spacing: 10) {
-                        ForEach(Self.suggestions, id: \.self) { s in
-                            Button(s) { model.submit(s) }
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                .tint(Theme.accent)
+                    GlassEffectContainer(spacing: 10) {
+                        VStack(spacing: 10) {
+                            ForEach(Self.suggestions, id: \.self) { s in
+                                Button(s) { model.submit(s) }
+                                    .buttonStyle(.glass)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.large)
+                                    .foregroundStyle(.primary)
+                            }
                         }
                     }
                     .padding(.top, 28)
@@ -397,7 +411,7 @@ private struct Composer: View {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Theme.accent)
+                        .foregroundStyle(Theme.onAccent, Theme.accent)
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 7)
@@ -418,7 +432,7 @@ private struct Composer: View {
         } label: {
             Image(systemName: "mic.fill")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(hearing ? Color.white : Theme.accent)
+                .foregroundStyle(hearing ? Theme.onAccent : Theme.accent)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -454,7 +468,8 @@ private struct Composer: View {
     }
 }
 
-/// Why the last thing didn't work, in the danger color, until it's dismissed or something works.
+/// Why the last thing didn't work, in bold ink behind a warning triangle on a glass capsule, until
+/// it's dismissed or something works.
 private struct TroubleStrip: View {
     var text: String
     var dismiss: () -> Void
@@ -462,10 +477,10 @@ private struct TroubleStrip: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Theme.danger)
+                .foregroundStyle(Theme.accent)
             Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Theme.danger)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button(action: dismiss) {
@@ -478,9 +493,9 @@ private struct TroubleStrip: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
         }
-        .padding(.leading, 14)
+        .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
