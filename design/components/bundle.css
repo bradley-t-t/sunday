@@ -163,11 +163,28 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .chat-row .what { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-row .state { flex: none; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 .chat-row .state.waiting { color: var(--text); font-weight: 600; }
-.chat-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 112px; padding: 14px 16px 15px; border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); }
-.chat-card.waiting { box-shadow: var(--edge), var(--lift), inset 0 0 0 1.5px var(--status-waiting); }
-.chat-card .head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
-.chat-card .title { font: 600 14.5px/20px var(--font-text); }
-.chat-card .sub3 { margin-top: auto; font-size: 12px; color: var(--text-2); }
+.cdot.closed { background: none; box-shadow: inset 0 0 0 1.2px var(--status-idle); }
+/* the Conversations and Routines pages: a segmented filter, quiet group headings, rows; a state that
+   needs him is said in bold text, never in a hue (the dot is the only colour) */
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); }
+.seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: 550 12px var(--font-text); color: var(--text-2); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }
+.seg button:hover { color: var(--text); }
+.seg button.on { color: var(--text); background: var(--sheen), var(--film-2); box-shadow: var(--edge), var(--lift); }
+.seg .n { font-size: 11px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.seg .n.hot, .seg .n.bad { color: var(--text); }
+.cl-group { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 10px 5px; font-size: 11.5px; font-weight: 650; color: var(--text-2); }
+.cl-group .n { font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.c-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; width: 100%; padding: 9px 10px 10px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; transition: background 0.12s ease; }
+.c-row:hover { background: var(--fill); }
+.c-title { min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-time { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-time.waiting, .c-time.failed { font-weight: 650; color: var(--text); }
+.c-sub { grid-column: 2 / 4; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
+.c-sub b { font-weight: 600; color: var(--text); }
+.c-row.sel { color: var(--on-ink); background: var(--ink); box-shadow: var(--ink-edge), var(--lift); }
+.c-row.sel .c-sub, .c-row.sel .c-sub b, .c-row.sel .c-time { color: color-mix(in srgb, var(--on-ink) 72%, transparent); }
+.state-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 10px; border-radius: 13px; background: var(--fill); font-size: 12px; font-weight: 600; }
+.state-pill.waiting { box-shadow: inset 0 0 0 1.2px var(--ink); }
 @media (prefers-reduced-motion: reduce) { .cdot.working::after { animation: none; } }
 
 /* ---- Sunday's own rhythm: what it's looking into on its own, and what it came away with */
