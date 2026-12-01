@@ -368,6 +368,7 @@ module.exports = function startMenuBar(ctx) {
     stop: () => [`${VOICE}/stop`, false, 10000],
     health: () => [`${VOICE}/health`, false, 10000],
     history: () => [`${VOICE}/chats/history`, false, 100000],
+    chatLog: (a) => /^[0-9A-Za-z-]{8,64}$/.test(String(a.id)) && ["core", "desk", "pc"].includes(a.on) ? [`${VOICE}/chats/log?${q({ id: a.id, on: a.on })}`, false, 70000] : null,
     routines: () => [`${VOICE}/routines`, false, 30000],
     routineLog: (a) => /^[A-Za-z0-9:_.-]{1,80}$/.test(String(a.id)) ? [`${VOICE}/routines/log?${q({ id: a.id })}`, false, 20000] : null,
   };
@@ -407,7 +408,7 @@ module.exports = function startMenuBar(ctx) {
   // The chats he has in the Claude app's chat (not the Code sessions, which the Core reads off
   // each machine) live on claude.ai, so Sunday reads their list there with his own sign-in, made
   // once in a window of its own and kept in its own cookie jar. Nothing is read but the list and,
-  // for the one he opens on the Conversations page, its last exchange.
+  // for the one he opens on the Conversations page, the whole of it.
   const CLAUDE = "https://claude.ai";
   const PART = "persist:sunday-chats";
   let chatJar = null;
@@ -470,13 +471,18 @@ module.exports = function startMenuBar(ctx) {
       : [m?.text || ""];
     return blocks.join(" ").replace(NOT_SHOWN, " ").replace(/\s+/g, " ").trim();
   };
+  // The same with its paragraphs kept, for the whole conversation.
+  const linesOf = (m) => (Array.isArray(m?.content) && m.content.length
+    ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "").join("\n\n")
+    : m?.text || "").replace(NOT_SHOWN, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   ipcMain.handle("mb:webchat", async (_e, org, uuid) => {
     if (!orgsSeen?.includes(org) || !/^[0-9a-f-]{36}$/i.test(String(uuid))) return { ok: false };
     try {
       const c = await claudeJSON(`/api/organizations/${org}/chat_conversations/${uuid}?tree=False&rendering_mode=messages`);
       const msgs = Array.isArray(c?.chat_messages) ? c.chat_messages : [];
       const last = (who) => textOf([...msgs].reverse().find((m) => m?.sender === who && textOf(m)));
-      return { ok: true, asked: last("human").slice(0, 280), said: last("assistant").slice(0, 600), turns: msgs.filter((m) => m?.sender === "human").length };
+      const log = msgs.map((m) => ({ who: m?.sender === "human" ? "you" : "them", text: linesOf(m).slice(0, 8000) })).filter((m) => m.text).slice(-300);
+      return { ok: true, asked: last("human").slice(0, 280), said: last("assistant").slice(0, 600), turns: msgs.filter((m) => m?.sender === "human").length, log };
     } catch (_) {
       return { ok: false };
     }
