@@ -460,7 +460,16 @@ module.exports = function startMenuBar(ctx) {
   });
 
   // The last thing he asked in one chat and the last thing said back, for the page's detail.
-  const textOf = (m) => String(m?.text || (Array.isArray(m?.content) ? m.content.map((b) => b?.text || "").join(" ") : "")).replace(/\s+/g, " ").trim();
+  // Only a message's text blocks are words: claude.ai's flattened text stands a fenced "This block
+  // is not supported on your current device yet." in for every tool call, artifact or widget, and
+  // a reply made of those read as a wall of that line.
+  const NOT_SHOWN = /`{3}\s*This block is not supported on your current device yet\.?\s*`{3}/gi;
+  const textOf = (m) => {
+    const blocks = Array.isArray(m?.content) && m.content.length
+      ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "")
+      : [m?.text || ""];
+    return blocks.join(" ").replace(NOT_SHOWN, " ").replace(/\s+/g, " ").trim();
+  };
   ipcMain.handle("mb:webchat", async (_e, org, uuid) => {
     if (!orgsSeen?.includes(org) || !/^[0-9a-f-]{36}$/i.test(String(uuid))) return { ok: false };
     try {
