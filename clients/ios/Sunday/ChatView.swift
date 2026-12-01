@@ -6,7 +6,6 @@ import UIKit
 /// works from here too.
 struct ChatView: View {
     @EnvironmentObject var model: SundayModel
-    @State private var confirmClear = false
 
     var body: some View {
         NavigationStack {
@@ -20,22 +19,9 @@ struct ChatView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { HomeButton() }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            confirmClear = true
-                        } label: {
-                            Label("Clear chat", systemImage: "trash")
-                        }
-                        .disabled(model.history.isEmpty)
-                    }
                 }
                 .safeAreaBar(edge: .bottom) {
                     Composer(voice: model.voice)
-                }
-                .confirmationDialog("Clear the chat?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Clear chat", role: .destructive) { model.clearHistory() }
-                } message: {
-                    Text("Every question and answer on this iPhone is removed.")
                 }
         }
     }
