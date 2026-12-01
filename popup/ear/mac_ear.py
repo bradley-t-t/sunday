@@ -292,6 +292,7 @@ class Ear:
         self.duck_since = 0.0
         self.followup_gen = 0          # bumped by a wake while quiet, his words taken, or a stop: a follow-up window still waiting is dropped
         self.audio = None
+        self.button = False            # the pending wake is the popup's mic button
         self.lock = threading.Lock()   # the state and the held audio, shared with the mic thread
         self.ear_on = False            # the mic is going to the brain while a reply plays, with no wake word
         self.talked_at = 0.0           # the last moment a reply was playing
@@ -374,6 +375,7 @@ class Ear:
                 probs = self.wake._probabilities
                 p = sum(probs) / len(probs) if probs else 0.0
                 level = max(self.levels) if self.levels else -90.0
+                self.button = False
                 with self.lock:
                     self.state = "pending"
                     self.pending_since = now
@@ -434,6 +436,33 @@ class Ear:
              "level": round(level, 1), "floor": round(self.floor, 1), "lead": LEAD_S}))))
         asyncio.ensure_future(self.pending_watchdog(self.pending_since))
 
+    def on_button(self):
+        """The popup's mic button: a wake with no word, as the cube's button is. The brain lets it
+        through without waiting for "Sunday" or checking whose voice it is."""
+        if not self.ws:
+            log("mic button, not connected: dropped")
+            return
+        if self.state != "idle":
+            log(f"mic button while {self.state}: ignored")
+            return
+        with self.lock:
+            self.state = "pending"
+            self.pending_since = time.monotonic()
+            self.held = bytearray()
+            self.wake_pcm = b""
+        self.sure = True
+        self.button = True
+        log("mic button: asking the brain")
+        asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
+            {"type": "wake", "word": True, "sure": True, "by": "button", "lead": 0}))))
+        asyncio.ensure_future(self.pending_watchdog(self.pending_since))
+
+    def read_commands(self):
+        """Lines from the app on stdin: "listen" is the popup's mic button."""
+        for line in sys.stdin:
+            if line.strip() == "listen":
+                self.loop.call_soon_threadsafe(self.on_button)
+
     async def pending_watchdog(self, since):
         await asyncio.sleep(PENDING_LIMIT)
         if self.state == "pending" and self.pending_since == since:
@@ -455,8 +484,10 @@ class Ear:
             self.duck(True, "listening over its own reply")
         else:
             self.followup_gen += 1
-        self.chime_pending = (not self.sure or hold) and not self.voice_muted
-        if self.sure and not hold and not self.voice_muted:
+        # The mic button dings at once: he pressed it, so there is no voice to check first.
+        button, self.button = self.button, False
+        self.chime_pending = (not self.sure or hold) and not self.voice_muted and not button
+        if (button or (self.sure and not hold)) and not self.voice_muted:
             ding()
         with self.lock:
             held, self.held = bytes(self.held), bytearray()
@@ -465,7 +496,7 @@ class Ear:
         self.listen_since = time.monotonic()
         self.sent_bytes = 0
         log(f"cleared after {waited * 1000:.0f} ms; sending {len(held)} bytes held since the wake"
-            + (", the ding waits for the voice check" if hold else ""))
+            + (", the ding waits for the voice check" if hold and not button else ""))
         if word:
             asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
                 {"type": "preroll", "pcm": base64.b64encode(word).decode()}))))
@@ -669,6 +700,7 @@ class Ear:
     async def run(self):
         self.loop = asyncio.get_running_loop()
         self.audio = Audio(self.on_audio, self.on_helper_event)
+        threading.Thread(target=self.read_commands, daemon=True).start()
         self.away = not await asyncio.to_thread(at_home)
         log("ear started,", "away from home" if self.away else "at home")
         await asyncio.gather(self.connect_forever(), self.presence(), self.duck_watchdog())

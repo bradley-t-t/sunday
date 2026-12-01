@@ -354,7 +354,8 @@ function startEar() {
     if (ear || app.isQuitting || !settings.ear) return;
     const started = Date.now();
     ear = spawn(py, ["-u", script, helper, path.join(res, "ear", "wake")],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SUNDAY_EAR_SERVER: `ws://127.0.0.1:${TUNNEL_PORT}` } });
+      { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, SUNDAY_EAR_SERVER: `ws://127.0.0.1:${TUNNEL_PORT}` } });
+    ear.stdin.on("error", () => {});
     ear.stdout.pipe(earLogStream(), { end: false });
     ear.stderr.pipe(earLogStream(), { end: false });
     ear.on("exit", (code) => {
@@ -365,6 +366,14 @@ function startEar() {
       if (settings.ear) setTimeout(startEar, earRetry);
     });
   });
+}
+
+// The popup's mic button: the ear starts listening as if it had heard "Sunday". False when this
+// computer has no ear (Windows, or listening here turned off).
+function earListen() {
+  if (!ear || !ear.stdin.writable) return false;
+  ear.stdin.write("listen\n");
+  return true;
 }
 
 function setEar(on) {
@@ -444,6 +453,7 @@ app.whenReady().then(() => {
     settings: () => settings,
     save: saveSettings,
     setEar,
+    earListen,
     connected: () => connected,
     audioPlaying: () => audioPlaying,
     sunImage,
