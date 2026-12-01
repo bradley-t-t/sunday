@@ -1659,9 +1659,12 @@ async def job_report(items: list):
     """Jobs that finished, failed, stopped or found news, close together: said as one late
     answer where he is, the way a lookup that came back late is."""
     job_reports.extend({**i, "said_at": time.time()} for i in items)
-    # A job finding a phone question's answer reports only the answer: no news on the way.
-    items = [i for i in items if not (i.get("kind") == "news" and str(i.get("id")) in phone_jobs)]
-    found = [i for i in items if str(i.get("id")) in phone_jobs]
+    # A job finding a phone question's answer reports only the answer: no news on the way. After
+    # a restart phone_jobs is empty, so such a job is known by where its question came from.
+    def finding(i):
+        return str(i.get("id")) in phone_jobs or (i.get("source") == "phone" and i.get("label") == PHONE_FIND_LABEL)
+    items = [i for i in items if not (i.get("kind") == "news" and finding(i))]
+    found = [i for i in items if finding(i)]
     for i in found:
         phone_jobs.pop(str(i.get("id")), None)
         if phone_recall["job"] == i.get("id"):
@@ -1676,8 +1679,10 @@ async def job_report(items: list):
                                     for i in items))
     started = [float(i["started"]) for i in items if isinstance(i.get("started"), (int, float))]
     asked = min(started) if started else time.time() - 3600
-    # Work asked for on the phone reports on the phone, not out loud in the house.
-    phone = all(i in found or (turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
+    # Work asked for on the phone reports on the phone, not out loud in the house. The job keeps
+    # where its question came from, so that holds for one picked back up after a restart too.
+    phone = all(i in found or i.get("source") == "phone"
+                or (turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
     try:
         await tell_late(about, answer, asked, source="phone" if phone else "")
     except Exception:
@@ -2103,6 +2108,7 @@ PHONE_JOB = ("A question asked on {his} phone, still waiting on its answer: \"%s
              "sentences, as you'd tell {him}: what you found, or plainly that it isn't known yet and what you "
              "checked. No promises of more work.")
 PHONE_GAVE_UP = "I couldn't find an answer to that one."
+PHONE_FIND_LABEL = "finding that answer"
 phone_jobs: dict = {}       # job id -> the phone question it answers, so its report goes to the phone
 phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
@@ -2141,6 +2147,7 @@ async def phone_answer(heard: str) -> str:
     await asyncio.wait({work}, timeout=PHONE_ANSWER_S)
     if not work.done():
         log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
+        phone_promise(qid, heard, asked)
         phone_shown(qid, PHONE_WORKING)
         phone_recall.update(work=work, said="", job=None)
         later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked, qid))
@@ -2185,7 +2192,8 @@ def phone_find(heard: str, qid: str) -> bool:
     if job_runner is None:
         return False
     try:
-        rec = job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label="finding that answer")
+        rec = job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label=PHONE_FIND_LABEL,
+                               source="phone")
     except Exception:
         log.exception("phone: no job could be started to answer %r", heard[:80])
         return False
@@ -2217,17 +2225,75 @@ def phone_shown(qid: str, line: str):
 
 async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = ""):
     """An answer the phone stopped waiting for, sent to the phone (and shown) once it is in.
-    One that came to nothing is never sent: a job finds the answer, and that is sent."""
+    One that came to nothing is never sent: a job finds the answer, and that is sent. The
+    promise stays on disk until then, so a restart in between picks it back up (phone_pickup)."""
     with contextlib.suppress(Exception):
         await work
     said = phone_said(heard, work)
-    if phone_unanswered(said):
-        if not phone_find(heard, qid):
-            await tell_late(heard, PHONE_GAVE_UP, asked, source="phone")
+    try:
+        if phone_unanswered(said):
+            if not phone_find(heard, qid):
+                await tell_late(heard, PHONE_GAVE_UP, asked, source="phone")
+        else:
+            if phone_recall["work"] is work:
+                phone_recall["said"] = said
+            await tell_late(heard, said, asked, source="phone")
+    except Exception:
+        log.exception("phone: the late answer to %r could not be sent", heard[:80])
+    phone_kept(qid)
+
+
+# A phone question told "I'll send the answer to your phone" is kept here until that answer is
+# sent or a job has it, so a restart in between (a deploy, a job restarting the server) doesn't
+# leave the promise unkept: the next start hands it to a job that finds the answer.
+PHONE_OPEN = DATA / "phone_open.json"
+PHONE_OPEN_HOURS = 6        # older than this, a promise isn't picked back up
+
+
+def _phone_open() -> dict:
+    try:
+        got = json.loads(PHONE_OPEN.read_text())
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _phone_open_put(open_: dict):
+    try:
+        tmp = PHONE_OPEN.with_suffix(".tmp")
+        tmp.write_text(json.dumps(open_))
+        tmp.replace(PHONE_OPEN)
+    except OSError:
+        log.exception("phone: the open questions could not be kept")
+
+
+def phone_promise(qid: str, heard: str, asked: float):
+    if qid:
+        _phone_open_put({**_phone_open(), qid: {"heard": heard, "asked": asked}})
+
+
+def phone_kept(qid: str):
+    open_ = _phone_open()
+    if qid and open_.pop(qid, None) is not None:
+        _phone_open_put(open_)
+
+
+def phone_pickup():
+    """At start: each phone question the last run promised an answer to and never sent one is
+    handed to a job that finds the answer, which goes to the phone like any other. One that
+    already has a job of its own (a request that started work) is left to that job."""
+    open_ = _phone_open()
+    if not open_ or job_runner is None:
         return
-    if phone_recall["work"] is work:
-        phone_recall["said"] = said
-    await tell_late(heard, said, asked, source="phone")
+    for qid, q in list(open_.items()):
+        heard, asked = str((q or {}).get("heard") or ""), float((q or {}).get("asked") or 0)
+        if heard and time.time() - asked < PHONE_OPEN_HOURS * 3600 and not job_runner.for_question(qid):
+            if phone_find(heard, qid):
+                log.info("phone: %r was cut off by a restart before its answer was sent: picked back up", heard[:80])
+            else:
+                continue            # no job could start: tried again at the next start
+        open_.pop(qid, None)
+    _phone_open_put(open_)
 
 
 # The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses
@@ -6696,6 +6762,7 @@ async def main():
         asyncio.get_running_loop().create_task(keep_live())
     if jobs is not None:
         start_jobs()
+        phone_pickup()
     if chats is not None:
         start_chats()
     if rhythm is not None:
