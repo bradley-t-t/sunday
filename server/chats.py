@@ -33,6 +33,7 @@ sessions, archived or not, and terminal sessions, read on demand and cached.
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -142,6 +143,37 @@ def text_of(content):
         return NOT_SHOWN.sub(" ", " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text"))
     return ""
 
+def doing_of(block):
+    # What a tool call is doing, in words for the popup's live line: a command's own description,
+    # the file being edited, or the question being asked.
+    name = str(block.get("name") or "")
+    inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+    base = lambda k: os.path.basename(str(inp.get(k) or "").replace("\\", "/"))
+    if name == "AskUserQuestion":
+        qs = inp.get("questions") if isinstance(inp.get("questions"), list) else []
+        q = qs[0].get("question") if qs and isinstance(qs[0], dict) else ""
+        return short(q or "Asking you something", 200)
+    if name == "ExitPlanMode":
+        return "Waiting for you to approve its plan"
+    if name in ("Bash", "PowerShell"):
+        return short(inp.get("description") or "Running a command", 90)
+    if name in ("Agent", "Task"):
+        return short(inp.get("description") or "Working with a helper", 90)
+    if name in ("Edit", "MultiEdit", "NotebookEdit"):
+        return "Editing " + (base("file_path") or base("notebook_path") or "a file")
+    if name == "Write":
+        return "Writing " + (base("file_path") or "a file")
+    if name == "Read":
+        return "Reading " + (base("file_path") or "a file")
+    if name in ("Grep", "Glob"):
+        return "Searching the files"
+    if name in ("WebFetch", "WebSearch"):
+        return "Looking it up online"
+    if name == "Skill":
+        return "Running " + str(inp.get("skill") or "a skill").split(":")[-1]
+    words = name.split("__")[-1].replace("_", " ").strip()
+    return short(words[:1].upper() + words[1:], 90) if words else ""
+
 def read(lines):
     # What the end of a transcript says: its title, the last thing he asked and the last thing
     # said back, whether it is stopped on a question to him, and whether its last turn failed.
@@ -170,7 +202,7 @@ def read(lines):
                 failed = bool(m.get("isApiErrorMessage"))
                 for b in blocks:
                     if isinstance(b, dict) and b.get("type") == "tool_use":
-                        pending[b.get("id")] = b.get("name")
+                        pending[b.get("id")] = b
                 if words and not failed:
                     said = words
             else:
@@ -180,9 +212,10 @@ def read(lines):
                         pending.pop(b.get("tool_use_id"), None)
                 if words and not m.get("isMeta") and not words.startswith("<"):
                     asked = words
-    asking = any(n in ("AskUserQuestion", "ExitPlanMode") for n in pending.values())
+    asking = any(b.get("name") in ("AskUserQuestion", "ExitPlanMode") for b in pending.values())
+    last = list(pending.values())[-1] if pending else None
     return {"title": custom or ai, "prompt": prompt, "asking": asking, "failed": failed,
-            "asked": short(asked or prompt, 280), "said": short(said, 600)}
+            "asked": short(asked or prompt, 280), "said": short(said, 600), "doing": doing_of(last) if last else ""}
 
 def project(cwd):
     # The folder a session works in, by its last name; nothing for the home folder or a scratch one.
@@ -202,7 +235,8 @@ def from_app(a, info, mtime, status):
             "at": max(last, int(mtime * 1000)) or int(a.get("createdAt") or 0), "created": int(a.get("createdAt") or 0),
             "summary": short(post.get("status_detail") or wrap.get("description") or "", 300),
             "project": project(a.get("originCwd") or a.get("cwd")), "link": "claude://claude.ai/epitaxy/" + a["sessionId"],
-            "turns": int(a.get("completedTurns") or 0), "asked": info["asked"], "said": info["said"]}
+            "turns": int(a.get("completedTurns") or 0), "asked": info["asked"], "said": info["said"],
+            "doing": info.get("doing", "")}
 
 def app_status(a, info):
     wrap = a.get("turnWrapUp") if isinstance(a.get("turnWrapUp"), dict) else {}
@@ -213,6 +247,38 @@ def app_status(a, info):
     if info["failed"] or (a.get("error") and (a.get("errorAt") or 0) >= (a.get("lastTurnEdgeAt") or 0)):
         return "error"
     return "idle"
+
+if MODE == "log":
+    # The whole of one conversation, his words and what was said back, oldest first.
+    f = transcript_file(globals().get("SID", ""))
+    msgs = []
+    try:
+        fh = open(f, encoding="utf-8", errors="replace") if f else []
+        for line in fh:
+            if '"type"' not in line:
+                continue
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            t = m.get("type")
+            if t not in ("user", "assistant") or m.get("isSidechain") or m.get("isMeta") or m.get("isApiErrorMessage") or m.get("isCompactSummary"):
+                continue
+            words = text_of((m.get("message") or {}).get("content")).strip()
+            if not words or (t == "user" and words.startswith("<")):
+                continue
+            who = "you" if t == "user" else "them"
+            if msgs and msgs[-1]["who"] == who:
+                msgs[-1]["text"] += "\n\n" + words
+            else:
+                msgs.append({"who": who, "text": words})
+    except OSError:
+        pass
+    msgs = msgs[-300:]
+    for m in msgs:
+        m["text"] = m["text"][:8000]
+    print(json.dumps(msgs))
+    raise SystemExit(0)
 
 out = []
 seen = set()
@@ -264,7 +330,8 @@ if MODE == "live":
             title = r.get("name") or info["title"] or short(info["prompt"]) or project(cwd) or "Conversation"
             row = {"id": sid, "title": short(title, 90), "status": status, "since": since,
                    "at": max(int(r.get("updatedAt") or 0), int(mtime * 1000)) or since, "created": int(r.get("startedAt") or 0),
-                   "summary": "", "project": project(cwd), "link": "", "turns": 0, "asked": info["asked"], "said": info["said"]}
+                   "summary": "", "project": project(cwd), "link": "", "turns": 0, "asked": info["asked"], "said": info["said"],
+                   "doing": info.get("doing", "")}
         out.append(row)
         seen.add(sid)
     # A chat open in the Claude app that is between turns may have no process at all: the app
@@ -413,6 +480,30 @@ class Chats:
         """Which of his machines a row came from, kept out of sight: "core" (here), "desk" or
         "pc". The popups only use it to know whether a chat can be opened where they run."""
         return "core" if host is None else host.get("role") or "desk"
+
+    async def conversation(self, sid: str, on: str) -> list:
+        """Every message of one conversation, read off the machine it is on."""
+        if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid or ""):
+            return []
+        host = None if on == "core" else next((h for h in self.hosts if self.role(h) == on), False)
+        if host is False:
+            return []
+        out = await self.run(host, f"MODE = 'log'\nSID = {sid!r}\n" + SCAN, 60)
+        return [m for m in out if isinstance(m, dict) and m.get("text")]
+
+    async def run(self, host: dict | None, script: str, timeout: float):
+        if host is None:
+            cmd = [sys.executable, "-"]
+        else:
+            cmd = [*SSH, host["ssh"], host.get("python") or "python3", "-"]
+        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.DEVNULL)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(script.encode()), timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise
+        return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
 
     async def scan(self, host: dict | None, mode: str = "live") -> list:
         if host is None:
