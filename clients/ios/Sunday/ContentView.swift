@@ -1,10 +1,10 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case chat, truck, routines
+    case home, chat, truck, routines
 }
 
-/// The app: three tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
+/// The app: four tabs. Home is the first, with the truck and what runs next; Chat is the conversation and the way to talk; Truck has the truck's status,
 /// its buttons and the routine;
 /// Routines is everything that runs on a clock, as one list.
 struct ContentView: View {
@@ -13,6 +13,9 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $model.tab) {
+            Tab("Home", systemImage: "house", value: AppTab.home) {
+                HomeView()
+            }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: AppTab.chat) {
                 ChatView()
             }
@@ -27,13 +30,13 @@ struct ContentView: View {
     }
 }
 
-/// The top-left button on every tab's first screen: takes him to the home screen, the Chat tab.
+/// The top-left button on every tab's first screen: takes him to the home screen, the Home tab.
 struct HomeButton: View {
     @EnvironmentObject var model: SundayModel
 
     var body: some View {
         Button {
-            model.tab = .chat
+            model.tab = .home
         } label: {
             Image(systemName: "house")
         }
