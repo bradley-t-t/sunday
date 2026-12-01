@@ -768,15 +768,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def home(self, path, q):
         """The app's Home tab: the live feed, as one snapshot or as a stream of server-sent events."""
-        try:
-            fix = (float(q.get("lat", [""])[0]), float(q.get("lon", [""])[0]))
-            if abs(fix[0]) <= 90 and abs(fix[1]) <= 180:
-                feed().phone_fix(*fix)
-        except ValueError:
-            pass
         if path == "/home":
-            if q.get("compose", [""])[0] == "1":
-                feed().compose_now()
             return self.send(200, json.dumps(feed().snapshot()).encode(), "application/json")
         f = feed()
         sub = f.subscribe()
@@ -1055,7 +1047,7 @@ def feed():
         if _feed is None:
             _feed = home_feed.Feed(
                 status_fn=cached_status, jobs_fn=lambda: voice_jobs("/jobs"),
-                routine_fn=routine.status, places_fn=routine.places,
+                routine_fn=routine.status,
                 calendar_fn=lambda: briefing.calendar_events(2),
                 mail_fn=lambda: briefing.important_mail([]), log=log)
             _feed.start()
