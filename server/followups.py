@@ -9,7 +9,8 @@ thread, and says it or shows a notification. Apple's own push isn't used: the ap
 by a personal team, and Apple gives personal teams no push.
 
 followups.json, in the voice server's data folder, is {"items": [{"n", "at", "asked",
-"text", "from"}]}, the last KEEP of them. n only grows (milliseconds since 1970 at the
+"text", "from", "brief"}]}, the last KEEP of them. "brief" is what the app's notification says:
+the answer summed up in two sentences at most (voice_server.phone_note). n only grows (milliseconds since 1970 at the
 least), so a phone that has seen n has seen everything before it. "from" is "phone" for an
 answer to a question asked on the phone, which the app says aloud when it is listening,
 since he is talking to the phone.
@@ -44,7 +45,7 @@ def since(after: int = 0, data=None) -> list:
     return [i for i in items(data) if int(i.get("n", 0)) > after]
 
 
-def add(asked: str, text: str, source: str = "", at: float | None = None, data=None) -> dict:
+def add(asked: str, text: str, source: str = "", at: float | None = None, data=None, brief: str = "") -> dict:
     """Keep one for the phone. Returns what was kept, or {} for no text."""
     text = " ".join((text or "").split())
     if not text:
@@ -54,7 +55,7 @@ def add(asked: str, text: str, source: str = "", at: float | None = None, data=N
         got = items(data)
         n = max(int(got[-1]["n"]) + 1 if got else 0, int(time.time() * 1000))
         item = {"n": n, "at": at or time.time(), "asked": " ".join((asked or "").split())[:300],
-                "text": text[:3000], "from": source}
+                "text": text[:3000], "from": source, "brief": " ".join((brief or "").split())[:400]}
         got.append(item)
         tmp = path.with_name("." + path.name + ".tmp")
         tmp.write_text(json.dumps({"items": got[-KEEP:]}))

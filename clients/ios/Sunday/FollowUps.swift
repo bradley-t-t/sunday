@@ -13,6 +13,8 @@ enum FollowUpFeed {
         let text: String
         let at: Double?
         let from: String?
+        /// The answer summed up for the notification, two sentences at most (from the Pi).
+        let brief: String?
     }
 
     static let refreshID = "com.trentontaylor.sunday.followups"
@@ -64,16 +66,38 @@ enum FollowUpFeed {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
 
+    /// A follow-up's notification says what came back in two sentences at most, with no copy
+    /// of his question: on 2026-11-30 he asked for that, after notifications that repeated
+    /// what he had typed above the whole answer. The thread has the rest.
     static func notify(_ item: Item) async {
         let content = UNMutableNotificationContent()
         content.title = "Sunday"
-        if !item.asked.isEmpty { content.subtitle = item.asked }
-        content.body = item.text
+        content.body = brief(item.brief?.isEmpty == false ? item.brief! : item.text)
+        content.userInfo = ["asked": item.asked, "said": item.text]
         content.sound = .default
         content.threadIdentifier = thread
         content.interruptionLevel = .active
         let request = UNNotificationRequest(identifier: "followup-\(item.n)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    /// `text` as two sentences at most, plain: Markdown's marks dropped and lines run together.
+    static func brief(_ text: String, sentences: Int = 2, limit: Int = 220) -> String {
+        var plain = text.replacingOccurrences(of: #"(?m)^\s*(?:[-*+•]|\d+[.)]|#+)\s+"#, with: "",
+                                              options: .regularExpression)
+        plain = plain.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        plain = plain.replacingOccurrences(of: #"[*_`~]+"#, with: "", options: .regularExpression)
+        plain = plain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard let pattern = try? NSRegularExpression(pattern: #"[^.!?]+(?:[.!?]+["')\]]*|$)"#) else { return plain }
+        let found = pattern.matches(in: plain, range: NSRange(plain.startIndex..., in: plain))
+            .compactMap { Range($0.range, in: plain).map { plain[$0].trimmingCharacters(in: .whitespaces) } }
+            .filter { !$0.isEmpty }
+        var out = found.prefix(sentences).joined(separator: " ")
+        if out.isEmpty { out = plain }
+        if out.count > limit, let cut = out.prefix(limit).lastIndex(of: " ") {
+            out = String(out[..<cut]) + "…"
+        }
+        return out
     }
 
     // MARK: Background refresh, while the app is asleep
@@ -119,20 +143,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         FollowUpFeed.scheduleRefresh()
     }
 
-    /// A follow-up is a notification with the app in front too, as well as in the thread: he
-    /// asked for both. It comes in without the sound there, since the app may be saying it.
-    /// The truck routine's is shown with its sound: it is the only word of what the truck did.
+    /// With the app in front, a follow-up is in the thread he's looking at and nothing more:
+    /// he asked for no notifications while it's open (2026-11-30). The truck routine's is shown
+    /// with its sound: it is the only word of what the truck did.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         switch notification.request.content.threadIdentifier {
         case TruckRoutine.thread: [.banner, .list, .sound]
-        case FollowUpFeed.thread: [.banner, .list]
+        case FollowUpFeed.thread: []
         default: []
         }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let content = response.notification.request.content
-        await MainActor.run { AppDelegate.onOpen?(content.subtitle, content.body) }
+        let info = response.notification.request.content.userInfo
+        let asked = info["asked"] as? String ?? "", said = info["said"] as? String ?? ""
+        await MainActor.run { AppDelegate.onOpen?(asked, said) }
     }
 }

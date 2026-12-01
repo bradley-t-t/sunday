@@ -104,7 +104,7 @@ are:
 `routine.py` starts the truck, then unlocks it once the truck confirms it's running, at two
 times his iPhone's automations ask for, through the Sunday app's Run Truck Routine action:
 
-- **Morning**, weekdays at 6:35: skipped on New Year's Day, Memorial Day, the Fourth of July,
+- **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July,
   Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (and the weekday one
   is observed on when it falls on a weekend), and unless the phone is within 400 m of home.
 - **Evening**, every day at 5pm: only when Ram's service last saw the truck parked at work, or,
@@ -116,7 +116,7 @@ Each slot runs once a day. `test=1` makes every check and sends nothing to the t
 
     GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
     GET /car/routine/result?id=<run>&wait=20
-    python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:35"   a decision, offline
+    python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
 Runs are in `state/routine.json` and the gateway log. A result the app didn't collect goes to
 the phone as a follow-up.

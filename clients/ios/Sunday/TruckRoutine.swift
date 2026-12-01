@@ -13,7 +13,7 @@ enum RoutineSlot: String, AppEnum {
     ]
 }
 
-/// For the two Time of Day automations (weekdays at 6:35 with Morning, every day at 5pm with
+/// For the two Time of Day automations (weekdays at 6:25 with Morning, every day at 5pm with
 /// Evening): hands the Pi where the phone is, and shows what the Pi did as a notification. The
 /// Pi decides everything (sunday-car/routine.py); the app never opens for it.
 struct RunTruckRoutineIntent: AppIntent {

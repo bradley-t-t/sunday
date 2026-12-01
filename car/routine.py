@@ -3,7 +3,7 @@
 run the Sunday app's Run Truck Routine action, which hands over where the phone is, asks here,
 and shows what happened as a notification.
 
-    morning   Monday to Friday at 6:35. Not on a holiday (holidays() below, plus the weekday
+    morning   Monday to Friday at 6:25. Not on a holiday (holidays() below, plus the weekday
               one is observed on when it falls on a weekend), and only with the phone at home.
     evening   Every day at 5pm, only when the truck last parked at work, by Ram's service's
               last-known location, or by where the phone is when Ram's service can't say.
@@ -385,9 +385,9 @@ def result(run_id, wait=20.0) -> dict:
 # --- What the app's Truck screen shows ----------------------------------------------------------
 
 # When his phone's two automations ask (the Pi never asks on its own).
-ASKS_AT = {"morning": (6, 35), "evening": (17, 0)}
+ASKS_AT = {"morning": (6, 25), "evening": (17, 0)}
 SLOT_TEXT = {
-    "morning": ("Weekday mornings", "6:35 AM, Monday to Friday, when your phone is at home"),
+    "morning": ("Weekday mornings", "6:25 AM, Monday to Friday, when your phone is at home"),
     "evening": ("Evenings", "5:00 PM every day, when the truck is parked at work"),
 }
 

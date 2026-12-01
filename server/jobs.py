@@ -72,7 +72,15 @@ VOICE_TURN_BUDGET seconds old (12) it refuses every tool but jobs.py. The refusa
 Code's PreToolUse JSON deny (hookSpecificOutput.permissionDecision "deny" with a
 permissionDecisionReason, exit 0), which holds under bypassPermissions and reaches the model
 as the tool's result. The hook uses nothing but the standard library, touches no network, and
-lets the call through on any error of its own.
+lets the call through on any error of its own. A spoken turn has no time limit unless
+VOICE_TURN_BUDGET sets one (then, past it, every tool but jobs.py is refused).
+
+The same hook stands in front of the job sessions' edits and commands for one thing only: a job
+never changes the running copy on this Pi (~/voice-assistant, ~/sunday-car) or the autodeploy's
+checkout (~/voice-src), because the next release overwrites both and the change is lost. Until
+2026-12-01 jobs did exactly that, said the work was done, and the next deploy wiped it (the 6:25
+truck start, the end of the turn time limit, the varied waiting lines). A job works in a clone
+of the project, lands it, releases it and checks it live.
 """
 
 import json
@@ -87,7 +95,9 @@ HERE = Path(__file__).resolve().parent
 JOBS_FILE = Path(__file__).resolve()
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
 PORT = int(os.environ.get("VOICE_PORT", "8794"))
-TURN_BUDGET = float(os.environ.get("VOICE_TURN_BUDGET", "12"))
+# A spoken turn has no time limit (he asked for none on 2026-11-30): a limit made turns stop
+# short and say "I ran out of time, ask me again" with nothing started. VOICE_TURN_BUDGET sets one.
+TURN_BUDGET = float(os.environ.get("VOICE_TURN_BUDGET", "0"))
 TURN_FRESH = 1800      # as action_gate: a turn file older than this answers no question still open
 
 
@@ -416,11 +426,116 @@ def _deny_budget(age: float, budget: float) -> str:
             f"in one sentence what started.")
 
 
+# What a release overwrites (the running copies) and resets (the autodeploy's checkout). A job's
+# change there is lost at the next deploy. Data, models, logs and virtualenvs inside are fine.
+LIVE_DIRS = ("voice-assistant", "sunday-car", "voice-src")
+LIVE_FREE = ("data", "models", "venv", "state", "logs", "__pycache__", "speaker", "fixtures-tmp")
+_GIT_CHANGES = {"checkout", "switch", "restore", "reset", "apply", "am", "commit", "stash", "merge", "pull",
+                "rebase", "cherry-pick", "revert", "clean", "rm", "mv"}
+_FILE_WRITERS = {"cp", "mv", "install", "rsync", "ln", "rm", "truncate", "tee", "touch", "unlink", "shred"}
+_CODE_WRITE = re.compile(r"\bopen\([^)]*['\"][wa]b?\+?['\"]|\.write_text\(|\.write_bytes\(|\bwritelines\(|"
+                         r"\bfs\.writeFile|\bshutil\.(?:copy|move)|\bos\.(?:replace|rename|remove)\(")
+
+
+def _home(p: str, home: str) -> str:
+    return home + p[1:] if p == "~" or p.startswith("~/") else p
+
+
+def _live_path(path: str, cwd: str, home: str) -> str:
+    """The path if a release overwrites it, else ""."""
+    p = (path or "").strip().strip("'\"")
+    if not p or p == "-" or "`" in p:
+        return ""
+    p = re.sub(r"^\$\{?HOME\}?", home, p)
+    if "$" in p:
+        return ""
+    p = _home(p, home)
+    if not os.path.isabs(p):
+        p = os.path.join(cwd or home, p)
+    p = os.path.normpath(p)
+    for d in LIVE_DIRS:
+        root = os.path.join(home, d)
+        if p == root or p.startswith(root + "/"):
+            rest = p[len(root) + 1:].split("/")
+            if rest and rest[0] in LIVE_FREE or p.endswith(".log"):
+                return ""
+            return p
+    return ""
+
+
+def _deny_live(path: str) -> str:
+    return (f"Stopped before it ran: {path} is the running copy on this Pi (or the autodeploy's checkout of main), "
+            f"and the next release overwrites it, so a change made there is lost; that is how the 6:25 truck start "
+            f"and other fixes vanished. Make the change in a clone of the project's repository instead (for Sunday: "
+            f"`git clone https://github.com/bradley-t-t/Sunday ~/work/<branch> && cd ~/work/<branch> && git checkout "
+            f"-b <branch> origin/develop`), land it through a pull request into develop, release develop into main, "
+            f"then wait in the foreground for the Pi's autodeploy to put it live (~/routine-logs/voice-autodeploy.log "
+            f"says 'deployed <sha>') and check it there.")
+
+
+def live_write(call: dict, home: str | None = None) -> str:
+    """The running-copy path a job's tool call would change, or "". Edits and writes by path, the
+    shell's redirects, copies, moves and deletions, in-place edits, git commands that change a
+    working tree, and scripts that write a file named in them or run from inside one."""
+    home = home or str(Path.home())
+    tool = call.get("tool_name") or ""
+    tin = call.get("tool_input") or {}
+    cwd = call.get("cwd") or home
+    if tool in _EDIT_TOOLS:
+        return _live_path(tin.get("file_path") or tin.get("notebook_path") or "", cwd, home)
+    if tool != "Bash":
+        return ""
+    command = tin.get("command") or ""
+    for argv, writes in _segments(command):
+        for w in writes:
+            if hit := _live_path(w, cwd, home):
+                return hit
+        argv = _unwrap(argv)
+        if not argv:
+            continue
+        base = os.path.basename(argv[0])
+        args = [a for a in argv[1:] if not a.startswith("-")]
+        if base == "cd":
+            cwd = os.path.normpath(os.path.join(cwd, _home(args[0], home))) if args else home
+            continue
+        if base in _FILE_WRITERS:
+            targets = args if base in ("rm", "truncate", "tee", "touch", "unlink", "shred", "mv") else args[-1:]
+            for a in targets:
+                if hit := _live_path(a, cwd, home):
+                    return hit
+        if base in ("sed", "perl") and any(a == "-i" or a.startswith("-i") or a == "--in-place" for a in argv[1:]):
+            for a in args[1:]:
+                if hit := _live_path(a, cwd, home):
+                    return hit
+        if base == "patch" and _live_path(".", cwd, home):
+            return _live_path(".", cwd, home)
+        if base == "git":
+            where, rest = cwd, argv[1:]
+            while rest and rest[0].startswith("-"):
+                if rest[0] == "-C" and len(rest) > 1:
+                    where = os.path.normpath(os.path.join(where, _home(rest[1], home)))
+                    rest = rest[2:]
+                else:
+                    rest = rest[1:]
+            if rest and rest[0] in _GIT_CHANGES and _live_path(os.path.join(where, "x"), where, home):
+                return where
+    # A script that writes files: refused when it names a running-copy path or runs inside one.
+    if _CODE_WRITE.search(command):
+        for m in re.finditer(r"(?:~|\$HOME|" + re.escape(home) + r")/(?:" + "|".join(LIVE_DIRS) + r")[^\s'\"]*", command):
+            if hit := _live_path(m.group(0), cwd, home):
+                return hit
+        if hit := _live_path(os.path.join(cwd, "x"), cwd, home):
+            return os.path.dirname(hit)
+    return ""
+
+
 def hook_decision(call: dict, thread: str = "", data: Path | None = None, now: float | None = None,
                   budget: float | None = None) -> tuple:
-    """(allowed, reason) for one tool call from a voice session."""
+    """(allowed, reason) for one tool call from a voice session, or from a job session, where
+    the only thing refused is a change to the running copy."""
     if thread.startswith("job-"):
-        return True, ""         # a job session is where real work belongs
+        hit = live_write(call)
+        return (False, _deny_live(hit)) if hit else (True, "")
     tool = call.get("tool_name") or ""
     tin = call.get("tool_input") or {}
     command = (tin.get("command") or "") if tool == "Bash" else ""
@@ -441,7 +556,7 @@ def hook_decision(call: dict, thread: str = "", data: Path | None = None, now: f
     now = time.time() if now is None else now
     budget = TURN_BUDGET if budget is None else budget
     age = now - at
-    if 0 < at and budget < age <= TURN_FRESH:
+    if budget and 0 < at and budget < age <= TURN_FRESH:
         return False, _deny_budget(age, budget)
     return True, ""
 
@@ -476,6 +591,7 @@ if (__name__ == "__main__" and sys.argv[1:2] == ["hook"]) or \
 
 
 import asyncio  # noqa: E402
+import contextlib  # noqa: E402
 import logging  # noqa: E402
 import signal  # noqa: E402
 import sqlite3  # noqa: E402
@@ -521,6 +637,28 @@ UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
                         r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
                         r"\b(?:once|when|after|as soon as)\b", re.I)
 NUDGES = 2
+# Every job's end is checked against what he asked before it is said: a quick model reads his
+# words and the job's own report, and when the report shows part of it undone (saved but not
+# released, fixed in one place of several, not checked), the same session is told what is left,
+# up to CHECKS times. Until 2026-12-01 jobs said they were done after doing part of the work.
+JUDGE_MODEL = os.environ.get("VOICE_JOB_JUDGE_MODEL", "claude-haiku-4-5-20251001")
+CHECKS = 2
+JUDGE_PROMPT = """You check whether a background job finished everything he asked, going by the job's own final report.
+
+What he asked: {asked}
+
+The job as it was written: {task}
+
+The job's final report: {result}
+
+Say done=false only when the report itself shows part of what he asked is not done: a step it says it did not
+do or could not do; a change it says is saved but not released or not live, when he wanted it fixed, live,
+shipped or on his phone; a fix in one place when he asked for it everywhere; something still running or
+waiting that it has not checked. Something only he can do (unlock his phone, try it in his truck, sign in,
+pay, change a setting on his phone) does not count against it when the report says so plainly. A question
+the report answers is done. Judge against what he asked, not every detail of the job as written, and only by
+what the report says: a detail it doesn't mention is not a gap. Reply with only this JSON: {{"done": true or false, "missing": "<what is left, in
+one plain sentence; empty when done>"}}"""
 # Claude Code's answer to --resume of a session it has no record of.
 NO_SESSION = re.compile(r"no conversation found|session[^.]{0,60}not found|could not (?:find|load) (?:the )?session",
                         re.I)
@@ -743,6 +881,7 @@ class _Live:
         self.progress_at = 0.0
         self.task = None            # the coroutine running it, so the pickup can tell a lost job
         self.nudges = 0             # times its session was told it ended before the job was done
+        self.checks = 0             # times its end was checked against what he asked
 
 
 SCHEMA = """
@@ -800,7 +939,8 @@ class JobRunner:
         self.model = model or JOB_MODEL
         self.batch = float(batch)
         self.commands = {"pi": self._pi_argv, "mac_start": self._mac_start_argv, "mac_session": self._mac_session_argv,
-                         "relay_send": self._relay_send_argv, "mac_tell": self._mac_tell_argv, **(commands or {})}
+                         "relay_send": self._relay_send_argv, "mac_tell": self._mac_tell_argv,
+                         "judge": self._judge_argv, **(commands or {})}
         self.live: dict = {}
         self.pending: list = []
         self._first = self._last = 0.0
@@ -1059,7 +1199,11 @@ class JobRunner:
     def job_settings(self) -> str:
         """The settings file that puts action_gate in front of a job session's commands."""
         hook = {"type": "command", "command": f"{self.python} {self.here / 'action_gate.py'} hook", "timeout": 150}
-        text = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}})
+        # Never the running copy: jobs.py's hook refuses a change a release would overwrite.
+        live = {"type": "command", "command": f"{self.python} {self.here / 'jobs.py'} hook", "timeout": 20}
+        text = json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [hook]},
+            {"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [live]}]}})
         path = self.data / "job_settings.json"
         if not path.exists() or path.read_text() != text:
             path.write_text(text)
@@ -1077,7 +1221,13 @@ class JobRunner:
             "Do the whole job, then check that it really worked (run it, open it, read it back) before you say it's "
             "done. This session ends when you end your turn and nothing comes back to it, so never end on a wait: "
             "something still going (a deploy, a build, a run) is waited for in the foreground, not in the background, "
-            "and checked. Nobody is watching this session and nobody can answer a question mid-way: make reasonable "
+            "and checked. A change isn't done until it is saved and live. Never edit the running copies on this Pi "
+            "(~/voice-assistant, ~/sunday-car) or ~/voice-src, the autodeploy's checkout: every release overwrites "
+            "them, and a hook refuses it. Work in a clone of the project's repository, land the change through a pull "
+            "request into develop, release develop into main, and for Sunday itself wait in the foreground for the "
+            "Pi's autodeploy to deploy that commit (it runs every five minutes; ~/routine-logs/voice-autodeploy.log "
+            "says 'deployed <sha>') and check it live. A change to the iPhone app is done when the new build is on "
+            "his phone. Before you end, go back over everything {he} asked and make sure each part is done. Nobody is watching this session and nobody can answer a question mid-way: make reasonable "
             "choices yourself and say what you chose.\n"
             "When the job has parts that don't depend on each other (several sites, pages, files, searches or "
             "checks), do them at the same time: hand each part to a helper (a subagent) in one message, so they "
@@ -1101,6 +1251,43 @@ class JobRunner:
             "don't do it again unless the job still needs it.\n\nThe job as it stands now:\n"
             f"{row['task']}\n\nEverything in your first message still holds. End the way it says: one or two "
             "plain sentences on what's done, read aloud to {him}.")
+
+    def _judge_argv(self, prompt: str) -> list:
+        return ["claude", "-p", "--model", JUDGE_MODEL, "--setting-sources", "", "--strict-mcp-config", "--tools", "",
+                "--output-format", "text", prompt]
+
+    async def _left_undone(self, row, said: str) -> str:
+        """What the job's own report shows is still undone of what he asked; "" when it is all
+        done, and "" when the check can't be had, so it never holds a job up."""
+        prompt = JUDGE_PROMPT.format(asked=(row["asked"] or row["task"])[:1500], task=row["task"][:3000],
+                                     result=" ".join(said.split())[:3000])
+        env = {**os.environ}
+        if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
+            token = _machine_token()
+            if token:
+                env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        proc = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *self.commands["judge"](prompt), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
+            out, _ = await asyncio.wait_for(proc.communicate(), 120)
+            m = re.search(r"\{.*\}", out.decode(errors="replace"), re.S)
+            verdict = json.loads(m.group(0)) if m else {}
+        except Exception as e:
+            log.warning("job %s: its end couldn't be checked (%s); taken as it is", row["id"], e)
+            if proc and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+            return ""
+        missing = " ".join(str(verdict.get("missing") or "").split())
+        return missing if verdict.get("done") is False and missing else ""
+
+    def _missing_text(self, missing: str) -> str:
+        return render(
+            f"[{time.strftime('%-I:%M %p')}] Before this goes to {{him}}: by your own report, part of what {{he}} "
+            f"asked isn't done yet. {missing} Finish it now, check that it really worked, then end with one or two "
+            "plain sentences on what's done. If it truly can't be finished, say plainly what's left and why.")
 
     def _unfinished_text(self, said: str) -> str:
         return render(
@@ -1214,6 +1401,17 @@ class JobRunner:
                         continue
                     except (ConnectionError, OSError, RuntimeError):
                         pass
+                if (not live.stopping and live.checks < CHECKS and live.replayed >= live.sent
+                        and not m.get("is_error") and m.get("subtype", "success") == "success"):
+                    live.checks += 1
+                    missing = await self._left_undone(self._row(n), said)
+                    if missing and not live.stopping:
+                        log.info("job %s left part undone (%s): told to finish", row["id"], missing[:160])
+                        try:
+                            self._say_to(live, self._missing_text(missing))
+                            continue
+                        except (ConnectionError, OSError, RuntimeError):
+                            pass
                 if live.replayed >= live.sent or live.stopping:
                     final = m
                     break
@@ -1317,7 +1515,9 @@ class JobRunner:
     # ------------------------------------------------------------ Mac jobs
 
     def _mac_spec(self, rec: dict) -> dict:
-        task = rec["task"]
+        task = rec["task"] + ("\n\n(Finish all of it: a change is done when it is landed, released and live, "
+                              "and when it is in the iPhone app, installed on his phone. Check each part he asked for "
+                              "before you report.)")
         if rec.get("cut"):
             task += (f"\n\n(A first try at this job was cut off partway: {rec['cut']}. Check what it already did "
                      "before you redo anything, and don't undo what's done.)")
@@ -2184,7 +2384,8 @@ def selftest() -> int:
                                                                                      "folder": rec["folder"]})],
                 "mac_session": lambda rec, ev: [sys.executable, str(fake)],
                 "relay_send": lambda rec, msg: [sys.executable, str(fake_send), "send", msg],
-                "mac_tell": lambda rec, msg: [sys.executable, str(fake_send), "tell", msg]}
+                "mac_tell": lambda rec, msg: [sys.executable, str(fake_send), "tell", msg],
+                "judge": lambda prompt: [sys.executable, "-c", "print('{\"done\": true, \"missing\": \"\"}')"]}
 
     async def until(cond, timeout=10.0):
         end = time.monotonic() + timeout
