@@ -219,11 +219,17 @@ def cached_status():
     brief = _read_json(STATE / "briefing.json")
     last_cmd = widget_command(last_cmd, brief)
     keep = ("say", "locked", "ignition_on", "range_miles", "low_tires", "at", "hours_old")
+    shown = {k: truck.get(k) for k in keep} if truck else None
+    # "Running" is only true for a while: a remote start shuts off after 15 minutes, so a read
+    # older than that can't say the engine is on now, and its spoken line goes with it.
+    if shown and shown.get("ignition_on") and time.time() - float(shown.get("at") or 0) > REMOTE_START_S:
+        shown["ignition_on"] = None
+        shown["say"] = ""
     return {
         "ok": True,
         "at": time.time(),
         "claude_out": claude_state["out"],
-        "truck": {k: truck.get(k) for k in keep} if truck else None,
+        "truck": shown,
         "last_command": last_cmd,
         "briefing": {"said": brief.get("said") or "", "at": brief.get("last") or 0} if brief else None,
         "last_answer": _read_json(STATE / "last-answer.json") or None,
