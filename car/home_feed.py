@@ -215,14 +215,16 @@ class Feed:
 
         # mind
         mind = s["mind"] or {}
-        thinking, seen = [], set()
-        for l in mind.get("lately") or []:
-            said = _clip(l.get("said"), 140)
-            if said and said not in seen:
-                seen.add(said)
+        # a thought is one short sentence, the newest of each kind, what's notable first, three at most
+        thinking, kinds = [], set()
+        for l in sorted(mind.get("lately") or [], key=lambda l: (not l.get("notable"), -(l.get("at") or 0))):
+            said = _sentence(l.get("said"))
+            kind = l.get("kind") or said
+            if said and kind not in kinds:
+                kinds.add(kind)
                 thinking.append({"id": str(l.get("id") or len(thinking)), "text": said, "at": (l.get("at") or 0) / 1000,
                                  "notable": bool(l.get("notable"))})
-        thinking = thinking[:4]
+        thinking = sorted(thinking[:3], key=lambda t: -t["at"])
         doing = _clip(mind.get("doing"), 140)
 
         # the headline: the most live thing there is
@@ -345,6 +347,13 @@ class Feed:
 
 def _title(job):
     return _clip(job.get("label") or job.get("asked") or job.get("id"), 80)
+
+
+def _sentence(text, n=110):
+    """The first sentence of a thought, short enough to read at a glance."""
+    text = " ".join(str(text or "").split())
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    return first if len(first) <= n else first[: n - 1].rstrip() + "…"
 
 
 def _plain(text):
