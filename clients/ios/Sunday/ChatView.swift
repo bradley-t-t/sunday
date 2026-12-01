@@ -425,12 +425,6 @@ private struct Composer: View {
                 Label("Listening for “Sunday”", systemImage: "ear")
             } else if mood == .off {
                 Label(Mood.off.label, systemImage: "mic.slash")
-            } else {
-                Label {
-                    Text(Mood.idle.label)
-                } icon: {
-                    Circle().fill(Color.secondary).frame(width: 6, height: 6)
-                }
             }
         }
         .font(.caption)
