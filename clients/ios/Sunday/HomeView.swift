@@ -274,11 +274,11 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var thinking: some View {
-        let items = store.page.thinking
+        let items = Array(store.page.thinking.prefix(3))
         if !items.isEmpty {
             HomeSection("Thinking about") {
                 Pane(items) { item in
-                    Row(symbol: "sparkles", title: item.text, detail: "", titleLines: 3) {
+                    Row(symbol: "sparkles", title: item.text, detail: "", titleLines: 2) {
                         if let d = item.date, d.timeIntervalSince1970 > 1_000_000 { Stamp(date: d) }
                     }
                 }
