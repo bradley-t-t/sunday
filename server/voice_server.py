@@ -104,6 +104,7 @@ websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 
 import action_gate
 import barge as bargein
 import baton_bridge
+import brevity
 import canvas as canvases
 import history
 import nonspeech
@@ -2151,6 +2152,7 @@ async def phone_answer(heard: str) -> str:
         phone_recall.update(work=work, said="")
         phone_shown(qid, PHONE_WORKING)
         return PHONE_WORKING
+    said = brevity.enforce(said)
     phone_shown(qid, said or PHONE_NO_ANSWER)
     return said
 
@@ -4646,6 +4648,11 @@ class CubeSession:
                 chunk = voice_rules(chunk, first)
                 if not chunk:
                     continue
+                # Hard rule: at most four sentences in a reply, whatever the model wrote.
+                if utt.get("_nsent", 0) >= brevity.MAX_SENTENCES:
+                    break
+                chunk = brevity.enforce(chunk, brevity.MAX_SENTENCES - utt.get("_nsent", 0))
+                utt["_nsent"] = utt.get("_nsent", 0) + max(1, len(brevity.sentences(chunk)))
                 broadcast(type="reply", id=qid, text=(" " if spoken or held else "") + chunk)
                 if held is not None:
                     held.append(chunk)
@@ -6027,7 +6034,7 @@ def shown_part(answer: str, qid: str) -> tuple:
             visual = None
     if visual:
         # The detail is on his screen, so what is said stays a sentence or two.
-        spoken = canvases.trim_spoken(spoken) or "It's on your screen."
+        spoken = brevity.enforce(canvases.trim_spoken(spoken)) or "It's on your screen."
     return spoken, visual
 
 
