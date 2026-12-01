@@ -261,8 +261,17 @@ final class SundayModel: ObservableObject {
     /// Something said, typed or picked from a suggestion. Said by voice it's answered aloud;
     /// typed or tapped it's answered in text only. Either way the answer lands in the chat.
     func submit(_ question: String, spoken: Bool = false) {
+        // A routine's page is open: the message is about that routine, so it goes to its chat
+        // with its id and is answered against it, never to the general conversation.
+        if let routine = openRoutine {
+            Task { await routine.send(question) }
+            return
+        }
         ask(question, spoken: spoken)
     }
+
+    /// The chat of the routine whose page is open, if one is.
+    weak var openRoutine: RoutineChat?
 
     /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
     func ask(_ text: String, spoken: Bool = true) {
