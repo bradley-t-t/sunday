@@ -86,8 +86,8 @@ extension RoutineStatus {
         func day(_ days: Int) -> Date { cal.startOfDay(for: cal.date(byAdding: .day, value: days, to: Date())!) }
         return RoutineStatus(
             slots: [
-                .init(slot: "morning", title: "Weekday mornings", detail: "6:35 AM, Monday to Friday, when your phone is at home",
-                      next: at(3, 6, 35)),
+                .init(slot: "morning", title: "Weekday mornings", detail: "6:25 AM, Monday to Friday, when your phone is at home",
+                      next: at(3, 6, 25)),
                 .init(slot: "evening", title: "Evenings", detail: "5:00 PM every day, when the truck is parked at work",
                       next: at(1, 17, 0)),
             ],
@@ -95,15 +95,15 @@ extension RoutineStatus {
                 .init(id: "r6", slot: "evening", day: day(0), test: false, outcome: "skipped", title: "Truck not started",
                       body: "The truck is parked at home, not at work.", finished: at(0, 17, 0)),
                 .init(id: "r5", slot: "morning", day: day(0), test: false, outcome: "done", title: "Truck's running and unlocked",
-                      body: "It started at 6:36 AM, then unlocked.", finished: at(0, 6, 37)),
+                      body: "It started at 6:26 AM, then unlocked.", finished: at(0, 6, 27)),
                 .init(id: "r4", slot: "morning", day: day(0), test: true, outcome: "test-go", title: "Truck routine test",
-                      body: "Sunday would start the truck and unlock it. Nothing was sent to the truck.", finished: at(0, 6, 20)),
+                      body: "Sunday would start the truck and unlock it. Nothing was sent to the truck.", finished: at(0, 6, 10)),
                 .init(id: "r3", slot: "evening", day: day(-1), test: false, outcome: "unlock-unconfirmed", title: "Truck's running",
                       body: "It started at 5:01 PM. I asked it to unlock, but it hasn't confirmed.", finished: at(-1, 17, 2)),
                 .init(id: "r2", slot: "morning", day: day(-1), test: false, outcome: "failed", title: "Truck didn't start",
                       body: "The Ram service didn't answer. I tried for about two minutes.", finished: at(-1, 6, 38)),
                 .init(id: "r1", slot: "morning", day: day(-2), test: false, outcome: "done", title: "Truck's running and unlocked",
-                      body: "It started at 6:35 AM, then unlocked.", finished: at(-2, 6, 36)),
+                      body: "It started at 6:25 AM, then unlocked.", finished: at(-2, 6, 26)),
             ],
             holidays: [
                 .init(date: Loose.day("2026-11-26"), dateText: "2026-11-26", name: "Thanksgiving"),

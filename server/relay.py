@@ -449,11 +449,26 @@ def save(key: str, st: dict):
     tmp.rename(REPLIES / f"ask-{key}.json")
 
 
+def asked_from() -> str:
+    """Where the question this lookup serves was asked: "phone" when the voice session running
+    it (SUNDAY_THREAD) is answering one from the phone, read from the turn file voice_server
+    writes for it. A late answer to a phone question goes to the phone alone; until 2026-12-01
+    every one passed on from here was also said in the house and spoken by the app."""
+    thread = os.environ.get("SUNDAY_THREAD", "")
+    if not re.fullmatch(r"[\w-]+", thread):
+        return ""
+    try:
+        return json.loads((HERE / "data" / "turns" / f"{thread}.json").read_text()).get("source", "") or ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def ask(sid: str, question: str) -> str:
     """Put a question to one of his chats and wait up to ASK_WAIT for its answer, so the
     speaker can tell him in its own words. The asking itself runs on in the background:
     an answer that lands after the wait is said on its own, if no question took it."""
     aimed = session(sid)
+    source = asked_from()
     row, put, why = route(sid, question)
     if why:
         log("ask rerouted to", row[3], f"({why}), was for", aimed[3], "|", question)
@@ -475,7 +490,7 @@ def ask(sid: str, question: str) -> str:
         else:
             rid = f"r{time.time_ns()}"
             save(key, {"rid": rid, "asked": now, "question": question, "title": row[3], "answer": "",
-                       "answered_at": 0, "taken": False, "said_late": False})
+                       "answered_at": 0, "taken": False, "said_late": False, "from": source})
             subprocess.Popen([sys.executable, __file__, "_ask", rid, key, row[0], put],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with working("Chat Lookup", f"{aimed[3] or 'a chat'}: {question}", "Waiting for Answer"):
@@ -536,11 +551,12 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
             return
         st["said_late"] = True
         save(key, st)
-    late(st.get("question") or question, answer, st.get("asked") or asked)
+    late(st.get("question") or question, answer, st.get("asked") or asked, st.get("from", ""))
 
 
-def late(question: str, answer: str, asked: float):
-    q = urllib.parse.urlencode({"about": question[:500], "text": answer[:1500], "asked": f"{asked:.0f}"})
+def late(question: str, answer: str, asked: float, source: str = ""):
+    q = urllib.parse.urlencode({"about": question[:500], "text": answer[:1500], "asked": f"{asked:.0f}",
+                                **({"from": "phone"} if source == "phone" else {})})
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/late?" + q, timeout=10).read()
     except OSError as e:

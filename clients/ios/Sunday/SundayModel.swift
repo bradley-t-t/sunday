@@ -113,9 +113,10 @@ final class SundayModel: ObservableObject {
     private var followUpTask: Task<Void, Never>?
 
     /// Anything that took longer than its question could wait, from wherever it was asked (the
-    /// Pi's followups.py): it goes in the thread and it's a notification, in front or not. It's
-    /// said aloud only while he's talking to the app (`stillTalking`), never on its own. The Pi
-    /// holds each request open until one lands.
+    /// Pi's followups.py): it goes in the thread, and it's a notification only while the app
+    /// isn't open in front of him. It's said aloud only when he asked by voice and is still
+    /// talking to the app (`stillTalking`), never on its own. The Pi holds each request open
+    /// until one lands.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -172,23 +173,27 @@ final class SundayModel: ObservableObject {
     /// aloud when it lands: past this he has moved on, and it waits in the thread.
     static let talkingWindow: TimeInterval = 180
 
-    /// The last thing he asked this phone (by voice, tap or typing), and when.
-    private var lastAsked: (id: UUID, at: Date)?
+    /// The last thing he asked this phone (by voice, tap or typing), when, and whether he said it.
+    private var lastAsked: (id: UUID, at: Date, spoken: Bool)?
 
     /// He is talking to the app: it's open in front of him, nothing else is being said or heard,
-    /// and `id` is the question he asked it a moment ago, still the last thing in the thread. On
-    /// 2026-11-18 the app read out follow-ups nobody had just asked it for, only for being open.
+    /// and `id` is the question he said to it a moment ago, still the last thing in the thread. On
+    /// 2026-11-18 the app read out follow-ups nobody had just asked it for, only for being open,
+    /// and until 2026-12-01 it read out the late answers to questions he had typed.
     private func stillTalking(_ id: UUID) -> Bool {
         guard UIApplication.shared.applicationState == .active, !busy, !speaking,
-              voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id else { return false }
+              voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id,
+              last.spoken else { return false }
         return Date().timeIntervalSince(last.at) < Self.talkingWindow
     }
 
     private func followUp(_ item: FollowUpFeed.Item) async {
         guard let id = file(item) else { return }
         let inFront = UIApplication.shared.applicationState == .active
-        await FollowUpFeed.notify(item)
-        FollowUpFeed.markSeen(item.n)     // in the thread and a notification, always
+        // Open in front of him, it's in the thread he's looking at: no notification on top
+        // (he asked for none while the app is open, 2026-11-30).
+        if !inFront { await FollowUpFeed.notify(item) }
+        FollowUpFeed.markSeen(item.n)
         guard inFront, !busy, !speaking, voice.phase != .hearing else { return }
         // Said aloud only when it answers the last question he asked this phone, while he's
         // still talking to it; anything else waits in the thread.
@@ -288,7 +293,7 @@ final class SundayModel: ObservableObject {
         stopSpeaking(resume: false)
         voice.hold()
         error = nil
-        lastAsked = (exchange.id, Date())
+        lastAsked = (exchange.id, Date(), spoken)
         history.append(exchange)
         save()
         let id = exchange.id
@@ -299,7 +304,7 @@ final class SundayModel: ObservableObject {
             let sid = String(UInt64.random(in: 100_000_000...999_999_999_999))
             var pieces: [Data] = []
             do {
-                let (first, said) = try await client.start(sid, text: text)
+                let (first, said) = try await client.start(sid, text: text, chat: !spoken)
                 pieces.append(first)
                 update(id) { $0.status = spoken ? .speaking : .waiting; $0.said = said }
                 if let said { SharedStore.rememberAnswer(asked: text, said: said) }
@@ -309,11 +314,13 @@ final class SundayModel: ObservableObject {
                     pieces.append(wav)
                     if spoken { player.enqueue(wav) }
                 }
-                if spoken { await player.drain() }
-                replays[id] = pieces
+                if spoken {
+                    await player.drain()
+                    replays[id] = pieces
+                }
                 update(id) { $0.status = .done }
             } catch {
-                if !pieces.isEmpty { replays[id] = pieces }
+                if spoken, !pieces.isEmpty { replays[id] = pieces }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 update(id) { $0.status = Task.isCancelled ? .done : .failed; $0.note = Task.isCancelled ? ($0.said == nil ? "Stopped" : nil) : message }
                 if !Task.isCancelled { self.error = message }
