@@ -1,195 +1,153 @@
-import Charts
-import CoreLocation
 import SwiftUI
 
-// Home is what Sunday is thinking and working on right now. The Pi keeps one live feed of everything
-// (voice turns, tool work, jobs, weather, calendar, truck, presence, sites, mail, recent actions) and a
-// model arranges it: which blocks, in what order and how big, in one of four layouts. The app draws
-// whatever arrangement it's handed from a fixed set of components, and the numbers inside them move
-// live over a server-sent event stream (`/car/home/stream`).
+// Home is what Sunday is working on and thinking about right now, and what needs him. The Pi keeps one
+// live picture of it (`car/home_feed.py`) and sends it already shaped. The page draws the copy it kept
+// from the last visit the moment it opens, then asks for a fresh snapshot and holds a stream open, and
+// whatever arrives replaces the copy in place. Nothing here waits on the network, on a location fix or
+// on a model.
 
-// MARK: The feed
+// MARK: The picture
 
-/// One block of the arrangement: a component, the source it shows and how big.
-struct HomeBlock: Identifiable, Equatable {
+struct HomeEntry: Identifiable, Equatable, Decodable {
     var id: String
-    var type: String
-    var source: String
-    var metric: String?
-    var size: String
-    var title: String?
-    var text: String?
+    var title = ""
+    var detail = ""
+    var text = ""
+    var state = ""
+    var level = ""
+    var symbol = ""
+    var at: Double?
 
-    init?(_ json: [String: Any]) {
-        guard let id = Loose.string(json["id"]), let type = Loose.string(json["type"]) else { return nil }
-        self.id = id
-        self.type = type
-        source = Loose.string(json["source"]) ?? ""
-        metric = Loose.string(json["metric"])
-        size = Loose.string(json["size"]) ?? "m"
-        title = Loose.string(json["title"])
-        text = Loose.string(json["text"])
+    private enum Key: String, CodingKey { case id, title, detail, text, state, level, symbol, at }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+        state = (try? c.decode(String.self, forKey: .state)) ?? ""
+        level = (try? c.decode(String.self, forKey: .level)) ?? ""
+        symbol = (try? c.decode(String.self, forKey: .symbol)) ?? ""
+        at = try? c.decode(Double.self, forKey: .at)
     }
+
+    var date: Date? { at.map { Date(timeIntervalSince1970: $0) } }
 }
 
-/// A summary of one source, as the Pi shaped it.
-struct HomeCard: Equatable {
-    var title: String
-    var headline: String
-    var detail: String
-    var symbol: String
-    var status: String
-
-    init(_ json: [String: Any]) {
-        title = Loose.string(json["title"]) ?? ""
-        headline = Loose.string(json["headline"]) ?? ""
-        detail = Loose.string(json["detail"]) ?? ""
-        symbol = Loose.string(json["symbol"]) ?? "circle"
-        status = Loose.string(json["status"]) ?? "ok"
-    }
-}
-
-struct HomeLine: Identifiable, Equatable {
-    var id: String
-    var time: String
-    var title: String
-    var detail: String
-    var state: String
-}
-
-struct HomeFeed: Equatable {
-    var layout = "focus"
+struct HomePage: Equatable, Decodable {
+    var state = "calm"
     var headline = ""
-    var summary = ""
-    var blocks: [HomeBlock] = []
-    var data: [String: Any] = [:]
-    var rev = 0
+    var detail = ""
+    var working: [HomeEntry] = []
+    var thinking: [HomeEntry] = []
+    var finished: [HomeEntry] = []
+    var attention: [HomeEntry] = []
+    var today: [HomeEntry] = []
 
-    static func == (a: HomeFeed, b: HomeFeed) -> Bool { a.rev == b.rev }
+    private enum Key: String, CodingKey { case state, headline, detail, working, thinking, finished, attention, today }
 
     init() {}
 
-    init?(_ json: [String: Any]) {
-        guard let layout = json["layout"] as? [String: Any] else { return nil }
-        self.layout = Loose.string(layout["layout"]) ?? "focus"
-        headline = Loose.string(layout["headline"]) ?? ""
-        summary = Loose.string(layout["summary"]) ?? ""
-        blocks = (layout["blocks"] as? [[String: Any]] ?? []).compactMap(HomeBlock.init)
-        data = json["data"] as? [String: Any] ?? [:]
-        rev = Int(Loose.double(json["rev"]) ?? 0)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        state = (try? c.decode(String.self, forKey: .state)) ?? "calm"
+        headline = (try? c.decode(String.self, forKey: .headline)) ?? ""
+        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        working = (try? c.decode([HomeEntry].self, forKey: .working)) ?? []
+        thinking = (try? c.decode([HomeEntry].self, forKey: .thinking)) ?? []
+        finished = (try? c.decode([HomeEntry].self, forKey: .finished)) ?? []
+        attention = (try? c.decode([HomeEntry].self, forKey: .attention)) ?? []
+        today = (try? c.decode([HomeEntry].self, forKey: .today)) ?? []
     }
-
-    private func dict(_ group: String, _ key: String) -> [String: Any]? {
-        (data[group] as? [String: Any])?[key] as? [String: Any]
-    }
-
-    func card(_ source: String) -> HomeCard? { dict("cards", source).map(HomeCard.init) }
-
-    func metric(_ key: String) -> (value: String, label: String, symbol: String)? {
-        guard let m = dict("metrics", key) else { return nil }
-        return (Loose.string(m["value"]) ?? "", Loose.string(m["label"]) ?? "", Loose.string(m["symbol"]) ?? "circle")
-    }
-
-    func ring(_ key: String) -> (fraction: Double, value: String, label: String)? {
-        guard let r = dict("rings", key) else { return nil }
-        return (min(1, max(0, Loose.double(r["fraction"]) ?? 0)), Loose.string(r["value"]) ?? "", Loose.string(r["label"]) ?? "")
-    }
-
-    func ticker(_ key: String) -> [String] {
-        (data["tickers"] as? [String: Any])?[key] as? [String] ?? []
-    }
-
-    func timeline(_ key: String) -> [HomeLine] {
-        ((data["timelines"] as? [String: Any])?[key] as? [[String: Any]] ?? []).compactMap { l in
-            guard let id = Loose.string(l["id"]) else { return nil }
-            return HomeLine(id: id, time: Loose.string(l["time"]) ?? "", title: Loose.string(l["title"]) ?? "",
-                            detail: Loose.string(l["detail"]) ?? "", state: Loose.string(l["state"]) ?? "past")
-        }
-    }
-
-    func chart(_ key: String) -> (label: String, unit: String, points: [(Date, Double)])? {
-        guard let c = dict("charts", key) else { return nil }
-        let pts = (c["points"] as? [[String: Any]] ?? []).compactMap { p -> (Date, Double)? in
-            guard let t = Loose.double(p["t"]), let v = Loose.double(p["v"]) else { return nil }
-            return (Date(timeIntervalSince1970: t), v)
-        }
-        return (Loose.string(c["label"]) ?? "", Loose.string(c["unit"]) ?? "", pts)
-    }
-
-    var truckState: String { Loose.string((data["truck"] as? [String: Any])?["state"]) ?? "Unknown" }
-    var truckRange: Int? { Loose.double((data["truck"] as? [String: Any])?["range"]).map(Int.init) }
 }
 
-/// Holds the stream open and keeps the latest feed. It reconnects by itself.
+private struct HomeSnapshot: Decodable {
+    struct Body: Decodable { var home: HomePage? }
+    var data: Body?
+}
+
+// MARK: The store
+
+/// Keeps the latest page, on disk too, so the next visit opens on it. It reconnects by itself.
 @MainActor
 final class HomeStore: ObservableObject {
-    @Published var feed = HomeFeed()
+    @Published var page = HomePage()
     @Published var live = false
     @Published var loaded = false
-    @Published var error: String?
+    @Published var savedAt: Date?
 
+    private static let file = URL.cachesDirectory.appending(path: "home-page.json")
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 45
         config.timeoutIntervalForResource = 24 * 3600
-        config.waitsForConnectivity = true
         return URLSession(configuration: config)
     }()
 
-    /// Runs until cancelled: connect, read events, and connect again when the line drops.
+    init() {
+        // The copy from the last visit, read before the first frame: a few kilobytes off local disk.
+        if let data = try? Data(contentsOf: Self.file), let page = Self.decode(data) {
+            self.page = page
+            loaded = true
+            savedAt = (try? Self.file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }
+    }
+
+    private static func decode(_ data: Data) -> HomePage? {
+        (try? JSONDecoder().decode(HomeSnapshot.self, from: data))?.data?.home
+    }
+
+    private func request(_ path: String, timeout: TimeInterval) -> URLRequest? {
+        guard var parts = URLComponents(string: Settings.endpoint.trimmingCharacters(in: .whitespaces)) else { return nil }
+        parts.path = path
+        guard let url = parts.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue(Settings.key, forHTTPHeaderField: "X-Sunday-Key")
+        return request
+    }
+
+    /// Runs until cancelled: one quick snapshot right away, and the stream behind it.
     func run() async {
-        let place = await OneLocation.get(timeout: 3)
+        async let first: Void = snapshot()
         while !Task.isCancelled {
-            do {
-                try await stream(place)
-            } catch is CancellationError {
-                break
-            } catch {
-                self.error = PiStore.message(error)
-            }
+            do { try await stream() } catch is CancellationError { break } catch {}
             live = false
             try? await Task.sleep(for: .seconds(3))
         }
         live = false
+        await first
     }
 
-    private func stream(_ place: CLLocation?) async throws {
-        var parts = URLComponents(string: Settings.endpoint.trimmingCharacters(in: .whitespaces))!
-        parts.path = "/car/home/stream"
-        if let c = place?.coordinate {
-            parts.queryItems = [.init(name: "lat", value: String(c.latitude)), .init(name: "lon", value: String(c.longitude))]
-        }
-        var request = URLRequest(url: parts.url!)
-        request.setValue(Settings.key, forHTTPHeaderField: "X-Sunday-Key")
+    /// Pull to refresh, and the first look: one request, no waiting for the stream to connect.
+    func snapshot() async {
+        guard let request = request("/car/home", timeout: 10),
+              let (data, response) = try? await Self.session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+        receive(data)
+    }
+
+    private func stream() async throws {
+        guard var request = request("/car/home/stream", timeout: 45) else { return }
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await Self.session.bytes(for: request)
-        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-        case 200: break
-        case 403: throw SundayClient.Failure.wrongKey
-        case 404: throw SundayClient.Failure.missing
-        case 429: throw SundayClient.Failure.shutOut
-        case let code: throw SundayClient.Failure.server(code)
-        }
-        var name = ""
-        for try await line in bytes.lines {
-            if line.hasPrefix("event:") {
-                name = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("data:") {
-                let body = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                if let json = Loose.object(Data(body.utf8)), let next = HomeFeed(json) {
-                    receive(next, event: name)
-                }
-            }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+        for try await line in bytes.lines where line.hasPrefix("data:") {
+            receive(Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8))
         }
     }
 
-    private func receive(_ next: HomeFeed, event: String) {
-        error = nil
+    private func receive(_ data: Data) {
+        guard let next = Self.decode(data) else { return }
         live = true
-        withAnimation(.smooth(duration: 0.55)) {
-            feed = next
-            loaded = true
+        if next != page || !loaded {
+            withAnimation(.smooth(duration: 0.45)) {
+                page = next
+                loaded = true
+            }
         }
+        savedAt = .now
+        try? data.write(to: Self.file, options: .atomic)
     }
 }
 
@@ -197,477 +155,319 @@ final class HomeStore: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject var model: SundayModel
-    @EnvironmentObject var pi: PiStore
     @StateObject private var store = HomeStore()
     @Environment(\.scenePhase) private var phase
-    @State private var confirm: TruckAction?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
+                VStack(alignment: .leading, spacing: 22) {
+                    top
                     if store.loaded {
-                        blocks
+                        attention
+                        working
+                        thinking
+                        finished
+                        today
                     } else {
-                        placeholder
+                        skeleton
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background { Backdrop() }
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { try? await Task.sleep(for: .milliseconds(400)) }
+            .refreshable { await store.snapshot() }
             .task(id: phase) {
                 guard phase == .active, !model.demo else { return }
                 await store.run()
             }
-            .confirmationDialog("Are you sure?",
-                                isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-                                titleVisibility: .visible, presenting: confirm) { action in
-                Button(action.confirmTitle) { run(action) }
-                Button("Cancel", role: .cancel) {}
-            } message: { action in
-                Text(action.confirmMessage)
-            }
         }
     }
 
-    private func run(_ action: TruckAction) {
-        Task { if let status = await pi.truck(action) { model.apply(status) } }
-    }
+    // MARK: Top
 
-    // MARK: Header
-
-    private var header: some View {
-        let feed = store.feed
-        return VStack(alignment: .leading, spacing: 6) {
+    private var top: some View {
+        let page = store.page
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                LiveDot(on: store.live)
-                Text(store.live ? "Live" : (store.error ?? "Connecting"))
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
                 Spacer()
-                Text(Date.now.formatted(.dateTime.weekday(.wide).month().day()))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                status
             }
-            Text(feed.headline.isEmpty ? "Sunday" : feed.headline)
-                .font(.system(size: feed.layout == "briefing" ? 34 : 28, weight: .bold, design: .rounded))
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-            if !feed.summary.isEmpty {
-                Text(feed.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Pulse(on: page.state != "calm")
+                    Text(page.headline.isEmpty ? "Sunday" : page.headline)
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
+                if !page.detail.isEmpty {
+                    Text(page.detail)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
             }
+            .animation(.smooth, value: page.headline + page.detail)
         }
         .padding(.horizontal, 4)
-        .animation(.smooth, value: feed.headline + feed.summary)
     }
 
-    private var placeholder: some View {
-        VStack(spacing: 14) {
+    @ViewBuilder private var status: some View {
+        if store.live {
+            Label("Live", systemImage: "circle.fill")
+                .labelStyle(.titleAndIcon)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .imageScale(.small)
+        } else if let saved = store.savedAt {
+            Text("Updated \(saved.relativeName)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Connecting")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: Sections
+
+    @ViewBuilder private var attention: some View {
+        let items = store.page.attention
+        HomeSection("Needs you") {
+            if items.isEmpty {
+                Quiet(symbol: "checkmark", text: "Nothing needs you right now.")
+            } else {
+                Pane(items) { item in
+                    Row(symbol: item.symbol.isEmpty ? "exclamationmark.circle" : item.symbol,
+                        title: item.title, detail: item.detail, bold: item.level == "high") {
+                        if let d = item.date { Stamp(date: d) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var working: some View {
+        let items = store.page.working
+        HomeSection("Working on") {
+            if items.isEmpty {
+                Quiet(symbol: "moon.zzz", text: "Nothing running.")
+            } else {
+                Pane(items) { item in
+                    Row(symbol: item.state == "queued" ? "hourglass" : "circle.dotted", title: item.title, detail: item.detail,
+                        spinning: item.state == "running") {
+                        if let d = item.date, item.state == "running" { Stamp(date: d, running: true) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var thinking: some View {
+        let items = store.page.thinking
+        if !items.isEmpty {
+            HomeSection("Thinking about") {
+                Pane(items) { item in
+                    Row(symbol: "sparkles", title: item.text, detail: "", titleLines: 3) {
+                        if let d = item.date, d.timeIntervalSince1970 > 1_000_000 { Stamp(date: d) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var finished: some View {
+        let items = store.page.finished
+        HomeSection("Finished") {
+            if items.isEmpty {
+                Quiet(symbol: "tray", text: "Nothing finished in the last two hours.")
+            } else {
+                Pane(items) { item in
+                    Row(symbol: Self.outcome(item.state), title: item.title, detail: item.detail, bold: item.state == "failed") {
+                        if let d = item.date { Stamp(date: d) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var today: some View {
+        let items = store.page.today
+        if !items.isEmpty {
+            HomeSection("Today") {
+                Pane(items) { item in
+                    Row(symbol: item.symbol.isEmpty ? "circle" : item.symbol, title: item.title, detail: item.detail) {
+                        if let d = item.date, d > .now { Stamp(date: d) }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func outcome(_ state: String) -> String {
+        switch state {
+        case "failed": "xmark.circle.fill"
+        case "stopped": "stop.circle"
+        default: "checkmark.circle"
+        }
+    }
+
+    private var skeleton: some View {
+        VStack(spacing: 22) {
             ForEach(0..<3, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                     .fill(.quaternary)
-                    .frame(height: 96)
-                    .phaseAnimator([0.45, 1.0]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.9) }
+                    .frame(height: 92)
+                    .phaseAnimator([0.4, 0.9]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.9) }
             }
         }
     }
-
-    // MARK: Arrangement
-
-    /// The blocks as rows: a large block is a row to itself, and two others share one. "stack" is one column.
-    private var rows: [[HomeBlock]] {
-        let feed = store.feed
-        let all = feed.blocks
-        if feed.layout == "stack" || feed.layout == "briefing" { return all.map { [$0] } }
-        var out: [[HomeBlock]] = []
-        var i = 0
-        if feed.layout == "focus", let first = all.first { out.append([first]); i = 1 }
-        while i < all.count {
-            let b = all[i]
-            if b.size == "l" || b.type == "controls" || b.type == "actions" || b.type == "timeline" && b.size != "s" || i + 1 >= all.count {
-                out.append([b]); i += 1
-            } else if let n = all[safe: i + 1], !(n.size == "l" || n.type == "controls" || n.type == "actions" || n.type == "timeline" && n.size != "s") {
-                out.append([b, n]); i += 2
-            } else {
-                out.append([b]); i += 1
-            }
-        }
-        return out
-    }
-
-    private var blocks: some View {
-        VStack(spacing: 12) {
-            if store.feed.layout == "briefing", !store.feed.ticker("tasks").isEmpty || !store.feed.ticker("actions").isEmpty {
-                // The briefing layout opens on a ticker.
-                TickerBlock(feed: store.feed, source: store.feed.ticker("tasks").isEmpty ? "actions" : "tasks", title: nil)
-                    .transition(.opacity)
-            }
-            ForEach(rows, id: \.first!.id) { row in
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(row) { block in
-                        cell(block)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .transition(.asymmetric(insertion: .scale(scale: 0.94).combined(with: .opacity), removal: .opacity))
-            }
-        }
-        .animation(.smooth(duration: 0.6), value: store.feed.blocks.map(\.id))
-    }
-
-    @ViewBuilder private func cell(_ block: HomeBlock) -> some View {
-        let feed = store.feed
-        switch block.type {
-        case "card": CardBlock(card: feed.card(block.source), title: block.title)
-        case "stat": StatBlock(metric: block.metric.flatMap(feed.metric))
-        case "ring": RingBlock(ring: block.metric.flatMap(feed.ring), card: feed.card(block.source))
-        case "ticker": TickerBlock(feed: feed, source: block.source, title: block.title)
-        case "timeline": TimelineBlock(feed: feed, source: block.source, title: block.title)
-        case "chart": ChartBlock(chart: block.metric.flatMap(feed.chart))
-        case "text": TextBlock(text: block.text ?? "")
-        case "controls": ControlsBlock(feed: feed, confirm: $confirm, run: run)
-        case "actions": ActionsBlock()
-        default: EmptyView()
-        }
-    }
-}
-
-private extension Array {
-    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 // MARK: Pieces
 
-/// A pane of glass every block sits on.
-private struct Tile<Content: View>: View {
-    var title: String?
-    var symbol: String?
-    var status = "ok"
+/// A titled section.
+private struct HomeSection<Content: View>: View {
+    var title: String
     @ViewBuilder var content: Content
 
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
-            if title != nil || symbol != nil {
-                HStack(spacing: 6) {
-                    if let symbol { Image(systemName: symbol).font(.footnote.weight(.semibold)) }
-                    if let title { Text(title).font(.footnote.weight(.semibold)) }
-                    Spacer(minLength: 0)
-                    if status == "live" { LiveDot(on: true) }
-                    if status == "alert" { Image(systemName: "exclamationmark.triangle.fill").font(.footnote) }
-                    if status == "watch" { Image(systemName: "circle.fill").font(.system(size: 6)) }
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-            }
+                .padding(.horizontal, 4)
             content
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular, in: shape)
-        .overlay {
-            if status == "live" {
-                shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
-                    .phaseAnimator([0.3, 1.0]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 1.4) }
-            }
         }
     }
 }
 
-/// A dot that breathes while the thing it marks is live.
-private struct LiveDot: View {
+/// One pane of glass holding a list of rows, split by hairlines.
+private struct Pane<Item: Identifiable, Line: View>: View {
+    var items: [Item]
+    @ViewBuilder var row: (Item) -> Line
+
+    init(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Line) {
+        self.items = items
+        self.row = row
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(items) { item in
+                row(item)
+                if item.id != items.last?.id {
+                    Divider().padding(.leading, 52)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .animation(.smooth(duration: 0.45), value: items.map(\.id))
+    }
+}
+
+private struct Row<Trailing: View>: View {
+    var symbol: String
+    var title: String
+    var detail: String
+    var bold = false
+    var spinning = false
+    var titleLines = 2
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .symbolEffect(.variableColor.iterative, isActive: spinning)
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(bold ? .bold : .semibold))
+                    .lineLimit(titleLines)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A time that words itself and keeps counting: "3 min", or the time a job has run.
+private struct Stamp: View {
+    var date: Date
+    var running = false
+
+    var body: some View {
+        if date > .now {
+            Text(date, style: .relative).multilineTextAlignment(.trailing)
+        } else if running {
+            Text(date, style: .timer)
+        } else {
+            Text(date.relativeName).multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+/// One calm line for a section with nothing in it.
+private struct Quiet: View {
+    var symbol: String
+    var text: String
+
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+    }
+}
+
+/// A dot that breathes while Sunday is busy.
+private struct Pulse: View {
     var on: Bool
 
     var body: some View {
         ZStack {
             if on {
                 Circle().fill(Color.primary)
-                    .phaseAnimator([0.35, 1.0]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 1.0) }
+                    .phaseAnimator([0.3, 1.0]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 1.0) }
             } else {
-                Circle().strokeBorder(Color.secondary, lineWidth: 1.5)
+                Circle().strokeBorder(Color.secondary, lineWidth: 2)
             }
         }
-        .frame(width: 8, height: 8)
+        .frame(width: 12, height: 12)
         .accessibilityHidden(true)
-    }
-}
-
-private struct CardBlock: View {
-    var card: HomeCard?
-    var title: String?
-
-    var body: some View {
-        if let c = card {
-            Tile(title: title ?? c.title, symbol: c.symbol, status: c.status) {
-                Text(c.headline)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                if !c.detail.isEmpty {
-                    Text(c.detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
-                }
-            }
-            .animation(.smooth, value: c)
-        }
-    }
-}
-
-private struct StatBlock: View {
-    var metric: (value: String, label: String, symbol: String)?
-
-    var body: some View {
-        if let m = metric {
-            Tile(title: m.label, symbol: m.symbol) {
-                Text(m.value)
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-            }
-            .animation(.smooth, value: m.value)
-        }
-    }
-}
-
-private struct RingBlock: View {
-    var ring: (fraction: Double, value: String, label: String)?
-    var card: HomeCard?
-
-    var body: some View {
-        if let r = ring {
-            Tile(title: r.label, symbol: nil, status: card?.status ?? "ok") {
-                ZStack {
-                    Circle().stroke(Color.primary.opacity(0.12), lineWidth: 9)
-                    Circle()
-                        .trim(from: 0, to: max(0.001, r.fraction))
-                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text(r.value)
-                        .font(.system(.headline, design: .rounded).weight(.semibold))
-                        .contentTransition(.numericText())
-                }
-                .frame(width: 84, height: 84)
-                .frame(maxWidth: .infinity)
-                .animation(.smooth(duration: 0.8), value: r.fraction)
-                if let c = card, c.status == "alert" {
-                    Text(c.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                }
-            }
-        }
-    }
-}
-
-private struct TickerBlock: View {
-    var feed: HomeFeed
-    var source: String
-    var title: String?
-
-    private var heading: String {
-        title ?? ["tasks": "Working on", "actions": "Lately", "voice": "Voice", "mind": "Thinking about", "jobs": "Jobs"][source] ?? "Activity"
-    }
-
-    var body: some View {
-        let lines = Array(feed.ticker(source).prefix(4))
-        Tile(title: heading, symbol: "text.line.first.and.arrowtriangle.forward", status: lines.isEmpty ? "ok" : "live") {
-            if lines.isEmpty {
-                Text("Quiet right now.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(lines.enumerated()), id: \.element) { i, line in
-                    Text(line)
-                        .font(i == 0 ? .subheadline.weight(.semibold) : .footnote)
-                        .foregroundStyle(i == 0 ? .primary : .secondary)
-                        .lineLimit(2)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.smooth(duration: 0.5), value: lines)
-        }
-    }
-}
-
-private struct TimelineBlock: View {
-    var feed: HomeFeed
-    var source: String
-    var title: String?
-
-    var body: some View {
-        let items = Array(feed.timeline(source).prefix(5))
-        let heading = title ?? ["calendar": "Coming up", "actions": "Recent actions", "jobs": "Jobs"][source] ?? "Timeline"
-        Tile(title: heading, symbol: source == "calendar" ? "calendar" : "clock.arrow.circlepath") {
-            if items.isEmpty {
-                Text(source == "calendar" ? "Nothing on the calendar." : "Nothing yet.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(spacing: 0) {
-                            marker(item.state)
-                                .frame(width: 12, height: 12)
-                                .padding(.top, 4)
-                            if i < items.count - 1 {
-                                Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1.5).frame(maxHeight: .infinity)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .font(.subheadline.weight(item.state == "now" || item.state == "next" || item.state == "bad" ? .semibold : .regular))
-                                .lineLimit(2)
-                            Text([item.time, item.detail].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                        .padding(.bottom, 12)
-                        Spacer(minLength: 0)
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
-                }
-            }
-            .animation(.smooth(duration: 0.5), value: items)
-        }
-    }
-
-    @ViewBuilder private func marker(_ state: String) -> some View {
-        switch state {
-        case "now": Circle().fill(Color.primary)
-        case "next": Circle().strokeBorder(Color.primary, lineWidth: 2)
-        case "bad": Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
-        default: Circle().fill(Color.primary.opacity(0.3))
-        }
-    }
-}
-
-extension HomeLine: Hashable {}
-
-private struct ChartBlock: View {
-    var chart: (label: String, unit: String, points: [(Date, Double)])?
-
-    var body: some View {
-        if let c = chart, c.points.count > 1 {
-            Tile(title: c.label, symbol: "chart.xyaxis.line") {
-                Chart(Array(c.points.enumerated()), id: \.offset) { _, p in
-                    AreaMark(x: .value("Time", p.0), y: .value(c.label, p.1))
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(LinearGradient(colors: [Color.primary.opacity(0.25), .clear], startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("Time", p.0), y: .value(c.label, p.1))
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(Color.primary)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 3)) { AxisValueLabel(format: .dateTime.hour()) } }
-                .chartYAxis { AxisMarks(position: .leading) { v in AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))\(c.unit)") } } } }
-                .frame(height: 110)
-            }
-            .animation(.smooth(duration: 0.8), value: c.points.map(\.1))
-        }
-    }
-}
-
-private struct TextBlock: View {
-    var text: String
-
-    var body: some View {
-        Tile(title: nil, symbol: nil) {
-            Text(text)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-        }
-        .animation(.smooth, value: text)
-    }
-}
-
-/// The truck at a glance with its four main buttons. Unlock and start ask first.
-private struct ControlsBlock: View {
-    @EnvironmentObject var pi: PiStore
-    var feed: HomeFeed
-    @Binding var confirm: TruckAction?
-    var run: (TruckAction) -> Void
-
-    var body: some View {
-        let look = TruckLook(feed.truckState)
-        Tile(title: "Truck", symbol: look.symbol, status: feed.card("truck")?.status ?? "ok") {
-            HStack(alignment: .firstTextBaseline) {
-                Text(look.title)
-                    .font(.title3.weight(.semibold))
-                    .contentTransition(.opacity)
-                Spacer()
-                if let r = feed.truckRange {
-                    Text("\(r) mi")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                }
-            }
-            .animation(.smooth, value: feed.truckState)
-            HStack(spacing: 8) {
-                ForEach([TruckAction.lock, .unlock, .start, .stop]) { action in
-                    Button {
-                        if action.asksFirst { confirm = action } else { run(action) }
-                    } label: {
-                        VStack(spacing: 4) {
-                            if pi.truckRunning == action {
-                                ProgressView().frame(height: 22)
-                            } else {
-                                Image(systemName: action.symbol).font(.title3).frame(height: 22)
-                            }
-                            Text(action.title).font(.caption2.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(pi.truckRunning != nil)
-                }
-            }
-            if let result = pi.truckResult {
-                Label(result.say, systemImage: result.ok ? "checkmark" : "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.smooth, value: pi.truckResult?.say)
-    }
-}
-
-private struct ActionsBlock: View {
-    @EnvironmentObject var model: SundayModel
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button { model.tab = .chat } label: {
-                Label("Talk", systemImage: "waveform").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            Button { model.tab = .truck } label: {
-                Label("Truck", systemImage: "truck.pickup.side").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glass)
-            Button { model.tab = .routines } label: {
-                Label("Routines", systemImage: "repeat").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glass)
-        }
-        .controlSize(.large)
-        .labelStyle(.titleAndIcon)
-        .font(.subheadline.weight(.semibold))
     }
 }
