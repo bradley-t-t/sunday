@@ -64,12 +64,12 @@ Sunday's sun sits on the right of the menu bar on the Mac and in the notificatio
 The popup's header names the page and says one thing about it, and a row of tabs under it holds the pages, the one he's on lifted out with its name, the others marked with what needs him:
 
 - Home: what Sunday is hearing or saying now (only while there's something to show), what it has on its mind, the switches for the microphone, the voice and listening on this computer, the conversations that matter most, the work in progress, the way into the other tabs, and the last few answers
-- Conversations: every conversation, live and past, searchable and filtered; one opens over the list with where it stands and its last exchange
+- Conversations: every conversation, newest first, searchable; one opens over the list with where it stands and its last exchange
 - Routines: everything that runs on a clock, wherever it runs, in one list with each name in title case; one opens over the list with its schedule, its last run and the end of its log
 - Operations: the work in progress and the background jobs, which can be stopped
 - Truck: its status, the buttons that start, stop, lock, unlock and honk it, and the routine's runs
 
-The dialogue (everything said since Sunday opened here), Settings and the details of an answer open over the tabs with a way back. Command (Control on Windows) and 1 to 5 move between the tabs, comma opens Settings, and Escape goes back or closes the popup. A question typed in the field at the foot of Home is answered on the screen and isn't said in the house. The popup widens for the details of an answer.
+The dialogue (everything said since Sunday opened here), Settings and the details of an answer open over the tabs with a way back. Command (Control on Windows) and 1 to 5 move between the tabs, comma opens Settings, and Escape goes back or closes the popup. The field at the foot of every tab takes a typed question, answered on Home's screen and not said in the house, and on the Mac the mic beside it starts a listen as if he had said "Sunday". The popup widens for the details of an answer.
 
 While he talks to Sunday with the popup closed, a small glass caption by the sun shows his words and then the answer. An answer with details opens the popup at them by itself without taking the keyboard, and it goes again with them if he never touched it. The glass is the platform's own: macOS's Liquid Glass (`popup/native/glass.m`) and Windows acrylic. On the Mac the popup reaches the voice server and the phone gateway through its one SSH tunnel to the Pi; on Windows it reaches them over the tailnet. Both read the phone key from the Pi over SSH and keep it in memory only.
 

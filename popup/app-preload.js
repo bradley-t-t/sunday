@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("sunday", {
   // the popup
   wide: (on) => ipcRenderer.send("mb:wide", !!on),
   hide: () => ipcRenderer.send("mb:hide"),
+  listen: () => ipcRenderer.invoke("mb:listen"),
   quit: () => ipcRenderer.send("mb:quit"),
   touched: () => ipcRenderer.send("mb:touched"),
   onShown: on("mb:shown"),
