@@ -871,7 +871,6 @@ function render() {
 
   renderWork(running);
   renderChats();
-  renderMind();
   renderEarlier(state);
   renderThread();
   renderLiveTasks(running);
@@ -1627,13 +1626,9 @@ setInterval(() => { if (shown.visible && tab === "routines") renderRoutines(); }
 
 // ---------------------------------------------------------------- Sunday's own rhythm
 
-// What Sunday looks into on its own between exchanges, and what it came away with (rhythm.py on
-// the Pi): Home shows the pursuit under way or the last thought, each
-// answerable "more" or "less", which shifts what Sunday attends to from then on.
+// What Sunday looks into on its own between exchanges (rhythm.py on the Pi): its mood heads the
+// popup when nothing else needs saying, and Settings shows where its attention goes.
 let mind = null;
-const MIND_GLYPH = { conversations: "chat", sky: "sky", day: "day", truck: "truck", sites: "sites", mail: "mail",
-  operations: "activity", self: "core", rest: "rest" };
-const MIND_FRESH_MS = 6 * 3600 * 1000;
 const ATTENTION = { conversations: "Conversations", sky: "The sky", day: "The day ahead", truck: "The truck",
   sites: "The sites", mail: "The mail", operations: "Operations", self: "Itself" };
 
@@ -1642,63 +1637,6 @@ function setMind(m) {
   dirty();
 }
 
-function react(t, how) {
-  if (!t || !connected) return;
-  t.reaction = how;
-  send({ type: "react", id: t.id, how });
-  $("aMind").dataset.key = "";
-  dirty();
-}
-
-function reactButtons(t) {
-  const box = el("span", "react");
-  for (const [how, glyph, label] of [["more", "plus", "More like this"], ["less", "minus", "Less like this"]]) {
-    const b = el("button", `react-btn${t.reaction === how ? " on" : ""}`);
-    b.type = "button";
-    b.title = label;
-    b.setAttribute("aria-label", label);
-    b.setAttribute("aria-pressed", String(t.reaction === how));
-    b.innerHTML = icon(glyph);
-    b.addEventListener("click", (ev) => { ev.stopPropagation(); react(t, how); });
-    box.append(b);
-  }
-  return box;
-}
-
-function thoughtRow(t, menu) {
-  const row = el("div", `row thought${t.notable ? " notable" : ""}${menu ? " solo" : ""}${t.open ? " opens" : ""}`);
-  if (t.open) row.addEventListener("click", () => showTab(t.open));
-  const g = el("span", "glyph-sm");
-  g.innerHTML = icon(MIND_GLYPH[t.kind] || "core");
-  const body = el("span", "what");
-  body.append(el("span", "said", t.said), el("span", "when", ago(t.at)));
-  row.title = t.said;
-  row.append(g, body, reactButtons(t));
-  return row;
-}
-
-function doingRow(doing) {
-  const row = el("div", "row thought doing");
-  const dot = el("span", "pulse");
-  dot.setAttribute("aria-hidden", "true");
-  row.append(dot, el("span", "what", `${doing}…`));
-  return row;
-}
-
-function renderMind() {
-  const lately = Array.isArray(mind?.lately) ? mind.lately.filter((t) => t && t.id) : [];
-  const doing = connected && mind?.doing ? mind.doing : "";
-  const key = JSON.stringify([doing, lately.map((t) => [t.id, t.reaction]), connected, Math.floor(Date.now() / 60000)]);
-  // Home: the pursuit under way, else the last thought while it's still fresh.
-  const m = $("aMind");
-  if (m.dataset.key !== key) {
-    m.dataset.key = key;
-    const last = lately[0] && Date.now() - lately[0].at < MIND_FRESH_MS ? lately[0] : null;
-    m.hidden = !connected || !(doing || last);
-    m.replaceChildren(...(doing ? [doingRow(doing)] : last ? [thoughtRow(last, true)] : []));
-  }
-}
-setInterval(() => { if (shown.visible) renderMind(); }, 60000);
 
 function tickWork() {
   for (const s of document.querySelectorAll("[data-started]")) {
