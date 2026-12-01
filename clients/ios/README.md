@@ -10,7 +10,7 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The app
 
-There are four tabs: Chat, Truck, Routines and Settings.
+There are three tabs: Chat, Truck and Routines.
 
 Chat is the conversation. His questions are on the right in black (white in dark), Sunday's answers on the left on glass, with the day over each day's first one and the time under each answer. An answer that came back later as a follow-up says so under it. While a question is being answered, three dots stand in for the answer, and once it's being said, "Speaking" shows under it. Press and hold a bubble to copy it, play the answer again or ask the question again. The newest is always in view. With no conversation yet there's the sun, "Ask Sunday anything" and three suggestions to tap.
 
@@ -22,7 +22,7 @@ Routines is everything that runs on a clock, from `GET /car/routines`: what the 
 
 A routine the Core runs from its crontab can be changed from its page. The field at the foot of it messages Claude about the routine (`GET /car/routines/chat`), which asks about anything unclear and makes the change once he's agreed to it. The thread is kept on the Pi, so it's still there when he comes back. A change takes Claude a couple of minutes, and a spinner and "Working on it" sit under the messages until it answers. Delete routine asks first, then takes it off the Core (`GET /car/routines/delete`). The + in the top bar opens the same chat for a new routine, started by saying what it should do and when, with Start over to clear it. A timer or a routine in the cloud says under it to change it where it lives, and the autodeploy says it can't be deleted from here.
 
-Settings has Always listen, the pause that ends a question, whether notifications are allowed (with a way to Settings when they're off), the server address and phone key with Test connection, what the truck routine does with a button that runs a test of it now, and the version, whether the Pi is online and when it was last checked. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
+There's no settings screen. The server address, always-listen and the pause that ends a question keep their defaults. The key lives in the Keychain, shared with the widgets. `scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build, never in the repo, so a fresh install just works.
 
 The gateway's answers are read loosely: a field that's missing, empty or of another type is left out rather than failing the screen, and a gateway that doesn't have an endpoint yet says so on that screen.
 
@@ -58,6 +58,6 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 
 Or open `Sunday.xcodeproj` in Xcode and run it. The project is committed. It came from `project.yml` with XcodeGen, so after changing `project.yml` run `xcodegen generate` and commit both.
 
-Debug builds take `-demo <state>` in the simulator, where state is `chat`, `chat-empty`, `chat-listening`, `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`, `routine-runs`, `followup`, `routines`, `routine-detail`, `settings` or `widgets`. It shows sample data with no mic and sends nothing. Add `-bottom` to start the long screens scrolled to the end.
+Debug builds take `-demo <state>` in the simulator, where state is `chat`, `chat-empty`, `chat-listening`, `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`, `routine-runs`, `followup`, `routines`, `routine-detail` or `widgets`. It shows sample data with no mic and sends nothing. Add `-bottom` to start the long screens scrolled to the end.
 
 Built with SwiftUI, WidgetKit, ActivityKit, App Intents and the Speech framework.
