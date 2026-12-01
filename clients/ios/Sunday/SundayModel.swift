@@ -54,7 +54,7 @@ final class SundayModel: ObservableObject {
     @Published var error: String?
     @Published var status = SharedStore.snapshot ?? StatusSnapshot()
     /// The tab in front.
-    @Published var tab: AppTab = .chat
+    @Published var tab: AppTab = .home
 
     let voice = Voice()
     private let player = Player()
