@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		006690C35AF42F015040614D /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E5E8AFB9B0848635A5AA1 /* WidgetViews.swift */; };
-		01E819B233D8D8546F4906DE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4BADE2D2674FF5E4AAF8DF0 /* SettingsView.swift */; };
 		094C802E2D262594A94DEC63 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D66B6D0D91DE7C51C981E2 /* RoutinesView.swift */; };
 		2BE2DD4469EC746F3A24E39A /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */; };
 		350903177D035796416BB452 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A70070B31C376AD67073 /* Intents.swift */; };
@@ -85,7 +84,6 @@
 		B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sunday.entitlements; sourceTree = "<group>"; };
 		BCF1ACA52CA85CBB5868FC2F /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		C29CFD2E51BEDA052AAE9F16 /* TruckRoutine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TruckRoutine.swift; sourceTree = "<group>"; };
-		C4BADE2D2674FF5E4AAF8DF0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		C5903FCE89450260DDFDE881 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		C609551D4F657E7080E4F72B /* SundayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayApp.swift; sourceTree = "<group>"; };
 		CCF298CC7E826D1281C7AB07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -138,7 +136,6 @@
 				48C0AE8E1733E20F13388B65 /* Player.swift */,
 				44D66B6D0D91DE7C51C981E2 /* RoutinesView.swift */,
 				BCF1ACA52CA85CBB5868FC2F /* Settings.swift */,
-				C4BADE2D2674FF5E4AAF8DF0 /* SettingsView.swift */,
 				B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */,
 				C609551D4F657E7080E4F72B /* SundayApp.swift */,
 				2DB0773506F5270C40666E03 /* SundayClient.swift */,
@@ -290,7 +287,6 @@
 				38EA82FCE0D05842BA183D13 /* Player.swift in Sources */,
 				094C802E2D262594A94DEC63 /* RoutinesView.swift in Sources */,
 				7F0D95297DDD67B46CC32068 /* Settings.swift in Sources */,
-				01E819B233D8D8546F4906DE /* SettingsView.swift in Sources */,
 				E0CC26D7CD39D3B31D244CD3 /* SharedStore.swift in Sources */,
 				61EF17527FE51CD117574A89 /* SundayApp.swift in Sources */,
 				4CA266B53B24D092E8C43CB7 /* SundayClient.swift in Sources */,

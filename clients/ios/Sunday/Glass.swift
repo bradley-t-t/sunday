@@ -34,7 +34,7 @@ struct Backdrop: View {
     }
 }
 
-/// A screen of glass panels over the backdrop: Truck, Settings and the pages under them.
+/// A screen of glass panels over the backdrop: Truck and the pages under them.
 struct GlassPage<Content: View>: View {
     var content: Content
 
