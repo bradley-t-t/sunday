@@ -603,6 +603,7 @@ module.exports = function startMenuBar(ctx) {
 
   // ------------------------------------------------------------------ from the page
 
+  ipcMain.handle("mb:listen", () => ctx.earListen?.() || false);
   ipcMain.on("mb:wide", (_e, on) => setWide(!!on));
   ipcMain.on("mb:hide", () => hide());
   ipcMain.on("mb:quit", () => app.quit());

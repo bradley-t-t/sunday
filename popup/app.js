@@ -623,7 +623,9 @@ function placePage() {
   $("pBack").hidden = !deeper();
   $("aMark").hidden = deeper();
   $("pSettings").hidden = page === "settings" || page === "details";
-  $("pFoot").hidden = !(on === "home" || on === "dialogue");
+  // The field to ask in and the mic are on every tab; only Settings and an answer's details,
+  // pushed over the tabs, go without them.
+  $("pFoot").hidden = page === "settings" || page === "details";
   // A page pushed over the tabs (the dialogue, the settings, the details) has the way back instead.
   nav.hidden = !!page;
   document.body.classList.toggle("wide", page === "details");
@@ -767,6 +769,8 @@ function wireAsk(form, input, note) {
     note.hidden = true;
     input.value = "";
     update();
+    // The answer is drawn on Home, so a question asked from another tab goes there to see it.
+    if (!page && tab !== "home") showTab("home");
     const r = await pi("ask", { text });
     form.classList.remove("busy");
     if (!r.ok) {
@@ -778,6 +782,24 @@ function wireAsk(form, input, note) {
   });
 }
 wireAsk($("aAsk"), $("aAskText"), $("aAskNote"));
+
+// The mic beside the field starts a listen here, as if he had said "Sunday". Only a computer that
+// listens for "Sunday" itself has one: the Mac.
+const talk = $("aTalk");
+talk.innerHTML = icon("mic", "sm");
+talk.hidden = !/Mac/i.test(navigator.platform || navigator.userAgent) || !api.listen;
+talk.addEventListener("click", async () => {
+  const ok = await api.listen();
+  if (!ok) {
+    $("aAskNote").hidden = false;
+    $("aAskNote").textContent = "Listening on this computer is off. Turn on This computer in Home to talk here.";
+    return;
+  }
+  $("aAskNote").hidden = true;
+  if (!page && tab !== "home") showTab("home");
+  talk.classList.add("on");
+  setTimeout(() => talk.classList.remove("on"), 1500);
+});
 
 // ---------------------------------------------------------------- rendering
 
@@ -867,8 +889,6 @@ function render() {
 
 // What each tab's header says about it, and Home's ways into them.
 function convoLine() {
-  const waiting = chats.filter((c) => c.status === "waiting").length;
-  if (waiting) return `${plural(waiting, "needs", "need")} you · ${chats.length} open`;
   if (chats.length) return `${plural(chats.length, "conversation", "conversations")} open`;
   return connected ? "None open right now" : "Reaching the Core…";
 }
@@ -1012,7 +1032,7 @@ async function loadConvos(force) {
   if (tab === "conversations" && !page && shown.visible) convoTimer = setTimeout(() => loadConvos(), 60000);
 }
 
-// One list: live first by how much they need him, then everything by its last activity.
+// One list, the most recent first, wherever each one is.
 function allConvos() {
   const out = [], ids = new Set();
   for (const c of chats) { ids.add(c.id); out.push({ ...c, live: true }); }
@@ -1022,8 +1042,7 @@ function allConvos() {
     ids.add(c.id);
     out.push({ ...c, status: Date.now() - c.at < DAY_MS ? "idle" : "closed", on: "web" });
   }
-  const rank = { waiting: 0, working: 1, error: 2 };
-  return out.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || (b.at || 0) - (a.at || 0));
+  return out.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
 const isActive = (c) => c.live || ["waiting", "working", "error"].includes(c.status) || (c.status === "idle" && Date.now() - (c.at || 0) < DAY_MS);
@@ -1040,11 +1059,8 @@ function matches(c, q) {
   return q.split(/\s+/).every((w) => hay.includes(w));
 }
 
-// Where a conversation falls in the list.
+// Where a conversation falls in the list: by day, then by month.
 function bucket(c, now) {
-  if (c.status === "waiting") return "Needs you";
-  if (c.status === "working") return "In progress";
-  if (c.status === "error") return "Stopped";
   const d = new Date(c.at || 0), t = new Date(now);
   const start = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
   if (c.at >= start) return "Today";
@@ -1081,9 +1097,7 @@ function convoRow(c) {
   row.setAttribute("aria-selected", String(convoPick === c.id));
   const dot = el("span", `cdot ${c.status}`);
   dot.setAttribute("aria-hidden", "true");
-  const hot = c.status === "waiting" || c.status === "working" || c.status === "error";
-  row.append(dot, el("span", "c-title", c.title),
-    el("span", `c-time${c.status === "waiting" ? " waiting" : ""}`, hot ? STATE_WORDS[c.status] : shortWhen(c.at)));
+  row.append(dot, el("span", "c-title", c.title), el("span", "c-time", shortWhen(c.at)));
   const line = c.summary || c.asked || c.said || "";
   if (c.project || line) {
     const sub = el("span", "c-sub");
@@ -1122,28 +1136,16 @@ function renderConvos(force) {
   const every = allConvos();
   const q = convoQuery.trim().toLowerCase();
   const found = every.filter((c) => matches(c, q));
-  const shownList = found.filter(passes[convoFilter]);
-  const key = JSON.stringify([shownList.map((c) => [c.id, c.status, c.title, c.at, c.summary]), convoPick, convoFilter, q,
+  const shownList = found;
+  const key = JSON.stringify([shownList.map((c) => [c.id, c.status, c.title, c.at, c.summary]), convoPick, q,
     convoShown, webState, connected, !!convoPast, convoPastError, Math.floor(now / 60000)]);
   const list = $("cList");
   if (!force && list.dataset.key === key) return;
   list.dataset.key = key;
 
-  // The filter, with how many each holds under the search.
-  const seg = $("cFilter");
-  seg.replaceChildren(...FILTERS.map(([k, label]) => {
-    const b = el("button");
-    b.type = "button";
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String(convoFilter === k));
-    b.className = convoFilter === k ? "on" : "";
-    const n = found.filter(passes[k]).length;
-    b.append(document.createTextNode(label), el("span", `n${k === "needs" && n ? " hot" : ""}`, n ? String(n) : ""));
-    b.addEventListener("click", () => { convoFilter = k; convoShown = 120; renderConvos(true); });
-    return b;
-  }));
+  $("cFilter").hidden = true;
 
-  // The list, grouped: what needs him, what's going, then by day and month.
+  // The list, newest first, grouped by day and month.
   const out = [];
   let group = "", groupHead = null, count = 0;
   for (const c of shownList.slice(0, convoShown)) {
@@ -1168,8 +1170,6 @@ function renderConvos(force) {
   if (!out.length) {
     const why = !connected && !convoPast ? "The conversations come back with the Core."
       : q ? `Nothing matches “${convoQuery.trim()}”.`
-      : convoFilter === "needs" ? "Nothing needs you right now."
-      : convoFilter === "active" ? "Nothing is going on right now."
       : convoPast == null && !convoPastError ? "Gathering every conversation…" : "No conversations yet.";
     out.push(el("div", "cl-empty", why));
   }
@@ -1182,7 +1182,7 @@ function renderConvos(force) {
   foot.replaceChildren();
   const words = el("div", "grow");
   if (webState === "signin" || webState === "unknown") {
-    words.append(el("b", null, "Bring in your chats"), document.createTextNode("Sign in once and they join this list."));
+    words.append(el("b", null, "Bring in the rest"), document.createTextNode("Sign in once and every conversation joins this list."));
     const b = el("button", "pillbtn ink", "Sign in");
     b.type = "button";
     b.disabled = webState === "unknown";
@@ -1195,8 +1195,7 @@ function renderConvos(force) {
     foot.append(words, b);
   } else {
     const n = every.length;
-    words.append(document.createTextNode(`${plural(n, "conversation", "conversations")} from the last month, from every computer`
-      + (webState === "connected" ? " and your chats" : "") + "."));
+    words.append(document.createTextNode(`${plural(n, "conversation", "conversations")}.`));
     if (convoPastError || webState === "error") words.append(el("b", null, convoPastError || webError || "Some couldn’t be read."));
     const r = el("button", "icon-btn");
     r.type = "button";
@@ -1250,7 +1249,7 @@ function renderConvoDetail(c) {
   if (canOpen(c)) {
     const open = el("button", "pillbtn ink", "Open");
     open.type = "button";
-    open.title = "Open it where it lives";
+    open.title = "Open it";
     open.addEventListener("click", () => openConvo(c));
     top.append(open);
   }
@@ -1259,7 +1258,6 @@ function renderConvoDetail(c) {
   const facts = el("div", "cd-facts");
   if (c.created) facts.append(fact("Started", longWhen(c.created)));
   if (c.at) facts.append(fact("Last active", ago(c.at)));
-  if (["waiting", "working", "error"].includes(c.status) && c.since) facts.append(fact(STATE_WORDS[c.status], `for ${span(c.since)}`));
   if (turns) facts.append(fact("Turns", String(turns)));
   if (facts.childElementCount) inner.append(facts);
 
