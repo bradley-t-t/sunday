@@ -511,6 +511,16 @@ LIMIT_HOURS = float(os.environ.get("VOICE_JOB_LIMIT_HOURS", "12"))      # ... fo
 LIMIT_WAITING = "waiting for the usage limit to reset"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "failed", "stopped")
+# A job's last words that say it isn't finished: it ended its turn on a wait of its own ("I'm
+# waiting for the autodeploy to put the change live", "I'll check it once the deploy is done"),
+# not on something left for him to decide, like a release that waits on his word. Nothing comes
+# back to a session once it ends, so that wait would never be followed up; the session is told
+# to finish instead, up to NUDGES times. On 2026-12-01 a job merged its fix, started a wait for
+# the deploy in the background and ended on "I'm waiting for the autodeploy"; nothing followed.
+UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
+                        r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
+                        r"\b(?:once|when|after|as soon as)\b", re.I)
+NUDGES = 2
 # Claude Code's answer to --resume of a session it has no record of.
 NO_SESSION = re.compile(r"no conversation found|session[^.]{0,60}not found|could not (?:find|load) (?:the )?session",
                         re.I)
@@ -732,6 +742,7 @@ class _Live:
         self.caller_waiting = False  # a start call is waiting on this job's first word
         self.progress_at = 0.0
         self.task = None            # the coroutine running it, so the pickup can tell a lost job
+        self.nudges = 0             # times its session was told it ended before the job was done
 
 
 SCHEMA = """
@@ -1064,7 +1075,9 @@ class JobRunner:
             + (f"A first try at this job was cut off partway ({row['cut']}). Check what it already did before you "
                "redo anything, and don't undo what's done.\n\n" if row["cut"] else "") +
             "Do the whole job, then check that it really worked (run it, open it, read it back) before you say it's "
-            "done. Nobody is watching this session and nobody can answer a question mid-way: make reasonable "
+            "done. This session ends when you end your turn and nothing comes back to it, so never end on a wait: "
+            "something still going (a deploy, a build, a run) is waited for in the foreground, not in the background, "
+            "and checked. Nobody is watching this session and nobody can answer a question mid-way: make reasonable "
             "choices yourself and say what you chose.\n"
             "When the job has parts that don't depend on each other (several sites, pages, files, searches or "
             "checks), do them at the same time: hand each part to a helper (a subagent) in one message, so they "
@@ -1088,6 +1101,15 @@ class JobRunner:
             "don't do it again unless the job still needs it.\n\nThe job as it stands now:\n"
             f"{row['task']}\n\nEverything in your first message still holds. End the way it says: one or two "
             "plain sentences on what's done, read aloud to {him}.")
+
+    def _unfinished_text(self, said: str) -> str:
+        return render(
+            f"[{time.strftime('%-I:%M %p')}] You ended your turn, but by your own last words the job isn't finished: "
+            f"\"{' '.join(said.split())[:400]}\" Nothing comes back to this session once you end your turn, so that "
+            "would never be followed up. Finish it now: wait for whatever is still going in the foreground (a loop "
+            "that checks every so often, never a background task), check that it really worked, then end with one "
+            "or two plain sentences on what's done. If a restart or a deploy of yours cuts this session off, it is "
+            "picked back up afterwards. If it truly can't be finished, say plainly what's left and why.")
 
     def _change_text(self, words: str) -> str:
         return render(f"[Change from {{user}}, by voice, {time.strftime('%-I:%M %p')}] {words}\n\n(This outranks the "
@@ -1180,6 +1202,18 @@ class JobRunner:
                             inp.get("pattern") or inp.get("url") or ""
                         self._progress(n, live, f"{block.get('name', 'tool')}: {what}")
             elif kind == "result":
+                said = str(m.get("result") or last_text or "")
+                if (not live.stopping and live.nudges < NUDGES and live.replayed >= live.sent
+                        and not m.get("is_error") and m.get("subtype", "success") == "success"
+                        and UNFINISHED.search(said)):
+                    # It ended its turn with the job still going: told to finish, on the same session.
+                    live.nudges += 1
+                    log.info("job %s ended before it was done (%s): told to finish", row["id"], said[:120])
+                    try:
+                        self._say_to(live, self._unfinished_text(said))
+                        continue
+                    except (ConnectionError, OSError, RuntimeError):
+                        pass
                 if live.replayed >= live.sent or live.stopping:
                     final = m
                     break
