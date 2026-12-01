@@ -23,7 +23,7 @@ class Viewer:
 
 
 def answers(delay, said="It's three o'clock.", fail=False):
-    async def ask_text(heard, thread=None, qid=None):
+    async def ask_text(heard, thread=None, qid=None, chat=False):
         await asyncio.sleep(delay)
         if fail:
             raise RuntimeError("the session died")
