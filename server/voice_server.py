@@ -1887,8 +1887,22 @@ async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int
     return text
 
 
+CHAT_NOTE = ("\n\n[This was typed in the Sunday app's chat and is read on a screen, not heard. Write Markdown "
+             "where it helps: a short bulleted or numbered list for several items, **bold** for the key word. "
+             "Four sentences is a hard ceiling, and each list item counts as one. No canvas block.]")
+
+
+def chat_rules(text: str) -> str:
+    """A typed chat reply: Markdown kept, nothing that only the code reads (SKIP, a canvas tag),
+    and at most four sentences, a list item counting as one (brevity.enforce_chat)."""
+    if "canvas" in text.lower():
+        text = canvases.split(text)[0]
+    text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
+    return brevity.enforce_chat(EMOJI.sub("", text).strip())
+
+
 async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None, timing: bool = False,
-                   whole: bool = True) -> dict:
+                   whole: bool = True, chat: bool = False) -> dict:
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
@@ -1928,6 +1942,8 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         question, now_entry = with_now(shared_context(heard), lessons_too=False)
         if now_entry:
             tools.append(now_entry)
+        if chat:
+            question += CHAT_NOTE
         collecting = asyncio.ensure_future(again(question))
         quick_q = stamped(question)
         quick = asyncio.ensure_future(responder.answer(quick_q)) if may_race(heard) else None
@@ -2001,7 +2017,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         said, unsaid = answer.strip(), " ".join(part_unsaid)
     else:
         said, unsaid = brief(answer.strip(), heard)
-    out = {"heard": heard, "said": voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
+    out = {"heard": heard, "said": chat_rules(said) if chat else voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
            "canvas": (visual or {}).get("title"), "tools": tools}
     if parts:
         out["parts"] = [{**p, "said": (o or {}).get("said", ""), "error": (o or {}).get("error")}
@@ -2126,7 +2142,7 @@ def phone_key() -> str:
     return key
 
 
-async def phone_answer(heard: str) -> str:
+async def phone_answer(heard: str, chat: bool = False) -> str:
     """His question from the iPhone, answered the way ask_text answers it on a warm session from
     the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
     from it. The popups show it like one, the question and then the answer. What the phone
@@ -2143,7 +2159,7 @@ async def phone_answer(heard: str) -> str:
     phone_live.add(qid)
     broadcast(type="heard", id=qid, text=heard)
     broadcast(type="status", id=qid, text="Thinking", kind="thinking")
-    work = asyncio.ensure_future(ask_text(heard, free_thread(), qid))
+    work = asyncio.ensure_future(ask_text(heard, free_thread(), qid, chat=chat))
     await asyncio.wait({work}, timeout=PHONE_ANSWER_S)
     if not work.done():
         log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
@@ -2159,7 +2175,7 @@ async def phone_answer(heard: str) -> str:
         phone_recall.update(work=work, said="")
         phone_shown(qid, PHONE_WORKING)
         return PHONE_WORKING
-    said = brevity.enforce(said)
+    said = chat_rules(said) if chat else brevity.enforce(said)
     phone_shown(qid, said or PHONE_NO_ANSWER)
     return said
 
@@ -6435,7 +6451,7 @@ async def health(connection, request):
             return Response(200, "OK", Headers({"Content-Type": "application/json"}),
                             json.dumps({"warm": await warm_asks(int(warm))}).encode())
         try:
-            out = await asyncio.wait_for(ask_text(text, timing=timing), 85) if text else {"error": "no text"}
+            out = await asyncio.wait_for(ask_text(text, timing=timing, chat=parse_qs(query).get("chat", [""])[0] == "1"), 85) if text else {"error": "no text"}
         except Exception as e:
             out = {"error": f"{type(e).__name__}: {e}"[:300]}
         return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps(out).encode())
@@ -6559,7 +6575,7 @@ async def health(connection, request):
             return Response(403, "Forbidden", Headers({"Content-Type": "text/plain"}), b"wrong key\n")
         heard = parse_qs(query).get("text", [""])[0].strip()
         heard = heard if re.search(r"\w", heard) else ""
-        said = await phone_answer(heard) if heard else ""
+        said = await phone_answer(heard, chat=parse_qs(query).get("chat", [""])[0] == "1") if heard else ""
         body = json.dumps({"said": said or (PHONE_NO_ANSWER if heard else "")}).encode()
         return Response(200, "OK", Headers({"Content-Type": "application/json", "Content-Length": str(len(body))}), body)
     if path == "/phone/note" and connection.remote_address[0] in ("127.0.0.1", "::1"):

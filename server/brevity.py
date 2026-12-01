@@ -64,6 +64,50 @@ def enforce(text: str, most: int = MAX_SENTENCES) -> str:
     return " ".join(parts[:most])
 
 
+_LIST = re.compile(r"^\s*(?:[-*+\u2022]|\d+[.)])\s+")
+_HEAD = re.compile(r"^\s*#{1,6}\s+")
+
+
+def enforce_chat(text: str, most: int = MAX_SENTENCES) -> str:
+    """The same four-sentence ceiling for a typed chat reply, which keeps its Markdown. Every line
+    of prose counts its sentences, and a list item or heading counts as at least one, so a list of
+    six bullets is cut at the fourth. A fenced code block counts as one. Line breaks, bullets and
+    bold are kept; anything past the limit is dropped."""
+    if not text or not text.strip():
+        return text
+    if not is_english(text):
+        return NOT_ENGLISH
+    out, used, fence = [], 0, False
+    for raw in text.strip().splitlines():
+        line = raw.rstrip()
+        if line.lstrip().startswith("```"):
+            if not fence:
+                if used >= most:
+                    break
+                used += 1
+            fence = not fence
+            out.append(line)
+            continue
+        if fence or not line.strip():
+            out.append(line)
+            continue
+        body = _LIST.sub("", _HEAD.sub("", line))
+        parts = sentences(body.strip()) or [body]
+        room = most - used
+        if room <= 0:
+            break
+        if len(parts) > room:
+            lead = line[:len(line) - len(body.lstrip())] if body.strip() else ""
+            out.append(lead + " ".join(parts[:room]))
+            used = most
+            break
+        out.append(line)
+        used += len(parts)
+    if fence:
+        out.append("```")
+    return "\n".join(out).strip()
+
+
 def selftest() -> int:
     five = "One. Two. Three. Four. Five."
     cases = [
@@ -75,6 +119,10 @@ def selftest() -> int:
         (enforce("今日はいい天気ですね。"), NOT_ENGLISH),
         (enforce(""), ""),
         (enforce("Alex, Sam, Ana, Priya."), "Alex, Sam, Ana, Priya."),
+        (enforce_chat("Here you go:\n- **a**\n- b\n- c\n- d\n- e"), "Here you go:\n- **a**\n- b\n- c"),
+        (enforce_chat("One. Two. Three.\n\nFour. Five."), "One. Two. Three.\n\nFour."),
+        (enforce_chat("**Yes.** Done."), "**Yes.** Done."),
+        (enforce_chat("1. Xx\n2. Yy. Zz. Ww. Vv."), "1. Xx\n2. Yy. Zz. Ww."),
     ]
     bad = [(got, want) for got, want in cases if got != want]
     for got, want in bad:
