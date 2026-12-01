@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps Sunday good on every device it runs on, on its own, every 15 minutes (cron).
+"""Keeps Sunday good on every device it runs on, on its own, every 3 minutes (cron, under flock).
 
     Pi        the voice server (voice-assistant) and the phone gateway (sunday-car) are up,
               port 8794 is listening, and the public /car/health the iPhone uses answers.
@@ -10,8 +10,13 @@
               changed files are packed into its app.asar (old one kept as app.asar.bak-<time>)
               and the app is restarted.
     Mac       Sunday.app is running and its tunnel to the Pi answers. Not running: opened.
-              Tunnel down two checks in a row: the app is restarted. Code behind develop is
-              reported (the Mac app is built and signed on the Mac).
+              Tunnel down two checks in a row: the app is restarted. Code behind develop: the
+              Mac builds develop in a throwaway worktree, signs it with its Apple Development
+              certificate (one stable signature, so macOS keeps its microphone permission across
+              updates, where an ad hoc one asked again after every rebuild), swaps it into
+              /Applications and opens it; the old app comes back if the new one won't start.
+              On 2026-12-01 he asked for updates to reach every device faster: the Mac app was
+              only reported as behind, and the PC was checked every 15 minutes.
     Cube      the speaker is connected to the voice server.
 
 A machine that is off (the Mac or the PC asleep) is reported as offline, not as broken.
@@ -320,11 +325,63 @@ def check_mac(state, tree, files):
         else:
             behind = [n for n in APP_FILES if files.get(n) is not None and have.get(n) != sha(files[n])]
             if behind:
-                out["problems"].append("Mac app is behind develop: " + ", ".join(behind) + " (rebuild with popup's dist:mac on the Mac)")
+                ok, msg = deploy_mac()
+                if ok:
+                    out["fixed"].append("Mac app was behind develop (" + ", ".join(behind) + "); " + msg)
+                    state["mac_tree"], state["mac_day"] = tree, day
+                else:
+                    out["problems"].append("Mac app is behind develop (" + ", ".join(behind) + ") and the update failed: " + msg)
             else:
                 state["mac_tree"], state["mac_day"] = tree, day
     out["code"] = "matches develop" if state.get("mac_tree") == tree else "not confirmed"
     return out
+
+
+MAC_DEPLOY = r"""
+set -euo pipefail
+export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+R=$HOME/Development/GitHub/AI/Sunday
+git -C "$R" fetch -q origin develop
+T=$(mktemp -d /tmp/sunday-mac.XXXXXX); W=$T/w
+trap 'git -C "$R" worktree remove --force "$W" 2>/dev/null; rm -rf "$T"' EXIT
+git -C "$R" worktree add -q --detach "$W" origin/develop
+cat > "$T/build.sh" <<'B'
+set -e
+W=$1; R=$2
+cd "$W/popup"
+if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -d "$R/popup/node_modules" ]; then
+  ln -s "$R/popup/node_modules" node_modules
+else
+  npm ci --no-audit --no-fund >/dev/null 2>&1
+fi
+npm run -s dist:mac >/dev/null 2>&1
+APP=$(ls -d dist/mac*/Sunday.app | head -1)
+ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+codesign --force --deep --sign "${ID:--}" "$APP"
+osascript -e 'quit app "Sunday"' >/dev/null 2>&1 || true
+sleep 3; pkill -x Sunday || true; sleep 1
+rm -rf /Applications/Sunday.app.previous
+mv /Applications/Sunday.app /Applications/Sunday.app.previous
+ditto "$APP" /Applications/Sunday.app
+open -a /Applications/Sunday.app; sleep 10
+if pgrep -qx Sunday; then
+  rm -rf /Applications/Sunday.app.previous; echo deployed=1
+else
+  rm -rf /Applications/Sunday.app; mv /Applications/Sunday.app.previous /Applications/Sunday.app
+  open -a /Applications/Sunday.app; echo deployed=0; exit 1
+fi
+B
+cd "$W/clients/ios" && scripts/gui-run.sh zsh "$T/build.sh" "$W" "$R"
+"""
+
+
+def deploy_mac():
+    """(ok, what happened): develop's Mac app built, signed and put in /Applications on the Mac."""
+    rc, txt = run(SSH + [MAC, "zsh -s"], 1200, inp=MAC_DEPLOY)
+    if "deployed=1" in txt:
+        log("mac deploy: develop's app installed")
+        return True, "updated the app to develop and restarted it"
+    return False, (txt.strip()[-300:] or f"exit {rc}")
 
 
 # ----------------------------------------------------------------------- Cube
@@ -350,7 +407,7 @@ def main():
     STATE.write_text(json.dumps(state, indent=1))
 
     stamp = now().strftime("%b %-d, %Y %-I:%M %p CT")
-    lines = [f"# Sunday on every device", "", f"Last check: {stamp} (every 15 minutes; develop popup {(tree or '?')[:7]})", ""]
+    lines = [f"# Sunday on every device", "", f"Last check: {stamp} (every 3 minutes; develop popup {(tree or '?')[:7]})", ""]
     for r in results:
         if not r["online"]:
             status = "offline"

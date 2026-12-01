@@ -102,11 +102,15 @@ are:
 ## Truck routine
 
 `routine.py` starts the truck, then unlocks it once the truck confirms it's running, at two
-times his iPhone's automations ask for, through the Sunday app's Run Truck Routine action:
+times, on the Pi's own clock (nothing on the phone has to fire):
+
+    25 6 * * 1-5   python3 ~/sunday-car/routine.py run morning
+    0 17 * * *     python3 ~/sunday-car/routine.py run evening
 
 - **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July,
   Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (and the weekday one
-  is observed on when it falls on a weekend), and unless the phone is within 400 m of home.
+  is observed on when it falls on a weekend), and unless Ram's service last saw the truck within
+  400 m of home.
 - **Evening**, every day at 5pm: only when Ram's service last saw the truck parked at work, or,
   when it can't say, when the phone is at work.
 
@@ -118,8 +122,10 @@ Each slot runs once a day. `test=1` makes every check and sends nothing to the t
     GET /car/routine/result?id=<run>&wait=20
     python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
-Runs are in `state/routine.json` and the gateway log. A result the app didn't collect goes to
-the phone as a follow-up.
+Runs are in `state/routine.json` and the gateway log. A run on the Pi's clock sends what it did to
+the phone as a follow-up (a skip is only in the list). The Sunday app's Run Truck Routine action
+asks `/car/routine` with where the phone is, for a run by hand; a result it didn't collect goes
+to the phone as a follow-up too.
 
     GET /car/routine/status    the two slots with when each runs next, the latest runs and the
                                next mornings skipped for a holiday, for the app's Truck screen

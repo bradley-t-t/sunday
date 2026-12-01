@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""The truck routine: the truck started, then unlocked, at set times. His iPhone's automations
-run the Sunday app's Run Truck Routine action, which hands over where the phone is, asks here,
-and shows what happened as a notification.
+"""The truck routine: the truck started, then unlocked, at set times. The Pi runs it on its own
+clock (cron: `routine.py run morning` weekdays at 6:25, `routine.py run evening` every day at
+5pm), deciding by where the truck is parked, and the result goes to the Sunday app as a
+follow-up, a notification. Nothing on the phone has to fire: he has no automations, and on
+2026-12-01 he said the truck must not rely on any. The app's Run Truck Routine action still
+asks the same way with where the phone is, for a run by hand.
 
     morning   Monday to Friday at 6:25. Not on a holiday (holidays() below, plus the weekday
-              one is observed on when it falls on a weekend), and only with the phone at home.
+              one is observed on when it falls on a weekend), and only with the truck parked
+              at home (or, asked from the app, the phone at home).
     evening   Every day at 5pm, only when the truck last parked at work, by Ram's service's
               last-known location, or by where the phone is when Ram's service can't say.
               No holiday check: a truck parked at work means he's working.
@@ -33,6 +37,7 @@ test=1 makes every check the same way and sends nothing to the truck.
     GET /car/routine/status   the slots with when each runs next, the latest runs, the next
                               holidays skipped (the app's Truck screen)
 
+    routine.py run morning|evening                                         a run on the Pi's clock
     routine.py status                                                      what the app is shown
     routine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]   what a run would decide,
                                                                           without Ram's service
@@ -155,7 +160,8 @@ def places() -> dict:
 def plan(slot, phone, when, where_truck, known=None) -> dict:
     """{"go": bool, "why": str}: whether this run starts the truck, and why in words. phone is
     (lat, lon) or None; when is an aware datetime; where_truck() asks Ram's service where the
-    truck last parked, (lat, lon) or None, and is only called for the evening."""
+    truck last parked, (lat, lon) or None: for the evening, and for a morning run with no phone
+    (the Pi's own clock)."""
     p = places() if known is None else known
     radius = float(p.get("radius_m") or RADIUS_M)
     day = when.astimezone(CT).date()
@@ -169,7 +175,13 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
         if home is None:
             return {"go": False, "why": "Sunday doesn't know where home is."}
         if phone is None:
-            return {"go": False, "why": "Sunday couldn't tell where your phone is."}
+            truck = where_truck()
+            if truck is None:
+                return {"go": False, "why": "Ram's service couldn't say where the truck is."}
+            away = meters(truck, home)
+            if away > radius:
+                return {"go": False, "why": "The truck isn't parked at the house. It's %s away." % far(away)}
+            return {"go": True, "why": "The truck is parked at home and it isn't a holiday."}
         away = meters(phone, home)
         if away > radius:
             return {"go": False, "why": "Your phone isn't at the house. It's %s away." % far(away)}
@@ -286,13 +298,22 @@ def _finish(job, outcome, title, body):
     log("%s%s %s: %s / %s" % (job["slot"], " test" if job["test"] else "", outcome, title, body))
     _keep({k: job.get(k) for k in ("id", "slot", "day", "test", "asked", "finished", "outcome", "title", "body",
                                     "why", "phone_m")})
-    if not job["test"]:
+    if job.get("scheduled"):
+        # Nobody is waiting on a run the Pi's clock started: what it did goes to the phone now.
+        # A skip (a day off, the truck elsewhere) is only in the Truck screen's list.
+        if outcome != "skipped":
+            _follow_up(job)
+        with _cond:
+            job["reported"] = True
+            _cond.notify_all()
+    elif not job["test"]:
         threading.Thread(target=_follow_up, args=(job,), daemon=True).start()
 
 
 def _follow_up(job):
     """A result the app never collected goes to the phone through the voice server's follow-ups."""
-    time.sleep(FOLLOWUP_AFTER_S)
+    if not job.get("scheduled"):
+        time.sleep(FOLLOWUP_AFTER_S)
     if job.get("collected"):
         return
     q = urllib.parse.urlencode({"about": job["title"], "text": job["body"], "asked": "%.3f" % job["asked"],
@@ -339,7 +360,7 @@ def _held(job, wait, until_stage):
         return view(job)
 
 
-def ask(slot, phone=None, test=False, wait=20.0, now=None) -> dict:
+def ask(slot, phone=None, test=False, wait=20.0, now=None, scheduled=False) -> dict:
     """Start (or find) today's run for slot and return it once decided or finished."""
     if slot not in SLOTS:
         return {"ok": False, "error": "slot is morning or evening"}
@@ -357,12 +378,12 @@ def ask(slot, phone=None, test=False, wait=20.0, now=None) -> dict:
                             "body": run.get("body") or "", "repeat": True}
         home = _point(places().get("home"))
         job = {"id": uuid.uuid4().hex[:12], "slot": slot, "day": day, "test": bool(test), "asked": now,
-               "phone": phone, "stage": "checking", "done": False, "why": "",
+               "phone": phone, "stage": "checking", "done": False, "why": "", "scheduled": scheduled,
                "phone_m": round(meters(phone, home)) if phone and home else None}
         jobs[job["id"]] = job
         for old in [k for k, v in jobs.items() if v.get("done") and now - v.get("finished", now) > 86400]:
             jobs.pop(old, None)
-    log("%s%s asked, phone %s" % (slot, " test" if test else "",
+    log("%s%s %s, phone %s" % (slot, " test" if test else "", "on the Pi's clock" if scheduled else "asked",
                                   "%s m from home" % job["phone_m"] if job["phone_m"] is not None else
                                   ("given" if phone else "not given")))
     threading.Thread(target=_work, args=(job,), daemon=True).start()
@@ -384,10 +405,10 @@ def result(run_id, wait=20.0) -> dict:
 
 # --- What the app's Truck screen shows ----------------------------------------------------------
 
-# When his phone's two automations ask (the Pi never asks on its own).
+# When the Pi runs each one on its own clock (cron).
 ASKS_AT = {"morning": (6, 25), "evening": (17, 0)}
 SLOT_TEXT = {
-    "morning": ("Weekday mornings", "6:25 AM, Monday to Friday, when your phone is at home"),
+    "morning": ("Weekday mornings", "6:25 AM, Monday to Friday, when the truck is parked at home"),
     "evening": ("Evenings", "5:00 PM every day, when the truck is parked at work"),
 }
 
@@ -424,7 +445,23 @@ def status(now=None) -> dict:
     }
 
 
+def run_now(slot) -> dict:
+    """A run on the Pi's clock: decided by where the truck is, waited out, and its result sent
+    to the phone."""
+    got = ask(slot, None, wait=0, scheduled=True)
+    job = jobs.get(got.get("id"))
+    if job is None:
+        return got                      # already ran today
+    with _cond:
+        while not job.get("reported"):
+            _cond.wait(5)
+    return view(job)
+
+
 def main(argv):
+    if len(argv) == 2 and argv[0] == "run" and argv[1] in SLOTS:
+        print(json.dumps(run_now(argv[1])))
+        return 0
     if argv[:1] == ["status"]:
         print(json.dumps(status(), indent=1))
         return 0
