@@ -1697,6 +1697,25 @@ function tickWork() {
 }
 setInterval(tickWork, 1000);
 
+// Sunday's words in the chat are Markdown: lists, bold, italics and code are drawn, never raw HTML
+// or images, and a link is shown as text.
+const chatMd = window.markdownit ? window.markdownit({ html: false, linkify: false, breaks: true }) : null;
+if (chatMd) {
+  chatMd.disable(["image"]);
+  chatMd.renderer.rules.link_open = () => "<span>";
+  chatMd.renderer.rules.link_close = () => "</span>";
+}
+function markdownBubble(text, cls) {
+  const b = el("div", cls);
+  if (!chatMd || !window.DOMPurify) { b.textContent = text; return b; }
+  b.classList.add("md");
+  b.innerHTML = window.DOMPurify.sanitize(chatMd.render(String(text)), {
+    ALLOWED_TAGS: ["p", "br", "strong", "b", "em", "i", "code", "pre", "ul", "ol", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "span", "del", "s", "hr"],
+    ALLOWED_ATTR: [],
+  });
+  return b;
+}
+
 // The whole dialogue since Sunday opened on this computer, his words on the right.
 let threadSize = 0;
 function renderThread() {
@@ -1719,7 +1738,8 @@ function renderThread() {
     }
     const answer = c.reply && !c.filler ? c.reply : !c.finished ? "…" : c.note || "";
     if (answer) {
-      out.push(el("div", `bubble them${!c.reply || c.filler ? " quiet" : ""}`, answer));
+      const cls = `bubble them${!c.reply || c.filler ? " quiet" : ""}`;
+      out.push(c.reply && !c.filler ? markdownBubble(answer, cls) : el("div", cls, answer));
       const label = c.kind === "announce" ? "Announcement" : c.kind === "late" ? "Follow-up" : c.state === "error" ? "Couldn’t answer" : "";
       out.push(el("div", "bubble-meta", [label, c.doneAt ? timeOf(c.doneAt) : ""].filter(Boolean).join(" · ")));
     }
