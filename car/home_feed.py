@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The live feed behind the Sunday app's Home tab.
 
-Home is about what Sunday is thinking and working on right now. This module keeps one picture of
-that, in real time, and lets the model decide how to show it.
+Home is about what Sunday is thinking and working on right now, and what needs his attention. This
+module keeps one picture of that, in real time, already shaped for the app to draw as it is.
 
 Collecting (all of it already exists on the Pi; nothing here asks the truck anything):
     voice and tools   the voice server's popup websocket (ws://127.0.0.1:8794/events): each turn as
@@ -10,29 +10,21 @@ Collecting (all of it already exists on the Pi; nothing here asks the truck anyt
     mind              what Sunday has been looking into on its own (that same socket)
     jobs              the voice server's job list, every few seconds
     weather, sites    ~/voice-assistant/data/live.json and the uptime monitor's state
-    truck             the gateway's cached status (files only)
+    truck             the gateway's cached status (files only), for low tires
     calendar, mail    the Mac, over ssh, every few minutes (briefing.py)
-    presence          the phone's last fix (the app sends it), else where the truck is parked
-    actions           what Sunday did lately: truck commands, truck routine runs, jobs that ended
+    actions           what the truck routine did lately
 
-Every source stands alone: one that fails keeps what it had. The result is `data`, already shaped
-for display (cards, metrics, rings, tickers, timelines, charts), and it is pushed to the app over
-server-sent events the moment it changes.
-
-Composing: the model gets a fixed catalogue of components (card, stat, ring, ticker, timeline, chart,
-text, controls, actions) and four layouts (focus, grid, stack, briefing), and replies with a layout
-spec, which blocks to show, in what order and how big. The spec never carries numbers: each block
-names a source in `data`, so values move live while the arrangement changes only when what matters
-changes. A reply that isn't valid, or no model, falls back to a layout made by plain rules, so Home
-is never empty.
+Every source stands alone: one that fails keeps what it had. The result is `data["home"]`: the
+headline, what Sunday is working on, what it is thinking about, what finished, what needs attention
+and a short look at the day. Times go out as epoch seconds so the app words them itself, and so a
+copy it kept from the last visit still reads right. It is pushed over server-sent events the moment
+it changes. There is no model in the path: the page is the same fast, plain shape every time.
 """
 import datetime
 import json
-import math
 import os
 import queue
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -41,39 +33,6 @@ HOME = Path.home()
 VOICE_DATA = Path(os.environ.get("VOICE_DATA", str(HOME / "voice-assistant" / "data")))
 UPTIME = HOME / "uptime-monitor"
 VOICE_WS = os.environ.get("SUNDAY_VOICE_WS", "ws://127.0.0.1:8794/events")
-CLAUDE = os.environ.get("SUNDAY_CLAUDE", "/usr/bin/claude")
-COMPOSE_MODEL = os.environ.get("SUNDAY_HOME_MODEL", "claude-haiku-4-5")
-COMPOSE_GAP_S = 40          # the arrangement changes at most this often
-COMPOSE_TIMEOUT_S = 60
-PHONE_FRESH_S = 45 * 60
-
-LAYOUTS = {
-    "focus": "one large hero block on top, then the rest in a two-column grid",
-    "grid": "everything in a two-column grid; large blocks span both columns",
-    "stack": "one column, top to bottom in order; best when a few things are urgent",
-    "briefing": "the headline and summary lead, then a ticker, then the blocks as one column",
-}
-SOURCES = ("mind", "voice", "tasks", "jobs", "weather", "calendar", "truck", "presence", "sites", "mail", "actions")
-TYPES = {
-    "card": "a summary card of one source (any source)",
-    "stat": "one big number: metric temp, range, jobs, sites_down, mail, next_event",
-    "ring": "a status ring: metric sites, range, rain",
-    "ticker": "a live scrolling list of short lines: source tasks, actions, voice, mind, jobs",
-    "timeline": "a vertical timeline: source calendar, actions, jobs",
-    "chart": "a small chart over the next hours: metric temp or rain",
-    "text": "a short paragraph you write in the `text` field (what matters, in plain words)",
-    "controls": "the truck's lock, unlock, start and stop buttons (source truck)",
-    "actions": "quick actions: talk to Sunday, open the truck, open the routines",
-}
-METRICS = {
-    "stat": ("temp", "range", "jobs", "sites_down", "mail", "next_event"),
-    "ring": ("sites", "range", "rain"),
-    "chart": ("temp", "rain"),
-}
-TICKERS = ("tasks", "actions", "voice", "mind", "jobs")
-TIMELINES = ("calendar", "actions", "jobs")
-
-
 def _read_json(path, default=None):
     try:
         return json.loads(Path(path).read_text())
@@ -86,41 +45,19 @@ def _clip(text, n=140):
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
-def _ago(t, now=None):
-    s = max(0, (now or time.time()) - float(t or 0))
-    if s < 45:
-        return "just now"
-    if s < 3600:
-        return "%d min ago" % round(s / 60)
-    if s < 86400:
-        return "%d hr ago" % round(s / 3600)
-    return "%d days ago" % round(s / 86400)
-
-
-def _meters(a, b):
-    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 2 * 6371000 * math.asin(math.sqrt(h))
-
-
 class Feed:
-    def __init__(self, status_fn, jobs_fn, routine_fn, places_fn, calendar_fn, mail_fn, log=print):
+    def __init__(self, status_fn, jobs_fn, routine_fn, calendar_fn, mail_fn, log=print):
         self.status_fn, self.jobs_fn, self.routine_fn = status_fn, jobs_fn, routine_fn
-        self.places_fn, self.calendar_fn, self.mail_fn = places_fn, calendar_fn, mail_fn
+        self.calendar_fn, self.mail_fn = calendar_fn, mail_fn
         self.log = log
         self.lock = threading.Lock()
         self.src = {"turns": {}, "tasks": {}, "mind": None, "jobs": [], "live": {}, "uptime": {}, "truck": None,
-                    "calendar": [], "mail": [], "routine": [], "phone": None, "model_out": None}
-        self.layout = None
-        self.layout_sig = None
-        self.composed_at = 0.0
-        self.composing = False
+                    "calendar": [], "mail": [], "routine": []}
         self.rev = 0
         self.data = {}
         self.subs = set()
         self._last_json = ""
         self._dirty = threading.Event()
-        self.layout = self.fallback_layout({})
 
     # ------------------------------------------------------------------ running
 
@@ -249,48 +186,18 @@ class Feed:
             n += 1
             time.sleep(150)
 
-    def phone_fix(self, lat, lon):
-        with self.lock:
-            self.src["phone"] = {"lat": lat, "lon": lon, "at": time.time()}
-        self._dirty.set()
-
     # ------------------------------------------------------------------ shaping
 
     def build(self):
-        """`data`: every source as what the components show."""
+        """`data["home"]`: every source as what the page shows."""
         now = time.time()
         with self.lock:
             s = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in self.src.items()}
-        cards, metrics, rings, tickers, timelines, charts = {}, {}, {}, {}, {}, {}
 
         # voice turns and tool work
         turns = sorted(s["turns"].values(), key=lambda t: t["at"], reverse=True)
-        live_turns = [t for t in turns if t["state"] not in ("Done", "Answered") and now - t["at"] < 180]
+        live_turn = next((t for t in turns if t["state"] not in ("Done", "Answered") and now - t["at"] < 180), None)
         tasks = sorted(s["tasks"].values(), key=lambda t: t.get("started") or 0, reverse=True)
-        tasks = [t for t in tasks if not str(t.get("id", "")).startswith("q-") or True]
-        if live_turns:
-            t = live_turns[0]
-            cards["voice"] = {"title": "Voice", "headline": t["state"], "detail": _clip(t["heard"], 120),
-                              "symbol": "waveform", "status": "live"}
-        elif turns:
-            t = turns[0]
-            cards["voice"] = {"title": "Voice", "headline": "Idle", "detail": _clip(("You: " + t["heard"]) if t["heard"] else t["said"], 120)
-                              + (" · " + _ago(t["at"], now) if t["heard"] else ""), "symbol": "waveform", "status": "ok"}
-        else:
-            cards["voice"] = {"title": "Voice", "headline": "Idle", "detail": "Nothing asked lately.", "symbol": "waveform", "status": "ok"}
-        tickers["voice"] = [_clip("%s: %s" % (t["state"], t["heard"] or t["said"]), 90) for t in turns[:5]]
-        tickers["tasks"] = [_clip("%s — %s" % (t.get("label") or t.get("kind") or "Working", t.get("status") or "Working"), 90) for t in tasks[:6]]
-        cards["tasks"] = {"title": "Tool activity", "headline": ("%d in motion" % len(tasks)) if tasks else "Quiet",
-                          "detail": tickers["tasks"][0] if tasks else "No tools running right now.",
-                          "symbol": "gearshape.2", "status": "live" if tasks else "ok"}
-
-        # mind
-        mind = s["mind"] or {}
-        thought = (mind.get("thought") or {}).get("said") or ""
-        cards["mind"] = {"title": "On Sunday's mind", "headline": mind.get("mood") or "Keeping watch",
-                         "detail": _clip(mind.get("doing") or thought or "Nothing in particular.", 160),
-                         "symbol": "sparkles", "status": "live" if mind.get("doing") else "ok"}
-        tickers["mind"] = [_clip(l.get("said"), 100) for l in (mind.get("lately") or [])[:5] if l.get("said")]
 
         # jobs
         jobs = s["jobs"]
@@ -298,151 +205,89 @@ class Feed:
         queued = [j for j in jobs if j.get("status") == "queued"]
         ended = sorted([j for j in jobs if j.get("status") in ("done", "failed", "stopped") and j.get("ended")],
                        key=lambda j: j["ended"], reverse=True)
-        cards["jobs"] = {"title": "Jobs", "symbol": "list.bullet.rectangle",
-                         "headline": ("%d running" % len(running)) if running else "None running",
-                         "detail": (_clip(running[0].get("label"), 80) + (" + %d waiting" % len(queued) if queued else "")) if running
-                         else ("Last: %s, %s" % (_clip(ended[0].get("label"), 60), _ago(ended[0]["ended"], now)) if ended else "Nothing yet."),
-                         "status": "live" if running else ("watch" if ended and ended[0].get("status") == "failed" and now - ended[0]["ended"] < 7200 else "ok")}
-        tickers["jobs"] = [_clip("%s: %s" % (j.get("label") or j.get("id"), j.get("status")), 90) for j in (running + queued + ended)[:6]]
-        timelines["jobs"] = [{"id": str(j.get("id")), "time": "now" if j.get("status") == "running" else j.get("status"),
-                              "title": _clip(j.get("label") or j.get("asked"), 70), "detail": j.get("status"), "state": "now" if j.get("status") == "running" else "past"}
-                             for j in (running + queued + ended)[:6]]
-        metrics["jobs"] = {"value": str(len(running)), "label": "Jobs running", "symbol": "list.bullet.rectangle"}
+        working = [{"id": str(j.get("id")), "title": _title(j), "detail": _activity(j.get("progress")),
+                    "at": j.get("started") or j.get("created"), "state": "running"} for j in running]
+        working += [{"id": str(j.get("id")), "title": _title(j), "detail": "Waiting its turn", "at": j.get("created"), "state": "queued"}
+                    for j in queued]
+        finished = [{"id": str(j.get("id")), "title": _title(j), "state": j.get("status"), "at": j["ended"],
+                     "detail": _clip(_plain(j.get("error") if j.get("status") == "failed" else j.get("result")), 150)}
+                    for j in ended[:8]]
 
-        # weather
+        # mind
+        mind = s["mind"] or {}
+        thinking, seen = [], set()
+        for l in mind.get("lately") or []:
+            said = _clip(l.get("said"), 140)
+            if said and said not in seen:
+                seen.add(said)
+                thinking.append({"id": str(l.get("id") or len(thinking)), "text": said, "at": (l.get("at") or 0) / 1000,
+                                 "notable": bool(l.get("notable"))})
+        thinking = thinking[:4]
+        doing = _clip(mind.get("doing"), 140)
+
+        # the headline: the most live thing there is
+        task_line = _activity(tasks[0].get("status") or tasks[0].get("label")) if tasks else ""
+        if live_turn:
+            state, headline = "live", live_turn["state"] if live_turn["state"] != "heard" else "Heard you"
+            detail = _clip(live_turn["heard"] or task_line, 140)
+        elif working:
+            n = len(running) or len(working)
+            state = "busy"
+            headline = "Working on %s" % ("one thing" if n == 1 else "%d things" % n)
+            detail = (working[0]["title"] + (" · " + working[0]["detail"] if working[0]["detail"] else "")) if n == 1 else task_line or working[0]["title"]
+        elif tasks:
+            state, headline, detail = "busy", "Working", task_line
+        else:
+            state = "calm"
+            headline = mind.get("mood") or "Keeping watch"
+            detail = doing or (thinking[0]["text"] if thinking else "Nothing needs me right now.")
+
+        # what needs him
+        attention = []
+        for j in ended:
+            if j.get("status") == "failed" and now - j["ended"] < 6 * 3600:
+                attention.append({"id": "job-" + str(j.get("id")), "symbol": "exclamationmark.triangle.fill", "level": "high",
+                                  "title": "Job failed: " + _title(j), "detail": _clip(_plain(j.get("error")), 150), "at": j["ended"]})
+        up = s["uptime"] or {}
+        down = up.get("down") or []
+        if down:
+            attention.append({"id": "sites", "symbol": "network.slash", "level": "high",
+                              "title": ("%d sites aren't answering" % len(down)) if len(down) > 1 else "A site isn't answering",
+                              "detail": ", ".join(down[:3]) + (" and %d more" % (len(down) - 3) if len(down) > 3 else ""), "at": None})
+        low = ((s["truck"] or {}).get("truck") or {}).get("low_tires") or []
+        if low:
+            attention.append({"id": "tires", "symbol": "gauge.with.dots.needle.33percent", "level": "normal",
+                              "title": "The truck has low tires", "detail": ", ".join(map(str, low)), "at": None})
+        for r in (s["routine"] or [])[:4]:
+            if r.get("outcome") in ("failed", "unconfirmed") and r.get("finished") and now - r["finished"] < 12 * 3600:
+                attention.append({"id": "routine-%d" % int(r["finished"]), "symbol": "truck.pickup.side", "level": "normal",
+                                  "title": r.get("title") or "The truck routine hit a snag", "detail": _clip(r.get("body"), 150), "at": r["finished"]})
+                break
+        events = _events(s["calendar"], now)
+        soon = next((e for e in events if not e["allday"] and e["start"] - now < 45 * 60), None)
+        if soon:
+            attention.append({"id": "event", "symbol": "calendar", "level": "normal", "title": _clip(soon["title"], 70),
+                              "detail": "Starts soon", "at": soon["start"]})
+        mail = s["mail"] or []
+        if mail:
+            m = mail[0]
+            attention.append({"id": "mail", "symbol": "envelope.fill", "level": "normal",
+                              "title": ("%d emails to look at" % len(mail)) if len(mail) > 1 else "An email to look at",
+                              "detail": _clip("%s: %s" % (m.get("name") or m.get("email") or "Someone", m.get("subject") or ""), 110), "at": None})
+        attention.sort(key=lambda a: a["level"] != "high")
+
+        # the day, in a glance
+        today = []
         w = s["live"].get("weather") or {}
         wn, wt = w.get("now") or {}, w.get("today") or {}
         if wn.get("temp_f") is not None:
-            cards["weather"] = {"title": "Weather", "symbol": _weather_symbol(wn.get("desc")), "status": "ok",
-                                "headline": "%d° and %s" % (wn["temp_f"], wn.get("desc") or "clear"),
-                                "detail": "High %s, low %s. Rain chance %s%%.%s" % (wt.get("high_f"), wt.get("low_f"), wt.get("rain_chance", 0),
-                                                                                   (" Sunset " + w["sunset"] + ".") if w.get("sunset") else "")}
-            if (wt.get("rain_chance") or 0) >= 50:
-                cards["weather"]["status"] = "watch"
-            metrics["temp"] = {"value": "%d°" % wn["temp_f"], "label": "Outside", "symbol": _weather_symbol(wn.get("desc"))}
-            rings["rain"] = {"fraction": (wt.get("rain_chance") or 0) / 100, "value": "%s%%" % (wt.get("rain_chance") or 0), "label": "Chance of rain"}
-            hours = [h for h in (w.get("hours") or []) if h.get("at", 0) >= now - 3600][:12]
-            charts["temp"] = {"label": "Temperature", "unit": "°", "points": [{"t": h["at"], "v": h.get("temp_f")} for h in hours]}
-            charts["rain"] = {"label": "Chance of rain", "unit": "%", "points": [{"t": h["at"], "v": h.get("rain_chance") or 0} for h in hours]}
-        else:
-            cards["weather"] = {"title": "Weather", "headline": "No reading", "detail": "The forecast hasn't come in.", "symbol": "cloud", "status": "ok"}
-
-        # calendar
-        events = []
-        for e in s["calendar"]:
-            start = e["start"].timestamp() if hasattr(e.get("start"), "timestamp") else e.get("start")
-            if start is None:
-                continue
-            events.append({"title": e.get("title"), "start": start, "allday": bool(e.get("allday")), "calendar": e.get("calendar")})
-        events = [e for e in events if e["allday"] or e["start"] >= now - 20 * 60]
-        events.sort(key=lambda e: (e["allday"], e["start"]))
-        timed = [e for e in events if not e["allday"]]
-        if timed:
-            nx = timed[0]
-            mins = (nx["start"] - now) / 60
-            when = "now" if mins <= 0 else ("in %d min" % round(mins) if mins < 90 else _clock(nx["start"]))
-            cards["calendar"] = {"title": "Next up", "headline": _clip(nx["title"], 60), "detail": "%s · %s" % (when, _day(nx["start"], now)),
-                                 "symbol": "calendar", "status": "watch" if mins < 30 else "ok"}
-            metrics["next_event"] = {"value": when, "label": _clip(nx["title"], 28), "symbol": "calendar"}
-        else:
-            cards["calendar"] = {"title": "Next up", "headline": "Nothing booked", "detail": "No more events today or tomorrow.", "symbol": "calendar", "status": "ok"}
-            metrics["next_event"] = {"value": "None", "label": "Calendar clear", "symbol": "calendar"}
-        timelines["calendar"] = [{"id": "c%d" % i, "time": "All day" if e["allday"] else _clock(e["start"]), "title": _clip(e["title"], 60),
-                                  "detail": e.get("calendar") or "", "state": "now" if (not e["allday"] and e["start"] <= now) else "next" if i == 0 else "later"}
-                                 for i, e in enumerate((timed + [e for e in events if e["allday"]])[:6])]
-
-        # truck
-        t = s["truck"] or {}
-        tr = t.get("truck") or {}
-        state = "Unknown"
-        if tr.get("ignition_on"):
-            state = "Running"
-        elif tr.get("locked") is True:
-            state = "Locked"
-        elif tr.get("locked") is False:
-            state = "Unlocked"
-        elif tr:
-            state = "Off"
-        rng = tr.get("range_miles")
-        low = tr.get("low_tires") or []
-        cmd = t.get("last_command") or {}
-        cards["truck"] = {"title": "Truck", "symbol": {"Running": "engine.combustion.fill", "Locked": "lock.fill", "Unlocked": "lock.open.fill", "Off": "power"}.get(state, "questionmark"),
-                          "headline": state + (" · %d mi" % rng if rng is not None else ""),
-                          "detail": ("Low tires: %s. " % ", ".join(map(str, low)) if low else "") + (("Last read " + _ago(tr["at"], now) + ".") if tr.get("at") else "No report yet."),
-                          "status": "alert" if low else ("live" if state == "Running" else "ok")}
-        metrics["range"] = {"value": "%d mi" % rng if rng is not None else "—", "label": "Truck range", "symbol": "fuelpump"}
-        rings["range"] = {"fraction": min(1.0, (rng or 0) / 400), "value": "%d mi" % rng if rng is not None else "—", "label": "Range"}
-        truck = {"state": state, "locked": tr.get("locked"), "running": bool(tr.get("ignition_on")), "range": rng, "lowTires": low,
-                 "at": tr.get("at"), "last": cmd.get("action")}
-
-        # presence
-        pres = self._presence(s, now)
-        cards["presence"] = {"title": "Where you are", "headline": pres["headline"], "detail": pres["detail"],
-                             "symbol": {"home": "house.fill", "work": "building.2.fill", "away": "location.fill"}.get(pres["where"], "location.slash"),
-                             "status": "ok"}
-
-        # sites
-        up = s["uptime"] or {}
-        total, down = up.get("total") or 0, up.get("down") or []
-        cards["sites"] = {"title": "Sites", "symbol": "network", "status": "alert" if down else "ok",
-                          "headline": ("%d of %d up" % (total - len(down), total)) if total else "No report",
-                          "detail": ("Down: " + ", ".join(down[:3]) + (" +%d" % (len(down) - 3) if len(down) > 3 else "")) if down else "Every site is answering."}
-        metrics["sites_down"] = {"value": str(len(down)), "label": "Sites down", "symbol": "exclamationmark.triangle" if down else "checkmark.seal"}
-        rings["sites"] = {"fraction": ((total - len(down)) / total) if total else 1.0, "value": "%d/%d" % (total - len(down), total) if total else "—", "label": "Sites up"}
-
-        # mail
-        mail = s["mail"] or []
-        cards["mail"] = {"title": "Mail", "symbol": "envelope", "status": "watch" if mail else "ok",
-                         "headline": ("%d to look at" % len(mail)) if mail else "Inbox is quiet",
-                         "detail": _clip("%s: %s" % (mail[0].get("name") or mail[0].get("email") or "Someone", mail[0].get("subject") or ""), 100) if mail else "Nothing unread that matters."}
-        metrics["mail"] = {"value": str(len(mail)), "label": "Mail to read", "symbol": "envelope"}
-
-        # recent actions
-        acts = []
-        for r in (s["routine"] or [])[:6]:
-            if r.get("finished"):
-                acts.append({"at": r["finished"], "text": r.get("title") or "Truck routine", "detail": _clip(r.get("body"), 80),
-                             "bad": r.get("outcome") in ("failed", "unconfirmed")})
-        for j in ended[:6]:
-            acts.append({"at": j["ended"], "text": "Job: " + _clip(j.get("label"), 60), "detail": j.get("status"), "bad": j.get("status") == "failed"})
-        if cmd.get("at"):
-            acts.append({"at": cmd["at"], "text": "Truck: " + str(cmd.get("action") or "command"), "detail": "", "bad": cmd.get("ok") is False})
-        acts.sort(key=lambda a: a["at"], reverse=True)
-        acts = acts[:8]
-        timelines["actions"] = [{"id": "a%d" % i, "time": _ago(a["at"], now), "title": a["text"], "detail": a["detail"] or "",
-                                 "state": "bad" if a["bad"] else "past"} for i, a in enumerate(acts)]
-        tickers["actions"] = [_clip("%s — %s" % (a["text"], _ago(a["at"], now)), 90) for a in acts[:6]]
-        cards["actions"] = {"title": "Recent actions", "symbol": "clock.arrow.circlepath",
-                            "headline": acts[0]["text"] if acts else "Nothing lately",
-                            "detail": (_ago(acts[0]["at"], now) + (" · " + acts[0]["detail"] if acts[0]["detail"] else "")) if acts else "",
-                            "status": "watch" if acts and acts[0]["bad"] else "ok"}
-
-        return {"now": now, "cards": cards, "metrics": metrics, "rings": rings, "tickers": tickers,
-                "timelines": timelines, "charts": charts, "truck": truck, "presence": pres,
-                "claude_out": bool((s["truck"] or {}).get("claude_out"))}
-
-    def _presence(self, s, now):
-        places = self.places_fn() or {}
-        radius = float(places.get("radius_m") or 400)
-
-        def point(p):
-            try:
-                return float(p["lat"]), float(p["lon"])
-            except (KeyError, TypeError, ValueError):
-                return None
-        home, work = point(places.get("home")), point(places.get("work"))
-        phone = s["phone"]
-        if phone and now - phone["at"] < PHONE_FRESH_S:
-            here = (phone["lat"], phone["lon"])
-            for name, p in (("home", home), ("work", work)):
-                if p and _meters(here, p) <= radius:
-                    return {"where": name, "headline": "You're home" if name == "home" else "You're at work",
-                            "detail": "Your phone says so, %s." % _ago(phone["at"], now)}
-            far = min([_meters(here, p) for p in (home, work) if p] or [0]) / 1609.34
-            return {"where": "away", "headline": "Away from home", "detail": "About %d mile%s from the nearest of home and work." % (max(1, round(far)), "" if round(far) <= 1 else "s")}
-        if home and s["live"].get("presence", {}).get("home") is True:
-            return {"where": "home", "headline": "You're home", "detail": "Sunday at the house sees you."}
-        return {"where": "unknown", "headline": "Not sure", "detail": "Open the app with location on and I'll know."}
+            today.append({"id": "weather", "symbol": _weather_symbol(wn.get("desc")), "title": "%d° and %s" % (wn["temp_f"], wn.get("desc") or "clear"),
+                          "detail": "High %s, low %s, %s%% chance of rain" % (wt.get("high_f"), wt.get("low_f"), wt.get("rain_chance", 0))})
+        for e in [e for e in events if not e["allday"]][:3]:
+            today.append({"id": "e%d" % e["start"], "symbol": "calendar", "title": _clip(e["title"], 60),
+                          "detail": "%s · %s" % (_clock(e["start"]), _day(e["start"], now)), "at": e["start"]})
+        return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
+                                     "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}
 
     # ------------------------------------------------------------------ pushing
 
@@ -463,14 +308,20 @@ class Feed:
                     self.rev += 1
                 self._send("feed")
                 last_push = time.time()
-                self._maybe_compose(data)
             elif not self.data:
                 with self.lock:
                     self.data = data
 
     def snapshot(self):
+        if not self.data:
+            data = self._safe("build", self.build)    # asked before the first poll came in: answer with what there is
+            if data:
+                with self.lock:
+                    if not self.data:
+                        self.data = data
+                        self.rev += 1
         with self.lock:
-            return {"rev": self.rev, "data": self.data, "layout": self.layout}
+            return {"rev": self.rev, "data": self.data}
 
     def subscribe(self):
         q = queue.Queue(maxsize=50)
@@ -491,163 +342,43 @@ class Feed:
             except queue.Full:
                 pass
 
-    # ------------------------------------------------------------------ composing
 
-    def _signature(self, data):
-        """What matters enough to rearrange the page: coarse, so a changing number doesn't."""
-        c = data["cards"]
-        return json.dumps([c["voice"]["status"], c["tasks"]["status"], c["jobs"]["status"], c["jobs"]["headline"], c["sites"]["status"],
-                           c["truck"]["status"], c["truck"]["headline"].split(" ")[0], c["calendar"]["status"], c["calendar"]["headline"],
-                           c["mail"]["status"], c["weather"]["status"], c["presence"]["headline"], c["actions"]["status"], c["mind"]["status"]])
-
-    def _maybe_compose(self, data):
-        sig = self._signature(data)
-        with self.lock:
-            if self.composing or sig == self.layout_sig:
-                return
-            if self.layout_sig is not None and time.time() - self.composed_at < COMPOSE_GAP_S:
-                return
-            self.composing = True
-        threading.Thread(target=self._compose, args=(data, sig), daemon=True).start()
-
-    def _compose(self, data, sig):
-        try:
-            layout = self._ask_model(data) or self.fallback_layout(data)
-        except Exception as e:
-            self.log("home feed: compose failed: %s: %s" % (type(e).__name__, e))
-            layout = self.fallback_layout(data)
-        with self.lock:
-            self.layout, self.layout_sig, self.composed_at, self.composing = layout, sig, time.time(), False
-            self.rev += 1
-        self._send("layout")
-
-    def compose_now(self):
-        """For a test: compose with the model and push it."""
-        data = self.build()
-        self._compose(data, self._signature(data))
-        return self.layout
-
-    def _ask_model(self, data):
-        brief = {k: data["cards"][k] for k in SOURCES if k in data["cards"]}
-        brief["now"] = datetime.datetime.now().strftime("%A %-I:%M %p")
-        prompt = COMPOSE_PROMPT % (
-            "\n".join("  %s: %s" % kv for kv in LAYOUTS.items()),
-            "\n".join("  %s: %s" % kv for kv in TYPES.items()),
-            json.dumps({k: list(v) for k, v in METRICS.items()}),
-            ", ".join(SOURCES), json.dumps(brief, indent=1))
-        p = subprocess.run([CLAUDE, "-p", "--model", COMPOSE_MODEL, "--tools", "", "--setting-sources", "", prompt],
-                           capture_output=True, text=True, timeout=COMPOSE_TIMEOUT_S, cwd=str(HOME), stdin=subprocess.DEVNULL)
-        if p.returncode:
-            self.log("home feed: model said no (%s)" % (p.stderr or p.stdout)[:120].replace("\n", " "))
-            return None
-        return validate(p.stdout, data)
-
-    def fallback_layout(self, data):
-        """A sensible page by plain rules, for when the model isn't there."""
-        c = (data or {}).get("cards") or {}
-        hot = []
-        if c.get("voice", {}).get("status") == "live":
-            hot.append(("voice", "card", "l"))
-        if c.get("tasks", {}).get("status") == "live":
-            hot.append(("tasks", "ticker", "m"))
-        if c.get("jobs", {}).get("status") in ("live", "watch"):
-            hot.append(("jobs", "timeline", "m"))
-        if c.get("sites", {}).get("status") == "alert":
-            hot.append(("sites", "ring", "s"))
-        blocks = [{"id": "h%d" % i, "type": t, "source": s, "size": z, **({"metric": "sites"} if t == "ring" else {})} for i, (s, t, z) in enumerate(hot)]
-        if not blocks:
-            blocks.append({"id": "mind", "type": "card", "source": "mind", "size": "l"})
-        blocks += [
-            {"id": "cal", "type": "card", "source": "calendar", "size": "m"},
-            {"id": "wx", "type": "card", "source": "weather", "size": "s"},
-            {"id": "trk", "type": "controls", "source": "truck", "size": "m"},
-            {"id": "pres", "type": "card", "source": "presence", "size": "s"},
-            {"id": "act", "type": "timeline", "source": "actions", "size": "m"},
-            {"id": "qa", "type": "actions", "source": "truck", "size": "l"},
-        ]
-        seen, out = set(), []
-        for b in blocks:
-            if b["id"] not in seen:
-                seen.add(b["id"])
-                out.append(b)
-        return {"layout": "focus", "headline": c.get("mind", {}).get("headline") or "Keeping watch",
-                "summary": c.get("mind", {}).get("detail") or "", "blocks": out, "by": "rules"}
+def _title(job):
+    return _clip(job.get("label") or job.get("asked") or job.get("id"), 80)
 
 
-COMPOSE_PROMPT = """You compose the Home screen of Sunday, an iPhone app. Home shows what Sunday is thinking and working on right now, then what matters about Trenton's day. You choose a layout and which components to show, in what order. You don't write numbers: each block points at a source, and the app fills it in live.
-
-Layouts:
-%s
-
-Components (block "type"):
-%s
-
-Metrics per type: %s
-Sources: %s
-
-Rules:
-- 5 to 9 blocks. Put what is live or urgent first: a voice turn in progress, tools running, jobs running, a site down, a failing job, an event in the next half hour, low tires. Put calm things lower, or leave them out.
-- Always include one "controls" block (source truck) and one "actions" block, unless the truck is the only thing happening, in which case still include actions.
-- Use a mix of types so the page isn't a wall of cards: a ring or stat for a number, a ticker for activity, a timeline for a sequence, a chart only when weather matters.
-- Don't repeat the same source and type twice. Sizes: "s" half width, "m" half or full, "l" full width.
-- headline: at most 7 words, about what Sunday is doing or what matters now. summary: at most 25 words, plain words, no numbers you can't see below.
-- Reply with JSON only, no fences, this shape:
-{"layout":"focus","headline":"...","summary":"...","blocks":[{"id":"short-unique","type":"card","source":"calendar","size":"m"},{"id":"x","type":"ring","source":"sites","metric":"sites","size":"s"},{"id":"y","type":"text","text":"..."}]}
-For ring, stat and chart blocks also give "metric". For text blocks give "text" and omit source.
-
-What is happening now (these are the live cards, for you to judge what matters):
-%s
-"""
+def _plain(text):
+    """A report's first lines without Markdown."""
+    text = re.sub(r"[`*#>_]|\[([^\]]*)\]\([^)]*\)", lambda m: m.group(1) or "", str(text or ""))
+    return " ".join(text.split())
 
 
-def validate(text, data=None):
-    """The model's reply as a clean layout, or None."""
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
-    try:
-        spec = json.loads(m.group(0))
-    except ValueError:
-        return None
-    if spec.get("layout") not in LAYOUTS:
-        return None
-    blocks, seen = [], set()
-    for b in spec.get("blocks") or []:
-        if not isinstance(b, dict):
+def _activity(raw):
+    """What a tool line like "Bash: ssh sunday ..." means, in words a person would say."""
+    raw = str(raw or "").strip()
+    if not raw:
+        return ""
+    head = raw.split(":", 1)[0].strip()
+    words = {"Bash": "Running commands", "Edit": "Editing code", "Write": "Writing code", "MultiEdit": "Editing code",
+             "Read": "Reading code", "Grep": "Searching code", "Glob": "Searching code", "WebSearch": "Looking things up",
+             "WebFetch": "Reading a page", "Task": "Working with helpers", "Agent": "Working with helpers"}
+    if head in words:
+        return words[head]
+    if re.fullmatch(r"[A-Za-z_]+", head) and ":" in raw and head[:1].isupper():
+        return "Working"
+    return _clip(raw, 80)
+
+
+def _events(calendar, now):
+    out = []
+    for e in calendar or []:
+        start = e["start"].timestamp() if hasattr(e.get("start"), "timestamp") else e.get("start")
+        if start is None:
             continue
-        t, src, metric = b.get("type"), b.get("source"), b.get("metric")
-        if t not in TYPES:
-            continue
-        if t == "text":
-            if not str(b.get("text") or "").strip():
-                continue
-        elif t in ("controls",):
-            src = "truck"
-        elif t == "actions":
-            src = src if src in SOURCES else "truck"
-        elif src not in SOURCES:
-            continue
-        if t in METRICS:
-            if metric not in METRICS[t]:
-                continue
-        if t == "ticker" and src not in TICKERS:
-            continue
-        if t == "timeline" and src not in TIMELINES:
-            continue
-        bid = re.sub(r"[^a-z0-9_-]", "", str(b.get("id") or "").lower())[:24] or "%s-%s" % (t, src)
-        while bid in seen:
-            bid += "x"
-        seen.add(bid)
-        blocks.append({"id": bid, "type": t, "source": src, "metric": metric,
-                       "size": b.get("size") if b.get("size") in ("s", "m", "l") else "m",
-                       "title": _clip(b.get("title"), 40) if b.get("title") else None,
-                       "text": _clip(b.get("text"), 260) if t == "text" else None})
-    if len(blocks) < 3:
-        return None
-    if not any(b["type"] == "controls" for b in blocks):
-        blocks.append({"id": "controls", "type": "controls", "source": "truck", "size": "m"})
-    return {"layout": spec["layout"], "headline": _clip(spec.get("headline"), 60), "summary": _clip(spec.get("summary"), 200),
-            "blocks": blocks[:10], "by": "model"}
+        out.append({"title": e.get("title"), "start": start, "allday": bool(e.get("allday"))})
+    out = [e for e in out if e["allday"] or e["start"] >= now - 20 * 60]
+    out.sort(key=lambda e: (e["allday"], e["start"]))
+    return out
 
 
 def _clock(t):
