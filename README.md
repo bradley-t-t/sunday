@@ -115,6 +115,8 @@ Each check is cheap code first, and a Haiku judge only for what code can't settl
 
 `speech_gate.py` has six rules: don't give up without trying another route, don't point to a screen instead of answering, speak as one assistant, don't call work in progress done, don't state a fact no live check this turn backs, and never read machine text. Tracebacks, exit codes and paths are refused in code before any judge sees them. A failed answer goes back for a rewrite, and nothing is said in the meantime.
 
+`brevity.py` holds a reply to four sentences. The system prompt asks for it, and this is what makes it true: the cube's stream stops at the fourth sentence, and a phone answer and the line that goes with something on screen are cut the same way. A reply that isn't English is swapped for one line asking him to ask again, not sent back for a rewrite, which would hold the answer up.
+
 `repeat_guard.py` sits in the one function every line passes through on its way to a speaker, so nothing gets said twice since the last question no matter what produced it. Exact, near-exact and substring repeats are caught in code. A restatement in other words only goes to the judge when enough of its content words were already said.
 
 `barge.py` handles talking over it. Sunday turns itself down instead of stopping, then sorts what you said into stop, redirect ("no, I meant...") or continue. Its own voice leaking through the echo canceller is matched word by word against what it was playing and dropped.
