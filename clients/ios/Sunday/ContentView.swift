@@ -31,23 +31,17 @@ struct ContentView: View {
     }
 }
 
-/// Where the Pi stands, for the Chat toolbar: Online, Offline or Claude is out. `up` is whether
-/// the Pi answers (a solid dot); the words carry Claude being out.
-struct Connection {
-    var label: String
-    var up: Bool
+/// The top-left button on every tab's first screen: takes him to the home screen, the Chat tab.
+struct HomeButton: View {
+    @EnvironmentObject var model: SundayModel
 
-    init(_ status: StatusSnapshot) {
-        up = status.fetchedAt != nil && status.piOnline
-        if status.fetchedAt == nil {
-            label = "Connecting"
-        } else if !status.piOnline {
-            label = "Offline"
-        } else if status.claudeOut == true {
-            label = "On reserve"
-        } else {
-            label = "Online"
+    var body: some View {
+        Button {
+            model.tab = .chat
+        } label: {
+            Image(systemName: "house")
         }
+        .accessibilityLabel("Home")
     }
 }
 
