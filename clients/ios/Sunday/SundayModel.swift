@@ -442,6 +442,7 @@ final class SundayModel: ObservableObject {
                      said: "Locked at 7:40 PM, from your last command."),
         ]
         voice.demo(.waiting, heard: "")
+        if name == "chat" || name.hasPrefix("chat-") { tab = .chat }
         switch name {
         case "chat-empty":
             history = []
