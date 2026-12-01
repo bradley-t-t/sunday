@@ -6,6 +6,8 @@ My own SwiftUI app for Sunday, not for the App Store. It talks to the Pi's car g
 
 With Always listen on, which is the default, the mic stays open and iOS shows the orange dot. On-device speech recognition waits for "Sunday" said to it, and whatever follows up to a pause is the question. It counts only when it opens what was said: at the start, at the start of a sentence, or after a pause. "See you Sunday at the game" and "Sunday night" in talk across the room are left alone. "Sunday" on its own opens the mic for the question.
 
+The audio session always mixes with other audio and never forces the speaker, so opening the app doesn't interrupt music or move it to another speaker. Music ducks only while Sunday talks, and the phone's speaker is used only then, and only when the output would otherwise be the earpiece.
+
 The `audio` background mode keeps it listening with the phone locked or another app in front, for as long as iOS lets it hold the audio session. A call, Siri or another app taking the mic stops it, and the app reopens the mic when the interruption ends. A Live Activity shows when it's listening. iOS won't let an app start the mic from the background, so once the app is closed it listens again the next time it opens, from the Action button, the control, a widget or the icon.
 
 ## The app

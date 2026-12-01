@@ -953,29 +953,33 @@ function stopJob(b, id) {
 function liveRow(it) {
   const row = el("div", `live-item${it.kind === "wait" ? " waits" : ""}`);
   const top = el("div", "live-top");
-  const dot = el("span", `live-dot${it.kind === "wait" ? " wait" : ""}`);
+  // The same status dot as Conversations and Routines, with its word leading the line under it.
+  const dot = el("span", `cdot ${it.kind === "wait" ? "waiting" : "working"}`);
   dot.setAttribute("aria-hidden", "true");
   let title = "", line = "", since = it.at, acts = [];
+  const word = it.kind === "wait" ? CHAT_WORDS.waiting : it.kind === "chat" ? CHAT_WORDS.working : ROUTINE_WORDS.running;
   if (it.kind === "wait" || it.kind === "chat") {
     const c = it.c;
     title = c.title;
-    line = c.doing || (it.kind === "wait" ? c.said || "Waiting on you" : c.summary || "Working");
+    line = c.doing || (it.kind === "wait" ? c.said : c.summary) || "";
     if (c.id.startsWith("job-")) acts.push(liveButton("Stop", "stop", (b) => stopJob(b, c.id.slice(4))));
     if (canOpen(c)) acts.push(liveButton("Open", "open", () => openConvo(c), it.kind === "wait"));
     else acts.push(liveButton("Details", null, () => { showTab("conversations"); openConvoDetail(c.id); }));
   } else if (it.kind === "routine") {
     title = it.r.name;
-    line = it.r.summary || "Running now";
+    line = it.r.summary || "";
     acts.push(liveButton("Details", null, () => { showTab("routines"); openRoutineDetail(it.r.id); }));
   } else {
     title = "Truck";
-    line = truckWords(it.t).facts || "Running";
+    line = truckWords(it.t).facts || "";
     acts.push(liveButton("Controls", null, () => showTab("truck")));
   }
   const time = el("span", "live-time");
   if (since) { time.dataset.started = since; time.dataset.ended = 0; time.textContent = lasted(Date.now() - since); }
   top.append(dot, el("b", "live-title", title), time);
-  row.append(top, el("div", it.kind === "wait" ? "live-ask" : "live-step", line));
+  const said = el("div", it.kind === "wait" ? "live-ask" : "live-step");
+  said.append(el("b", null, word), document.createTextNode(line ? ` · ${line}` : ""));
+  row.append(top, said);
   if (acts.length) { const a = el("div", "live-acts"); a.append(...acts); row.append(a); }
   row.title = title;
   return row;
