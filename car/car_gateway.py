@@ -84,6 +84,7 @@ The Sunday app's Truck and Activity screens:
 import hmac
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -96,6 +97,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import briefing
+import home_feed
 import routine
 
 HOME = Path.home()
@@ -694,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
                         "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log", "/routines/chat",
-                        "/routines/delete"):
+                        "/routines/delete", "/home", "/home/stream"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -714,6 +716,8 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(query)
         if path == "/status":
             return self.send(200, json.dumps(cached_status()).encode(), "application/json")
+        if path in ("/home", "/home/stream"):
+            return self.home(path, q)
         if path.startswith("/followups"):
             return self.followups(path, q)
         if path == "/truck":
@@ -737,6 +741,43 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, b"sunday failed\n")
         log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
         self.send(200, wav, "audio/wav")
+
+    def home(self, path, q):
+        """The app's Home tab: the live feed, as one snapshot or as a stream of server-sent events."""
+        try:
+            fix = (float(q.get("lat", [""])[0]), float(q.get("lon", [""])[0]))
+            if abs(fix[0]) <= 90 and abs(fix[1]) <= 180:
+                feed().phone_fix(*fix)
+        except ValueError:
+            pass
+        if path == "/home":
+            if q.get("compose", [""])[0] == "1":
+                feed().compose_now()
+            return self.send(200, json.dumps(feed().snapshot()).encode(), "application/json")
+        f = feed()
+        sub = f.subscribe()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            first = f.snapshot()
+            first["event"] = "feed"
+            sub.put(first)
+            while True:
+                try:
+                    item = sub.get(timeout=12)
+                    chunk = "event: %s\ndata: %s\n\n" % (item.pop("event", "feed"), json.dumps(item))
+                except queue.Empty:
+                    chunk = ": ping\n\n"
+                self.wfile.write(chunk.encode())
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            f.unsubscribe(sub)
 
     def followups(self, path, q):
         """The Sunday app's follow-ups: what's new, and one's words as sound."""
@@ -979,10 +1020,29 @@ def selftest():
     return 1 if fails else 0
 
 
+_feed = None
+_feed_lock = threading.Lock()
+
+
+def feed():
+    """The Home tab's live feed, started the first time it's asked for."""
+    global _feed
+    with _feed_lock:
+        if _feed is None:
+            _feed = home_feed.Feed(
+                status_fn=cached_status, jobs_fn=lambda: voice_jobs("/jobs"),
+                routine_fn=routine.status, places_fn=routine.places,
+                calendar_fn=lambda: briefing.calendar_events(2),
+                mail_fn=lambda: briefing.important_mail([]), log=log)
+            _feed.start()
+        return _feed
+
+
 def main():
     if sys.argv[1:2] == ["--selftest"]:
         return selftest()
     STATE.mkdir(parents=True, exist_ok=True)
+    feed()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
     log("listening on 127.0.0.1:%d" % PORT)
