@@ -21,6 +21,7 @@ struct RoutinesView: View {
             #endif
             .navigationTitle("Routines")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { HomeButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { adding = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a routine")
@@ -128,6 +129,7 @@ private struct RoutineMarkView: View {
 /// Everything about one routine: how it runs, how its last run went and what it does.
 private struct RoutineDetail: View {
     @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var model: SundayModel
     var routine: RoutineList.Routine
     /// Leaves the detail once the routine is gone.
     var gone: () -> Void = {}
@@ -213,6 +215,14 @@ private struct RoutineDetail: View {
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await chat.load() }
+        // While this page is open, what he says or types anywhere in the app is about this
+        // routine: it goes to this routine's own chat, by its id, not to the general one.
+        .onAppear {
+            guard routine.editable && !routine.protected else { return }
+            chat.onChanged = { Task { await pi.loadRoutines() } }
+            model.openRoutine = chat
+        }
+        .onDisappear { if model.openRoutine === chat { model.openRoutine = nil } }
         .confirmationDialog("Delete \(routine.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete routine", role: .destructive) {
                 Task {
@@ -245,6 +255,8 @@ final class RoutineChat: ObservableObject {
     @Published var error: String?
     /// The routine was made or changed by the last answer.
     @Published var changed = false
+    /// Called when an answer made a change.
+    var onChanged: () -> Void = {}
 
     init(id: String) { self.id = id }
 
@@ -265,6 +277,7 @@ final class RoutineChat: ObservableObject {
             let got = try await SundayClient().routineChat(id, text: text)
             messages = got.thread.isEmpty ? messages + [.init(mine: false, text: got.reply)] : got.thread
             changed = got.changed
+            if got.changed { onChanged() }
             if got.changed, id == "new" { messages.append(.init(mine: false, text: "It's in your list now.")) }
             return got.changed
         } catch {

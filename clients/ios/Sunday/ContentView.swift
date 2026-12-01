@@ -1,13 +1,12 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case chat, truck, routines, settings
+    case chat, truck, routines
 }
 
-/// The app: four tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
+/// The app: three tabs. Chat is the conversation and the way to talk; Truck has the truck's status,
 /// its buttons and the routine;
-/// Routines is everything that runs on a clock, as one list;
-/// Settings is how Sunday listens and where it lives.
+/// Routines is everything that runs on a clock, as one list.
 struct ContentView: View {
     @EnvironmentObject var model: SundayModel
     @EnvironmentObject var pi: PiStore
@@ -24,30 +23,21 @@ struct ContentView: View {
                 RoutinesView()
             }
             .badge(pi.routines?.all.filter { $0.result == "failed" }.count ?? 0)
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
-            }
         }
     }
 }
 
-/// Where the Pi stands, for the Chat toolbar: Online, Offline or Claude is out. `up` is whether
-/// the Pi answers (a solid dot); the words carry Claude being out.
-struct Connection {
-    var label: String
-    var up: Bool
+/// The top-left button on every tab's first screen: takes him to the home screen, the Chat tab.
+struct HomeButton: View {
+    @EnvironmentObject var model: SundayModel
 
-    init(_ status: StatusSnapshot) {
-        up = status.fetchedAt != nil && status.piOnline
-        if status.fetchedAt == nil {
-            label = "Connecting"
-        } else if !status.piOnline {
-            label = "Offline"
-        } else if status.claudeOut == true {
-            label = "On reserve"
-        } else {
-            label = "Online"
+    var body: some View {
+        Button {
+            model.tab = .chat
+        } label: {
+            Image(systemName: "house")
         }
+        .accessibilityLabel("Home")
     }
 }
 

@@ -7,7 +7,7 @@ struct SundayClient {
         case wrongKey, shutOut, missing, server(Int), notAudio(String), refused(String)
         var errorDescription: String? {
             switch self {
-            case .wrongKey: return "The Core refused the key. Check it in Settings."
+            case .wrongKey: return "The Core refused the key."
             case .shutOut: return "Too many wrong keys. The Core will let you back in shortly."
             case .missing: return "The Core doesn't know this yet. It needs an update."
             case .refused(let why): return why
@@ -212,26 +212,6 @@ struct SundayClient {
         let (data, _, _) = try await fetch("/routines/delete", [.init(name: "id", value: id)], timeout: 40)
         if let json = Loose.object(data), Loose.bool(json["ok"]) == false {
             throw Failure.refused(Loose.string(json["reason"]) ?? "That didn't work.")
-        }
-    }
-
-    // MARK: Settings
-
-    enum Check: Equatable {
-        case ok, wrongKey, unreachable(String)
-    }
-
-    /// Settings' Test connection: the status door with this address and key.
-    func check() async -> Check {
-        do {
-            _ = try await fetch("/status", timeout: 10)
-            return .ok
-        } catch Failure.wrongKey {
-            return .wrongKey
-        } catch Failure.shutOut {
-            return .unreachable(Failure.shutOut.errorDescription ?? "")
-        } catch {
-            return .unreachable("Can't reach the Core.")
         }
     }
 }
