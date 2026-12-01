@@ -40,7 +40,7 @@ import time
 # Runs on each machine as plain Python 3 with no dependencies, the Mac and the PC over ssh with
 # the script on stdin. It prints one JSON list.
 SCAN = r'''
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from pathlib import Path
 MODE = globals().get("MODE", "live")
 H = Path.home()
@@ -132,11 +132,14 @@ def short(text, n=70):
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
+# The Claude app's stand-in for a block it can't draw (a tool call, an artifact, a widget).
+NOT_SHOWN = re.compile(r"`{3}\s*This block is not supported on your current device yet\.?\s*`{3}", re.I)
+
 def text_of(content):
     if isinstance(content, str):
-        return content
+        return NOT_SHOWN.sub(" ", content)
     if isinstance(content, list):
-        return " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        return NOT_SHOWN.sub(" ", " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text"))
     return ""
 
 def read(lines):
