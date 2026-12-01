@@ -26,6 +26,33 @@ for r in Sunday tether; do
   git -C "$SRC/$r" checkout -q -B main origin/main && git -C "$SRC/$r" reset -q --hard origin/main
 done
 cd "$SRC/Sunday"
+# A change made straight to the running copy is overwritten below. Until 2026-12-01 jobs did that
+# and the next deploy wiped their work without a word; a hook now refuses it, and anything that
+# still got through is kept here first: every live file that differs from the release last
+# deployed is saved as a diff in ~/voice-assistant/data/drift/<time>/ and named in this log.
+PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)
+if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
+  DRIFT=$HOME/voice-assistant/data/drift/$(date +%Y%m%d-%H%M%S)
+  for f in $(cat "$HOME/voice-assistant/data/deployed.txt" 2>/dev/null) ; do
+    case $f in *.py|*.md|*.sh|*.txt) ;; *) continue ;; esac
+    src=server/$f; [ "$f" = voice-start.sh ] && src=deploy/$f
+    git cat-file -e "$PREV:$src" 2>/dev/null || continue
+    [ -f "$HOME/voice-assistant/$f" ] || continue
+    if ! git show "$PREV:$src" | cmp -s - "$HOME/voice-assistant/$f"; then
+      mkdir -p "$DRIFT"
+      git show "$PREV:$src" | diff -u - "$HOME/voice-assistant/$f" > "$DRIFT/$f.diff"
+      echo "$(date -Is) drift: $f was changed on the Pi outside a release; kept in $DRIFT/$f.diff"
+    fi
+  done
+  for f in $(git ls-tree --name-only "$PREV" car/ | sed 's|^car/||'); do
+    [ -f "$HOME/sunday-car/$f" ] || continue
+    if ! git show "$PREV:car/$f" | cmp -s - "$HOME/sunday-car/$f"; then
+      mkdir -p "$DRIFT"
+      git show "$PREV:car/$f" | diff -u - "$HOME/sunday-car/$f" > "$DRIFT/car-$f.diff"
+      echo "$(date -Is) drift: car/$f was changed on the Pi outside a release; kept in $DRIFT/car-$f.diff"
+    fi
+  done
+fi
 export TETHER_DIR="$SRC/tether"
 ok=
 for try in 1 2 3; do
@@ -49,7 +76,7 @@ rm -f deploy/.autodeploy.sh
 if [ -d car ]; then
   stamp=$(date +%Y%m%d-%H%M)
   restart=
-  for f in car_gateway.py briefing.py truck.py routine.py requirements.txt README.md; do
+  for f in $(cd car && ls *.py) requirements.txt README.md; do
     [ -f "car/$f" ] || continue
     cmp -s "car/$f" "$HOME/sunday-car/$f" && continue
     [ -f "$HOME/sunday-car/$f" ] && cp -p "$HOME/sunday-car/$f" "$HOME/sunday-car/$f.bak-$stamp"
@@ -61,3 +88,12 @@ if [ -d car ]; then
     sudo systemctl restart sunday-car && echo "$(date -Is) car: sunday-car restarted ($(systemctl is-active sunday-car))"
   fi
 fi
+# This script and the work pickup run from ~/bin, copies of ops/, so they follow each release the
+# same way instead of being hand-copied (a moved-in file, so the copy of this script that is
+# running now finishes on the old one). design-upkeep-run.sh installs itself from develop.
+for f in voice-autodeploy.sh work-pickup.py; do
+  [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
+  cmp -s "ops/$f" "$HOME/bin/$f" && continue
+  cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f"
+  echo "$(date -Is) updated ~/bin/$f"
+done

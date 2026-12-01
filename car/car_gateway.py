@@ -32,6 +32,10 @@ before it does (Shortcuts can't play a stream, so it fetches and plays pieces in
     GET /car/phone/next?sid=<the same number>                       the next piece's WAV, or the
                                                                      text "done" once there is none
 
+The Sunday app asks the same way, with &chat=1 on a question he typed: that one is answered
+as a chat reply (Markdown, four sentences at most) and never voiced, and its words come back
+in the X-Sunday-Said header.
+
 Every sentence after the first is voiced at once, beside the first, so each piece is
 waiting by the time the one before it has played. The pieces are 24 kHz, half the
 download of /phone's WAV and the same sound.
@@ -84,6 +88,8 @@ The Sunday app's Truck and Activity screens:
 import hmac
 import json
 import os
+import queue
+import random
 import re
 import subprocess
 import sys
@@ -96,6 +102,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import briefing
+import home_feed
 import routine
 
 HOME = Path.home()
@@ -116,7 +123,22 @@ FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting fo
 
 PHONE_WAIT_S = 15       # how long the phone waits before it hears the answer will follow
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
-PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone as soon as it's in."
+# One sentence, worded differently from the last time (he asked for that on 2026-11-30; the
+# voice server's phone_working does the same and names what he asked).
+PHONE_WORKING = (
+    "This one needs a little longer, so I'll send the answer to your phone.",
+    "Still on it; the answer will come to your phone.",
+    "Give me a bit longer, and I'll send it to your phone.",
+    "I'll send that to your phone as soon as it's ready.",
+    "That one's taking some digging, so watch your phone for the answer.",
+)
+working_last = [""]
+
+
+def phone_working():
+    pick = random.choice([x for x in PHONE_WORKING if x != working_last[0]])
+    working_last[0] = pick
+    return pick
 GROK_WAIT_S = 4 * 3600  # how long a Grok Bot answer is still worth keeping for "what did you find"
 LIMIT_FRESH_S = 3600    # a limit refusal in the fallback log this recent means Claude is out
 PROBE_EVERY_S = 600     # with nothing that recent, one tiny claude turn decides, at most this often
@@ -351,9 +373,11 @@ def voice_phone(heard):
         return r.read()
 
 
-def voice_text(heard):
-    """The voice server's own /phone answer as text (/phone/text), to speak a piece at a time."""
-    req = urllib.request.Request(VOICE + "/phone/text?" + urllib.parse.urlencode({"text": heard}),
+def voice_text(heard, chat=False):
+    """The voice server's own /phone answer as text (/phone/text), to speak a piece at a time.
+    `chat` is a question typed in the app: answered as a chat reply (Markdown, four sentences)."""
+    q = {"text": heard, **({"chat": "1"} if chat else {})}
+    req = urllib.request.Request(VOICE + "/phone/text?" + urllib.parse.urlencode(q),
                                  headers={"X-Sunday-Key": phone_key()})
     with urllib.request.urlopen(req, timeout=80) as r:
         return json.loads(r.read().decode()).get("said", "")
@@ -460,7 +484,7 @@ def grok_answer(heard):
     job["late"] = True
     if job["done"].is_set() and job["answer"]:
         tell_late(heard, job["answer"], job["asked"])     # it came in between the wait and the flag
-    return PHONE_WORKING
+    return phone_working()
 
 
 def tell_late(heard, said, asked):
@@ -518,7 +542,7 @@ def answer(heard):
     return "grok", speak(noted(heard, grok_answer(heard)))
 
 
-def answer_text(heard):
+def answer_text(heard, chat=False):
     """(how, the words to say) for what he said: answer()'s path, as text."""
     if not re.search(r"\w", heard):
         return "silence", ""
@@ -529,7 +553,7 @@ def answer_text(heard):
         return "recall", noted(heard, recall())
     if not claude_out():
         try:
-            return "claude", voice_text(heard) or "Sorry, I couldn't get you an answer just now."
+            return "claude", voice_text(heard, chat) or "Sorry, I couldn't get you an answer just now."
         except (OSError, ValueError) as e:
             log("voice server /phone/text failed: %s" % e)
     return "grok", noted(heard, grok_answer(heard))
@@ -568,9 +592,11 @@ def pieces(text):
 streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "sent", "done", "at"}
 
 
-def stream_start(sid, heard):
+def stream_start(sid, heard, chat=False):
     """Start answering `heard` for the streaming shortcut under its sid. The answer is spoken a
-    piece at a time, every piece at once, each kept in order as soon as it is ready."""
+    piece at a time, every piece at once, each kept in order as soon as it is ready. A question
+    typed in the app (`chat`) is answered as a chat reply and never voiced: its one piece is a
+    moment of silence, and the words go to the app in X-Sunday-Said."""
     job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time(),
            "how": "", "first": None}
     with lock:
@@ -596,14 +622,14 @@ def stream_start(sid, heard):
     def work():
         started = time.time()
         try:
-            how, said = answer_text(heard)
+            how, said = answer_text(heard, chat)
         except Exception as e:
             log("stream failed: %s: %s" % (type(e).__name__, e))
             how, said = "failed", "Sorry, I couldn't get you an answer just now."
         job["how"] = how
         job["said"] = said
         remember_answer(heard, said, how)
-        parts = pieces(said)
+        parts = [""] if chat else pieces(said)
         with job["cond"]:
             job["wavs"] = [None] * len(parts)
             job["count"] = len(parts)
@@ -694,7 +720,7 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
                         "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log", "/routines/chat",
-                        "/routines/delete"):
+                        "/routines/delete", "/home", "/home/stream"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -714,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(query)
         if path == "/status":
             return self.send(200, json.dumps(cached_status()).encode(), "application/json")
+        if path in ("/home", "/home/stream"):
+            return self.home(path, q)
         if path.startswith("/followups"):
             return self.followups(path, q)
         if path == "/truck":
@@ -737,6 +765,43 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, b"sunday failed\n")
         log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
         self.send(200, wav, "audio/wav")
+
+    def home(self, path, q):
+        """The app's Home tab: the live feed, as one snapshot or as a stream of server-sent events."""
+        try:
+            fix = (float(q.get("lat", [""])[0]), float(q.get("lon", [""])[0]))
+            if abs(fix[0]) <= 90 and abs(fix[1]) <= 180:
+                feed().phone_fix(*fix)
+        except ValueError:
+            pass
+        if path == "/home":
+            if q.get("compose", [""])[0] == "1":
+                feed().compose_now()
+            return self.send(200, json.dumps(feed().snapshot()).encode(), "application/json")
+        f = feed()
+        sub = f.subscribe()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            first = f.snapshot()
+            first["event"] = "feed"
+            sub.put(first)
+            while True:
+                try:
+                    item = sub.get(timeout=12)
+                    chunk = "event: %s\ndata: %s\n\n" % (item.pop("event", "feed"), json.dumps(item))
+                except queue.Empty:
+                    chunk = ": ping\n\n"
+                self.wfile.write(chunk.encode())
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            f.unsubscribe(sub)
 
     def followups(self, path, q):
         """The Sunday app's follow-ups: what's new, and one's words as sound."""
@@ -872,7 +937,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"no sid\n")
         if path == "/phone/stream":
             started = time.time()
-            job = stream_start(sid, q.get("text", [""])[0].strip())
+            job = stream_start(sid, q.get("text", [""])[0].strip(), chat=q.get("chat", [""])[0] == "1")
             wav = stream_piece(job, STREAM_WAIT_S + 20)
             log("stream first piece in %.1fs" % (time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}
@@ -964,7 +1029,7 @@ def selftest():
     global answer_text, speak, remember_answer
     saved_answer, saved_speak, saved_remember = answer_text, speak, remember_answer
     remember_answer = lambda *a: None   # a test answer is not his last answer
-    answer_text = lambda heard: ("test", "Yes. It's five o'clock and the truck is locked. Dinner is at six tonight, "
+    answer_text = lambda heard, chat=False: ("test", "Yes. It's five o'clock and the truck is locked. Dinner is at six tonight, "
                                          "at the usual place.")
     speak = lambda text, rate=None: (time.sleep(0.3 if text == "Yes." else 0.05), text.encode())[1]
     job = stream_start("selftest", "What time is it?")
@@ -979,10 +1044,29 @@ def selftest():
     return 1 if fails else 0
 
 
+_feed = None
+_feed_lock = threading.Lock()
+
+
+def feed():
+    """The Home tab's live feed, started the first time it's asked for."""
+    global _feed
+    with _feed_lock:
+        if _feed is None:
+            _feed = home_feed.Feed(
+                status_fn=cached_status, jobs_fn=lambda: voice_jobs("/jobs"),
+                routine_fn=routine.status, places_fn=routine.places,
+                calendar_fn=lambda: briefing.calendar_events(2),
+                mail_fn=lambda: briefing.important_mail([]), log=log)
+            _feed.start()
+        return _feed
+
+
 def main():
     if sys.argv[1:2] == ["--selftest"]:
         return selftest()
     STATE.mkdir(parents=True, exist_ok=True)
+    feed()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
     log("listening on 127.0.0.1:%d" % PORT)

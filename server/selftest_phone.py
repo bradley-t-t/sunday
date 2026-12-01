@@ -48,6 +48,10 @@ async def main():
     V.free_thread = lambda: None
     V.PHONE_ANSWER_S = 0.3
 
+    async def phone_topic(heard):
+        return "the time"
+    V.phone_topic = phone_topic
+
     async def ask(delay, **kw):
         v = Viewer()
         V.viewers.clear()
@@ -68,9 +72,10 @@ async def main():
     await asyncio.sleep(0.15)
     check("while the phone waits: the question is live for the popups' sync", len(V.phone_live), 1)
     said, shown, _ = await task
-    check("an answer after the phone stopped waiting: what the phone plays", said, V.PHONE_WORKING)
+    check("an answer after the phone stopped waiting: the phone hears it's coming, naming what he asked",
+          (V.phone_waiting(said), "the time" in said), (True, True))
     check("an answer after the phone stopped waiting: what the popups show", shown,
-          [("heard", "What time is it?"), ("reply", V.PHONE_WORKING), ("done", None)])
+          [("heard", "What time is it?"), ("reply", said), ("done", None)])
     check("an answer after the phone stopped waiting: nothing said late yet", late, [])
     check("an answer after the phone stopped waiting: still being worked on", "What time is it?" in V.inflight, True)
     await asyncio.sleep(0.6)
@@ -86,7 +91,7 @@ async def main():
 
     said, shown, _ = await ask(0.5, fail=True)
     await asyncio.sleep(0.4)
-    check("a late answer that failed: the phone heard it was coming", said, V.PHONE_WORKING)
+    check("a late answer that failed: the phone heard it was coming", V.phone_waiting(said), True)
     check("a late answer that failed, with no job to find it: the phone hears it's over", late,
           [("What time is it?", V.PHONE_GAVE_UP)])
     check("a late answer that failed: no longer being worked on", "What time is it?" in V.inflight, False)

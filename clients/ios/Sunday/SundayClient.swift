@@ -60,9 +60,12 @@ struct SundayClient {
     }
 
     /// Starts an answer and returns its first spoken piece, with the answer's words when the
-    /// Pi sends them (X-Sunday-Said).
-    func start(_ sid: String, text: String) async throws -> (Data, String?) {
-        let (data, kind, said) = try await fetch("/phone/stream", [.init(name: "sid", value: sid), .init(name: "text", value: text)])
+    /// Pi sends them (X-Sunday-Said). A typed question (`chat`) is answered as a chat reply,
+    /// Markdown and four sentences at most, and its one piece is silence.
+    func start(_ sid: String, text: String, chat: Bool = false) async throws -> (Data, String?) {
+        var query: [URLQueryItem] = [.init(name: "sid", value: sid), .init(name: "text", value: text)]
+        if chat { query.append(.init(name: "chat", value: "1")) }
+        let (data, kind, said) = try await fetch("/phone/stream", query)
         guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
         return (data, said)
     }
