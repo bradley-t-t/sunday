@@ -88,12 +88,12 @@ extension RoutineStatus {
             slots: [
                 .init(slot: "morning", title: "Weekday mornings", detail: "6:25 AM, Monday to Friday, when the truck is parked at home",
                       next: at(3, 6, 25)),
-                .init(slot: "evening", title: "Evenings", detail: "5:00 PM every day, when the truck is parked at work",
-                      next: at(1, 17, 0)),
+                .init(slot: "evening", title: "Evenings", detail: "4:55 PM every day, when the truck is parked at work",
+                      next: at(1, 16, 55)),
             ],
             runs: [
                 .init(id: "r6", slot: "evening", day: day(0), test: false, outcome: "skipped", title: "Truck not started",
-                      body: "The truck is parked at home, not at work.", finished: at(0, 17, 0)),
+                      body: "The truck is parked at home, not at work.", finished: at(0, 16, 55)),
                 .init(id: "r5", slot: "morning", day: day(0), test: false, outcome: "done", title: "Truck's running and unlocked",
                       body: "It started at 6:26 AM, then unlocked.", finished: at(0, 6, 27)),
                 .init(id: "r4", slot: "morning", day: day(0), test: true, outcome: "test-go", title: "Truck routine test",

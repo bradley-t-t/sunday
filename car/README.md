@@ -105,13 +105,13 @@ are:
 times, on the Pi's own clock (nothing on the phone has to fire):
 
     25 6 * * 1-5   python3 ~/sunday-car/routine.py run morning
-    0 17 * * *     python3 ~/sunday-car/routine.py run evening
+    55 16 * * *    python3 ~/sunday-car/routine.py run evening
 
 - **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July,
   Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (and the weekday one
   is observed on when it falls on a weekend), and unless Ram's service last saw the truck within
   400 m of home.
-- **Evening**, every day at 5pm: only when Ram's service last saw the truck parked at work, or,
+- **Evening**, every day at 4:55pm: only when Ram's service last saw the truck parked at work, or,
   when it can't say, when the phone is at work.
 
 Home and work are in `state/places.json` on the Pi only (taken from his saved Maps places,
