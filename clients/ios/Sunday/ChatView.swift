@@ -408,9 +408,7 @@ private struct Composer: View {
 
     @ViewBuilder private func caption(_ mood: Mood) -> some View {
         Group {
-            if voice.phase == .waiting {
-                Label("Listening for “Sunday”", systemImage: "ear")
-            } else if mood == .off {
+            if mood == .off {
                 Label(Mood.off.label, systemImage: "mic.slash")
             }
         }
