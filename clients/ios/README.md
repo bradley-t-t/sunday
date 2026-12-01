@@ -36,7 +36,7 @@ When Sunday takes longer than a question can wait (a lookup, a job, a phone ques
 
 ## Truck routine
 
-Run Truck Routine is a Shortcuts action that runs without opening the app. Two Time of Day automations use it, both set to run immediately with no notice: weekdays at 6:25 with Routine set to Morning, and every day at 5pm with Evening, each with Location set to Current Location. It hands the Pi where the phone is (in headers, never the URL), and the Pi decides and does the rest (`sunday-car/routine.py`). The answer is a notification from Sunday: "Starting your truck" while the truck is asked, replaced by how it ended. If iOS stops the action before the end, the Pi sends the result as a follow-up. With no location from the automation, the app asks for one itself. `sunday://truck-test?slot=morning` (or evening) runs it with Test only on: every check and the notification, nothing sent to the truck.
+The truck routine runs on the Pi's own clock (weekdays at 6:25 and every day at 5pm), and what it did comes to the app as a follow-up; nothing on the phone has to fire. Run Truck Routine is a Shortcuts action for a run by hand, without opening the app. It hands the Pi where the phone is (in headers, never the URL), and the Pi decides and does the rest (`sunday-car/routine.py`). The answer is a notification from Sunday: "Starting your truck" while the truck is asked, replaced by how it ended. If iOS stops the action before the end, the Pi sends the result as a follow-up. With no location from the automation, the app asks for one itself. `sunday://truck-test?slot=morning` (or evening) runs it with Test only on: every check and the notification, nothing sent to the truck.
 
 ## Widgets and controls
 

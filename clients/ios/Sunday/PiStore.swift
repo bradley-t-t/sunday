@@ -86,7 +86,7 @@ extension RoutineStatus {
         func day(_ days: Int) -> Date { cal.startOfDay(for: cal.date(byAdding: .day, value: days, to: Date())!) }
         return RoutineStatus(
             slots: [
-                .init(slot: "morning", title: "Weekday mornings", detail: "6:25 AM, Monday to Friday, when your phone is at home",
+                .init(slot: "morning", title: "Weekday mornings", detail: "6:25 AM, Monday to Friday, when the truck is parked at home",
                       next: at(3, 6, 25)),
                 .init(slot: "evening", title: "Evenings", detail: "5:00 PM every day, when the truck is parked at work",
                       next: at(1, 17, 0)),

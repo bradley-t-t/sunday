@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The work pickup: every five minutes, makes sure nothing Sunday was doing is left dropped.
+"""The work pickup: every two minutes, makes sure nothing Sunday was doing is left dropped.
 
 Installed at ~/bin/work-pickup.py on the Pi and fired by cron:
 
-    # The work pickup. Every five minutes, picks back up any of Sunday's jobs that a restart or
-    # a crash cut off, starts any that are due, and sends again any job's answer that never
-    # reached him.
-    */5 * * * *   /usr/bin/python3 /home/sunday/bin/work-pickup.py
+    # The work pickup. Every two minutes, picks back up any of Sunday's jobs that a restart or
+    # a crash cut off, starts any that are due, sends again any job's answer that never reached
+    # him, and releases saved work.
+    */2 * * * *   flock -n /home/sunday/routine-logs/work-pickup.lock /usr/bin/python3 /home/sunday/bin/work-pickup.py
 
 It asks the voice server, which holds the job list (/jobs/sweep on 127.0.0.1, what
 `jobs.py pickup` calls). The server also picks its cut-off jobs back up every time it starts;
@@ -19,8 +19,8 @@ picks the work back up.
 It also puts Sunday's saved work live. Work landed on develop and never released was the other
 way requests went unfinished: the Pi runs main, so a fix parked on develop never reached him.
 When develop holds work main doesn't, nothing is already on its way into main, and develop has
-been still for ten minutes (so a session landing several pieces finishes first), develop is
-released into main; the autodeploy deploys it within five minutes, after its own checks.
+been still for two minutes (so a session landing several pieces finishes first), develop is
+released into main; the autodeploy picks it up within a minute.
 
 Every run writes ~/routine-logs/work-pickup.status.json for the Routines list, and a run that
 found something adds one line to ~/routine-logs/work-pickup.log.
@@ -39,7 +39,7 @@ PORT = int(os.environ.get("VOICE_PORT", "8794"))
 URL = f"http://127.0.0.1:{PORT}/jobs/sweep"
 TRIES, GAP = 3, 20
 CHECKOUT = Path.home() / "voice-src" / "Sunday"     # the autodeploy's checkout, read only for its remote
-SETTLE_S = 600
+SETTLE_S = 120
 
 
 def gh(*args) -> subprocess.CompletedProcess:
@@ -68,10 +68,10 @@ def release() -> tuple:
         if open_.returncode:
             return False, f"couldn't list the releases on their way ({open_.stderr.strip()[:120]})"
         if waiting := json.loads(open_.stdout or "[]"):
-            # One already on its way is left to whoever opened it, unless it has sat for half an
-            # hour: then nobody is coming back for it, and it is merged here.
+            # One already on its way is left to whoever opened it, unless it has sat for fifteen
+            # minutes: then nobody is coming back for it, and it is merged here.
             stale = [p for p in waiting if p.get("headRefName") == "develop" and time.time() - calendar.timegm(
-                time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) > 3 * SETTLE_S]
+                time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) > 900]
             if not stale:
                 return True, "a release is already on its way."
             merged = gh("pr", "merge", str(stale[0]["number"]), "--repo", repo, "--merge")
