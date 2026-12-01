@@ -361,12 +361,6 @@ final class SundayModel: ObservableObject {
         voice.problem = nil
     }
 
-    func clearHistory() {
-        history.removeAll()
-        replays.removeAll()
-        save()
-    }
-
     /// Folds repeated requests into one entry (see `Exchange.merged`). True if anything changed.
     @discardableResult
     private func tidy() -> Bool {
