@@ -30,6 +30,7 @@ struct SettingsView: View {
             .demoBottom()
             #endif
             .navigationTitle("Settings")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { HomeButton() } }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshStatus() }
             .task { await readNotifications() }

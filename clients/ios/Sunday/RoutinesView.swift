@@ -21,6 +21,7 @@ struct RoutinesView: View {
             #endif
             .navigationTitle("Routines")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { HomeButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { adding = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a routine")

@@ -19,21 +19,7 @@ struct ChatView: View {
                 .navigationTitle("Sunday")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        let c = Connection(model.status)
-                        Button {
-                            Task { await model.refreshStatus() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                StatusDot(up: c.up)
-                                Text(c.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                            }
-                            .padding(.horizontal, 4)
-                        }
-                        .tint(.primary)
-                        .accessibilityLabel("Sunday is \(c.label.lowercased())")
-                        .accessibilityHint("Checks again")
-                    }
+                    ToolbarItem(placement: .topBarLeading) { HomeButton() }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             confirmClear = true
