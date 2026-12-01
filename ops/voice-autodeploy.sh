@@ -1,10 +1,14 @@
 #!/bin/sh
-# Keeps Sunday's voice server on the latest main: every few minutes (cron), fetch
-# Sunday and tether; when either main moved past what was last deployed, run
-# deploy/deploy-server.sh here, then sync car/ into ~/sunday-car (host.ssh "sunday" resolves to this Pi in ~/.ssh/config).
-# The speech gate's judge is a model and flips a case now and then, so the full replay
-# gets three tries; if it still fails, the deploy goes ahead on the code checks alone, and
-# the live replay after the restart still has to pass. Log: ~/routine-logs/voice-autodeploy.log
+# Keeps Sunday on the latest main everywhere it runs from here: every minute (cron, under flock),
+# fetch Sunday and tether; when either main moved past what was last deployed, run
+# deploy/deploy-server.sh here if the server's code moved, sync car/ into ~/sunday-car (host.ssh
+# "sunday" resolves to this Pi in ~/.ssh/config), and have the Mac build and install the iPhone app
+# if it moved. On 2026-12-01 he asked for updates to go out faster: a release took up to 20 minutes
+# to reach the Pi (a five-minute wait, then the speech gate's model-judged replay, up to three
+# tries, before the deploy's own checks). Now a change is picked up within a minute, the deploy
+# goes ahead on the code checks and the live replay after the restart, the judged replay runs after
+# it and only reports, and a release that doesn't touch the server skips the server deploy.
+# Log: ~/routine-logs/voice-autodeploy.log
 set -u
 SRC=$HOME/voice-src
 STATE=$HOME/voice-assistant/data/autodeploy.sha
@@ -20,6 +24,28 @@ for r in Sunday tether; do
   git -C "$SRC/$r" fetch -q origin main || { echo "$(date -Is) fetch of $r failed"; exit 1; }
 done
 WANT="$(git -C "$SRC/Sunday" rev-parse origin/main) $(git -C "$SRC/tether" rev-parse origin/main)"
+HAD=$(cat "$STATE" 2>/dev/null)
+# The iPhone app: when clients/ios on main moved since the app was last installed, the Mac builds
+# main and installs it on his phone (clients/ios/scripts/mac-install-main.sh), in the background
+# under its own lock, and again every run until it goes through (the Mac asleep, the phone away).
+IOS_STATE=$HOME/voice-assistant/data/ios-installed.sha
+IOS_HAD=$(cat "$IOS_STATE" 2>/dev/null)
+IOS_NEW=$(git -C "$SRC/Sunday" rev-parse origin/main)
+if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday" cat-file -e "$IOS_HAD" 2>/dev/null \
+     || ! git -C "$SRC/Sunday" diff --quiet "$IOS_HAD" "$IOS_NEW" -- clients/ios; }; then
+  ( flock -n 9 || exit 0
+    git -C "$SRC/Sunday" show "$IOS_NEW:clients/ios/scripts/mac-install-main.sh" > "$HOME/routine-logs/ios-install.sh"
+    [ -s "$HOME/routine-logs/ios-install.sh" ] || exit 0
+    if ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac 'zsh -s' < "$HOME/routine-logs/ios-install.sh" \
+         > "$HOME/routine-logs/ios-install.log" 2>&1; then
+      echo "$IOS_NEW" > "$IOS_STATE"
+      echo "$(date -Is) iPhone app: main $(echo "$IOS_NEW" | cut -c1-7) installed on his phone"
+    else
+      echo "$(date -Is) iPhone app: not installed yet (see ~/routine-logs/ios-install.log); tried again next run"
+    fi ) 9>"$HOME/routine-logs/ios-install.lock" >> "$LOG" 2>&1 &
+elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
+  echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
+fi
 [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ] && exit 0
 echo "$(date -Is) deploying $WANT"
 for r in Sunday tether; do
@@ -54,23 +80,32 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   done
 fi
 export TETHER_DIR="$SRC/tether"
-ok=
-for try in 1 2 3; do
-  if python3 server/selftest_replay.py >/dev/null 2>&1; then ok=1; break; fi
-  echo "$(date -Is) full replay failed (try $try)"
-done
-[ -n "$ok" ] || echo "$(date -Is) the judge kept failing: deploying on the code checks and the live replay"
-# The replay already ran above, so the script's own gate runs only the code checks.
-sed 's/selftest_replay.py ||/selftest_replay.py --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
-if sh deploy/.autodeploy.sh; then
-  echo "$WANT" > "$STATE"
-  echo "$(date -Is) deployed $WANT"
-else
-  # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
-  echo "$WANT" > "$STATE"
-  echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
+# The server is deployed when its code moved (server/, deploy/ or tether), or on --force.
+server=1
+if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] && [ "$(echo "$HAD" | cut -d" " -f2)" = "$(echo "$WANT" | cut -d" " -f2)" ] \
+   && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy; then
+  server=
 fi
-rm -f deploy/.autodeploy.sh
+if [ -n "$server" ]; then
+  # The deploy's own gate runs the code checks; the model-judged replay runs after it (below).
+  sed 's/selftest_replay.py ||/selftest_replay.py --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
+  if sh deploy/.autodeploy.sh; then
+    echo "$WANT" > "$STATE"
+    echo "$(date -Is) deployed $WANT"
+    # The speech gate's judge is a model and flips a case now and then: it reports, it doesn't hold the deploy.
+    ( python3 server/selftest_replay.py > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+        && echo "$(date -Is) judged replay passed for ${WANT%% *}" \
+        || echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
+  else
+    # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
+    echo "$WANT" > "$STATE"
+    echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
+  fi
+  rm -f deploy/.autodeploy.sh
+else
+  echo "$WANT" > "$STATE"
+  echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
+fi
 # The car gateway (car/) runs from ~/sunday-car as sunday-car.service. Copy any file that
 # changed on main (the old one kept as .bak-<time>) and restart the service when its code did.
 if [ -d car ]; then
