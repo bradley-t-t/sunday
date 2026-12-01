@@ -325,28 +325,6 @@ button.row:hover { background: var(--fill); }
 .rows-card .none { padding: 11px 12px; font-size: 12.5px; color: var(--text-2); }
 
 /* ---- what Sunday is looking into on its own, and what it came away with */
-.mind { border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); overflow: hidden; }
-.mind[hidden] { display: none; }
-.thought { align-items: flex-start; }
-.thought .glyph-sm { margin-top: 1px; }
-.thought .what { white-space: normal; display: flex; flex-direction: column; gap: 2px; }
-.thought .said { font-size: 13px; line-height: 17px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.thought.notable .said { font-weight: 600; }
-.thought .when { width: auto; font-size: 11px; color: var(--text-3); }
-.thought.opens { cursor: pointer; transition: background 0.15s ease; }
-.thought.opens:hover { background: var(--fill); }
-.thought.doing { align-items: center; }
-.thought.doing .what { font-size: 13px; color: var(--text-2); white-space: nowrap; }
-.pulse { position: relative; width: 26px; height: 26px; flex: none; display: grid; place-items: center; }
-.pulse::before, .pulse::after { content: ""; grid-area: 1 / 1; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
-.pulse::before { animation: breathe 1.6s ease-in-out infinite; }
-.pulse::after { animation: ping 1.6s ease-out infinite; }
-.react { flex: none; display: flex; gap: 2px; margin-top: 1px; opacity: 0; transition: opacity 0.15s ease; }
-.thought:hover .react, .thought:focus-within .react, .react:has(.on) { opacity: 1; }
-.react-btn { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--text-2); transition: background 0.15s ease, color 0.15s ease; }
-.react-btn:hover { background: var(--fill-2); color: var(--text); }
-.react-btn.on { background: var(--ink); color: var(--on-ink); }
-.react-btn svg.i { width: 12px; height: 12px; stroke-width: 2.2; }
 
 /* ---- the pages */
 
