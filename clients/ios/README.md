@@ -12,7 +12,9 @@ The `audio` background mode keeps it listening with the phone locked or another 
 
 ## The app
 
-There are three tabs: Chat, Truck and Routines.
+There are four tabs: Home, Chat, Truck and Routines, and it opens on Home.
+
+Home is what Sunday is thinking and working on right now. The Pi keeps one live feed (`car/home_feed.py`): voice turns and tool work from the voice server's socket, what's on Sunday's mind, jobs, weather, the Mac's calendar and mail, the truck, whether he's home (the phone's location, sent when the page opens, else the truck's), site health and recent actions. A model (Haiku, through the Claude CLI) arranges it: it picks one of four layouts (focus, grid, stack, briefing) and which of nine components to show (card, stat, ring, ticker, timeline, chart, text, truck controls, quick actions), and rearranges at most every 40 seconds and only when what matters changes. A plain-rules layout stands in when the model can't answer. The arrangement never carries numbers; each block names a source, so values move the moment the feed changes, over server-sent events (`GET /car/home/stream`, one snapshot at `/car/home`), with the layout and the figures animating in place. The truck block locks, unlocks, starts and stops, asking first for the last three.
 
 Chat is the conversation. His questions are on the right in black (white in dark), Sunday's answers on the left on glass, with the day over each day's first one and the time under each answer. Sunday's words are drawn as Markdown, so the headings, lists and bold it writes for a screen come out drawn and not as asterisks. An answer that came back later as a follow-up says so under it. While a question is being answered, three dots stand in for the answer, and once it's being said, "Speaking" shows under it. Press and hold a bubble to copy it, play the answer again or ask the question again. The newest is always in view. With no conversation yet there's the sun, "Ask Sunday anything" and three suggestions to tap.
 

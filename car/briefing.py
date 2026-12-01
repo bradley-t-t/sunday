@@ -106,12 +106,12 @@ def _ssh(argv, timeout, inp=None):
                           input=inp, capture_output=True, text=True, timeout=timeout)
 
 
-CAL_SCRIPT = '''
+CAL_TEMPLATE = '''
 set startOfDay to (current date)
 set hours of startOfDay to 0
 set minutes of startOfDay to 0
 set seconds of startOfDay to 0
-set untilWhen to startOfDay + (1 * days)
+set untilWhen to startOfDay + (@DAYS@ * days)
 set res to ""
 set names to {%s}
 tell application "Calendar"
@@ -125,7 +125,8 @@ tell application "Calendar"
   end repeat
 end tell
 return res
-''' % ", ".join('"%s"' % c for c in CALENDARS)
+'''
+CAL_SCRIPT = CAL_TEMPLATE.replace("@DAYS@", "1").replace("%s", ", ".join('"%s"' % c for c in CALENDARS))
 
 
 def _parse_mac_date(s):
@@ -139,8 +140,9 @@ def _parse_mac_date(s):
     return None
 
 
-def calendar_events():
-    r = _ssh(["osascript", "-"], timeout=10, inp=CAL_SCRIPT)
+def calendar_events(days=1):
+    script = CAL_SCRIPT if days == 1 else CAL_SCRIPT.replace("(1 * days)", "(%d * days)" % days)
+    r = _ssh(["osascript", "-"], timeout=10, inp=script)
     if r.returncode != 0:
         return []
     out = []
