@@ -6,7 +6,6 @@ import UIKit
 /// works from here too.
 struct ChatView: View {
     @EnvironmentObject var model: SundayModel
-    @State private var confirmClear = false
 
     var body: some View {
         NavigationStack {
@@ -19,37 +18,10 @@ struct ChatView: View {
                 .navigationTitle("Sunday")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        let c = Connection(model.status)
-                        Button {
-                            Task { await model.refreshStatus() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                StatusDot(up: c.up)
-                                Text(c.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                            }
-                            .padding(.horizontal, 4)
-                        }
-                        .tint(.primary)
-                        .accessibilityLabel("Sunday is \(c.label.lowercased())")
-                        .accessibilityHint("Checks again")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            confirmClear = true
-                        } label: {
-                            Label("Clear chat", systemImage: "trash")
-                        }
-                        .disabled(model.history.isEmpty)
-                    }
+                    ToolbarItem(placement: .topBarLeading) { HomeButton() }
                 }
                 .safeAreaBar(edge: .bottom) {
                     Composer(voice: model.voice)
-                }
-                .confirmationDialog("Clear the chat?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Clear chat", role: .destructive) { model.clearHistory() }
-                } message: {
-                    Text("Every question and answer on this iPhone is removed.")
                 }
         }
     }
@@ -439,12 +411,6 @@ private struct Composer: View {
                 Label("Listening for “Sunday”", systemImage: "ear")
             } else if mood == .off {
                 Label(Mood.off.label, systemImage: "mic.slash")
-            } else {
-                Label {
-                    Text(Mood.idle.label)
-                } icon: {
-                    Circle().fill(Color.secondary).frame(width: 6, height: 6)
-                }
             }
         }
         .font(.caption)
