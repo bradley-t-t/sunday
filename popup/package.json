@@ -16,6 +16,7 @@
   "build": {
     "appId": "com.taylorurl.sunday-popup",
     "productName": "Sunday",
+    "afterSign": "build/sign-mac.js",
     "files": [
       "main.js",
       "host.json",

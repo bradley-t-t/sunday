@@ -155,7 +155,7 @@ tools/ask "What's the weather like on Mars?"   # ask the brain from the Mac
 
 `deploy-server.sh` runs the replay tests first and copies nothing if they fail.
 
-Build the desktop app with `npm run dist:mac` or `npm run dist:win` in `popup/`. Its icons and the logo come from `popup/build/icons.py`, which redraws them all; the Mac's is an Icon Composer document (`popup/build/icon.icon`) that the build compiles with Xcode 26's actool into a Liquid Glass icon.
+Build the desktop app with `npm run dist:mac` or `npm run dist:win` in `popup/`. Every Mac build is signed with the Mac's Apple Development certificate (`popup/build/sign-mac.js`), so macOS keeps the microphone and system audio permissions from one update to the next; an ad hoc build asked for both again after every update until 2026-12-01, and a build with no certificate now fails instead. Its icons and the logo come from `popup/build/icons.py`, which redraws them all; the Mac's is an Icon Composer document (`popup/build/icon.icon`) that the build compiles with Xcode 26's actool into a Liquid Glass icon.
 
 To use another computer as an ear:
 
