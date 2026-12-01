@@ -123,10 +123,10 @@ if [ -d car ]; then
     sudo systemctl restart sunday-car && echo "$(date -Is) car: sunday-car restarted ($(systemctl is-active sunday-car))"
   fi
 fi
-# This script and the work pickup run from ~/bin, copies of ops/, so they follow each release the
-# same way instead of being hand-copied (a moved-in file, so the copy of this script that is
-# running now finishes on the old one). design-upkeep-run.sh installs itself from develop.
-for f in voice-autodeploy.sh work-pickup.py; do
+# This script, the work pickup and the device check run from ~/bin, copies of ops/, so they follow
+# each release the same way instead of being hand-copied (a moved-in file, so the copy of this
+# script that is running now finishes on the old one). design-upkeep-run.sh installs itself from develop.
+for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py; do
   [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
   cmp -s "ops/$f" "$HOME/bin/$f" && continue
   cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f"
