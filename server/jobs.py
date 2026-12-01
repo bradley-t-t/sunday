@@ -9,6 +9,8 @@ when it lands. He can ask what is running, change a job's course, or stop it, by
 
     jobs.py start [--where pi|mac] [--folder <path>] [--label "<a few words>"] "<task>"
     jobs.py list                              what is running, waiting and finished lately
+    jobs.py resume [<id|latest>] ["<his words>"]  pick a job that failed or was stopped back up
+    jobs.py pickup                            the work pickup: what ops/work-pickup.py runs every 5 minutes
     jobs.py stop <id|latest>
     jobs.py change <id|latest> "<his words>"  passed into the running work, which adapts
     jobs.py news <id> "<one sentence>"        a job's one word to him before it is done
@@ -39,9 +41,18 @@ Where the work runs
        to /say today) instead of reading it aloud, and the headless run's answer comes back in
        its own stream. So a Mac job's result has one owner, this list's report, and is said once.
 
-Everything is kept in data/jobs.sqlite3. A job left running when the server stopped is marked
-failed when it starts again and said once; one left waiting by an older server starts; one the desk on the
-Mac has is still the desk's, and its answer is taken whenever it comes.
+Everything is kept in data/jobs.sqlite3. Work cut off partway is picked back up, not dropped: a
+job left running when the server stopped (a restart, a deploy, a job restarting the server to
+load its own fix) carries on when it starts again, on its own Claude session (--resume), told
+it was cut off and to check what is done before it goes on; so does one whose session died
+with an error. Nothing is said about the pickup: he hears the job's end. A job is said to have
+failed only once it has been cut off RESUMES times (3). One the usage limit stopped waits for
+it to reset and carries on, tried every half hour for twelve hours from when it was asked. One
+left waiting by an older server starts; one the desk on the Mac has is still the desk's, and
+its answer is taken whenever it comes. Every five minutes the work pickup (ops/work-pickup.py
+calling /jobs/sweep) picks up a job whose work went missing without a word, starts what is
+due, and says again a job's end that never reached him. He can ask for one that failed or was
+stopped to be picked back up (jobs.py resume).
 
 What he hears goes through `report(items)`, the server's own coroutine, which says the items
 as late answers. Items that come within 15 seconds of each other arrive in one call, so two
@@ -489,8 +500,20 @@ RECENT = 2 * 3600          # finished jobs status() and describe() still mention
 REUSE_AFTER = 24 * 3600    # a job's id is free to be used again this long after it ended
 TURN_REFRESH = 300         # how often a running job's turn file is made fresh again
 CHANGE_GRACE = 30.0        # after a result, how long a change not yet taken in is waited for
+# A job cut off partway (the server restarted under it, its session died, or it was lost) is
+# picked back up where it stopped, on its own Claude session, as many times as this before it
+# is said to have failed. On 2026-12-01 two jobs that restarted the server to load their own
+# fix were cut off by that restart and only said "I was restarted while it was running".
+RESUMES = int(os.environ.get("VOICE_JOB_RESUMES", "3"))
+RESUME_DELAY = float(os.environ.get("VOICE_JOB_RESUME_DELAY", "20"))   # before a session that died is tried again
+LIMIT_RETRY_S = float(os.environ.get("VOICE_JOB_LIMIT_RETRY_S", "1800"))  # a job the usage limit stopped is tried again this often
+LIMIT_HOURS = float(os.environ.get("VOICE_JOB_LIMIT_HOURS", "12"))      # ... for this long after it was asked
+LIMIT_WAITING = "waiting for the usage limit to reset"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "failed", "stopped")
+# Claude Code's answer to --resume of a session it has no record of.
+NO_SESSION = re.compile(r"no conversation found|session[^.]{0,60}not found|could not (?:find|load) (?:the )?session",
+                        re.I)
 CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
                           r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
 
@@ -636,7 +659,8 @@ def describe_jobs(records: list, now: float | None = None) -> str:
     if queued:
         n = len(queued)
         lead = f"{_cap(words(n))} more waiting: " if running else f"{_cap(words(n))} job{'s' if n != 1 else ''} waiting: "
-        parts.append(lead + "; ".join(_name(r) for r in queued) + ".")
+        parts.append(lead + "; ".join(_name(r) + (f", {LIMIT_WAITING}" if r.get("progress") == LIMIT_WAITING else "")
+                                      for r in queued) + ".")
     if not parts:
         ended = [r for r in records if r["status"] in FINAL and r.get("ended")]
         if ended:
@@ -707,6 +731,7 @@ class _Live:
         self.mac_waiting = False    # a Mac job whose Mac isn't answering yet (MAC_WAIT_HOURS)
         self.caller_waiting = False  # a start call is waiting on this job's first word
         self.progress_at = 0.0
+        self.task = None            # the coroutine running it, so the pickup can tell a lost job
 
 
 SCHEMA = """
@@ -735,6 +760,12 @@ create table if not exists jobs (
 create index if not exists jobs_id on jobs (id);
 create index if not exists jobs_status on jobs (status);
 """
+# Added since the table was first made, so an older jobs.sqlite3 gets them on open:
+# resumes   how many times it has been picked back up
+# cut       why it was cut off, while it waits to be picked back up ("" otherwise)
+# retry_at  a waiting job isn't started before this (the usage limit, a session that just died)
+COLUMNS = {"resumes": "integer not null default 0", "cut": "text not null default ''",
+           "retry_at": "real not null default 0"}
 
 
 class JobRunner:
@@ -766,11 +797,18 @@ class JobRunner:
         self._tasks: set = set()
         self._booted = False
         self._closed = False
+        self._sending: set = set()     # finished jobs whose report is being said right now
+        self._waker = None             # the wake-up for the soonest held job
+        self._wake_at = 0.0
         self.db = sqlite3.connect(str(self.data / "jobs.sqlite3"), isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=wal")
         self.db.execute("pragma synchronous=normal")
         self.db.executescript(SCHEMA)
+        have = {r[1] for r in self.db.execute("pragma table_info(jobs)")}
+        for col, ddl in COLUMNS.items():
+            if col not in have:
+                self.db.execute(f"alter table jobs add column {col} {ddl}")
         self._recover()
         try:
             asyncio.get_running_loop()
@@ -832,6 +870,10 @@ class JobRunner:
             k += 1
         return f"j{k}"
 
+    def for_question(self, qid: str) -> bool:
+        """Whether a job was started for question `qid`."""
+        return bool(qid) and self.db.execute("select 1 from jobs where qid = ? limit 1", (qid,)).fetchone() is not None
+
     def status(self) -> list:
         """Running, then waiting, then whatever finished in the last two hours."""
         since = time.time() - RECENT
@@ -862,8 +904,10 @@ class JobRunner:
         return t if isinstance(t, dict) and time.time() - float(t.get("at") or 0) <= TURN_FRESH else {}
 
     def start(self, task: str, where: str = "pi", folder: str = "", asked: str = "", qid: str = "",
-              thread: str = "", label: str = "") -> dict:
-        """Put a job on the list and return its record at once; it starts when a slot is free."""
+              thread: str = "", label: str = "", source: str = "") -> dict:
+        """Put a job on the list and return its record at once; it starts when a slot is free.
+        `source` is where the question came from ("phone"), for a caller with no voice thread:
+        it is kept with the job, so its report still goes there after a restart."""
         self._ensure_boot()
         task = (task or "").strip()
         where = (where or "pi").strip().lower()
@@ -891,7 +935,7 @@ class JobRunner:
         turn = self._turn_of(thread)
         if qid and turn.get("qid") and turn.get("qid") != qid:
             turn = {}
-        turn = dict(turn) or {"source": "unknown", "qid": qid, "heard": asked}
+        turn = dict(turn) or {"source": source or "unknown", "qid": qid, "heard": asked}
         turn["asked_at"] = turn.get("at") or time.time()
         asked = asked or turn.get("heard", "") or ""
         qid = qid or turn.get("qid", "") or ""
@@ -907,25 +951,50 @@ class JobRunner:
         return self._rec(self._row(n))
 
     def _pump(self):
-        """Start waiting jobs, oldest first, while there are free slots."""
+        """Start waiting jobs, oldest first, while there are free slots. One held back for a
+        while (retry_at: the usage limit, a session that just died) waits until then."""
         if self._closed:
             return
-        running =self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+        running = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
         while self.max_jobs is None or running < self.max_jobs:
-            row = self.db.execute("select * from jobs where status = 'queued' order by n limit 1").fetchone()
+            row = self.db.execute("select * from jobs where status = 'queued' and retry_at <= ? order by n limit 1",
+                                  (time.time(),)).fetchone()
             if not row:
-                return
+                break
             self._launch(row)
             running += 1
+        self._wake_for_held()
+
+    def _wake_for_held(self):
+        """One wake-up for the soonest job held back, so it starts on time even when nothing
+        else happens (after a restart too, since the hold is on disk)."""
+        nxt = self.db.execute("select min(retry_at) from jobs where status = 'queued' and retry_at > ?",
+                              (time.time(),)).fetchone()[0]
+        if not nxt or (self._waker is not None and not self._waker.done() and self._wake_at <= nxt):
+            return
+        if self._waker is not None and not self._waker.done():
+            self._waker.cancel()
+        try:
+            self._waker = self._spawn(self._pump_later(nxt - time.time()))
+            self._wake_at = nxt
+        except RuntimeError:
+            pass        # no loop yet: the boot pumps
+
+    async def _pump_later(self, delay: float):
+        await asyncio.sleep(max(0.0, delay) + 0.05)
+        self._waker = None
+        self._pump()
 
     def _launch(self, row):
         n = row["n"]
-        self._update(n, status="running", started=time.time())
+        # A job picked back up keeps the time it first started: it is the same job.
+        self._update(n, status="running", started=row["started"] if row["cut"] and row["started"] else time.time(),
+                     retry_at=0)
         live = self.live[n] = _Live()
         if row["where"] == "pi":
             self._write_turn(row)
-        self._spawn(self._run(n, live))
-        log.info("job %s started", row["id"])
+        live.task = self._spawn(self._run(n, live))
+        log.info("job %s %s", row["id"], f"picked back up ({row['cut']})" if row["cut"] else "started")
 
     def _job_thread(self, row) -> str:
         return f"job-{row['id']}"
@@ -952,8 +1021,14 @@ class JobRunner:
                     token = _machine_token()
                     if token:
                         env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-                await self._session(n, live, self.commands["pi"](self._rec(row)), row["folder"], env,
-                                    self._pi_prompt(row), fresh_turn=True)
+                # Cut off partway with a session to go back to: that session carries on, so it
+                # knows everything it did and found. With none (it died before it began), it
+                # starts again from the task, told to check what the first try did.
+                prompt = self._resume_prompt(row) if row["cut"] and row["session"] else self._pi_prompt(row)
+                await self._session(n, live, self.commands["pi"](self._rec(row)), row["folder"], env, prompt,
+                                    fresh_turn=True)
+            elif row["cut"] and row["how"] == "headless" and row["session"]:
+                await self._resume_mac(n, live)
             else:
                 await self._run_mac(n, live)
         except Exception as e:
@@ -963,9 +1038,12 @@ class JobRunner:
     # ------------------------------------------------------------ the Claude session
 
     def _pi_argv(self, rec: dict) -> list:
-        return ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--replay-user-messages", "--model", self.model, "--permission-mode", "bypassPermissions",
                 "--setting-sources", "", "--settings", self.job_settings()]
+        if rec.get("cut") and rec.get("session"):
+            argv += ["--resume", rec["session"]]
+        return argv
 
     def job_settings(self) -> str:
         """The settings file that puts action_gate in front of a job session's commands."""
@@ -983,6 +1061,8 @@ class JobRunner:
             f"[{time.strftime('%A, %B %-d, %-I:%M %p')}] You are {{assistant}}'s hands on this Pi, doing a job for "
             f"{{user}}, who asked for it by voice.{asked} This is job {row['id']}, and it runs in the background while "
             f"{{he}} gets on with {{his}} day. Work in {row['folder']}.\n\nThe job:\n{row['task']}\n\n"
+            + (f"A first try at this job was cut off partway ({row['cut']}). Check what it already did before you "
+               "redo anything, and don't undo what's done.\n\n" if row["cut"] else "") +
             "Do the whole job, then check that it really worked (run it, open it, read it back) before you say it's "
             "done. Nobody is watching this session and nobody can answer a question mid-way: make reasonable "
             "choices yourself and say what you chose.\n"
@@ -996,6 +1076,18 @@ class JobRunner:
             f"When you're done, end with one or two plain sentences saying what's done, the way you'd say it to "
             f"{{him}} across the room: no file names, code, paths, links, IDs or jargon. That last message is read "
             f"aloud to {{him}}.")
+
+    def _resume_prompt(self, row) -> str:
+        """What a job's own session is told when it is picked back up."""
+        return render(
+            f"[{time.strftime('%A, %B %-d, %-I:%M %p')}] This job ({row['id']}) was cut off partway: {row['cut']}. "
+            "Whatever you had running then was stopped with it. Pick the job back up from where you were: first "
+            "check what is already done (the files, git, what is running or live) so you neither redo a finished "
+            "step nor undo one, then finish the rest and check that it really worked. If something you did "
+            "yourself (a restart or a deploy) is what cut you off, it has happened now: check that it took, and "
+            "don't do it again unless the job still needs it.\n\nThe job as it stands now:\n"
+            f"{row['task']}\n\nEverything in your first message still holds. End the way it says: one or two "
+            "plain sentences on what's done, read aloud to {him}.")
 
     def _change_text(self, words: str) -> str:
         return render(f"[Change from {{user}}, by voice, {time.strftime('%-I:%M %p')}] {words}\n\n(This outranks the "
@@ -1016,9 +1108,12 @@ class JobRunner:
             pass
 
     async def _session(self, n: int, live: _Live, argv: list, cwd, env, prompt: str, preamble: bytes = b"",
-                       fresh_turn: bool = False):
-        """Run one stream-json Claude session to its end and settle the job by it."""
+                       fresh_turn: bool = False, unreachable_ok: bool = False):
+        """Run one stream-json Claude session to its end and settle the job by it. With
+        unreachable_ok, a session that never got through to its machine settles nothing and
+        returns "unreachable", for the caller to wait and try again."""
         row = self._row(n)
+        live.sent = live.replayed = 0
         proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=cwd, env=env, start_new_session=True, limit=1 << 24)
@@ -1045,7 +1140,7 @@ class JobRunner:
             pass
         deadline = time.monotonic() + JOB_HOURS * 3600
         final = pending = None
-        last_text, timed_out = "", False
+        last_text, timed_out, heard = "", False, False
         while True:
             # Once a result is in while a change is still out, the change's own turn follows; if
             # Claude Code hasn't taken it in within the grace, the result stands.
@@ -1062,6 +1157,7 @@ class JobRunner:
                 continue
             if not line:
                 break
+            heard = True
             try:
                 m = json.loads(line)
             except ValueError:
@@ -1103,9 +1199,25 @@ class JobRunner:
             self._finish(n, "done", result=(final.get("result") or last_text or "").strip() or "It's done.")
         elif final:
             text = str(final.get("result") or final.get("subtype") or "")
-            self._finish(n, "failed", error=f"{_error_code(text + ' ' + tail)}: {text[:300]} {tail[-200:]}".strip())
+            code = _error_code(text + " " + tail)
+            # The usage limit passes: the job waits for it and carries on. Any other error is
+            # tried again on the same session, up to RESUMES times.
+            if code == "limit" and self._hold_for_limit(n):
+                return
+            if code == "error" and self._requeue(n, f"its session stopped with an error ({text[:120] or 'no word why'})",
+                                                 delay=RESUME_DELAY):
+                return
+            self._finish(n, "failed", error=f"{code}: {text[:300]} {tail[-200:]}".strip())
         else:
-            self._finish(n, "failed", error=f"{_error_code(tail)}: the session ended with no result "
+            code = _error_code(tail)
+            if unreachable_ok and not heard and code == "unreachable":
+                return "unreachable"
+            if NO_SESSION.search(tail):
+                self._update(n, session="")        # nothing to go back to: the next try starts over
+            if code in ("error", "unreachable") and self._requeue(n, "its session stopped before it was done",
+                                                                  delay=RESUME_DELAY):
+                return
+            self._finish(n, "failed", error=f"{code}: the session ended with no result "
                                             f"(exit {proc.returncode}) {tail[-300:]}".strip())
         log.info("job %s session ended: %s", row["id"], self._row(n)["status"])
 
@@ -1171,7 +1283,11 @@ class JobRunner:
     # ------------------------------------------------------------ Mac jobs
 
     def _mac_spec(self, rec: dict) -> dict:
-        return {"id": rec["id"], "folder": rec["folder"], "task": rec["task"], "asked": rec["asked"],
+        task = rec["task"]
+        if rec.get("cut"):
+            task += (f"\n\n(A first try at this job was cut off partway: {rec['cut']}. Check what it already did "
+                     "before you redo anything, and don't undo what's done.)")
+        return {"id": rec["id"], "folder": rec["folder"], "task": task, "asked": rec["asked"],
                 "here": str(self.here), "port": self.port, "python": self.python, "jobs": str(JOBS_FILE)}
 
     def _mac_start_argv(self, rec: dict) -> list:
@@ -1179,7 +1295,8 @@ class JobRunner:
 
     def _mac_session_argv(self, rec: dict, ev: dict) -> list:
         mac = ev.get("ssh") or _config().get("desk.ssh", "")
-        script = (f"cd {shlex.quote(ev.get('folder') or rec['folder'])} && claude -p --input-format stream-json "
+        resume = f" --resume {shlex.quote(rec['session'])}" if rec.get("cut") and rec.get("session") else ""
+        script = (f"cd {shlex.quote(ev.get('folder') or rec['folder'])} && claude -p{resume} --input-format stream-json "
                   "--output-format stream-json --verbose --replay-user-messages --permission-mode bypassPermissions")
         # As relay.py's on(): the Pi's token goes over stdin, never on a command line.
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; TETHER_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN; "
@@ -1205,6 +1322,29 @@ class JobRunner:
                 log.info("job %s: the Mac isn't answering; trying again every %gs", row["id"], MAC_RETRY_S)
             live.mac_waiting = True
             self._update(n, progress=MAC_WAITING, how="waiting")
+            await asyncio.sleep(MAC_RETRY_S)
+
+    async def _resume_mac(self, n: int, live: _Live):
+        """Pick a headless Mac job back up on its own session over ssh, waiting for the Mac while
+        it doesn't answer (MAC_WAIT_HOURS), as a new one does."""
+        since = time.time()
+        while True:
+            row = self._row(n)
+            if live.stopping or row["status"] != "running":
+                return
+            token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or _machine_token()
+            got = await self._session(n, live, self.commands["mac_session"](self._rec(row), {"folder": row["folder"]}),
+                                      None, {**os.environ}, self._resume_prompt(row), (token + "\n").encode(),
+                                      unreachable_ok=True)
+            if got != "unreachable":
+                return
+            if time.time() - since > MAC_WAIT_HOURS * 3600:
+                self._finish(n, "failed", error=f"unreachable: the Mac didn't answer for {MAC_WAIT_HOURS:g} hours")
+                return
+            if not live.mac_waiting:
+                log.info("job %s: the Mac isn't answering to pick it back up; trying every %gs", row["id"], MAC_RETRY_S)
+            live.mac_waiting = True
+            self._update(n, progress=MAC_WAITING)
             await asyncio.sleep(MAC_RETRY_S)
 
     async def _try_mac(self, n: int, live: _Live) -> bool:
@@ -1394,7 +1534,7 @@ class JobRunner:
         if self._closed or (row["status"] not in ACTIVE and not revive):
             return
         self._update(n, status=status, ended=time.time(), result=result or row["result"], error=error, pid=0,
-                     reported=0)
+                     reported=0, cut="", retry_at=0)
         (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
         live = self.live.pop(n, None)
         label = row["label"] or label_for(row["task"])
@@ -1411,9 +1551,13 @@ class JobRunner:
 
     def _queue_report(self, n: int, kind: str, text: str):
         row = self._row(n)
+        try:
+            source = str(json.loads(row["turn"] or "{}").get("source") or "")
+        except (ValueError, AttributeError):
+            source = ""
         item = {"id": row["id"], "asked": row["asked"], "task": row["task"], "label": row["label"],
                 "where": row["where"], "kind": kind, "text": text, "qid": row["qid"], "created": row["created"],
-                "started": row["started"] or row["created"]}
+                "started": row["started"] or row["created"], "source": source}
         now = time.monotonic()
         if not self.pending:
             self._first = now
@@ -1434,11 +1578,15 @@ class JobRunner:
         batch, self.pending, self._flusher = self.pending, [], None
         if not batch:
             return
+        sending = {n for n, _ in batch}
+        self._sending |= sending
         try:
             await self.report([item for _, item in batch])
         except Exception:
-            log.exception("could not report %d job items; a restart says them again", len(batch))
+            log.exception("could not report %d job items; the pickup says them again", len(batch))
             return
+        finally:
+            self._sending -= sending
         for n, item in batch:
             if item["kind"] in FINAL:
                 self._update(n, reported=1, updated=self._row(n)["updated"])
@@ -1453,20 +1601,124 @@ class JobRunner:
             self._flusher = self._spawn(self._flush_later())
             await self._flusher
 
-    # ------------------------------------------------------------ after a restart
+    # ------------------------------------------------------------ picking work back up
+
+    def _requeue(self, n: int, why: str, delay: float = 0.0, count: bool = True, pump: bool = True) -> bool:
+        """Put a job that was cut off partway back on the list, to be picked up where it stopped
+        on its own session. Nothing is said: what he hears is the job's end. False when it has
+        been picked back up RESUMES times already, so the caller settles it as failed."""
+        if self._closed:
+            return True         # the server is going down: its next start picks the job up
+        row = self._row(n)
+        if count and row["resumes"] >= RESUMES:
+            log.warning("job %s cut off again (%s) after %d pickups: not picked up again", row["id"], why,
+                        row["resumes"])
+            return False
+        self.live.pop(n, None)
+        (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
+        self._update(n, status="queued", cut=why, resumes=row["resumes"] + (1 if count else 0), pid=0,
+                     retry_at=time.time() + delay if delay else 0,
+                     progress=LIMIT_WAITING if why == LIMIT_WAITING else "picking it back up where it stopped")
+        log.info("job %s cut off (%s): picked back up%s", row["id"], why, f" in {delay:g}s" if delay else "")
+        if pump:
+            self._pump()
+        return True
+
+    def _hold_for_limit(self, n: int) -> bool:
+        """A job the usage limit stopped waits for it to reset and carries on, tried again every
+        LIMIT_RETRY_S, until LIMIT_HOURS after it was asked for. False once that has passed."""
+        row = self._row(n)
+        if time.time() - (row["created"] or time.time()) > LIMIT_HOURS * 3600:
+            return False
+        return self._requeue(n, LIMIT_WAITING, delay=LIMIT_RETRY_S, count=False)
 
     def _recover(self):
-        """Jobs the last run left running: a Pi or headless session died with that server, so it
-        failed; a job the desk on the Mac took is still the desk's."""
+        """Jobs the last run left running: a Pi or headless session died with that server, so
+        it is picked back up where it stopped (and said to have failed only once it has been
+        cut off RESUMES times); a job the desk on the Mac took is still the desk's."""
         now = time.time()
         for row in self.db.execute("select * from jobs where status = 'running'").fetchall():
             if row["where"] == "mac" and row["how"] == "desk":
                 continue
             self._kill_leftover(row["pid"])
+            if self._requeue(row["n"], "the server restarted while it ran", pump=False):
+                continue
             self._update(row["n"], status="failed", ended=now, error="restart: the server restarted while it ran",
-                         reported=0, pid=0)
+                         reported=0, pid=0, cut="", retry_at=0)
             (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
-            log.info("job %s was running when the server stopped: marked failed", row["id"])
+            log.info("job %s was running when the server stopped, again: marked failed", row["id"])
+
+    def sweep(self) -> dict:
+        """The work pickup, every five minutes (ops/work-pickup.py) and whenever it is asked:
+        a job still marked running whose work has gone is picked back up, a waiting one whose
+        time has come starts, and a finished one whose end never reached him is said again."""
+        self._ensure_boot()
+        now = time.time()
+        picked, failed, resent = [], [], []
+        for row in self.db.execute("select * from jobs where status = 'running'").fetchall():
+            if row["where"] == "mac" and row["how"] == "desk":
+                continue            # the desk on the Mac has it, and says when it's done
+            live = self.live.get(row["n"])
+            if live and live.task is not None and not live.task.done():
+                continue
+            self._kill_leftover(row["pid"])     # never two sessions on one job
+            if self._requeue(row["n"], "its work stopped without a word", pump=False):
+                picked.append(row["id"])
+            else:
+                self._finish(row["n"], "failed", error="lost: its work stopped without a word")
+                failed.append(row["id"])
+        before = {r[0] for r in self.db.execute("select n from jobs where status = 'running'")}
+        self._pump()
+        started = [r["id"] for r in self.db.execute("select n, id from jobs where status = 'running'")
+                   if r["n"] not in before]
+        waiting = {n for n, _ in self.pending} | self._sending
+        for row in self.db.execute("select * from jobs where status in ('done', 'failed', 'stopped') and reported = 0 "
+                                   "and ended > ? order by ended", (now - RECENT,)).fetchall():
+            if row["n"] in waiting:
+                continue
+            self._queue_report(row["n"], row["status"], self._said(row))
+            resent.append(row["id"])
+        held = [r["id"] for r in self.db.execute("select id from jobs where status = 'queued' and retry_at > ?", (now,))]
+        running = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+        if picked or failed or started or resent:
+            log.info("pickup: picked back up %s, failed %s, started %s, said again %s", picked, failed, started, resent)
+        return {"picked": picked, "failed": failed, "started": started, "resent": resent, "held": held,
+                "running": running}
+
+    def resume(self, which: str = "latest", words_: str = "") -> dict:
+        """Pick a job back up on his word: one that failed or was stopped carries on where it
+        stopped, on its own session, with his words if he gave any. "latest" is the job that
+        ended last that way."""
+        self._ensure_boot()
+        w = (which or "latest").strip().lower()
+        if w in ("latest", "last", "newest", "it", ""):
+            row = self.db.execute("select * from jobs where status in ('failed', 'stopped') "
+                                  "order by ended desc, n desc limit 1").fetchone()
+            if not row:
+                raise NoJob("no job has stopped short lately")
+        else:
+            row = self._find(which)
+        if row["status"] in ACTIVE:
+            raise ValueError(f"{row['id']} is still {row['status']}; pass his words to it with change instead")
+        if row["status"] == "done":
+            raise ValueError(f"{row['id']} already finished; start a new job for anything more")
+        words_ = " ".join((words_ or "").split())
+        why = "it is being picked back up" + (f", with this to go on: {words_}" if words_ else "")
+        self._update(row["n"], status="queued", cut=why, resumes=row["resumes"] + 1, ended=None, error="",
+                     reported=0, retry_at=0, progress="picking it back up where it stopped")
+        log.info("job %s picked back up on his word", row["id"])
+        self._pump()
+        return self._rec(self._row(row["n"]))
+
+    def _said(self, row) -> str:
+        """What is said for a job that has ended."""
+        label = row["label"] or label_for(row["task"])
+        mac_said = (row["error"] or "").startswith("mac:") and row["error"][4:].strip()
+        if row["status"] == "done":
+            return row["result"]
+        if row["status"] == "failed":
+            return mac_said or failure_line(label, row["error"])
+        return f"I stopped {label}."
 
     @staticmethod
     def _kill_leftover(pid: int):
@@ -1495,18 +1747,14 @@ class JobRunner:
             if (row["ended"] or 0) < now - RECENT:
                 self._update(row["n"], reported=1, updated=row["updated"])     # too old to be worth saying now
                 continue
-            label = row["label"] or label_for(row["task"])
-            mac_said = (row["error"] or "").startswith("mac:") and row["error"][4:].strip()
-            said = row["result"] if row["status"] == "done" else (mac_said or failure_line(label, row["error"])) \
-                if row["status"] == "failed" else f"I stopped {label}."
-            self._queue_report(row["n"], row["status"], said)
+            self._queue_report(row["n"], row["status"], self._said(row))
         for row in self.db.execute("select * from jobs where status = 'running' and \"where\" = 'mac' and how = 'desk'"):
             self._spawn(self._desk_watch(row["n"], (row["started"] or now) + MAC_HOURS * 3600))
         self._pump()
 
     async def close(self, flush: bool = True):
         """Shut down: say what is waiting to be said, and end the sessions. Their jobs stay
-        marked running, so the next start reports them as cut short."""
+        marked running, so the next start picks them back up."""
         if flush:
             await self.flush()
         # Closed first, so a session dying here settles nothing and frees no slot to start another.
@@ -1598,6 +1846,11 @@ class JobRunner:
             if path == "/jobs/done":
                 rec = self.finish_mac(q.get("id", ""), q.get("text", ""), ok=q.get("failed") != "1")
                 return 200, {"ok": True, "job": rec}
+            if path == "/jobs/resume":
+                rec = self.resume(q.get("id") or "latest", q.get("words") or q.get("text", ""))
+                return 200, {"ok": True, "job": rec}
+            if path == "/jobs/sweep":
+                return 200, {"ok": True, **self.sweep()}
             return 404, {"ok": False, "error": f"no route {path}"}
         except NoJob as e:
             return 404, {"ok": False, "error": str(e)}
@@ -1714,6 +1967,10 @@ def cli(argv: list) -> int:
     s.add_argument("--label", default="", help="a few words for it, read well after 'running:'")
     s.add_argument("task", nargs="+")
     sub.add_parser("list", help="what is running, waiting and recently finished")
+    sub.add_parser("pickup", help="pick back up what was cut off, start what waits, say again what didn't reach him")
+    r = sub.add_parser("resume", help="pick a job that failed or was stopped back up where it stopped")
+    r.add_argument("id", nargs="?", default="latest")
+    r.add_argument("text", nargs="*")
     for name in ("stop", "change", "news", "done", "failed"):
         c = sub.add_parser(name)
         c.add_argument("id")
@@ -1733,6 +1990,21 @@ def cli(argv: list) -> int:
             return 1
         print(out["said"] + " Its result is said on its own when it finishes.")
         return 0
+    if a.cmd == "pickup":
+        out = _call("/jobs/sweep", timeout=60)
+        if not out.get("ok"):
+            print(out.get("error") or out.get("reason") or "the voice server didn't answer", file=sys.stderr)
+            return 1
+        print(json.dumps({k: out.get(k) for k in ("picked", "failed", "started", "resent", "held", "running")}))
+        return 0
+    if a.cmd == "resume":
+        out = _call("/jobs/resume", id=a.id, words=" ".join(a.text).strip(), thread=thread)
+        if out.get("ok"):
+            print(f"Picked {out['job']['id']} back up ({out['job']['label']}); it carries on where it stopped and is "
+                  "said when it finishes.")
+            return 0
+        print(f"Not picked up: {out.get('error') or out.get('reason')}", file=sys.stderr)
+        return 1
     if a.cmd == "list":
         out = _call("/jobs")
         if not out.get("ok"):
@@ -1798,7 +2070,7 @@ while True:
     if "CRASH" in text:
         print("Error: not logged in", file=sys.stderr, flush=True)
         sys.exit(3)
-    secs = float((re.search(r"SLEEP=([\d.]+)", text) or [0, "0.05"])[1])
+    secs = 0.05 if "was cut off partway" in text else float((re.search(r"SLEEP=([\d.]+)", text) or [0, "0.05"])[1])
     out(type="assistant", message={"content": [{"type": "tool_use", "name": "Bash",
         "input": {"command": "sleep", "description": "Working on it"}}]})
     end, extra, interrupted = time.time() + secs, [], False
@@ -2056,7 +2328,7 @@ def selftest() -> int:
         expect("every job reported once", sorted(i["id"] for i in done_items), [f"j{i}" for i in range(1, 7)])
         expect_true("finishing together is one report", len(reports) <= 3, f"{len(reports)} calls")
         expect("an item says who asked and what", sorted(done_items[0].keys()),
-               ["asked", "created", "id", "kind", "label", "qid", "started", "task", "text", "where"])
+               ["asked", "created", "id", "kind", "label", "qid", "source", "started", "task", "text", "where"])
 
         reports.clear()
         j = r.start("SLEEP=1.5 bake the bread", folder=str(work))
@@ -2116,7 +2388,9 @@ def selftest() -> int:
         expect("and is said in plain words", said, ["Checking the crash couldn't run, because I couldn't sign in."])
         j = r.start("LIMIT", folder=str(work), label="checking the limit")
         await until(lambda: r.get(j["id"])["status"] != "running", 10)
-        expect("a usage limit is told apart", r.get(j["id"])["error"].split(":")[0], "limit")
+        expect("a usage limit is told apart: the job waits for it to reset",
+               (r.get(j["id"])["status"], r.get(j["id"])["progress"]), ("queued", LIMIT_WAITING))
+        r.stop(j["id"])
 
         # ---------- the routes
         out = await r.handle("/health", {})
@@ -2218,15 +2492,17 @@ def selftest() -> int:
         await ra.close(flush=False)          # the server goes down with both on the list
         rb = JobRunner(d3, report, max_jobs=1, here=HERE, batch=0.2, commands=commands)
         g = rb.get(long["id"])
-        expect("a job left running is marked failed on restart", (g["status"], g["error"].split(":")[0]),
-               ("failed", "restart"))
+        expect("a job left running is picked back up on restart", (g["status"], g["cut"], g["resumes"]),
+               ("running", "the server restarted while it ran", 1))
         await until(lambda: rb.get(waiting["id"])["status"] == "done", 10)
+        expect("and finishes on its own session", (rb.get(long["id"])["status"], rb.get(long["id"])["result"]),
+               ("done", "I finished the job."))
         expect("a job left waiting starts after the restart", rb.get(waiting["id"])["status"], "done")
         await until(lambda: any(i["id"] == long["id"] for b in reports for i in b), 5)
         await asyncio.sleep(0.4)
         cut = [i for b in reports for i in b if i["id"] == long["id"]]
-        expect("and it is said once", [(i["kind"], i["text"]) for i in cut],
-               [("failed", "Running the long one didn't finish: I was restarted while it was running.")])
+        expect("and only its end is said, once", [(i["kind"], i["text"]) for i in cut],
+               [("done", "I finished the job.")])
         await rb.close()
         reports.clear()
         rc = JobRunner(d3, report, max_jobs=1, here=HERE, batch=0.2, commands=commands)
@@ -2262,7 +2538,7 @@ def main(argv: list) -> int:
     if cmd == "_mac_tell" and len(argv) > 2:
         mac_tell(json.loads(argv[2]))
         return 0
-    if cmd in ("start", "list", "stop", "change", "news", "done", "failed"):
+    if cmd in ("start", "list", "pickup", "resume", "stop", "change", "news", "done", "failed"):
         return cli(argv[1:])
     print(__doc__)
     return 0 if cmd in ("", "-h", "--help", "help") else 2
