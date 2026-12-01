@@ -6526,6 +6526,18 @@ async def health(connection, request):
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),
                         json.dumps({"ok": chat_list is not None, "chats": chat_list.rows if chat_list else [],
                                     "past": past}).encode())
+    if path == "/chats/log" and is_home(connection.remote_address[0]):
+        # The whole of one conversation, read off the machine it is on (chats.py).
+        from urllib.parse import parse_qs
+        q = parse_qs(query)
+        msgs = []
+        if chat_list is not None:
+            try:
+                msgs = await chat_list.conversation(q.get("id", [""])[0], q.get("on", [""])[0])
+            except Exception:
+                log.exception("chats: a conversation could not be read")
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}),
+                        json.dumps({"ok": chat_list is not None, "log": msgs}).encode())
     if path == "/routines" and is_home(connection.remote_address[0]):
         # Every routine: the Core's crontab and timers, and the ones in Claude (routines.py).
         try:
