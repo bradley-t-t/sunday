@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The truck routine: the truck started, then unlocked, at set times. The Pi runs it on its own
 clock (cron: `routine.py run morning` weekdays at 6:25, `routine.py run evening` every day at
-5pm), deciding by where the truck is parked, and the result goes to the Sunday app as a
+4:55pm), deciding by where the truck is parked, and the result goes to the Sunday app as a
 follow-up, a notification. Nothing on the phone has to fire: he has no automations, and on
 2026-12-01 he said the truck must not rely on any. The app's Run Truck Routine action still
 asks the same way with where the phone is, for a run by hand.
@@ -9,7 +9,7 @@ asks the same way with where the phone is, for a run by hand.
     morning   Monday to Friday at 6:25. Not on a holiday (holidays() below, plus the weekday
               one is observed on when it falls on a weekend), and only with the truck parked
               at home (or, asked from the app, the phone at home).
-    evening   Every day at 5pm, only when the truck last parked at work, by Ram's service's
+    evening   Every day at 4:55pm, only when the truck last parked at work, by Ram's service's
               last-known location, or by where the phone is when Ram's service can't say.
               No holiday check: a truck parked at work means he's working.
 
@@ -406,10 +406,10 @@ def result(run_id, wait=20.0) -> dict:
 # --- What the app's Truck screen shows ----------------------------------------------------------
 
 # When the Pi runs each one on its own clock (cron).
-ASKS_AT = {"morning": (6, 25), "evening": (17, 0)}
+ASKS_AT = {"morning": (6, 25), "evening": (16, 55)}
 SLOT_TEXT = {
     "morning": ("Weekday mornings", "6:25 AM, Monday to Friday, when the truck is parked at home"),
-    "evening": ("Evenings", "5:00 PM every day, when the truck is parked at work"),
+    "evening": ("Evenings", "4:55 PM every day, when the truck is parked at work"),
 }
 
 

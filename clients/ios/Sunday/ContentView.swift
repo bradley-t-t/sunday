@@ -56,7 +56,7 @@ extension Date {
         return formatted(date: .complete, time: .omitted)
     }
 
-    /// "Today 5:00 PM", "Tomorrow 6:25 AM", or "Mon 6:25 AM".
+    /// "Today 4:55 PM", "Tomorrow 6:25 AM", or "Mon 6:25 AM".
     var nextName: String {
         let cal = Calendar.current
         let time = formatted(date: .omitted, time: .shortened)
