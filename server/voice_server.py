@@ -78,6 +78,7 @@ import itertools
 import json
 import logging
 import os
+import random
 import re
 import secrets
 import sqlite3
@@ -1165,7 +1166,7 @@ CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reache
                           r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
 # claude-fallback.py hands a turn to Grok Bot, on his Grok Bot plan (a GitHub issue the "Pi
 # Claude Fallback" routine answers), never the xAI API. GROK_WAIT is how long an answer is
-# worth waiting for; the phone stops waiting long before and hears PHONE_WORKING.
+# worth waiting for; the phone stops waiting long before and hears phone_working's line.
 CLAUDE_FALLBACK = os.environ.get("VOICE_CLAUDE_FALLBACK", str(Path.home() / "bin" / "claude-fallback.py"))
 GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", str(4 * 3600)))
 # The truck (intelligence repo, services/sunday-car): its commands and its status.
@@ -2103,11 +2104,38 @@ PHONE_KEY = DATA / "phone_key"
 # How long the phone waits for the answer before it hears that the answer will follow. On
 # 2026-11-17 it waited 45 s, a long silence on the phone for an answer that was then only said
 # in the house. An answer still coming at PHONE_ANSWER_S is not dropped: the phone hears
-# PHONE_WORKING, and once the answer is in it goes to the Sunday app on the phone
-# (followups.py), which shows it and notifies him, and says it only while he is still talking
-# to it. It is not said in the house: he asked the phone.
+# a line that says so (phone_working), and once the answer is in it goes to the Sunday app on
+# the phone (followups.py), which shows it and notifies him, and says it only while he is still
+# talking to it. It is not said in the house: he asked the phone.
 PHONE_ANSWER_S = 15
-PHONE_WORKING = "That one's taking a while. I'll send the answer to your phone as soon as it's in."
+# That line was once always "That one's taking a while. I'll send the answer to your phone as
+# soon as it's in." On 2026-11-30 he asked for one sentence instead, worded differently each
+# time and fitting what he asked. phone_working picks one, never the one said last. A line that
+# names what he asked names it in his own words (phone_topic: a small model picks a few of them
+# while the answer runs, after PHONE_TOPIC_AFTER, and a pick with a word that isn't his is
+# dropped), so it can't answer the question or claim anything. Without a topic it is a plain one.
+PHONE_WORKING_ON = (
+    "I'm still working on {t}, so I'll send it to your phone when it's ready.",
+    "Still digging into {t}; the answer will land on your phone.",
+    "Give me a bit longer on {t}, and I'll send it to your phone.",
+    "I need a little more time on {t}, so watch your phone for the answer.",
+    "Still checking on {t}; I'll send what I find to your phone.",
+)
+PHONE_WORKING_PLAIN = (
+    "This one needs a little longer, so I'll send the answer to your phone.",
+    "Still on it; the answer will come to your phone.",
+    "Give me a bit longer, and I'll send it to your phone.",
+    "I'll send that to your phone as soon as it's ready.",
+    "That one's taking some digging, so watch your phone for the answer.",
+)
+PHONE_WORKING_RE = re.compile("|".join("^" + re.escape(x).replace(re.escape("{t}"), ".+") + "$"
+                                       for x in PHONE_WORKING_ON + PHONE_WORKING_PLAIN))
+PHONE_TOPIC_AFTER = 6.0     # an answer not in by now is likely late: name what he asked meanwhile
+PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone waits for that name
+PHONE_TOPIC_PROMPT = ("Name the topic of the question you are given in two to six words taken from the question "
+                      "itself, as a phrase that reads right after \"I'm still working on\". Turn my, me and I into "
+                      "your and you. Never answer it, and add nothing that isn't in it. Only the phrase.")
+phone_working_last = {"line": ""}
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
@@ -2130,6 +2158,79 @@ phone_live: set = set()     # the ids of phone questions still being answered, f
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
 
+def phone_working(topic: str = "") -> str:
+    """The one sentence the phone hears when its answer will come to the phone later: worded
+    differently from the last one, and naming `topic` (his own words for what he asked) if any."""
+    lines = PHONE_WORKING_ON if topic else PHONE_WORKING_PLAIN
+    pick = random.choice([x for x in lines if x != phone_working_last["line"]] or list(lines))
+    phone_working_last["line"] = pick
+    line = pick.format(t=topic)
+    return line[0].upper() + line[1:]
+
+
+def phone_waiting(line: str) -> bool:
+    """Whether `line` is one phone_working says."""
+    return bool(PHONE_WORKING_RE.match(line or ""))
+
+
+_TOPIC_SWAP = {"my": "your", "me": "you", "i": "you", "mine": "yours", "myself": "yourself", "i'm": "you're"}
+_TOPIC_FREE = {"the", "a", "an", "your", "you", "yours", "of", "on", "for", "to", "about", "whether", "how", "what",
+               "why", "when", "where", "which", "who", "and", "with", "in", "is", "are", "it", "its", "that", "this",
+               "number", "status", "you've", "you're", "we've", "we're", "is", "are", "was", "were", "do", "does",
+               "did", "has", "have", "had"}
+
+
+def _stem(word: str) -> str:
+    return re.sub(r"(?:'s|ing|ed|es|s)$", "", word) or word
+
+
+def phone_topic_from(heard: str, raw: str) -> str:
+    """The topic a small model named for `heard`, kept only when it is two to nine words that are
+    all his (or plain joining words), with my and I turned to your and you; otherwise ""."""
+    text = (raw or "").strip().splitlines()[0] if (raw or "").strip() else ""
+    text = re.sub(r"^(?:i'?m |i am )?(?:still )?(?:working on|looking into|checking on)\s+", "", text, flags=re.I)
+    text = text.strip(" \"'.!?,;:")
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    if not 2 <= len(words) <= 9:
+        return ""
+    his = {_stem(_TOPIC_SWAP.get(w, w)) for w in re.findall(r"[a-z0-9']+", (heard or "").lower())}
+    if any(w not in _TOPIC_FREE and _stem(w) not in his for w in words):
+        return ""
+    first = text.split()[0]
+    # A word he said with a capital (a name) keeps it; anything else starts the phrase lowercase.
+    return text if re.search(rf"\b{re.escape(first)}\b", heard or "") and first[:1].isupper() else text[:1].lower() + text[1:]
+
+
+async def phone_topic(heard: str) -> str:
+    """A few of his own words naming what he asked, from the quick model, or "" if it can't."""
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "claude", "-p", "--model", QUICK_MODEL, "--setting-sources", "", "--strict-mcp-config", "--tools", "",
+            "--system-prompt", PHONE_TOPIC_PROMPT,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            cwd=DATA, env={**os.environ, "MAX_THINKING_TOKENS": "0"})
+        out, _ = await asyncio.wait_for(proc.communicate(f"Question: {heard}".encode()), 20)
+        return phone_topic_from(heard, out.decode(errors="replace"))
+    except Exception as e:
+        log.info("phone: no topic for %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:160])
+        return ""
+    finally:
+        if proc is not None and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+
+
+def phone_topic_got(topic) -> str:
+    """The topic task's name for his question if it is in, and the task stopped if it isn't."""
+    if topic is None:
+        return ""
+    if not topic.done():
+        topic.cancel()
+        return ""
+    return "" if topic.cancelled() or topic.exception() else topic.result()
+
+
 def phone_key() -> str:
     """The shortcut's key, made the first time it is asked for and readable only by this account."""
     with contextlib.suppress(OSError):
@@ -2146,7 +2247,7 @@ async def phone_answer(heard: str, chat: bool = False) -> str:
     """His question from the iPhone, answered the way ask_text answers it on a warm session from
     the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
     from it. The popups show it like one, the question and then the answer. What the phone
-    plays: the answer, PHONE_WORKING when it is still coming, or "" when it failed."""
+    plays: the answer, phone_working's line when it is still coming, or "" when it failed."""
     if PHONE_RECALL.search(heard) and phone_recall["work"] is not None:
         work = phone_recall["work"]
         if not work.done() or phone_recall["job"] in phone_jobs:
@@ -2160,21 +2261,30 @@ async def phone_answer(heard: str, chat: bool = False) -> str:
     broadcast(type="heard", id=qid, text=heard)
     broadcast(type="status", id=qid, text="Thinking", kind="thinking")
     work = asyncio.ensure_future(ask_text(heard, free_thread(), qid, chat=chat))
-    await asyncio.wait({work}, timeout=PHONE_ANSWER_S)
+    topic = None
+    await asyncio.wait({work}, timeout=min(PHONE_TOPIC_AFTER, PHONE_ANSWER_S))
     if not work.done():
-        log.info("phone: %r still being answered after %d s: said late", heard[:80], PHONE_ANSWER_S)
+        topic = asyncio.ensure_future(phone_topic(heard))
+        await asyncio.wait({work}, timeout=max(0, PHONE_ANSWER_S - PHONE_TOPIC_AFTER))
+        if not work.done() and not topic.done():
+            await asyncio.wait({work, topic}, timeout=PHONE_TOPIC_GRACE, return_when=asyncio.FIRST_COMPLETED)
+    if not work.done():
+        line = phone_working(phone_topic_got(topic))
+        log.info("phone: %r still being answered after %d s: said late (%r)", heard[:80], PHONE_ANSWER_S, line)
         phone_promise(qid, heard, asked)
-        phone_shown(qid, PHONE_WORKING)
+        phone_shown(qid, line)
         phone_recall.update(work=work, said="", job=None)
         later = asyncio.get_running_loop().create_task(phone_late(heard, work, asked, qid))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
-        return PHONE_WORKING
+        return line
     said = phone_said(heard, work)
     if phone_unanswered(said) and phone_find(heard, qid):
+        line = phone_working(phone_topic_got(topic))
         phone_recall.update(work=work, said="")
-        phone_shown(qid, PHONE_WORKING)
-        return PHONE_WORKING
+        phone_shown(qid, line)
+        return line
+    phone_topic_got(topic)
     said = chat_rules(said) if chat else brevity.enforce(said)
     phone_shown(qid, said or PHONE_NO_ANSWER)
     return said
@@ -2327,7 +2437,7 @@ async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
     house's voice mode, a slow or busy start tried once more, and in Kokoro's only when
     ElevenLabs can't make it. The phone plays a finished file, so it is read whole. A short
     line made in the ElevenLabs voice is kept, so the lines the phone hears again and again
-    ("That one's taking a while.") play at once. No text is a tenth of a second of silence,
+    ("Still on it; the answer will come to your phone.") play at once. No text is a tenth of a second of silence,
     which the phone plays as nothing."""
     if text and (kept := phone_voices.get((text, rate))) is not None:
         phone_voices.move_to_end((text, rate))
@@ -2377,7 +2487,7 @@ async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
 # What the phone hears while an answer is still coming, made ahead in Sunday's voice: each
 # sentence as the streaming shortcut and the app ask for it (24 kHz), and the whole line as
 # the plain shortcut does (48 kHz).
-PHONE_LINES = (PHONE_WORKING, PHONE_NO_ANSWER, "Not yet, I'm still on it.")
+PHONE_LINES = (*PHONE_WORKING_PLAIN, PHONE_NO_ANSWER, "Not yet, I'm still on it.")
 
 
 async def warm_phone_lines():
@@ -2505,14 +2615,64 @@ def late_words(answer: str) -> str:
     return voice_rules(" ".join(s.strip() for s in sentences[:LATE_SENTENCES] if s.strip()) or flat[:400], True)
 
 
-def follow_up_on_phone(about: str, answer: str, source: str = ""):
+# A follow-up's notification on the phone is a summary of at most two sentences, packed with
+# the words that carry it, and never a copy of his question: he asked for that on 2026-11-30.
+# The quick model writes it from the answer alone (an answer already that short is its own),
+# and code holds it to two sentences; if the model can't, it is the answer's first two.
+NOTE_PROMPT = ("You write the notification for an answer a voice assistant sends to {user}'s phone. Summarize the "
+               "answer you are given in one or two sentences, never more, packing in the words that carry its "
+               "meaning: names, numbers, what happened or was found, and what comes next. Add nothing the answer "
+               "doesn't say, and don't repeat the question. Plain text, no Markdown, no preamble. Only the summary.")
+NOTE_CHARS = 240
+
+
+def note_cut(text: str) -> str:
+    """`text` plain and held to two sentences and NOTE_CHARS."""
+    flat = re.sub(r"(?m)^\s*(?:[-*+•]|\d+[.)]|#+)\s+", "", text or "")
+    flat = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", flat)
+    flat = " ".join(re.sub(r"[*_`~]+", "", flat).split())
+    sentences = [s.strip() for s in re.findall(r"[^.!?]+(?:[.!?]+[\"')\]]*|$)", flat) if s.strip()]
+    out = " ".join(sentences[:2]) or flat
+    if len(out) > NOTE_CHARS:
+        out = out[:NOTE_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return out
+
+
+async def phone_note(answer: str) -> str:
+    """The notification's words for `answer` (see NOTE_PROMPT)."""
+    plain = note_cut(answer)
+    if plain == " ".join(answer.split()) and len(plain) <= NOTE_CHARS:
+        return plain
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "claude", "-p", "--model", QUICK_MODEL, "--setting-sources", "", "--strict-mcp-config", "--tools", "",
+            "--system-prompt", _render(NOTE_PROMPT),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            cwd=DATA, env={**os.environ, "MAX_THINKING_TOKENS": "0"})
+        out, _ = await asyncio.wait_for(proc.communicate(f"The answer:\n{answer[:3000]}".encode()), 30)
+        return note_cut(out.decode(errors="replace")) or plain
+    except Exception as e:
+        log.info("follow-up: no summary for the notification (%s); its first sentences instead",
+                 f"{type(e).__name__}: {e}"[:160])
+        return plain
+    finally:
+        if proc is not None and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+
+
+follow_ups_out: set = set()     # follow-ups being summarized for the phone, kept until they are added
+
+
+async def follow_up_on_phone(about: str, answer: str, source: str = ""):
     """A late answer goes to the Sunday app on the phone as well as into the house: it took
     longer than its question could wait, so he hears or sees it wherever he is."""
     if followups is None:
         return
     text = voice_rules(answer, True) or " ".join(answer.split())
     try:
-        item = followups.add(about, text, source, data=DATA)
+        item = followups.add(about, text, source, data=DATA, brief=await phone_note(text))
         if item:
             log.info("follow-up %s for the phone: %s", item["n"], text[:120])
     except Exception:
@@ -2528,7 +2688,9 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     phone gets it either way, since nothing said in the house reached the phone. `source` is
     "phone" for a question asked on the phone, whose answer goes to the phone alone: on
     2026-11-18 two phone questions' answers were also read out on the Mac, where nobody had asked."""
-    follow_up_on_phone(about, answer, source)
+    out = asyncio.get_running_loop().create_task(follow_up_on_phone(about, answer, source))
+    follow_ups_out.add(out)
+    out.add_done_callback(follow_ups_out.discard)
     if source == "phone":
         notes.log("late", f"{about} -> (sent to the phone)")
         return
