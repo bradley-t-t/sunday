@@ -356,8 +356,12 @@ else
 fi
 npm run -s dist:mac >/dev/null 2>&1
 APP=$(ls -d dist/mac*/Sunday.app | head -1)
+# Never ad hoc: an ad hoc signature is new on every build, and macOS asked for the microphone and
+# the system audio again after each one (2026-12-01). No certificate, no update.
 ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
-codesign --force --deep --sign "${ID:--}" "$APP"
+[ -n "$ID" ] || { echo "no Apple Development certificate in the keychain"; exit 1; }
+codesign --force --deep --sign "$ID" "$APP"
+codesign -d -r- "$APP" 2>&1 | grep -q 'certificate leaf' || { echo "the build's signature isn't the certificate's"; exit 1; }
 osascript -e 'quit app "Sunday"' >/dev/null 2>&1 || true
 sleep 3; pkill -x Sunday || true; sleep 1
 rm -rf /Applications/Sunday.app.previous
