@@ -224,6 +224,10 @@ function showFrame(f) {
   f.webContents.executeJavaScript("document.body.classList.add('on')").catch(() => {});
 }
 
+function showFrames() {
+  for (const f of frames) if (!f.webContents.isLoading()) showFrame(f);
+}
+
 function hideFrames() {
   for (const f of frames) if (!f.isDestroyed()) f.webContents.executeJavaScript("document.body.classList.remove('on')").catch(() => {});
   // Hidden once the fade has finished, so nothing sits over the screen while dark.
@@ -237,14 +241,14 @@ function setLight(on) {
   clearTimeout(unlitTimer);
   if (on) {
     if (!frames.length) makeFrames();
-    for (const f of frames) if (!f.webContents.isLoading()) showFrame(f);
+    showFrames();
   } else hideFrames();
 }
 
 // The Mac's switch for the frame changed while the speaker's ring may be lit.
 function frameChanged() {
   if (!lit) return;
-  if (frameWanted()) { clearTimeout(unlitTimer); for (const f of frames) if (!f.webContents.isLoading()) showFrame(f); }
+  if (frameWanted()) { clearTimeout(unlitTimer); showFrames(); }
   else hideFrames();
 }
 

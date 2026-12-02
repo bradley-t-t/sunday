@@ -37,6 +37,7 @@ import claude_cli
 import fast
 import mtoa_config
 import spoken  # machine text: rule F
+from util import LOG_FORMAT, cli_pairs, sentences
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")
@@ -46,10 +47,6 @@ def _render_all(table):
     return {key: _render(value) for key, value in table.items()}
 
 
-JUDGE_MODEL = os.environ.get("VOICE_GATE_MODEL", "claude-haiku-4-5-20251001")
-JUDGE_TIMEOUT = float(os.environ.get("VOICE_GATE_TIMEOUT", "8"))
-JUDGE_SPARES = int(os.environ.get("VOICE_GATE_SPARES", "2"))
-JUDGE_SPARE_AGE = float(os.environ.get("VOICE_GATE_SPARE_AGE", "1200"))   # a spare older than this is replaced
 # A judge that has not answered by then is asked again on a second spare, and the first verdict
 # back is the one kept.
 JUDGE_HEDGE = float(os.environ.get("VOICE_GATE_HEDGE", "1.6"))
@@ -126,8 +123,7 @@ _STATES_NOTHING = re.compile(
 
 
 def states_nothing(text: str) -> bool:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", " ".join((text or "").split())) if p.strip()]
-    return all(_STATES_NOTHING.fullmatch(p) for p in parts)
+    return all(_STATES_NOTHING.fullmatch(p) for p in sentences(text))
 
 
 def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") -> list:
@@ -179,7 +175,7 @@ When the case names the rules to judge, judge only those; a rule it says does no
 Decide on what the words actually say. A normal answer (the time, a fact, a finished result, small talk) is ok. Only one rule goes in "rule": the clearest one broken.""")
 
 
-judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
+judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_GATE_", JUDGE_PROMPT, timeout=8, spares=2)
 
 
 async def _ask(case: str) -> str:
@@ -514,20 +510,18 @@ async def replay(only: str = "", reps: int = 1):
 
 async def _check_cli(argv):
     text, question, prog = argv[0], "", []
-    i = 1
-    while i < len(argv):
-        if argv[i] == "--question":
-            question = argv[i + 1]
-        elif argv[i] == "--active":
-            prog.append(argv[i + 1])
-        i += 2
+    for flag, value in cli_pairs(argv[1:], strict=("--question", "--active")):
+        if flag == "--question":
+            question = value
+        elif flag == "--active":
+            prog.append(value)
     v = await check(text, question, [], prog)
     print(json.dumps(v))
     judge.close()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if sys.argv[1:2] == ["replay"]:
         args = sys.argv[2:]
         reps = int(args[args.index("--reps") + 1]) if "--reps" in args else 1

@@ -215,13 +215,14 @@ def _said(digits: str) -> str:
     return sign + out + (" point " + " ".join(spoken.ONES[int(d)] for d in frac) if frac else "")
 
 
+def _whole(x) -> str:
+    """A reading, to the nearest whole number, in digits."""
+    return _rounded(Fraction(x).limit_denominator(1000), 0)[0]
+
+
 def _whole_said(x) -> str:
     """A reading, to the nearest whole number, in words."""
-    return _said(_rounded(Fraction(x).limit_denominator(1000), 0)[0])
-
-
-def _cap(line: str) -> str:
-    return line[:1].upper() + line[1:]
+    return _said(_whole(x))
 
 
 def _clock(h: int, m: int, ampm: bool = False) -> str:
@@ -501,15 +502,15 @@ def _calendar(text: str, now: float, data_dir) -> dict | None:
             days = (rule - today.weekday()) % 7
             if days == 0:        # today, or a week from today: he could mean either
                 return None
-            line = f"{said} is tomorrow." if days == 1 else f"{_cap(spoken.words(days))} days until {said}."
+            line = f"{said} is tomorrow." if days == 1 else f"{spoken.cap(spoken.words(days))} days until {said}."
             return {"say": line, "kind": "date"}
         d = _when(rule, m.group("yr"), today)
         days = (d - today).days
         if days < 0:
             return None
         if days <= 1:
-            return {"say": _cap(f"{said} is {'today' if days == 0 else 'tomorrow'}."), "kind": "date"}
-        return {"say": f"{_cap(spoken.words(days))} days until {said}.", "kind": "date"}
+            return {"say": spoken.cap(f"{said} is {'today' if days == 0 else 'tomorrow'}."), "kind": "date"}
+        return {"say": f"{spoken.cap(spoken.words(days))} days until {said}.", "kind": "date"}
 
     for pattern in _WHICH_WEEKDAY:
         m = pattern.match(text)
@@ -520,7 +521,7 @@ def _calendar(text: str, now: float, data_dir) -> dict | None:
             _, said, rule = got
             d = _when(rule, m.group("yr"), today)
             verb = "was" if d < today else "is"
-            return {"say": _cap(f"{said} {verb} on a {WEEKDAYS[d.weekday()]} {_year_said(d, today)}."),
+            return {"say": spoken.cap(f"{said} {verb} on a {WEEKDAYS[d.weekday()]} {_year_said(d, today)}."),
                     "kind": "date"}
 
     m = _WHICH_DATE.match(text)
@@ -532,15 +533,14 @@ def _calendar(text: str, now: float, data_dir) -> dict | None:
         d = _when(rule, m.group("yr"), today)
         if kind == "date":   # "when is December twenty-fifth": the weekday is the news
             verb = "was" if d < today else "is"
-            return {"say": _cap(f"{said} {verb} a {WEEKDAYS[d.weekday()]} {_year_said(d, today)}."), "kind": "date"}
+            return {"say": spoken.cap(f"{said} {verb} a {WEEKDAYS[d.weekday()]} {_year_said(d, today)}."), "kind": "date"}
         if d == today:
-            return {"say": _cap(f"{said} is today."), "kind": "date"}
+            return {"say": spoken.cap(f"{said} is today."), "kind": "date"}
         if d == today + timedelta(days=1):
-            return {"say": _cap(f"{said} is tomorrow."), "kind": "date"}
+            return {"say": spoken.cap(f"{said} is tomorrow."), "kind": "date"}
         verb = "was" if d < today else "is"
         when = "" if d.year == today.year else " " + _year_said(d, today)
-        day = f"{WEEKDAYS[d.weekday()]}, {MONTHS[d.month - 1]} {spoken.ordinal(d.day)}"
-        return {"say": _cap(f"{said}{when} {verb} {day}."), "kind": "date"}
+        return {"say": spoken.cap(f"{said}{when} {verb} {_day_said(d, d)}."), "kind": "date"}
     return None
 
 
@@ -734,7 +734,7 @@ def _math(text: str, now: float, data_dir) -> dict | None:
     if not exact and float(Fraction(digits)) == 0:
         return None
     said = _said(digits)
-    return {"say": _cap(said if exact else "about " + said) + ".", "kind": "math"}
+    return {"say": spoken.cap(said if exact else "about " + said) + ".", "kind": "math"}
 
 
 # --- units ----------------------------------------------------------------------------
@@ -851,6 +851,15 @@ def _amount(toks: list, i: int, signed: bool = False):
     return None
 
 
+def _plus_fraction(toks: list, i: int, value: Fraction):
+    """A whole amount with the fraction said after its unit added ("a cup and a half"): (Fraction,
+    index after it), or both as they were."""
+    extra = _PLUS_FRACTION.get(tuple(toks[i:i + 3]))
+    if extra is not None and value.denominator == 1:
+        return value + extra, i + 3
+    return value, i
+
+
 def _unit_at(toks: list, i: int):
     """The unit named at toks[i], the longest name first: (key, index after it), or None."""
     for size in (3, 2, 1):
@@ -874,9 +883,7 @@ def _quantity(toks: list, default_one: bool = False):
     if not unit:
         return None
     key, j = unit
-    extra = _PLUS_FRACTION.get(tuple(toks[j:j + 3]))
-    if extra is not None and value.denominator == 1:
-        value, j = value + extra, j + 3
+    value, j = _plus_fraction(toks, j, value)
     if j != len(toks):
         return None
     if value < 0 and key not in ("fahrenheit", "celsius", "degree?"):
@@ -890,14 +897,16 @@ def _resolve(a: str, b: str):
         return {"ounce?": None, "degree?": "temperature"}.get(k, UNITS.get(k, (None,))[0])
     if a == "ounce?" and b == "ounce?" or a == "degree?" and b == "degree?":
         return None
+    ounces = {"volume": "fluid ounce", "weight": "ounce"}
+    other_scale = {"fahrenheit": "celsius", "celsius": "fahrenheit"}
     if a == "ounce?":
-        a = {"volume": "fluid ounce", "weight": "ounce"}.get(dim(b))
+        a = ounces.get(dim(b))
     if b == "ounce?":
-        b = {"volume": "fluid ounce", "weight": "ounce"}.get(dim(a))
+        b = ounces.get(dim(a))
     if a == "degree?":
-        a = {"fahrenheit": "celsius", "celsius": "fahrenheit"}.get(b)
+        a = other_scale.get(b)
     if b == "degree?":
-        b = {"fahrenheit": "celsius", "celsius": "fahrenheit"}.get(a)
+        b = other_scale.get(a)
     if not a or not b or a == b or UNITS[a][0] != UNITS[b][0]:
         return None
     return a, b
@@ -950,7 +959,7 @@ def _convert(text: str, now: float, data_dir) -> dict | None:
         if not pair:
             return None
         said = _measure(_converted(got[0], *pair), pair[1])
-        return {"say": _cap(said) + ".", "kind": "convert"} if said else None
+        return {"say": spoken.cap(said) + ".", "kind": "convert"} if said else None
 
     # convert seventy degrees fahrenheit to celsius / what is 5 miles in kilometers / 5 miles is how many feet
     lead = re.match(r"^(?:convert|change|what is|how much is|what are|how many is)\s+", text)
@@ -978,8 +987,8 @@ def _convert(text: str, now: float, data_dir) -> dict | None:
         if not said:
             return None
         if value.denominator == 1:
-            return {"say": _cap(_measure(value, pair[0], about=False)) + " is " + said + ".", "kind": "convert"}
-        return {"say": _cap(said) + ".", "kind": "convert"}
+            return {"say": spoken.cap(_measure(value, pair[0], about=False)) + " is " + said + ".", "kind": "convert"}
+        return {"say": spoken.cap(said) + ".", "kind": "convert"}
     return None
 
 
@@ -1098,7 +1107,7 @@ def _desc(desc) -> str:
 
 
 def _pct(chance: float) -> str:
-    return spoken.words(int(_rounded(Fraction(chance).limit_denominator(1000), 0)[0])) + " percent"
+    return spoken.words(int(_whole(chance))) + " percent"
 
 
 def _rest_of_today(weather: dict, now: float):
@@ -1204,7 +1213,7 @@ def _weather(text: str, now: float, data_dir) -> dict | None:
             chance = later if later is not None else chance
         if chance is None:
             return None
-        n = int(_rounded(Fraction(chance).limit_denominator(1000), 0)[0])
+        n = int(_whole(chance))
         pct = _pct(chance) + " chance"
         if ask == "rain_chance":
             line = f"There's a {pct} of rain {which}." if n else f"There's no rain in the forecast {which}."
@@ -1227,7 +1236,7 @@ def _weather(text: str, now: float, data_dir) -> dict | None:
             return None
         desc = _desc(part.get("desc"))
         if ask == "weather" and desc:
-            line = f"{_cap(desc)} {when}, with a high of {_whole_said(high)} and a low of {_whole_said(low)}."
+            line = f"{spoken.cap(desc)} {when}, with a high of {_whole_said(high)} and a low of {_whole_said(low)}."
             chance = _f(part, "rain_chance")
             if chance is not None and chance >= 20:
                 line += f" There's a {_pct(chance)} chance of rain."
@@ -1290,9 +1299,7 @@ def _duration(toks: list):
         if last_size is not None and size >= last_size:
             return None
         i += 1
-        extra = _PLUS_FRACTION.get(tuple(toks[i:i + 3]))
-        if extra is not None and value.denominator == 1:
-            value, i = value + extra, i + 3
+        value, i = _plus_fraction(toks, i, value)
         if value <= 0:
             return None
         total += value * size
@@ -1316,12 +1323,11 @@ def _length_said(seconds: int, single) -> tuple:
         return None, "an hour and a half" if h == 1 else f"{spoken.words(h)} and a half hours"
     if m and s == 30 and not h:
         return None, "a minute and a half" if m == 1 else f"{spoken.words(m)} and a half minutes"
-    parts = [f"{spoken.words(v)} {name}{'' if v == 1 else 's'}" for v, name in ((h, "hour"), (m, "minute"),
-                                                                                    (s, "second")) if v]
-    if len(parts) == 1:
-        v, name = next((v, name) for v, name in ((h, "hour"), (m, "minute"), (s, "second")) if v)
+    given = [(v, name) for v, name in ((h, "hour"), (m, "minute"), (s, "second")) if v]
+    if len(given) == 1:
+        v, name = given[0]
         return spoken.words(v) + "-" + name, None
-    return None, " and ".join(parts)
+    return None, " and ".join(f"{spoken.words(v)} {name}{'' if v == 1 else 's'}" for v, name in given)
 
 
 def _label(words: str) -> str | None:
@@ -1372,9 +1378,9 @@ def _timer(text: str, now: float, data_dir) -> dict | None:
     adjective, phrase = _length_said(seconds, single)
     if adjective:
         named = f"{adjective} {label} timer" if label else f"{adjective} timer"
-        say, line = f"{_cap(named)} started.", f"Your {label + ' timer' if label else named} is done."
+        say, line = f"{spoken.cap(named)} started.", f"Your {label + ' timer' if label else named} is done."
     else:
-        say = f"{_cap(label + ' timer') if label else 'Timer'} started for {phrase}."
+        say = f"{spoken.cap(label + ' timer') if label else 'Timer'} started for {phrase}."
         line = f"Your {label} timer is done." if label else f"Your timer for {phrase} is done."
     timer = {"seconds": seconds, "line": line}
     if label:
@@ -1399,7 +1405,7 @@ def _cancel(text: str, now: float, data_dir) -> dict | None:
             return None
     many = m.group("n") == "timers" or (m.group("all") or "").startswith(("all", "both"))
     said = (label + " timer" if label else "timer") + ("s" if many else "")
-    out = {"say": f"{_cap(said)} canceled.",
+    out = {"say": f"{spoken.cap(said)} canceled.",
            "kind": "cancel_timer", "cancel_timers": True,
            "say_if_none": "There's no timer running." if not label else f"There's no {label} timer running."}
     if label:

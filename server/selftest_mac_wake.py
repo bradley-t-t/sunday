@@ -10,15 +10,11 @@ the name decides. Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/mac-wake-test venv/bin/python selftest_mac_wake.py
 """
-import asyncio, base64, json, sys, time, pathlib
-import numpy as np
+import asyncio, sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import voice_server as V
-from talk import pcm16 as pcm
+import selftest_fakes as fakes
 
-CLIPS = pathlib.Path(__file__).resolve().parent / "fixtures" / "mac-wakes"
-WAKE_WORD_S = 1.5        # each clip: the wake word as the Mac sends it, then what the brain kept after the mic opened
-LEAD_S = 0.8             # the Mac sends this much from before the wake fired at the head of the stream
 # (clip, the wake word's probability and level as the Mac reported them, answered?)
 CASES = [
     ("sit-good-girl.wav", 0.681, -21.6, False),          # the dog told to sit
@@ -57,75 +53,14 @@ V.followed_up = stop_at_answer
 V.directed = said_to_sunday
 
 
-class FakeMac:
-    """The Mac ear's connection: hello and a wake, and once the brain says go, the wake word
-    and what it heard, 20 ms at a time, then the room's quiet until the brain closes the mic."""
-
-    def __init__(self, audio: np.ndarray, prob: float, level: float):
-        wake = audio[: int(WAKE_WORD_S * V.RATE)]
-        # The brain keeps what it heard from MIC_SETTLE on: put back the head it skipped, the
-        # same moment as that much of the wake word, LEAD_S before it fired.
-        head = wake[int((WAKE_WORD_S - LEAD_S) * V.RATE):][: V.MIC_SETTLE]
-        self.wake, self.after = wake, np.concatenate([head, audio[int(WAKE_WORD_S * V.RATE):]])
-        self.state = V.State.OPEN
-        self.inbox: asyncio.Queue = asyncio.Queue()
-        self.sent: list = []
-        self.listening = False
-        for m in ({"type": "hello", "device": "mac", "role": "ear", "away": False, "idle": 0},
-                  {"type": "wake", "word": True, "sure": False, "prob": prob, "level": level,
-                   "floor": -50.0, "lead": LEAD_S}):
-            self.inbox.put_nowait(json.dumps(m))
-
-    async def send(self, m):
-        if not isinstance(m, str):
-            return
-        d = json.loads(m)
-        self.sent.append(d.get("type"))
-        if d.get("type") == "go":
-            self.listening = True
-            asyncio.get_running_loop().create_task(self.stream())
-        elif d.get("type") in ("stop_listening", "standdown", "idle"):
-            self.listening = False
-
-    async def stream(self):
-        self.inbox.put_nowait(json.dumps({"type": "preroll", "pcm": base64.b64encode(pcm(self.wake)).decode()}))
-        step = int(0.02 * V.RATE)
-        quiet = np.zeros(step, np.float32)
-        t0, i = time.monotonic(), 0
-        while self.listening and i * 0.02 < 30:
-            piece = self.after[i * step:(i + 1) * step]
-            self.inbox.put_nowait(pcm(piece if len(piece) == step else quiet))
-            i += 1
-            await asyncio.sleep(max(0.0, t0 + i * 0.02 - time.monotonic()))
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        m = await self.inbox.get()
-        if m is None:
-            raise StopAsyncIteration
-        return m
-
-
 async def replay(name: str, prob: float, level: float) -> tuple:
     """(answered, chimed): whether the turn got as far as an answer, and whether the Mac was
     told to chime."""
-    audio = V.nonspeech._read_wav(CLIPS / name)
-    ws = FakeMac(audio, prob, level)
-    session = V.CubeSession(ws)
-    V.cubes.clear()
-    V.cubes.add(session)
     answered.clear()
-    run = asyncio.create_task(session.run())
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 45:
-        await asyncio.sleep(0.2)
-        if "go" in ws.sent and session.vad is None and not session.turns:
-            break
+    ws, run = await fakes.replay(fakes.FakeMac, name, prob, level, poll=0.2)
     ws.inbox.put_nowait(None)
     await run
-    V.cubes.discard(session)
+    V.cubes.discard(ws.session)
     return bool(answered), "speech" in ws.sent
 
 

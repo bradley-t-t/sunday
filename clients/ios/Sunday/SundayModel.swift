@@ -71,7 +71,7 @@ final class SundayModel: ObservableObject {
     init() {
         if let data = try? Data(contentsOf: Self.saved),
            let old = try? JSONDecoder().decode([Exchange].self, from: data) {
-            history = old.map { var e = $0; if e.status == .waiting || e.status == .speaking { e.status = .failed; e.note = "Interrupted" }; return e }
+            history = old.map { var e = $0; if e.live { e.status = .failed; e.note = "Interrupted" }; return e }
             if tidy() { save() }
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
@@ -194,10 +194,7 @@ final class SundayModel: ObservableObject {
         replays[id] = [wav]
         voice.hold()
         player.enqueue(wav)
-        current = Task {
-            await player.drain()
-            if !Task.isCancelled { finished() }
-        }
+        finishOnceDrained()
     }
 
     /// Plays an answer again: the sound kept from when it was said, or for a follow-up, its
@@ -317,6 +314,13 @@ final class SundayModel: ObservableObject {
         }
     }
 
+    private func finishOnceDrained() {
+        current = Task {
+            await player.drain()
+            if !Task.isCancelled { finished() }
+        }
+    }
+
     private func finished() {
         voice.resume()
         updateActivity()
@@ -331,10 +335,7 @@ final class SundayModel: ObservableObject {
         stopSpeaking(resume: false)
         voice.hold()
         pieces.forEach(player.enqueue)
-        current = Task {
-            await player.drain()
-            if !Task.isCancelled { finished() }
-        }
+        finishOnceDrained()
     }
 
     func stopSpeaking(resume: Bool) {

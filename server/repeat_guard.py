@@ -54,22 +54,17 @@ import json
 import logging
 import os
 import re
-import sys
 import time
 from collections import Counter
 
 import barge
 import claude_cli
 import mtoa_config
-from util import clock
+from util import cli_pairs, clock
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")
 
-JUDGE_MODEL = os.environ.get("VOICE_REPEAT_MODEL", "claude-haiku-4-5-20251001")
-JUDGE_TIMEOUT = float(os.environ.get("VOICE_REPEAT_TIMEOUT", "5"))
-JUDGE_SPARES = int(os.environ.get("VOICE_REPEAT_SPARES", "2"))   # two calls in a row never wait on a cold start
-JUDGE_SPARE_AGE = float(os.environ.get("VOICE_REPEAT_SPARE_AGE", "1200"))
 NEWS_WINDOW = float(os.environ.get("VOICE_NEWS_WINDOW", "1800"))        # what an announcement is checked against
 GREETING_WINDOW = float(os.environ.get("VOICE_GREETING_WINDOW", "120"))  # a greeting after this much quiet is fine
 KEEP_FOR = 6 * 3600                 # an answer keyed on a request this old still sees what was said since
@@ -356,7 +351,8 @@ A NEW sentence is NEW when it tells {him} anything ALREADY SAID does not: a diff
 Reply with one JSON object and nothing else: {"repeats": [{"n": <NEW sentence number>, "of": ["<every ALREADY SAID line that together hold all of it, copied exactly>"]}]}, with an empty list when every sentence is NEW.""")
 
 
-judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
+# Two spares, so two calls in a row never wait on a cold start.
+judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_REPEAT_", JUDGE_PROMPT, timeout=5, spares=2)
 
 
 def _case(new: list, earlier: list) -> str:
@@ -786,11 +782,9 @@ async def selftest(use_judge: bool) -> int:
 
 async def _check_cli(argv):
     new, said = argv[0], []
-    i = 1
-    while i < len(argv) - 1:
-        if argv[i] == "--said":
-            said.append(argv[i + 1])
-        i += 2
+    for flag, value in cli_pairs(argv[1:]):
+        if flag == "--said":
+            said.append(value)
     guard = Guard()
     t0 = time.time() - 60
     for k, s in enumerate(said):
@@ -805,10 +799,4 @@ async def _check_cli(argv):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if sys.argv[1:2] == ["selftest"]:
-        sys.exit(1 if asyncio.run(selftest("--judge" in sys.argv)) else 0)
-    elif sys.argv[1:2] == ["check"] and len(sys.argv) > 2:
-        asyncio.run(_check_cli(sys.argv[2:]))
-    else:
-        sys.exit(__doc__)
+    barge.run_cli(selftest, _check_cli, __doc__)

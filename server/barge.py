@@ -41,14 +41,10 @@ import time
 
 import claude_cli
 import mtoa_config
+from util import LOG_FORMAT, cli_pairs, sentences
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")
-
-JUDGE_MODEL = os.environ.get("VOICE_BARGE_MODEL", "claude-haiku-4-5-20251001")
-JUDGE_TIMEOUT = float(os.environ.get("VOICE_BARGE_TIMEOUT", "4"))
-JUDGE_SPARES = int(os.environ.get("VOICE_BARGE_SPARES", "1"))
-JUDGE_SPARE_AGE = float(os.environ.get("VOICE_BARGE_SPARE_AGE", "1200"))
 
 _LEAD = r"^(?:(?:hey|okay|ok|oh|um|uh|so|sunday|please|no|dude|god|jesus|bro|yo|just)[,.!]?\s+)*"
 _TAIL = r"(?:[,.!]?\s+(?:it|that|this|there|now|please|sunday|for (?:a|one) (?:sec(?:ond)?|minute|moment)|" \
@@ -537,10 +533,6 @@ def his_tail(sentence: str, around: str) -> str:
         if any(w not in _COMMON for _, words in tail for w in words) else ""
 
 
-def sentences(text: str) -> list:
-    return [s for s in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if s.strip()]
-
-
 def may_want_sunday(text: str) -> bool:
     """Words heard with no wake word that could be telling Sunday to stop or correcting it:
     worth turning it down for while they are decided. Anything else is not."""
@@ -581,7 +573,7 @@ UNADDRESSED = ("HE DID NOT SAY SUNDAY'S NAME. Its mic picked this up while it wa
                "say what Sunday got wrong.")
 
 
-judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
+judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_BARGE_", JUDGE_PROMPT, timeout=4, spares=1)
 
 
 def _parse(out: str) -> dict:
@@ -889,22 +881,25 @@ async def selftest(use_judge: bool) -> int:
 
 async def _check_cli(argv):
     heard, saying, question = argv[0], "", ""
-    i = 1
-    while i < len(argv) - 1:
-        if argv[i] == "--saying":
-            saying = argv[i + 1]
-        elif argv[i] == "--question":
-            question = argv[i + 1]
-        i += 2
+    for flag, value in cli_pairs(argv[1:]):
+        if flag == "--saying":
+            saying = value
+        elif flag == "--question":
+            question = value
     print(json.dumps(await decide(heard, saying, question)))
     judge.close()
 
 
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+def run_cli(selftest, check, doc):
+    """The command line of a judge: `selftest [--judge]` or `check <text> ...`, else its doc."""
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if sys.argv[1:2] == ["selftest"]:
         sys.exit(1 if asyncio.run(selftest("--judge" in sys.argv)) else 0)
     elif sys.argv[1:2] == ["check"] and len(sys.argv) > 2:
-        asyncio.run(_check_cli(sys.argv[2:]))
+        asyncio.run(check(sys.argv[2:]))
     else:
-        sys.exit(__doc__)
+        sys.exit(doc)
+
+
+if __name__ == "__main__":
+    run_cli(selftest, _check_cli, __doc__)

@@ -32,17 +32,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("mtoa_config", str(Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # when imported from another directory
+import mtoa_config  # noqa: E402  the owner's names and hosts; see mtoa_config.py
+from util import VOICE_PORT_DEFAULT, env_int, ssh_argv  # noqa: E402
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parent / "data" / "transcripts.sqlite3"))
 MAC = mtoa_config.get("desk.ssh", "")
-PORT = int(os.environ.get("VOICE_PORT", "8794"))   # the voice server whose popup queue shows the work
+PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server whose popup queue shows the work
 
 EXTRACT = r'''
 import json, os, re, sys, time
@@ -137,7 +133,7 @@ def sync(args):
     started = time.time()
     sources = [("sunday", [sys.executable, "-c", EXTRACT])]
     if MAC:
-        sources.append(("mac", ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, "python3", "-"]))
+        sources.append(("mac", ssh_argv(MAC, "python3", "-")))
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
@@ -203,13 +199,19 @@ def machinery(c: sqlite3.Connection, sid: str, cwd: str) -> bool:
 # profile as desk.session, so renaming it changes nothing; the title is the fallback for a
 # profile without one.
 DESK_TITLE = "Sunday Desk"
+NO_DESK = "the desk chat can't be found: set desk.session in the profile to its session id"
+
+
+def by_id(c: sqlite3.Connection, sid: str):
+    """(id, machine, cwd, title) of the first chat whose id starts with this, or None."""
+    return c.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
 
 
 def desk_row(c: sqlite3.Connection):
     """(id, machine, cwd, title) of the desk chat, or None when it can't be found."""
     sid = mtoa_config.get("desk.session", "")
     if sid:
-        row = c.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
+        row = by_id(c, sid)
         if row:
             return row
     return c.execute("select id, machine, cwd, title from sessions where title = ? order by rowid desc",
@@ -219,7 +221,7 @@ def desk_row(c: sqlite3.Connection):
 def desk(args):
     row = desk_row(db())
     if not row:
-        sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+        sys.exit(NO_DESK)
     print(f"{row[0]}  {row[3] or '(untitled)'}  [{row[1]} {where(row[2])}]")
 
 
@@ -267,7 +269,7 @@ def search(args):
         where b.n = 1
         order by b.score + (julianday('now') - julianday(substr(b.ts, 1, 19))) * 0.6
         limit ?""", (q, args.limit * 6)).fetchall()
-    rows = [r for r in rows if not machinery(c, r[0], r[3])][:args.limit]
+    rows = people_only(c, rows, args.limit)
     if rows:
         print(RECORD)
     for sid, title, machine, cwd, ts, role, hits, snip in rows:
@@ -277,12 +279,17 @@ def search(args):
         print("no matching sessions")
 
 
+def people_only(c, rows, limit: int) -> list:
+    """The first `limit` of these rows (id first, folder fourth) that are chats and not machinery."""
+    return [r for r in rows if not machinery(c, r[0], r[3])][:limit]
+
+
 def recent(args):
     c = db()
     rows = c.execute("""select id, title, machine, cwd, updated, turns from sessions
                         where julianday('now') - julianday(substr(updated, 1, 19)) < ?
                         order by updated desc limit ?""", (args.days, args.limit * 8)).fetchall()
-    rows = [r for r in rows if not machinery(c, r[0], r[3])][:args.limit]
+    rows = people_only(c, rows, args.limit)
     for sid, title, machine, cwd, updated, turns in rows:
         print(f"{sid}  {title or '(untitled)'}  [{machine} {where(cwd)}, {ago(updated)}, {turns} messages]")
 

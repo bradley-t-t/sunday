@@ -35,6 +35,10 @@ def _file(data=None) -> Path:
     return Path(data or os.environ.get("VOICE_DATA") or Path.home() / "voice-assistant" / "data") / "followups.json"
 
 
+def _flat(text) -> str:
+    return " ".join((text or "").split())
+
+
 def items(data=None) -> list:
     return read_json(_file(data)).get("items", [])
 
@@ -45,14 +49,14 @@ def since(after: int = 0, data=None) -> list:
 
 def add(asked: str, text: str, source: str = "", at: float | None = None, data=None, brief: str = "") -> dict:
     """Keep one for the phone. Returns what was kept, or {} for no text."""
-    text = " ".join((text or "").split())
+    text = _flat(text)
     if not text:
         return {}
     with _lock:
         got = items(data)
         n = max(int(got[-1]["n"]) + 1 if got else 0, int(time.time() * 1000))
-        item = {"n": n, "at": at or time.time(), "asked": " ".join((asked or "").split())[:300],
-                "text": text[:3000], "from": source, "brief": " ".join((brief or "").split())[:400]}
+        item = {"n": n, "at": at or time.time(), "asked": _flat(asked)[:300],
+                "text": text[:3000], "from": source, "brief": _flat(brief)[:400]}
         got.append(item)
         write_json(_file(data), {"items": got[-KEEP:]})
     return item

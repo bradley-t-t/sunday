@@ -144,7 +144,8 @@ import spoken
 import talk
 import fast
 from spoken import brief
-from util import clock, env_flag, env_float, env_int, env_str, read_json, write_json
+from util import (HAIKU, HAIKU_DATED, LOG_FORMAT, SONNET, VOICE_PORT_DEFAULT, clock, env_flag, env_float,
+                  env_int, env_str, read_json, sentences, write_json)
 
 # The fast path's own parts. One that fails to import is logged at start and the turn goes on
 # without it: a deploy that left one behind costs speed, never Sunday's voice.
@@ -169,8 +170,8 @@ MODELS = HERE / "models"
 DATA = Path(env_str("VOICE_DATA", str(HERE / "data")))
 DATA.mkdir(parents=True, exist_ok=True)
 
-MODEL = env_str("VOICE_MODEL", "claude-sonnet-5-5")
-NOTES_MODEL = env_str("VOICE_NOTES_MODEL", "claude-haiku-4-5")
+MODEL = env_str("VOICE_MODEL", SONNET)
+NOTES_MODEL = env_str("VOICE_NOTES_MODEL", HAIKU)
 VOICE = env_str("VOICE_TTS", "vits-piper-en_US-hfc_female-medium")
 VOICE_SID = env_int("VOICE_TTS_SPEAKER", 0)
 VOICE_SPEED = env_float("VOICE_TTS_SPEED", 1.0)
@@ -180,7 +181,7 @@ TTS_THREADS = env_int("VOICE_TTS_THREADS", 4)
 # the first clause plays while the rest is still being made.
 TTS_CLAUSES = env_flag("VOICE_TTS_CLAUSES", KOKORO)
 HOST = env_str("VOICE_HOST", "0.0.0.0")
-PORT = env_int("VOICE_PORT", 8794)
+PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)
 # Trailing silence that ends his turn for certain: long enough that a pause to think mid-sentence
 # never cuts him off.
 END_SILENCE = env_float("VOICE_END_SILENCE", 1.8)
@@ -189,13 +190,13 @@ NO_SPEECH_RETRY_DB = env_float("VOICE_NO_SPEECH_RETRY_DB", -38)   # sound this l
 NO_SPEECH_TIMEOUT = env_float("VOICE_NO_SPEECH_TIMEOUT", 6)
 PARTIAL_EVERY = env_float("VOICE_PARTIAL_EVERY", 0.6)
 SPOKEN_WORD_CAP = env_int("VOICE_SPOKEN_WORD_CAP", 60)
-DIRECTED_MODEL = env_str("VOICE_ACK_MODEL", "claude-haiku-4-5")   # the directed judge (Gatekeeper)
+DIRECTED_MODEL = env_str("VOICE_ACK_MODEL", HAIKU)   # the directed judge (Gatekeeper)
 FILLER_AFTER = env_float("VOICE_FILLER_AFTER", 1.2)
 # A spoken turn answers without thinking first; anything that needs thinking goes to a job.
 VOICE_THINKING = env_str("VOICE_THINKING_TOKENS", "0")
 # The quick voice (fast.Responder) races the agent on questions that need no lookup.
 RESPONDER = env_flag("VOICE_RESPONDER", True)
-QUICK_MODEL = env_str("VOICE_QUICK_MODEL", "claude-haiku-4-5-20251001")
+QUICK_MODEL = env_str("VOICE_QUICK_MODEL", HAIKU_DATED)
 # The end of his turn: checked after this much silence (turn_end.py), and certain at END_SILENCE.
 TURN_CHECK = env_float("VOICE_TURN_CHECK", 0.5)
 # Words that read finished in a voice that sounded mid-thought: certain at this much silence.
@@ -508,7 +509,7 @@ def synthesize(text: str) -> bytes:
     pcm = soxr.resample(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate, OUT_RATE)
     peak = float(np.abs(pcm).max()) if len(pcm) else 0.0
     gain = min(TTS_GAIN, TTS_PEAK / peak) if peak > 0 else TTS_GAIN
-    return (np.clip(pcm * gain, -1, 1) * 32767).astype("<i2").tobytes()
+    return talk.pcm16(pcm * gain)
 
 
 ElevenFail = eleven_tts.ElevenFail
@@ -627,8 +628,8 @@ async def talk_upkeep():
 
 
 async def switch_talk(mode: str, by: str) -> dict:
-    """Switch the talk mode from the popup or /talk/<mode>: the status, and why the brain can't
-    be had yet, if it can't."""
+    """Switch the talk mode by voice, the popup or /talk/<mode>: the status, and why the brain
+    can't be had yet, if it can't."""
     changed = talk_mode.set(mode, by)
     for name, brain in talk_brains.items():
         if name != mode and brain.is_open():
@@ -2071,8 +2072,7 @@ async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
         pcm = await asyncio.get_running_loop().run_in_executor(
             None, synthesize, pronounce.respell(text, "kokoro"))
     if rate != OUT_RATE and pcm:
-        pcm = (np.clip(soxr.resample(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768,
-                                     OUT_RATE, rate), -1, 1) * 32767).astype("<i2").tobytes()
+        pcm = talk.pcm16(soxr.resample(talk.pcm_float(pcm), OUT_RATE, rate))
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
         w.setnchannels(1)
@@ -2347,7 +2347,7 @@ def decode_pcm(b64) -> np.ndarray | None:
         return None
     try:
         raw = base64.b64decode(b64)
-        return np.frombuffer(raw[: len(raw) // 2 * 2], dtype="<i2").astype(np.float32) / 32768
+        return talk.pcm_float(raw[: len(raw) // 2 * 2])
     except (ValueError, TypeError):
         return None
 
@@ -3362,7 +3362,7 @@ class CubeSession:
         """The open ear's audio. While it talks: what he says over it (barge.py). While it is quiet
         and this device is listening all the time: speech that may be him opens a listen, and the
         audio held from just before it began is returned, for the listen to hear first."""
-        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        samples = talk.pcm_float(pcm)
         self.over_audio.append((self.over_n, samples))
         self.over_n += len(samples)
         while self.over_audio and self.over_n - self.over_audio[0][0] > OVER_KEEP * RATE:
@@ -3480,7 +3480,7 @@ class CubeSession:
         self.wake_info, self.preroll, self.barge, self.duck_later = None, None, None, []
         self.open_mic(followup=True, idle=True)
         log.info("always listening on %s: speech %.1f s in, listening to it", self.device, (self.over_n - start) / RATE)
-        return (np.clip(clip, -1, 1) * 32767).astype("<i2").tobytes()
+        return talk.pcm16(clip)
 
     def drop_idle(self, why: str):
         """A listen always listening opened, given up for a wake elsewhere that has him."""
@@ -4073,7 +4073,7 @@ class CubeSession:
     async def on_audio(self, pcm: bytes):
         self.audio_bytes += len(pcm)
         self.last_audio = time.monotonic()
-        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        samples = talk.pcm_float(pcm)
         self.heard_audio.append(samples)
         self.received += len(samples)
         self.vad.accept_waveform(samples)
@@ -4472,15 +4472,8 @@ class CubeSession:
             # the usual way, and the line says so.
             self.log_heard(qid, heard, followup=followup, command="talk " + talk_to,
                            speaker=spk_done("talk mode switched"))
-            changed = talk_mode.set(talk_to, "voice")
-            for name, other in talk_brains.items():
-                if name != talk_to and other.is_open():
-                    await other.close("switched to " + talk_to)
-            why_not = "" if talk_to == "local" else await talk_brains[talk_to].check()
-            line = talk.switch_line(talk_to, changed, why_not)
-            if changed:
-                broadcast(type="talk", **talk_status())
-            await self.confirm(qid, heard, line)
+            got = await switch_talk(talk_to, "voice")
+            await self.confirm(qid, heard, talk.switch_line(talk_to, got["changed"], got["why_not"] or ""))
             return
         always_to = talk.asked_always(heard)
         if always_to is not None:
@@ -5861,7 +5854,7 @@ async def precheck(text: str, since: float, qid: str, source: str, use_judge: bo
     sentence by sentence and before any speaker is sent it, so the caller learns what reached
     him. Every speaker checks each line again as it goes out. quiet: refusals are not logged."""
     now = time.time()
-    parts = [p for p in re.split(r"(?<=[.!?])\s+", " ".join((text or "").split())) if p.strip()]
+    parts = sentences(text)
     lines = [repeats.Line(speakable(p), now, qid, "", "greeting" if repeats.is_greeting(p) else "content", source)
              for p in parts]
     async with REPEAT_LOCK:
@@ -6402,7 +6395,7 @@ def reserve(text: str, qid: str, source: str):
     reserved: its second copy joins it in the late answers, and it counts as said only once
     it has played."""
     now = time.time()
-    for part in [p for p in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if p.strip()]:
+    for part in sentences(text):
         guard.said(repeats.Line(speakable(part), now, qid, "",
                                 "greeting" if repeats.is_greeting(part) else "content", source))
 
@@ -6904,7 +6897,7 @@ async def handler(ws):
 
 
 async def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     for c in pool:
         await c.start()
         spawn(c.keep_warm())

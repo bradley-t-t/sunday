@@ -36,6 +36,11 @@ ORDINAL = {"one": "first", "two": "second", "three": "third", "five": "fifth", "
            "nine": "ninth", "twelve": "twelfth"}
 
 
+def cap(s: str) -> str:
+    """Its first letter made a capital, the rest left alone."""
+    return s[:1].upper() + s[1:]
+
+
 def words(n: int) -> str:
     """A whole number in words: 1204 -> one thousand two hundred four."""
     if n < 0:
@@ -157,25 +162,20 @@ def _dated(text: str, this_year: int) -> str:
     text = re.sub(r"\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b\.?(?=,?\s+(?:" + _MON + r"\b|\d))",
                   lambda m: DAYS[m.group(1).lower()], text)
 
-    # Oct 1 2026 00:00 CDT, October 2nd, Oct. 15, 2026 at 3 PM
-    def month_first(m):
+    def named(m):
         day = int(m.group("d"))
         if not 1 <= day <= 31:
             return m.group(0)
         yr = int(m.group("y")) if m.group("y") else None
         return with_time(m, _date(MONTH[m.group("mon").lower()], day, yr, this_year))
+
+    # Oct 1 2026 00:00 CDT, October 2nd, Oct. 15, 2026 at 3 PM
     text = re.sub(rf"\b(?P<mon>{_MON})\.?\s+(?P<d>[0-3]?\d)(?:st|nd|rd|th)?\b(?!:)"
-                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", month_first, text)
+                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", named, text)
 
     # 15 Oct 2026, 1st of October
-    def day_first(m):
-        day = int(m.group("d"))
-        if not 1 <= day <= 31:
-            return m.group(0)
-        yr = int(m.group("y")) if m.group("y") else None
-        return with_time(m, _date(MONTH[m.group("mon").lower()], day, yr, this_year))
     text = re.sub(rf"\b(?P<d>[0-3]?\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<mon>{_MON})\b\.?"
-                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", day_first, text)
+                  rf"(?:,?\s+(?P<y>(?:19|20)\d\d)\b)?{after}", named, text)
 
     # October 2026, Oct. -> October
     text = re.sub(rf"\b(?P<mon>{_MON})\.?\s+(?P<y>(?:19|20)\d\d)\b",

@@ -27,11 +27,9 @@ import os
 import sys
 import threading
 import time
-import urllib.parse
-import urllib.request
 import uuid
 
-from car_common import CT, STATE, VOICE, ask_truck, clock, log as _log, read_json, write_json
+from car_common import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
 
 USAGE = """    routine.py run morning|evening                     a run on the Pi's clock
     routine.py status                                  what the app's Truck screen is shown
@@ -244,6 +242,13 @@ def view(job, repeat=False) -> dict:
             "repeat": repeat}
 
 
+def _kept_view(run) -> dict:
+    """The same about a run read back from RUNS."""
+    return {"ok": True, "id": run.get("id"), "slot": run.get("slot"), "test": run.get("test"), "stage": "done",
+            "done": True, "outcome": run.get("outcome"), "title": run.get("title") or "",
+            "body": run.get("body") or "", "repeat": False}
+
+
 def _finish(job, outcome, title, body):
     with _cond:
         job.update(done=True, stage="done", outcome=outcome, title=title, body=body, finished=time.time())
@@ -269,11 +274,9 @@ def _follow_up(job):
         time.sleep(FOLLOWUP_AFTER_S)
     if job.get("collected"):
         return
-    q = urllib.parse.urlencode({"about": job["title"], "text": job["body"], "asked": "%.3f" % job["asked"],
-                                "from": "phone"})
+    q = {"about": job["title"], "text": job["body"], "asked": "%.3f" % job["asked"], "from": "phone"}
     try:
-        with urllib.request.urlopen(VOICE + "/late?" + q, timeout=10) as r:
-            r.read()
+        voice_request("/late", q, timeout=10)
         log("%s result sent to the phone's follow-ups" % job["slot"])
     except OSError as e:
         log("%s result not passed on: %s" % (job["slot"], e))
@@ -326,9 +329,7 @@ def ask(slot, phone=None, test=False, wait=20.0, now=None, scheduled=False) -> d
                     return dict(view(job), repeat=True)
             for run in reversed(_runs()):
                 if run.get("slot") == slot and run.get("day") == day and not run.get("test"):
-                    return {"ok": True, "id": run.get("id"), "slot": slot, "test": False, "stage": "done", "done": True,
-                            "outcome": run.get("outcome"), "title": run.get("title") or "",
-                            "body": run.get("body") or "", "repeat": True}
+                    return dict(_kept_view(run), test=False, repeat=True)
         home = _point(places().get("home"))
         job = {"id": uuid.uuid4().hex[:12], "slot": slot, "day": day, "test": bool(test), "asked": now,
                "phone": phone, "stage": "checking", "done": False, "why": "", "scheduled": scheduled,
@@ -349,9 +350,7 @@ def result(run_id, wait=20.0) -> dict:
     if job is None:
         for run in reversed(_runs()):
             if run.get("id") == run_id:
-                return {"ok": True, "id": run_id, "slot": run.get("slot"), "test": run.get("test"), "stage": "done",
-                        "done": True, "outcome": run.get("outcome"), "title": run.get("title") or "",
-                        "body": run.get("body") or "", "repeat": False}
+                return _kept_view(run)
         return {"ok": False, "error": "no such run"}
     return _held(job, wait, until_stage=False)
 
