@@ -18,13 +18,13 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .allowAirPlay]
         if ducking { options.insert(.duckOthers) }
         if s.category != .playAndRecord || s.categoryOptions != options {
-            do { try s.setCategory(.playAndRecord, mode: .default, options: options) } catch { Log.failed("setting the audio category", error) }
+            try? s.setCategory(.playAndRecord, mode: .default, options: options)
         }
-        do { try s.setActive(true) } catch { Log.failed("activating the audio session", error) }
+        try? s.setActive(true)
         // Only while speaking, and only when the route is the quiet earpiece (no headphones,
         // Bluetooth or car connected): say it out loud on the phone's speaker.
         if ducking, s.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
-            do { try s.overrideOutputAudioPort(.speaker) } catch { Log.failed("moving the reply to the speaker", error) }
+            try? s.overrideOutputAudioPort(.speaker)
         }
     }
 
@@ -50,17 +50,13 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         while !queue.isEmpty {
             let wav = queue.removeFirst()
             Self.activateSession(ducking: true)
-            do {
-                let p = try AVAudioPlayer(data: wav)
+            if let p = try? AVAudioPlayer(data: wav) {
                 p.delegate = self
                 if p.play() {
                     current = p
                     onChange?(true)
                     return
                 }
-                Log.failed("playing a piece of the reply", "\(wav.count) bytes would not play")
-            } catch {
-                Log.failed("reading a piece of the reply (\(wav.count) bytes)", error)
             }
         }
         current = nil
@@ -81,7 +77,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        if let error { Log.failed("decoding a piece of the reply", error) } else { Log.failed("decoding a piece of the reply", "no reason given") }
         Task { @MainActor in self.playNext() }
     }
 }

@@ -357,21 +357,8 @@ started_at = time.time()
 last_turn = {"at": None, "latency_ms": None, "heard": None}
 
 
-spawned: set = set()     # every task spawn started that has not ended, so none is collected mid-run
-
-
 def spawn(coro) -> asyncio.Task:
-    """Start a background task. One that ends on an error is logged, with its traceback."""
-    t = asyncio.get_running_loop().create_task(coro)
-    spawned.add(t)
-    t.add_done_callback(_spawn_ended)
-    return t
-
-
-def _spawn_ended(t: asyncio.Task):
-    spawned.discard(t)
-    if not t.cancelled() and (e := t.exception()) is not None:
-        log.error("a background task failed: %s", t.get_coro(), exc_info=e)
+    return asyncio.get_running_loop().create_task(coro)
 
 
 # ---------------------------------------------------------------- local models
@@ -462,20 +449,10 @@ def level(samples: np.ndarray) -> np.ndarray:
     return samples * min(0.8 / (float(np.abs(samples).max()) or 1.0), 30.0)
 
 
-keep_heard_warned = False
-
-
 def keep_heard(samples: np.ndarray):
-    global keep_heard_warned
-    try:
+    with contextlib.suppress(Exception):
         import soundfile
         soundfile.write(DATA / "last_heard.wav", samples, RATE)
-    except (ImportError, OSError, RuntimeError) as e:
-        if not keep_heard_warned:
-            keep_heard_warned = True
-            log.warning("the last audio heard could not be saved: %s: %s", type(e).__name__, e)
-    except Exception:
-        log.exception("the last audio heard could not be saved")
 
 
 def decode(samples: np.ndarray):
@@ -731,8 +708,7 @@ async def prefetched_stream(said: str):
         for pcm in await made:
             yield pcm
     except Exception as e:
-        log.info("prefetched voice failed (%s); making it again: %s", e, said[:80],
-                 exc_info=not isinstance(e, ElevenFail))
+        log.info("prefetched voice failed (%s); making it again: %s", e, said[:80])
         async for pcm in tts_stream(said, said, 0, ""):
             yield pcm
 
@@ -936,7 +912,7 @@ class Claude:
                 self.owner = None
                 self.last_used = time.monotonic()
                 if not done and self.proc and self.proc.returncode is None:
-                    spawn(self.drain())
+                    asyncio.create_task(self.drain())
 
     async def drain(self):
         """Interrupt whatever the session is doing, then wait for its result line."""
@@ -1033,7 +1009,7 @@ def truck_intent(heard: str) -> str:
     global _car
     if _car is None:
         _car = False
-        try:
+        with contextlib.suppress(Exception):
             import importlib.util
             # car_gateway.py imports its neighbours (briefing, truck) by name, so its folder
             # has to be on the path or the import fails and every truck question goes to a model.
@@ -1043,11 +1019,6 @@ def truck_intent(heard: str) -> str:
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _car = mod
-        except (ImportError, OSError, SyntaxError) as e:
-            log.warning("truck: car_gateway.py could not be loaded, so truck questions go to a model: %s: %s",
-                        type(e).__name__, e)
-        except Exception:
-            log.exception("truck: car_gateway.py could not be loaded, so truck questions go to a model")
     return _car.truck_intent(heard) if _car else ""
 
 
@@ -1056,16 +1027,11 @@ async def run_truck(action: str) -> str:
     try:
         proc = await asyncio.create_subprocess_exec(
             sys.executable, str(SUNDAY_CAR / "truck.py"), action,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(proc.communicate(), 60)
-        if err.strip():
-            log.warning("truck: %s wrote to stderr: %s", action, err.decode(errors="replace").strip()[-2000:])
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), 60)
         said = json.loads(out.decode().strip().splitlines()[-1]).get("say", "")
-    except (OSError, asyncio.TimeoutError, ValueError, IndexError) as e:
+    except Exception as e:
         log.warning("truck: %s failed: %s", action, f"{type(e).__name__}: {e}"[:200])
-        said = ""
-    except Exception:
-        log.exception("truck: %s failed", action)
         said = ""
     log.info("truck: %s -> %r", action, said)
     return said or "I couldn't reach the truck."
@@ -1084,11 +1050,9 @@ def code_answers(heard: str) -> bool:
     """instant.py answers this on its own."""
     if instant is None:
         return False
-    try:
+    with contextlib.suppress(Exception):
         return bool(_instant(heard))
-    except Exception:
-        log.exception("whether code answers this could not be read; a model answers")
-        return False
+    return False
 
 
 def instant_answer(heard: str, qid: str) -> str:
@@ -1753,7 +1717,7 @@ async def ask_session() -> "Claude":
     asking.add(s)
     s.ask_uses += 1
     if s.ask_uses == ASK_USES - 1 and len(ask_pool) <= ASK_POOL:
-        spawn(new_ask_session())
+        asyncio.ensure_future(new_ask_session())
     try:
         await s.ensure()
     except BaseException:
@@ -1876,11 +1840,8 @@ async def phone_topic(heard: str) -> str:
         out = await claude_cli.ask_async(f"Question: {heard}", QUICK_MODEL, PHONE_TOPIC_PROMPT, timeout=20,
                                          cwd=str(DATA))
         return phone_topic_from(heard, out)
-    except (asyncio.TimeoutError, RuntimeError, OSError) as e:
+    except Exception as e:
         log.info("phone: no topic for %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:160])
-        return ""
-    except Exception:
-        log.exception("phone: no topic for %r", heard[:80])
         return ""
 
 
@@ -1896,13 +1857,9 @@ def phone_topic_got(topic) -> str:
 
 def phone_key() -> str:
     """The shortcut's key, made the first time it is asked for and readable only by this account."""
-    try:
+    with contextlib.suppress(OSError):
         if key := PHONE_KEY.read_text().strip():
             return key
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        log.warning("phone: the key could not be read, so a new one is made: %s: %s", type(e).__name__, e)
     key = secrets.token_urlsafe(24)
     fd = os.open(PHONE_KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -2002,7 +1959,7 @@ def phone_said(heard: str, work: asyncio.Future) -> str:
     try:
         said = work.result().get("said", "").strip()
     except Exception as e:
-        log.warning("phone: no answer to %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:200], exc_info=True)
+        log.warning("phone: no answer to %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:200])
         said = ""
     notes.log("assistant", (said or "[no answer reached the phone]") + " [on the iPhone]")
     log.info("phone: %r -> %r", heard[:80], said[:120])
@@ -2139,11 +2096,8 @@ PHONE_LINES = (*PHONE_WORKING_PLAIN, PHONE_NO_ANSWER, "Not yet, I'm still on it.
 async def warm_phone_lines():
     for line in PHONE_LINES:
         for text, rate in [(s, 24000) for s in re.findall(r"[^.!?]+[.!?]+", line)] + [(line, OUT_RATE)]:
-            try:
+            with contextlib.suppress(Exception):
                 await phone_voice(voice_rules(text.strip(), True), rate)
-            except Exception as e:
-                log.warning("phone: a line could not be made ahead (%s: %s): %s", type(e).__name__, e, text.strip(),
-                            exc_info=True)
 
 
 def phone_rate(q: dict) -> int:
@@ -2271,12 +2225,9 @@ async def phone_note(answer: str) -> str:
         out = await claude_cli.ask_async(f"The answer:\n{answer[:3000]}", QUICK_MODEL, _render(NOTE_PROMPT),
                                          timeout=30, cwd=str(DATA))
         return note_cut(out) or plain
-    except (asyncio.TimeoutError, RuntimeError, OSError) as e:
+    except Exception as e:
         log.info("follow-up: no summary for the notification (%s); its first sentences instead",
                  f"{type(e).__name__}: {e}"[:160])
-        return plain
-    except Exception:
-        log.exception("follow-up: no summary for the notification; its first sentences instead")
         return plain
 
 
@@ -2376,11 +2327,8 @@ async def not_for_sunday(heard: str, followup: bool, playing: bool) -> str:
     if GATE_CLASSIFY:
         try:
             verdict = await asyncio.wait_for(gatekeeper.directed(heard, last_said()), 6)
-        except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-            log.info("audio gate check failed (%s); answering", e)
-            verdict = None
         except Exception as e:
-            log.warning("audio gate check failed (%s); answering", e, exc_info=True)
+            log.info("audio gate check failed (%s); answering", e)
             verdict = None
         if verdict is False:
             return "not said to Sunday while computer audio playing"
@@ -2486,11 +2434,8 @@ async def directed(heard: str, idle: bool = False) -> bool | None:
     async def ask():
         try:
             return await asyncio.wait_for(gatekeeper.directed(heard, last_said(), idle, last_asked() if idle else ""), 6)
-        except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-            log.info("directed check failed (%s)", e)
-            return None
         except Exception as e:
-            log.warning("directed check failed (%s)", e, exc_info=True)
+            log.info("directed check failed (%s)", e)
             return None
     now, key = time.monotonic(), ("idle " if idle else "") + " ".join(heard.lower().split())
     for k in [k for k, (at, _) in directed_asked.items() if now - at > 30]:
@@ -3826,8 +3771,8 @@ class CubeSession:
 
     def over_turn(self, qid: str, ctx: dict, heard: str, began: float = 0.0):
         """Hand what he said over it to the barge-in path, as if he had woken it to say it."""
-        task = spawn(self.turn(None, qid, False, computer_playing(), ctx, heard=heard,
-                               began=began or None, spk=ctx.get("spk")))
+        task = asyncio.create_task(self.turn(None, qid, False, computer_playing(), ctx, heard=heard,
+                                             began=began or None, spk=ctx.get("spk")))
         task.qid = qid
         self.turns.add(task)
         task.add_done_callback(self.turns.discard)
@@ -3836,7 +3781,7 @@ class CubeSession:
     def start_turn(self, segment, heard: str | None = None, scored=None, spk_future=None):
         barge, self.barge = self.barge, None
         if self.unmute_only:
-            task = spawn(self.unmute_check(segment))
+            task = asyncio.create_task(self.unmute_check(segment))
             if barge:
                 spawn(self.release_barge(barge, go_on("muted"), "", self.qid))
         elif self.followup and time.monotonic() < self.enroll_until:
@@ -3851,9 +3796,9 @@ class CubeSession:
                     "prob": (self.wake_info or {}).get("prob"), "words": self.words_ok, "by_word": self.by_word,
                     "judged": getattr(self, "judged", False),
                     "named": getattr(self, "named", False), "idle": self.idle}
-            task = spawn(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
-                                   heard=heard, began=began, own_after=own_after, wake=wake,
-                                   pre_scored=scored, spk_future=spk_future))
+            task = asyncio.create_task(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
+                                                 heard=heard, began=began, own_after=own_after, wake=wake,
+                                                 pre_scored=scored, spk_future=spk_future))
         task.qid = self.qid
         self.turns.add(task)
         task.add_done_callback(self.turns.discard)
@@ -3963,7 +3908,7 @@ class CubeSession:
             return
         log.info("closing the mic on %s: no name in its first %.0f s (%r), so not said to Sunday",
                  self.device, UNNAMED_CLOSE_S, text[:80])
-        try:
+        with contextlib.suppress(Exception):
             # Kept for reading back what a closed Mac wake really held: the last 30 of them.
             import soundfile
             keep = DATA / "closed-wakes"
@@ -3971,10 +3916,6 @@ class CubeSession:
             soundfile.write(keep / f"{time.strftime('%Y%m%d-%H%M%S')}-{self.device}.wav", np.concatenate(parts), RATE)
             for old in sorted(keep.glob("*.wav"))[:-30]:
                 old.unlink()
-        except (ImportError, OSError, RuntimeError) as e:
-            log.warning("a closed wake's audio could not be saved: %s: %s", type(e).__name__, e)
-        except Exception:
-            log.exception("a closed wake's audio could not be saved")
         self.log_heard(qid, text, discarded="no words: no name in the first seconds")
         self.vad = None
         if self.barge:
@@ -5080,8 +5021,7 @@ class CubeSession:
             raise
         except Exception as e:
             close_all()
-            log.warning("talk: %s failed mid-answer: %s", brain.name, f"{type(e).__name__}: {e}"[:200],
-                        exc_info=True)
+            log.warning("talk: %s failed mid-answer: %s", brain.name, f"{type(e).__name__}: {e}"[:200])
             if not any(st.played for st in stretches):
                 said = getattr(me, "talk_said", "")
                 if not said:
@@ -5134,7 +5074,7 @@ class CubeSession:
             work.cancel()
             raise
         except Exception as e:
-            log.warning("talk: Claude's answer failed: %s", e, exc_info=True)
+            log.warning("talk: Claude's answer failed: %s", e)
             return "That couldn't be done just now."
         said, unsaid = (out.get("said") or "").strip(), (out.get("unsaid") or "").strip()
         me.talk_said = said
@@ -5469,10 +5409,8 @@ def keep_over(audio: np.ndarray, device: str, heard: str, name: str = ""):
         for old in sorted(OVER_SAVED.glob("*.wav"))[:-30]:
             old.unlink(missing_ok=True)
             old.with_suffix(".txt").unlink(missing_ok=True)
-    except (ImportError, OSError, RuntimeError) as e:
-        log.warning("what the open ear heard could not be saved: %s: %s", type(e).__name__, e)
     except Exception:
-        log.exception("what the open ear heard could not be saved")
+        pass
 
 
 def said_to_sunday(text: str) -> str:
@@ -6484,11 +6422,7 @@ def desk_status() -> dict:
     try:
         import transcripts
         row = transcripts.desk_row(sqlite3.connect(transcripts.DB))
-    except (ImportError, sqlite3.Error, OSError) as e:
-        log.warning("the desk chat could not be looked up: %s: %s", type(e).__name__, e)
-        return {"found": False, "error": str(e)[:120]}
     except Exception as e:
-        log.exception("the desk chat could not be looked up")
         return {"found": False, "error": str(e)[:120]}
     return {"found": bool(row), "id": row[0] if row else None, "title": row[3] if row else None}
 
@@ -6564,11 +6498,7 @@ async def route_ask(q: dict) -> Response:
     try:
         out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1", chat=q.get("chat") == "1"),
                                      85) if text else {"error": "no text"}
-    except asyncio.TimeoutError as e:
-        log.info("ask: no answer in time to %r", text[:80])
-        out = {"error": f"{type(e).__name__}: {e}"[:300]}
     except Exception as e:
-        log.exception("ask: no answer to %r", text[:80])
         out = {"error": f"{type(e).__name__}: {e}"[:300]}
     return respond(200, out)
 

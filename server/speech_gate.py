@@ -282,8 +282,7 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
         except Exception as e:
             # A judge that answered in a form nobody can read is asked once more.
             failures.append(e)
-            log.warning("speech gate: unreadable verdict (%s: %s): %r", type(e).__name__, e, out[:300],
-                        exc_info=not isinstance(e, (asyncio.TimeoutError, RuntimeError)))
+            log.warning("speech gate: unreadable verdict (%s: %s): %r", type(e).__name__, e, out[:300])
             continue
         if v["verdict"] == "broken" and v["rule"] not in rules:
             # A rule this kind of speech is not judged on here is never a reason to drop it.

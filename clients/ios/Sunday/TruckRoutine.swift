@@ -60,7 +60,6 @@ enum TruckRoutine {
                 if got.done, !got.title.isEmpty { await notify(id, got.title, got.body, quiet: false) }
             }
         } catch {
-            Log.failed("the truck routine", error)
             await notify(id, "Truck routine didn't run", "Sunday couldn't reach its Core. \(error.localizedDescription)",
                          quiet: false)
         }
@@ -74,9 +73,7 @@ enum TruckRoutine {
         content.threadIdentifier = thread
         content.sound = quiet ? nil : .default
         content.interruptionLevel = quiet ? .passive : .active
-        do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) } catch {
-            Log.failed("showing the truck routine's notification", error)
-        }
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 }
 
@@ -94,9 +91,7 @@ enum OneLocation {
                             return nil
                         }
                     }
-                } catch {
-                    Log.failed("reading the phone's location", error)
-                }
+                } catch {}
                 return nil
             }
             group.addTask {

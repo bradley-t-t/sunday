@@ -19,12 +19,11 @@ import struct
 import subprocess
 import sys
 import time
-import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from car_common import BRIEFING_FILE, HOME, ask_truck, log, read_json, write_json
+from car_common import BRIEFING_FILE, HOME, ask_truck, read_json, write_json
 
 DEBOUNCE_FILE = BRIEFING_FILE
 LEADS = HOME / "pipeline" / "leads.json"
@@ -464,7 +463,6 @@ def arm_briefing(now=None):
     try:
         said = compose(now=now, **gather(now))
     except Exception:
-        log("briefing: not gathered when armed\n%s" % traceback.format_exc())
         said = ""
     at = time.time()
     st = _load_state()
@@ -489,7 +487,6 @@ def gather(now=None):
                 try:
                     got[name] = f.result()
                 except Exception:
-                    log("briefing: %s not read\n%s" % (name, traceback.format_exc()))
                     got[name] = None if name in ("weather_data", "truck") else []
         except TimeoutError:
             pass
@@ -497,7 +494,6 @@ def gather(now=None):
     try:
         got["mail"] = important_mail(got.get("leads") or [])
     except Exception:
-        log("briefing: mail not read\n%s" % traceback.format_exc())
         got["mail"] = []
     return got
 

@@ -34,6 +34,6 @@ PROFILE=$(mktemp -d)
 trap 'rm -rf "$PROFILE"' EXIT
 "$CHROME" --headless=new ${DARK[@]+"${DARK[@]}"} --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
   --user-data-dir="$PROFILE" --allow-file-access-from-files --window-size="$3,$4" --virtual-time-budget=4000 \
-  --screenshot="$OUT/$1.png" "file://$OUT/harness.html?$2&theme=$THEME" >"$OUT/$1.chrome.log" 2>&1 || true
-[ -s "$OUT/$1.png" ] || { echo "nothing rendered for $1 (see $OUT/$1.chrome.log)" >&2; exit 1; }
+  --screenshot="$OUT/$1.png" "file://$OUT/harness.html?$2&theme=$THEME" >/dev/null 2>&1 || true
+[ -s "$OUT/$1.png" ] || { echo "nothing rendered for $1" >&2; exit 1; }
 echo "$OUT/$1.png"
