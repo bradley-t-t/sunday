@@ -21,6 +21,7 @@ import queue
 import re
 import threading
 import time
+import traceback
 
 from car_common import HOME, VOICE_DATA, clock, read_json
 
@@ -57,8 +58,14 @@ class Feed:
         try:
             return fn()
         except Exception as e:
-            self.log("home feed: %s failed: %s: %s" % (name, type(e).__name__, e))
+            self._failed("%s failed" % name, e)
             return None
+
+    def _failed(self, what, e):
+        """Log the error: a lost connection in one line, anything else with its traceback."""
+        lost = isinstance(e, OSError) or type(e).__module__.startswith("websockets")
+        self.log("home feed: %s: %s: %s" % (what, type(e).__name__, e)
+                 + ("" if lost else "\n" + traceback.format_exc()))
 
     # ------------------------------------------------------------------ sources
 
@@ -74,7 +81,7 @@ class Feed:
                         except ValueError:
                             continue
             except Exception as e:
-                self.log("home feed: voice socket: %s" % type(e).__name__)
+                self._failed("voice socket", e)
             time.sleep(4)
 
     def _event(self, e):

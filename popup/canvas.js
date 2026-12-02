@@ -443,7 +443,7 @@ function update(p) {
     out?.cancel();
     if (!reduced.matches) scrollEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
   };
-  out ? out.finished.then(swap) : swap();
+  out ? out.finished.then(swap).catch((e) => { if (e?.name !== "AbortError") console.error("showing the next details failed", e); }) : swap();
 }
 
 function closeSheet(by, here) {
@@ -453,7 +453,7 @@ function closeSheet(by, here) {
   const done = () => { clear(); host.closed(); };
   if (reduced.matches) return done();
   innerEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" })
-    .finished.then(done, done);
+    .finished.then(done, done).catch((e) => console.error("closing the details failed", e));
 }
 
 // ---------------------------------------------------------------- from the app

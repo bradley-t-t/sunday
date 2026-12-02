@@ -554,6 +554,24 @@ def hook_decision(call: dict, thread: str = "", data: Path | None = None, now: f
     return True, ""
 
 
+def _hook_failed():
+    """The hook's traceback, on stderr and in DATA/jobs-hook.log: Claude Code drops a passing
+    hook's stderr. The file starts over past 1 MB. Never raises."""
+    import traceback
+    text = traceback.format_exc()
+    try:
+        path = DATA / "jobs-hook.log"
+        big = path.exists() and path.stat().st_size > 1_000_000
+        with path.open("w" if big else "a") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} the jobs hook failed and let the call through\n{text}\n")
+    except Exception as e:
+        text += f"and could not write jobs-hook.log: {e}\n"
+    try:
+        sys.stderr.write(text)
+    except Exception:
+        pass        # nowhere left to write it
+
+
 def hook() -> int:
     """The PreToolUse hook: the tool call on stdin, a JSON deny on stdout when it is refused."""
     try:
@@ -563,7 +581,7 @@ def hook() -> int:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                      "permissionDecisionReason": reason}}))
     except Exception:
-        pass        # fail open: a broken hook must never stand between him and an answer
+        _hook_failed()        # fail open: a broken hook must never stand between him and an answer
     return 0
 
 
@@ -665,10 +683,18 @@ def _config():
     return mtoa_config
 
 
+_render_logged = False      # the names failing to fill in is logged once, not on every line
+
+
 def render(text: str) -> str:
+    global _render_logged
     try:
         return _config().render(text)
-    except Exception:
+    except Exception as e:
+        # No mtoa_config at all is expected; it has the built-in names instead.
+        if not isinstance(e, ImportError) and not _render_logged:
+            _render_logged = True
+            log.exception("could not fill the names in; using the built-in ones")
         return text.replace("{assistant}", "Sunday").replace("{user}", "him").replace("{he}", "he") \
             .replace("{him}", "him").replace("{his}", "his").replace("{He}", "He").replace("{His}", "His")
 
@@ -1056,8 +1082,14 @@ class JobRunner:
     def _spawn(self, coro):
         t = asyncio.get_running_loop().create_task(coro)
         self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
+        t.add_done_callback(self._task_done)
         return t
+
+    def _task_done(self, t):
+        self._tasks.discard(t)
+        if not t.cancelled() and (e := t.exception()) is not None:
+            name = getattr(t.get_coro(), "__qualname__", t.get_name())
+            log.error("the background task %s failed", name, exc_info=e)
 
     def _turn_of(self, thread: str) -> dict:
         if not thread:
@@ -1278,7 +1310,10 @@ class JobRunner:
             out, _ = await asyncio.wait_for(proc.communicate(), 120)
             verdict = first_json(out.decode(errors="replace"))
         except Exception as e:
-            log.warning("job %s: its end couldn't be checked (%s); taken as it is", row["id"], e)
+            if isinstance(e, (OSError, asyncio.TimeoutError, ValueError)):
+                log.warning("job %s: its end couldn't be checked (%s); taken as it is", row["id"], e)
+            else:
+                log.exception("job %s: checking its end failed; taken as it is", row["id"])
             if proc and proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)

@@ -9,12 +9,15 @@
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import tempfile
 import time
 
 from util import HAIKU_DATED, env_float, env_int, env_str
+
+log = logging.getLogger("voice")
 
 CLAUDE = "claude"
 # No settings, MCP servers or tools: the model reads its case and nothing else.
@@ -87,6 +90,12 @@ async def _quiet():
         await asyncio.sleep(0.2)
 
 
+def _refilled(task):
+    """Logs why a refill failed; keep() or the next refill tries again."""
+    if not task.cancelled() and task.exception() is not None:
+        log.error("could not refill the spares", exc_info=task.exception())
+
+
 class Spares:
     """A pool of `claude -p` stream-json processes started ahead of time.
 
@@ -137,6 +146,7 @@ class Spares:
                 await _quiet()
                 await self.fill()
             self.filling = asyncio.get_running_loop().create_task(later())
+            self.filling.add_done_callback(_refilled)
 
     async def keep(self, log=None):
         while True:
