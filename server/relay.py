@@ -156,9 +156,8 @@ def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
     reach its keychain login over SSH, so this Pi's own token is handed over on
     stdin (never on a command line) and exported there for the one command."""
     if machine == "mac":
-        # Claude Code keeps the token from its hooks, so Tether's judge gets its own copy.
-        remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; TETHER_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN; "
-                  "export CLAUDE_CODE_OAUTH_TOKEN TETHER_OAUTH_TOKEN; exec zsh -lc " + shlex.quote(script))
+        remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
+                  + shlex.quote(script))
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, remote]
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_token()
         return subprocess.run(cmd, input=token + "\n", capture_output=True, text=True, timeout=timeout)
@@ -258,12 +257,6 @@ def deliver_live(title: str, message: str, back: str = SPEAK_BACK) -> bool:
     return "DELIVERED" in p.stdout
 
 
-def tethered(words: str) -> str:
-    """The environment that has Tether judge the chat's reply against what was said, rather
-    than against the instructions the relay wraps it in (tether.py)."""
-    return f"TETHER=1 TETHER_QUESTION={shlex.quote(words.strip())}"
-
-
 def run(sid: str, message: str):
     sid, machine, cwd, title = session(sid)
     with working("Relay", f"To {title or 'a chat'}: {message}", "Waiting for Reply"):
@@ -278,7 +271,7 @@ def _run(sid, machine, cwd, title, message):
     log("->", title, "|", message)
     if machine == "mac" and deliver_live(title, message):
         return ""   # the live chat speaks its own reply
-    script = (f"cd {shlex.quote(cwd or '~')} && {tethered(message.removesuffix(ADAPT))} claude -p --resume {sid} "
+    script = (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
               f"--permission-mode bypassPermissions --output-format json {shlex.quote(message + SUFFIX)} < /dev/null")
     try:
         p = on(machine, script, 1800)
@@ -526,7 +519,7 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
             time.sleep(0.5)
             answer = f.read_text().strip()
     else:
-        script = (f"cd {shlex.quote(cwd or '~')} && {tethered(question)} claude -p --resume {sid} "
+        script = (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
                   f"--permission-mode bypassPermissions --output-format json {shlex.quote(question + ASK_SUFFIX)} < /dev/null")
         try:
             p = on(machine, script, ASK_LATE_WAIT)

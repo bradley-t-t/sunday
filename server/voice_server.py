@@ -104,7 +104,6 @@ websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 
 
 import action_gate
 import barge as bargein
-import baton_bridge
 import brevity
 import canvas as canvases
 import history
@@ -116,7 +115,6 @@ import speaker_id
 import speech_gate
 import spoken
 import talk
-import tether
 import fast
 from spoken import brief
 
@@ -195,14 +193,6 @@ VOICE_THINKING = os.environ.get("VOICE_THINKING_TOKENS", "0")
 # The quick voice (fast.Responder) races the agent on questions that need no lookup.
 RESPONDER = os.environ.get("VOICE_RESPONDER", "1") == "1"
 QUICK_MODEL = os.environ.get("VOICE_QUICK_MODEL", "claude-haiku-4-5-20251001")
-# Tether is off: he turned it off on every device on 2026-12-01. VOICE_TETHER=1 brings back its
-# judge on spoken replies, with its spare judge kept warm.
-TETHER_ON = os.environ.get("VOICE_TETHER", "0") == "1"
-# With Tether on, it judges every spoken reply alongside the speech gate. It used to hold the
-# voice for its three to eight seconds; now its verdict goes back to the session as a lesson
-# instead, unless this is set, which brings back waiting for it (and its rewrites) before
-# anything is said.
-TETHER_BLOCKS = os.environ.get("VOICE_TETHER_BLOCKS", "0") == "1"
 # The end of his turn: checked after this much silence (turn_end.py), and certain at END_SILENCE.
 TURN_CHECK = float(os.environ.get("VOICE_TURN_CHECK", "0.5"))
 # Words that read finished in a voice that sounded mid-thought: certain at this much silence.
@@ -1005,9 +995,8 @@ _thread_names = itertools.count()
 
 def gate_settings() -> str:
     """The whole of a voice session's settings. Its sessions read no user settings at all
-    (--setting-sources ""): those are for his coding sessions, and they made every spoken answer
-    run Tether on itself before replying, four to fourteen seconds a turn, on top of the check
-    the server makes. What a voice session does need is here: action_gate in front of its
+    (--setting-sources ""): those are for his coding sessions, and their hooks cost every spoken
+    answer four to fourteen seconds a turn on top of the check the server makes. What a voice session does need is here: action_gate in front of its
     commands, and jobs.py's hook, which keeps a spoken turn short by sending real work to a job."""
     pre = [{"matcher": "Bash", "hooks": [
         {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}]}]
@@ -1405,15 +1394,15 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
             # Claude's usage is used up: Grok Bot answers instead, on his Grok Bot plan.
             note_limit(str(e))
             return await grok_brain(thread, prompt, qid, str(e))
-        # Claude's safeguards ending the turn are a refusal like any other: Baton's to take.
+        # Claude's safeguards ending the turn: the line that claims nothing is said instead.
         if not re.search(r"safeguard|usage polic|refusal", str(e), re.I):
             raise
         log.info("brain: %s was stopped by Claude's safeguards: %s", qid, str(e)[:200])
-        return baton_bridge.SAFEGUARDS
+        return speech_gate.fallback_line()
     if message.strip() and not answered:
         final = message
     if stopped and not final.strip():
-        return baton_bridge.SAFEGUARDS
+        return speech_gate.fallback_line()
     return final
 
 
@@ -1480,41 +1469,20 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
         # Claude, so there is nothing to check it with, and a retry would only ask again.
         return answer, visual
     context = just_before(heard)
-    # An answer that turned him down is Baton's to answer instead, as on his Mac and PC.
-    handed = await handed_off(answer, heard, qid, context)
-    if handed:
-        return handed, None
     for attempt in range(GATE_RETRIES + 2):
         if not answer.strip():
             if attempt:
                 answer = speech_gate.fallback_line()
             break
         prog = in_progress() + lookups_out(tools)
-        # Tether judges the same answer at the same time as the gate, from a process started
-        # ahead of time: a reply to a question answers that question, as asked, and nothing else.
-        tj = asyncio.ensure_future(tethered(answer, heard, context, qid, attempt))
         # Its first sentence's voice is made while the gate decides (prefetch_voice).
         said0 = first_said(answer, heard) if voice else ""
         prefetch_voice(said0)
         verdict = await reply_check(answer, visual, heard, tools, prog, context)
         gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
-        if verdict["verdict"] == "broken":
-            drop_prefetch(said0)
         if verdict["verdict"] != "broken":
-            if not TETHER_BLOCKS:
-                # Said as soon as the gate passes it. Tether's verdict lands while it is being
-                # said, and a failure goes to the session as a lesson for the next answer.
-                tj.add_done_callback(learn)
-                break
-            failed = await tj
-            if failed is None or attempt >= GATE_RETRIES:
-                break
-            if retrying is not None:
-                retrying()
-            answer, shown = shown_part(await again(tether.feedback(failed)), qid)
-            visual = shown or visual
-            continue
-        tj.cancel()          # a broken answer is rewritten whatever Tether would have said of it
+            break
+        drop_prefetch(said0)
         if attempt == GATE_RETRIES + 1:
             answer, visual = speech_gate.fallback_line(), None
             gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
@@ -1529,118 +1497,6 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
             answer = speech_gate.first_sentence(answer)
         visual = shown or visual
     return answer, visual
-
-
-# Handoffs whose turn moved on before Baton answered, still running to the end.
-baton_left: set = set()
-
-
-async def baton_finishes(proc, qid: str, t: float):
-    """Baton's handoff for a turn that was cut off or superseded: it runs to the end, so the
-    commands it started finish, and its answer is logged rather than said."""
-    try:
-        out = await proc.stdout.read()
-        await proc.wait()
-        res = json.loads(out.decode() or "{}")
-    except (OSError, ValueError) as e:
-        res = {"handed": False, "why": f"{type(e).__name__}: {e}"[:300]}
-    log.info("baton: %s finished after its turn in %d ms (%s): %r", qid,
-             int((time.monotonic() - t) * 1000), res.get("kind") or res.get("why"),
-             (res.get("answer") or "")[:160])
-
-
-async def handed_off(answer: str, heard: str, qid: str, context: str) -> str | None:
-    """When the answer turned him down, Baton's answer in its place (baton_bridge.py, run apart
-    so the provider's key never enters this server or its sessions), or None to go on with the
-    answer as it is. Never for words that weren't his, nor for a turn where the action check
-    stopped something: that was a decision about him, not a refusal of him. There is no time
-    limit: the turn waits for Baton however long its commands take, and a turn cut off or
-    superseded meanwhile leaves Baton running to the end (baton_finishes)."""
-    if not baton_bridge.refused(answer):
-        return None
-    why = baton_bridge.whose(turn_who.get(qid))
-    if not why and action_gate.stopped(qid):
-        why = "the action check stopped something in this turn"
-    if why:
-        log.info("baton: not handing off %s (%s): %r", qid, why, answer[:120])
-        return None
-    req = {"heard": heard, "reply": answer, "cwd": str(Path.home()),
-           "task": baton_bridge.task_for(heard, context, mtoa_config.get("desk.ssh", ""))}
-    t = time.monotonic()
-    proc = None
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(HERE / "baton_bridge.py"), "hand", stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, cwd=Path.home())
-        proc.stdin.write(json.dumps(req).encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
-        out = await proc.stdout.read()
-        await proc.wait()
-        res = json.loads(out.decode() or "{}")
-    except asyncio.CancelledError:
-        if proc is not None and proc.returncode is None:
-            rest = asyncio.ensure_future(baton_finishes(proc, qid, t))
-            baton_left.add(rest)
-            rest.add_done_callback(baton_left.discard)
-        raise
-    except (OSError, ValueError) as e:
-        res = {"handed": False, "why": f"{type(e).__name__}: {e}"[:300]}
-    answer_out = (res.get("answer") or "").strip()
-    ok = bool(res.get("handed")) and bool(answer_out) and not answer_out.startswith("Handoff failed")
-    if ok and not voice_rules(answer_out, True).strip():
-        # Nothing in it can be said aloud (a path, a command): its words without the marks.
-        answer_out = re.sub(r"[`*_#]", "", re.sub(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@-]+/)*([\w@-]+)(?:\.\w+)?",
-                                                 lambda m: m.group(1).replace("-", " "), answer_out))
-    ms = int((time.monotonic() - t) * 1000)
-    log.info("baton: %s %s in %d ms (%s): %r -> %r", qid, "handed off" if ok else "kept",
-             ms, res.get("kind") or res.get("why"), answer[:100], answer_out[:160])
-    speech_log({"kind": "baton", "at": time.time(), "qid": qid, "question": heard, "refused": answer.strip(),
-                "handed": ok, "answer": answer_out, "why": res.get("why", ""), "by": res.get("kind", ""),
-                "judge_ms": res.get("judge_ms"), "ms": ms})
-    return answer_out if ok else None
-
-
-async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int):
-    """Tether's verdict on a reply to a question: the failing verdict, or None when it passed,
-    was not a question, could not be judged (which is logged and lets the reply through), or
-    Tether is off."""
-    if not TETHER_ON or not tether.is_question(heard):
-        return None
-    verdict = await tether_judge.judge(heard, answer, context)
-    rules = [f.get("rule") for f in verdict["failures"]]
-    outcome = "error" if verdict.get("error") else "pass" if verdict["pass"] else \
-        "fail-lesson" if not TETHER_BLOCKS else "fail-sent-back" if attempt < GATE_RETRIES else "fail-let-through"
-    tether.log(session="sunday", qid=qid, verdict=outcome, rules=rules, error=verdict.get("error", ""), ms=verdict["ms"])
-    speech_log({"kind": "tether", "at": time.time(), "qid": qid, "attempt": attempt, "verdict": outcome,
-                "failures": verdict["failures"], "ms": verdict["ms"], "text": answer.strip(), "question": heard})
-    if verdict.get("error"):
-        log.error("tether: %s attempt %d could not judge (%s)", qid, attempt, verdict["error"])
-    return None if verdict["pass"] else verdict
-
-
-# Tether's judge, started ahead of time with Tether's own prompt, schema and model.
-tether_judge = fast.TetherJudge(tether)
-# What Tether found wrong with answers already said, put in front of the next question so the
-# next answer is said the way it asks. Kept short: the newest few.
-lessons: deque = deque(maxlen=3)
-
-
-def learn(task: asyncio.Future):
-    """Tether's verdict on an answer that was said without waiting for it: a failure becomes a lesson."""
-    if task.cancelled() or task.exception() is not None:
-        return
-    verdict = task.result()
-    if verdict and (note := fast.lesson(verdict)):
-        lessons.append(note)
-        log.info("tether: a lesson for the next answer: %s", note[:200])
-
-
-def take_lessons() -> str:
-    """The pending lessons, once: each goes in front of one question only."""
-    text = "\n".join(lessons)
-    lessons.clear()
-    return text
 
 
 # The quick voice: a small model with no tools that answers what needs no lookup, raced
@@ -1658,13 +1514,11 @@ def stamped(question: str) -> str:
     return f"[{time.strftime('%A %-I:%M %p')}] {question}"
 
 
-def with_now(question: str, lessons_too: bool = True) -> tuple:
-    """The question with Tether's lessons and the live picture of now in front of it, and the
+def with_now(question: str) -> tuple:
+    """The question with the live picture of now in front of it, and the
     live picture as one of the turn's lookups for the speech gate: each part of it was read at
     its source minutes ago and says when, which is what backs a fact said from it."""
     parts, entry = [], ""
-    if lessons_too and (note := take_lessons()):
-        parts.append(note)
     if live is not None:
         try:
             block = live.text(DATA)
@@ -1909,8 +1763,7 @@ async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int
     written with no tools can break, goes to the quick voice's own short judge (fast.QuickCheck,
     under a second), which sees what the quick voice saw: the question with the live picture in
     front. Anything else the prefilter flags, or a judge that can't tell in time, goes to the
-    full speech gate. Tether judges it alongside, as it does every answer, and its verdict is a
-    lesson."""
+    full speech gate."""
     qtools = [now_entry] if now_entry else []
     prog = in_progress()
     said0 = first_said(text, heard) if voice else ""
@@ -1938,7 +1791,6 @@ async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int
                  verdict.get("by"), verdict.get("rule"))
         return ""
     log.info("quick voice on %s in %d ms, %s %d ms: %r", qid, ms, verdict.get("by"), verdict.get("ms", 0), text[:120])
-    asyncio.ensure_future(tethered(text, heard, just_before(heard), qid, 0)).add_done_callback(learn)
     return text
 
 
@@ -1994,7 +1846,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         return await brain(thread, prompt, qid, tools, uses, follow)
     try:
         # The same race a spoken turn runs: the live picture in front, the quick voice beside the agent.
-        question, now_entry = with_now(shared_context(heard), lessons_too=False)
+        question, now_entry = with_now(shared_context(heard))
         if now_entry:
             tools.append(now_entry)
         if chat:
@@ -7253,10 +7105,8 @@ async def main():
     asyncio.get_running_loop().create_task(speech_gate.judge.keep())
     asyncio.get_running_loop().create_task(bargein.judge.keep())
     asyncio.get_running_loop().create_task(repeats.judge.keep())
-    # The fast path: Tether's judge (when it's on) and the quick voice started ahead, the live
-    # picture kept fresh, and the jobs that take long work off the spoken turn.
-    if TETHER_ON:
-        asyncio.get_running_loop().create_task(tether_judge.common.keep(log))
+    # The fast path: the quick voice started ahead, the live picture kept fresh, and the jobs
+    # that take long work off the spoken turn.
     if responder is not None:
         asyncio.get_running_loop().create_task(responder.spares.keep(log))
         asyncio.get_running_loop().create_task(quick_check.spares.keep(log))

@@ -41,7 +41,7 @@ Sunday starts answering within two and a half seconds, and nothing is skipped to
 
 `live.py` keeps what's true right now in `data/live.json`, so most "what's" and "is" questions need no lookup. Once a minute it reads the weather, the truck's last status off the car gateway's files, open browser-error tickets, what the uptime monitor has down, and where he is. Each source stands alone and carries its own timestamp: one that fails keeps its last reading and is tried again next minute, and anything too old to call current is left out of the prompt. `clients/mac_live.py` is the Mac's half, pushed over ssh by a LaunchAgent every minute: the next day and a half of calendar, unread mail in Apple Mail, and whether he's at the machine. Both Mac stores sit behind Full Disk Access, which the python a LaunchAgent starts doesn't have, so it reads them back through the Pi into the Mac's own ssh, which does.
 
-`fast.py` is the rest of it. Model processes are started ahead of time and used once each, since a cold `claude -p` on the Pi spends one to three seconds before it reads a word; they run at a lower priority than the server. Tether is off since 2026-12-01; with `VOICE_TETHER=1` it judges every reply with the same prompt and model, beside the speech gate instead of in front of it, so its verdict comes back to the session as a lesson rather than three to eight seconds of silence. A quick voice answers settled knowledge, the conversation and the live picture in about a second while the full agent starts on the same question; it passes on everything else, and code drops anything it says that promises work, so it can't stand in for the agent on a request. When a lookup does run, the waiting line is named from the command running it ("Checking your calendar."), which makes it true by construction. A command it doesn't recognise gets no line at all.
+`fast.py` is the rest of it. Model processes are started ahead of time and used once each, since a cold `claude -p` on the Pi spends one to three seconds before it reads a word; they run at a lower priority than the server. A quick voice answers settled knowledge, the conversation and the live picture in about a second while the full agent starts on the same question; it passes on everything else, and code drops anything it says that promises work, so it can't stand in for the agent on a request. When a lookup does run, the waiting line is named from the command running it ("Checking your calendar."), which makes it true by construction. A command it doesn't recognise gets no line at all.
 
 ### Several things at once
 
@@ -147,17 +147,9 @@ Only commands that send, pay, delete or start work are classified, and only wher
 
 Every decision lands in `data/decisions.jsonl`, and `action_gate.py why` reads the last few back in plain words. The deploy runs its selftest on the Pi and won't restart the server if it fails.
 
-## When it won't do it
-
-A refusal is handed to [Baton](https://github.com/bradley-t-t/baton), which covers Claude the same way on his Mac and PC. `baton_bridge.py` matches the answer against what a refusal reads like, Baton's judge says whether it really turned him down or just couldn't reach something, and on a refusal Grok does the task, runs its commands on the Pi, and its sentence is read out in place of the answer. Sunday waits for Baton however long its commands take, and a question cut off meanwhile leaves Baton running to the end.
-
-It runs as its own subprocess. The provider's key never reaches the server or Claude's sessions, and a hang or a crash in it costs one answer instead of the server.
-
-Nothing is handed off for a voice that plainly wasn't his, or for a turn with no question of his behind it. A turn where the action check stopped something isn't either, since that was decided and not refused. An answer that says it did the task with no commands behind it is asked once more for them, and dropped if there still aren't any: nothing happens without the commands that do it.
-
 ## Running it
 
-Hosts and names come from a profile file: `~/.claude/profile/mtoa.json`, `~/.config/mtoa/mtoa.json`, or whatever `MTOA_CONFIG` points to. The server also needs a [Tether](https://github.com/bradley-t-t/tether) checkout next to this repo, which it imports (its reply check is off unless `VOICE_TETHER=1`).
+Hosts and names come from a profile file: `~/.claude/profile/mtoa.json`, `~/.config/mtoa/mtoa.json`, or whatever `MTOA_CONFIG` points to.
 
 ```sh
 deploy/deploy-server.sh                        # push the brain to the Pi and restart it
@@ -184,7 +176,6 @@ Don't read `/dev/mtd0` or `/dev/mtd1` on the cube. A raw read of the bootloader 
 | Variable | What it does |
 | --- | --- |
 | `VOICE_HOST` | Pi to deploy to (default: `host.ssh` in the profile) |
-| `TETHER_DIR` | Tether checkout (default `../tether`) |
 | `VOICE_TTS` | Local voice model, set in `deploy/voice.conf` |
 | `SUNDAY_EAR_SERVER` | Brain address for `mic_ear.py` (default: from the profile) |
 | `SUNDAY_EAR_DEVICE` | Name the ear goes by (default `mic`) |
