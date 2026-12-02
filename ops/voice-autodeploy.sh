@@ -3,17 +3,15 @@
 # ~/voice-src/Sunday; when main has moved past the last deploy it runs deploy/deploy-server.sh here
 # (host.ssh "sunday" is this Pi) if server/ or deploy/ moved, runs deploy/deploy-car.sh to copy
 # changed car/ files into ~/sunday-car, and refreshes its own and the other ops/ jobs' copies in ~/bin. When clients/ios
-# moved, the Mac builds main and installs it on his iPhone. --force deploys even when main hasn't moved.
+# moved, the Mac builds main and installs it on the owner's iPhone. --force deploys even when main hasn't moved.
 # Log: ~/routine-logs/voice-autodeploy.log
 set -u
 SRC=$HOME/voice-src
 STATE=$HOME/voice-assistant/data/autodeploy.sha
 # The release whose server/ is installed under ~/voice-assistant. STATE is only the release last
 # tried: it is written even when the deploy failed, so a broken commit isn't redeployed every run.
-# That makes STATE the wrong thing to compare the next release or a live file against. On
-# 2 December the deploy of the renamed layout failed, STATE went to it anyway, and the next release
-# - which touched no server file - read "server/ didn't move since STATE" and skipped the server
-# deploy, so the renamed tree was never installed and the ops jobs calling it broke.
+# That makes STATE the wrong thing to compare the next release or a live file against: after a
+# failed deploy, a release that touched no server file would skip the server deploy entirely.
 ISTATE=$HOME/voice-assistant/data/server-installed.sha
 LOG=$HOME/routine-logs/voice-autodeploy.log
 mkdir -p "$HOME/routine-logs"
@@ -126,9 +124,7 @@ fi
 # new copy is moved in, so the running copy of this script finishes on the old file.
 # They call the server's code by path, so they are only moved in when this release's server/ was
 # installed. A deploy that failed left the old server/ running, and copying this release's jobs over
-# it points them at files that aren't there: that is how the hourly speech audit crashed every run
-# from 1:20pm on 2 December, after the deploy of the renamed layout failed at its gate and the job
-# was refreshed anyway. On a failed deploy the jobs stay on the last release that was installed,
+# it points them at files that aren't there. On a failed deploy the jobs stay on the last release that was installed,
 # and the next deploy that goes through brings them and server/ forward together.
 # design-upkeep-run.sh installs itself from develop.
 if [ -n "$installed" ]; then

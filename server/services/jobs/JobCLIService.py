@@ -16,8 +16,6 @@ from utils.jobs.JobUtility import FINAL, PORT, render
 from utils.environments.EnvironmentUtility import env_float
 
 
-# ---------------------------------------------------------------- Mac helpers (own process)
-
 def _relay(here: str):
     """RelayService.py, imported here in a helper process of its own: on import it takes over SIGTERM,
     which the voice server must keep."""
@@ -79,14 +77,12 @@ def mac_helper(spec: dict):
 
 
 def mac_tell(spec: dict):
-    """Put a message in front of the live desk with nothing read aloud for it: he already knows."""
+    """Put a message in front of the live desk with nothing read aloud for it: the owner already knows."""
     relay = _relay(spec["here"])
     back = render("\n\n(Sent by voice through the {assistant} speaker. {He} has already been told, so don't read "
                   "anything aloud for this.)")
     _emit(delivered=relay.deliver_live(relay.desk_title(), spec["message"] + relay.ADAPT, back))
 
-
-# ---------------------------------------------------------------- the command line
 
 def _call(path: str, timeout: float = 15, **q) -> dict:
     url = f"http://127.0.0.1:{PORT}{path}?" + urllib.parse.urlencode({k: v for k, v in q.items() if v not in (None, "")})

@@ -63,7 +63,7 @@ CAL_DB = HOME / "Library" / "Group Containers" / "group.com.apple.calendar" / "C
 ACCOUNTS_DB = HOME / "Library" / "Accounts" / "Accounts4.sqlite"
 TCC_DB = HOME / "Library" / "Application Support" / "com.apple.TCC" / "TCC.db"
 OUTLOOK = Path("/Applications/Microsoft Outlook.app")
-# Calendars that hold guesses rather than his plans, and the reminders' own list.
+# Calendars that hold guesses rather than the owner's plans, and the reminders' own list.
 SKIP_CALENDARS = {"Found in Mail", "Found in Natural Language", "DEFAULT_TASK_CALENDAR_NAME"}
 CANCELED, DECLINED = 3, 3        # EKEventStatusCanceled, EKParticipantStatusDeclined
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5",
@@ -83,8 +83,6 @@ def _ro(path):
     """A read-only connection that still sees what the app has in its write-ahead log."""
     return sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(str(path)), uri=True, timeout=2)
 
-
-# ---- presence ------------------------------------------------------------------------------
 
 def _run(argv, timeout=3) -> str:
     try:
@@ -117,8 +115,6 @@ def presence(now) -> dict:
     return {"at": now, "idle_s": mac_presence.idle_seconds(), "front_app": None if locked else front_app(),
             "locked": locked, "home": mac_presence.at_home() if named else None}
 
-
-# ---- the two stores ------------------------------------------------------------------------
 
 CAL_SQL = """
 SELECT o.event_id, o.occurrence_date, o.occurrence_end_date, i.start_date, i.end_date,
@@ -257,8 +253,6 @@ def collect() -> dict:
     doc.update(stores)
     return doc
 
-
-# ---- push, and the LaunchAgent -------------------------------------------------------------
 
 def _remote_path(dest) -> str:
     dest = dest or DEFAULT_DEST

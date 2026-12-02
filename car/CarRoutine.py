@@ -58,8 +58,6 @@ def log(text):
     _log("routine: %s" % text)
 
 
-# --- Holidays --------------------------------------------------------------------------------
-
 def _nth_weekday(year, month, weekday, n):
     """The nth (from 1) given weekday (Monday 0) of a month, or the last one for n=-1."""
     if n > 0:
@@ -95,8 +93,6 @@ def holidays(year) -> dict:
     return {d: n for d, n in out.items() if d.year == year}
 
 
-# --- Places ----------------------------------------------------------------------------------
-
 def meters(a, b) -> float:
     lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
@@ -120,8 +116,6 @@ def _point(p):
 def places() -> dict:
     return read_json(PLACES)
 
-
-# --- Deciding --------------------------------------------------------------------------------
 
 def plan(slot, phone, when, where_truck, known=None) -> dict:
     """{"go": bool, "why": str}: whether this run starts the truck, and why in words. phone is
@@ -168,8 +162,6 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
     return {"go": False, "why": "Ram's service couldn't say where the truck is, and your phone isn't at work."}
 
 
-# --- The truck -------------------------------------------------------------------------------
-
 def truck(action, confirm_s=45, tries=TRIES) -> dict:
     """TruckService.py's answer for one command, tried again while Ram's service is failing. Only a
     failure TruckService.py marks with an error is tried again (the service, not the truck refusing
@@ -215,8 +207,6 @@ def start_then_unlock() -> tuple:
     return ("unlock-failed", "Truck's running but locked",
             "It started at %s, but the unlock didn't go through. %s" % (started, unlock.get("say") or ""))
 
-
-# --- Runs ------------------------------------------------------------------------------------
 
 def _runs() -> list:
     got = read_json(RUNS).get("runs")
@@ -298,7 +288,7 @@ def _work(job):
             job["stage"] = "starting"
             _cond.notify_all()
         _finish(job, *start_then_unlock())
-    except Exception as e:  # a run always ends with something to tell him
+    except Exception as e:  # a run always ends with something to tell the owner
         log("%s failed: %s: %s\n%s" % (job["slot"], type(e).__name__, e, traceback.format_exc()))
         _finish(job, "error", "Truck routine failed", "Something went wrong before the truck was asked anything.")
 
@@ -355,8 +345,6 @@ def result(run_id, wait=20.0) -> dict:
         return {"ok": False, "error": "no such run"}
     return _held(job, wait, until_stage=False)
 
-
-# --- What the app's Truck screen shows ----------------------------------------------------------
 
 # When the Pi runs each one on its own clock (cron).
 ASKS_AT = {"morning": (6, 25), "evening": (16, 55)}

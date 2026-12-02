@@ -144,8 +144,8 @@ def records(lines):
         yield m
 
 def read(lines):
-    # What the end of a transcript says: its title, the last thing he asked and the last thing
-    # said back, whether it is stopped on a question to him, and whether its last turn failed.
+    # What the end of a transcript says: its title, the last thing the user asked and the last
+    # thing said back, whether it is stopped on a question to the user, and whether its last turn failed.
     custom = ai = prompt = None
     pending, failed = {}, False
     asked = said = ""
@@ -231,7 +231,7 @@ def app_status(a, info):
     return "idle"
 
 if MODE == "log":
-    # The whole of one conversation, his words and what was said back, oldest first.
+    # The whole of one conversation, the user's words and what was said back, oldest first.
     f = transcript_file(globals().get("SID", ""))
     msgs = []
     try:
@@ -310,7 +310,7 @@ if MODE == "live":
         out.append(row)
         seen.add(sid)
     # A chat open in the Claude app that is between turns may have no process at all: the app
-    # starts one when he next writes. One not archived and active within IDLE_FOR still counts.
+    # starts one when the user next writes. One not archived and active within IDLE_FOR still counts.
     for a in apps.values():
         sid = sid_of(a)
         if a.get("isArchived") or sid in seen or NOW - int(a.get("lastActivityAt") or 0) > IDLE_FOR:

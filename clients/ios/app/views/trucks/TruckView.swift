@@ -3,8 +3,8 @@ import SwiftUI
 /// The truck: its last-known status, buttons that run on the truck through the Pi, and the
 /// morning and evening routine.
 struct TruckView: View {
-    @EnvironmentObject var model: SundayModel
-    @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var model: SundayContext
+    @EnvironmentObject var pi: PiContext
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirm: TruckAction?
     @State private var showRuns = false
@@ -265,7 +265,7 @@ private struct SlotRow: View {
 
 /// The routine's latest runs, by day, newest first.
 struct RoutineRunsView: View {
-    @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var pi: PiContext
 
     private var days: [(Date, [RoutineStatus.Run])] {
         let runs = pi.routine?.runs ?? []

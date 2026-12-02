@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// The conversation: his questions on the right in ink, Sunday's answers on the left on glass, and
+/// The conversation: the user's questions on the right in ink, Sunday's answers on the left on glass, and
 /// the glass composer floating at the bottom with the mic. With Always listen on, saying "Sunday"
 /// works from here too.
 struct ChatView: View {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
 
     var body: some View {
         NavigationStack {
@@ -30,7 +30,7 @@ struct ChatView: View {
 /// The thread or, before the first question, the empty state. It watches the voice only for what
 /// it heard, so the mic's level doesn't redraw the whole conversation.
 private struct ChatBody: View {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     @ObservedObject var voice: Voice
 
     var body: some View {
@@ -46,7 +46,7 @@ private struct ChatBody: View {
 // MARK: - The thread
 
 private struct ChatThread: View, Equatable {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     var heard: String
     var hearing: Bool
 
@@ -111,7 +111,7 @@ private struct DaySeparator: View {
 
 /// One question and its answer.
 private struct ExchangeRow: View {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     var exchange: Exchange
     var live: Bool
 
@@ -182,7 +182,7 @@ private struct ExchangeRow: View {
     }
 }
 
-/// What the mic is taking down, as his next bubble.
+/// What the mic is taking down, as the user's next bubble.
 private struct HeardBubble: View {
     var text: String
     var body: some View {
@@ -229,7 +229,7 @@ private struct TypingBubble: View {
 // MARK: - Empty state
 
 private struct EmptyChat: View, Equatable {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     var waiting: Bool
 
     static func == (a: Self, b: Self) -> Bool { a.waiting == b.waiting }
@@ -287,7 +287,7 @@ private struct EmptyChat: View, Equatable {
 /// The bottom of the chat: the voice strip while something is happening, the "Ask Sunday" field
 /// and the mic button. Tap the mic to talk, tap again to stop.
 private struct Composer: View {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     @ObservedObject var voice: Voice
     @State private var typed = ""
     @FocusState private var focused: Bool

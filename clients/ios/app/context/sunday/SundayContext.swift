@@ -47,7 +47,7 @@ struct Exchange: Identifiable, Codable, Equatable {
 
 /// The app's state: the conversation, what's playing, and what the mic is doing.
 @MainActor
-final class SundayModel: ObservableObject {
+final class SundayContext: ObservableObject {
     @Published var history: [Exchange] = []
     @Published var speaking = false
     @Published var busy = false
@@ -116,8 +116,8 @@ final class SundayModel: ObservableObject {
 
     /// Anything that took longer than its question could wait, from wherever it was asked (the
     /// Pi's FollowUpService.py): it goes in the thread, and it's a notification only while the app
-    /// isn't open in front of him. It's said aloud only when he asked by voice and is still
-    /// talking to the app (`stillTalking`). The Pi holds each request open until one lands.
+    /// isn't open in front of the user. It's said aloud only when the question came by voice and
+    /// the speaker is still talking to the app (`stillTalking`). The Pi holds each request open until one lands.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -172,15 +172,15 @@ final class SundayModel: ObservableObject {
         return id
     }
 
-    /// How recently his last question on this phone was asked for an answer to it to be said
-    /// aloud when it lands: past this he has moved on, and it waits in the thread.
+    /// How recently the last question on this phone was asked for its answer to be said aloud
+    /// when it lands: past this the speaker has moved on, and it waits in the thread.
     static let talkingWindow: TimeInterval = 180
 
-    /// The last thing he asked this phone (by voice, tap or typing), when, and whether he said it.
+    /// The last thing asked on this phone (by voice, tap or typing), when, and whether it was said.
     private var lastAsked: (id: UUID, at: Date, spoken: Bool)?
 
-    /// He is talking to the app: it's open in front of him, nothing else is being said or heard,
-    /// and `id` is the question he said (not typed) to it a moment ago, still the last thing in
+    /// The speaker is talking to the app: it's open in front, nothing else is being said or heard,
+    /// and `id` is the question said (not typed) to it a moment ago, still the last thing in
     /// the thread. Only then is a late answer said aloud.
     private func stillTalking(_ id: UUID) -> Bool {
         guard UIApplication.shared.applicationState == .active, !busy, !speaking,
@@ -191,7 +191,7 @@ final class SundayModel: ObservableObject {
 
     private func followUp(_ item: FollowUpFeed.Item) async {
         guard let id = file(item) else { return }
-        // Open in front of him, it's in the thread he's looking at: no notification on top.
+        // Open in front, it's in the thread on screen: no notification on top.
         let inFront = UIApplication.shared.applicationState == .active
         if !inFront { await FollowUpFeed.notify(item) }
         FollowUpFeed.markSeen(item.n)
@@ -271,7 +271,7 @@ final class SundayModel: ObservableObject {
     }
 
     /// The chat of the routine whose page is open, if one is.
-    weak var openRoutine: RoutineChat?
+    weak var openRoutine: RoutineChatContext?
 
     /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
     func ask(_ text: String, spoken: Bool = true) {

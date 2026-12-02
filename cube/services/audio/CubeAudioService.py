@@ -42,8 +42,6 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-# ---------------------------------------------------------------- SpeexDSP
-
 class EchoCanceller:
     SET_ECHO_STATE = 24
     SET_DENOISE = 0
@@ -129,16 +127,14 @@ class Sound:
                 self.tails.append(self.measured)
                 self.timing = None
             elif now - t[0] > 1.5:
-                self.timing = None    # the room never went quiet (he was talking): no measurement
-        # Only the measured tail, never the room's level now: him talking right after it stops
+                self.timing = None    # the room never went quiet (the speaker was talking): no measurement
+        # Only the measured tail, never the room's level now: the speaker talking right after it stops
         # is the room staying loud too.
         self.on = now - self.last_ref < self.tail()
         if not self.on and self.timing is None and mic_db is not None:
             self.quiet.append(mic_db)
         return self.on
 
-
-# ---------------------------------------------------------------- speaker
 
 class Speaker:
     """Keeps hw:0,1 running continuously, writing silence when there is nothing
@@ -353,8 +349,6 @@ def chime(speaker: Speaker, up: bool = True, over: bool = False):
     else:
         speaker.play(pcm)
 
-
-# ---------------------------------------------------------------- minimal websocket client
 
 class WebSocket:
     def __init__(self, reader, writer):

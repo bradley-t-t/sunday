@@ -54,7 +54,7 @@ EARLIEST_S = 0.5
 # to rule out the pauses the words cannot see.
 THRESHOLD = 0.5
 # Smart Turn runs in Pipecat 200 ms after the voice detector hears silence and was trained on
-# clips that end about that long after the last word. However long he has been quiet, the model
+# clips that end about that long after the last word. However long the silence has run, the model
 # is shown only that much of the silence, so a longer wait does not look like a different clip.
 KEEP_SILENCE_S = 0.2
 
@@ -69,12 +69,10 @@ def model_path(models_dir) -> Path:
     return Path(models_dir) / "smart-turn" / MODEL_NAME
 
 
-# ---------------------------------------------------------------- the words
-
 # Words a sentence goes on from. Parakeet closes audio cut mid-thought with a period as readily
-# as a finished one ("Remind me to." for "remind me to... call Mom"), so the last word is the
+# as a finished one ("Call Mom at." for "call Mom at... noon"), so the last word is the
 # tell. Treating a real ending as unfinished only costs the wait up to the ceiling; the reverse
-# cuts him off, so the lists lean long.
+# cuts the speaker off, so the lists lean long.
 CONJUNCTIONS = {
     "and", "but", "or", "nor", "so", "because", "cause", "cuz", "coz", "although", "whereas",
     "unless", "until", "till", "til", "whether", "if", "than", "as", "while", "whilst", "plus",
@@ -91,7 +89,7 @@ ARTICLES = {"a", "an", "the"}
 POSSESSIVES = {"my", "your", "our", "their", "its", "his", "whose", "every"}
 FILLERS = {"um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "ahh", "hmm", "hm", "mm", "mmm", "eh"}
 RELATIVES = {"that", "which", "who", "whom"}
-# A pronoun and its verb are never the end ("I'm.", "It's.", "Let's.").
+# A pronoun and its verb are never the end ("It's.", "Let's.").
 CONTRACTIONS = {
     "i'm", "i'd", "i'll", "i've", "you're", "you'd", "you'll", "you've", "we're", "we'd", "we'll",
     "we've", "they're", "they'd", "they'll", "they've", "he's", "he'd", "he'll", "she's", "she'd",
@@ -107,10 +105,10 @@ PRONOUNS = {
     "someone", "anyone", "all",
 }
 WH = {"what", "who", "whom", "where", "which", "how", "why", "when", "whose"}
-# A subject with no verb after it, unless it is the question itself ("Did he?").
+# A subject with no verb after it, unless it is the question itself.
 SUBJECTS = {"i", "he", "she", "we", "they"}
 
-# "Is that so?", "I think so." and "an hour or so." end on "so" and are over.
+# "Is that so?", "Think so." and "an hour or so." end on "so" and are over.
 SO_ENDS = {"think", "hope", "guess", "believe", "suppose", "said", "say", "says", "told", "do",
            "not", "is", "if", "even", "or", "more", "just", "why", "really", "seems", "seem",
            "imagine", "expect", "reckon", "that"}
@@ -128,11 +126,11 @@ ON_IN_ENDS = PRONOUNS | {
     "monitor", "screen", "come", "hold", "go", "carry", "move", "log", "logged", "sign", "signed",
     "check", "checked", "plug", "plugged", "hang", "kick", "kicked", "tuned", "back",
 }
-# "The thing is." is the start of what he means.
+# "The thing is." starts what comes next.
 IS_OPENERS = {"thing", "question", "problem", "point", "issue", "reason", "idea", "plan", "truth",
               "deal", "answer", "catch", "fact", "goal", "worry", "concern", "difference", "trick",
               "hope", "thought", "part"}
-# A sentence of nothing but these is him starting, not stopping.
+# A sentence of nothing but these is a start, not a stop.
 OPENERS = {"well", "look", "listen", "see", "actually", "basically", "honestly", "anyway",
            "anyways", "also", "okay", "ok", "alright", "so", "and", "now"} | FILLERS
 # A one-word sentence after another one, or a two-word one that opens on a word a sentence goes
@@ -148,7 +146,7 @@ STANDALONE = {
 NAME = nonspeech.SUNDAY_LIKE    # the wake word as the recognizer writes it
 GREETINGS = {"hey", "hi", "hello", "ok", "okay", "yo", "oh", "so", "and", "well", "alright",
              "excuse", "me", "good", "morning", "afternoon", "evening", "there", "um", "uh"} | FILLERS
-# A sentence of only these ("Huh?", "Uh-huh.", "Okay.") is a reaction before what he says, not a
+# A sentence of only these ("Huh?", "Uh-huh.", "Okay.") is a reaction before what comes next, not a
 # sentence the next one could be a fragment of.
 INTERJECTIONS = GREETINGS | {"huh", "uh-huh", "mm-hmm", "mhm", "yeah", "yes", "no", "nope", "wait",
                              "hmm", "right", "sorry", "please", "thanks"}
@@ -191,7 +189,7 @@ def _last_word_ends(words: list, question: bool) -> tuple:
     if last in {"is", "was", "are"}:
         return (prev not in IS_OPENERS, f'"{prev} {last}" is the start of what he means')
     if last in SUBJECTS:
-        return question, f'"{last}" with nothing after it'     # but "Did he?", "Can I?"
+        return question, f'"{last}" with nothing after it'     # but "Did they?", "Can they?"
     if last == "so" and prev in SO_ENDS:
         return True, ""
     if last == "that" and (prev in THAT_ENDS or len(words) == 1):
@@ -226,7 +224,7 @@ def explain(text: str) -> tuple:
     if not _CLOSED.search(text):
         return False, f'no closing . ? or ! ("{text[-1]}")'
     sentences = _sentences(text)
-    # His name, a hello or a "huh?" leads into what he wants: it is not a sentence of its own.
+    # The wake word, a hello or a "huh?" leads into the request: it is not a sentence of its own.
     while len(sentences) > 1 and (_name_only(_words(sentences[0])) or
                                   all(NAME.match(w) or w in INTERJECTIONS for w in _words(sentences[0]))):
         sentences = sentences[1:]
@@ -244,8 +242,6 @@ def explain(text: str) -> tuple:
         return False, f'it closes on a short new start ("{last}")'
     return True, "it reads finished"
 
-
-# ---------------------------------------------------------------- the voice
 
 N_FFT, HOP, N_MELS, SECONDS = 400, 160, 80, 8
 N_SAMPLES = SECONDS * RATE
@@ -300,7 +296,7 @@ def sha256(path) -> str:
 
 
 class TurnEnd:
-    """Decides, a moment after he stops, whether he has finished. Built once; decide() is safe
+    """Decides, a moment after a pause, whether the turn is over. Built once; decide() is safe
     to call from an executor thread."""
 
     def __init__(self, models_dir=None, path=None, threshold: float = THRESHOLD, threads: int = 1,
@@ -339,7 +335,7 @@ class TurnEnd:
             so.log_severity_level = 3
             session = ort.InferenceSession(str(self.path), sess_options=so, providers=["CPUExecutionProvider"])
             self.input = session.get_inputs()[0].name
-            # The first run sets up buffers and is several times slower; take it now, not on him.
+            # The first run sets up buffers and is several times slower; take it now, not mid-turn.
             session.run(None, {self.input: features(np.zeros(RATE, dtype=np.float32))})
         except Exception as e:
             return f"the model did not load ({type(e).__name__}: {e})"
@@ -354,7 +350,7 @@ class TurnEnd:
     def probability(self, audio: np.ndarray, silence_s: float = 0.0) -> float:
         """Smart Turn's probability that the turn is over, `silence_s` being the silence at the end
         of `audio`. Of that silence it is shown only keep_silence_s, the way it was trained, so the
-        answer is the same at any silence past that: asked as soon as he has been quiet 0.2 s,
+        answer is the same at any silence past that: asked as soon as the speaker has been quiet 0.2 s,
         beside the transcription, it is ready (and remembered) by the time decide() wants it."""
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
         cut = int(round(max(0.0, silence_s - self.keep_silence_s) * RATE))
@@ -374,7 +370,7 @@ class TurnEnd:
 
     def decide(self, audio: np.ndarray, text: str, silence_s: float, quiet_s: float | None = None) -> dict:
         """Whether the turn is over. `audio` is the utterance so far at 16 kHz, its trailing silence
-        included; `text` is Parakeet's transcript of it; `silence_s` is how long he has been quiet.
+        included; `text` is Parakeet's transcript of it; `silence_s` is how long the speaker has been quiet.
         `quiet_s` is how much of that silence is at the end of `audio`, when the audio was taken
         earlier than now (a snapshot from the start of the pause); it defaults to silence_s.
         Returns {"done", "p" (the model's probability, or None when it was not asked), "why", "ms"}."""
@@ -392,7 +388,7 @@ class TurnEnd:
         ok, why = explain(text)
         if not ok:
             # The model is not asked: it could only agree to wait, and the cores are better
-            # spent on the recognizer while he may be about to go on.
+            # spent on the recognizer while the speaker may be about to go on.
             return verdict(False, None, f"the words read unfinished: {why}")
         if self.session is None:
             return verdict(True, None, f"the words read finished; no audio model ({self.model_why}), so the words alone")
@@ -405,8 +401,6 @@ class TurnEnd:
             return verdict(True, p, f"the words read finished and he sounds finished (p {p:.2f})")
         return verdict(False, p, f"the words read finished but he sounds mid-thought (p {p:.2f} under {self.threshold:.2f})")
 
-
-# ---------------------------------------------------------------- fetch
 
 def fetch(models_dir) -> int:
     """Download the model into <models_dir>/smart-turn/ unless it is already there, and check it

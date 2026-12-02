@@ -6,14 +6,12 @@ from datetime import datetime, timedelta
 
 from utils.answers.InstantAnswerUtility import HOME, _clock, _data_dir, _whole, _whole_said, spoken
 
-# What he calls home when he names it, beside the town live.json reads the weather for: the
-# forecast is the Springfield one, and he asks for "the weather in Houston".
+# What the owner calls home, beside the town live.json reads the weather for: the
+# forecast is the Springfield one, and the speaker asks for "the weather in Houston".
 HOME_PLACES = ("houston",)
 # A weather reading older than this may no longer be what it is like outside.
 FRESH_S = 20 * 60
 
-
-# --- the weather ----------------------------------------------------------------------
 
 def _live_weather(now: float, data_dir) -> dict | None:
     """The weather section of live.json when it was read in the last FRESH_S seconds, else None."""
@@ -170,7 +168,7 @@ def _sun(weather: dict, ev: str, when: str | None, local: datetime) -> dict | No
             return {"say": f"{word} is at {_clock(*today_at)}.", "kind": "weather"}
         if when == "today" or setting:
             return {"say": f"{word} was at {_clock(*today_at)}.", "kind": "weather"}
-        # "What time is sunrise?" after this morning's: he means tomorrow's.
+        # "What time is sunrise?" after this morning's means tomorrow's.
     then = _sun_time(weather.get(key + "_tomorrow"))
     return {"say": f"{word} tomorrow is at {_clock(*then)}.", "kind": "weather"} if then else None
 

@@ -1,6 +1,6 @@
 // Sunday's desktop app: one popup from its mark, in the menu bar on the Mac and in the notification
 // area on Windows, with everything Sunday in it (services/menus/MenuBarService.js, views/popups/PopupView.html), and a live caption beside
-// the mark while he talks to Sunday with the popup closed. This process keeps the audio meter, the
+// the mark while the speaker talks to Sunday with the popup closed. This process keeps the audio meter, the
 // screen frame and, on the Mac, the SSH tunnel to the Core and the ear.
 
 const { spawn } = require("child_process");
@@ -54,10 +54,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 // Light or dark, as the system is: every page follows prefers-color-scheme.
 nativeTheme.themeSource = "system";
 
-// ---------------------------------------------------------------- settings
-
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-// ear: listen for "Sunday" on this Mac. live: the caption beside the mark while he talks to Sunday.
+// ear: listen for "Sunday" on this Mac. live: the caption beside the mark while the speaker talks to Sunday.
 // frame: the line round the screen while the speaker listens.
 let settings = { ear: true, live: true, frame: true };
 
@@ -70,8 +68,6 @@ function loadSettings() {
 function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.error("saving the settings failed", e); }
 }
-
-// ---------------------------------------------------------------- Sunday's mark
 
 // The sun, drawn here as pixels so nothing depends on an image file or an SVG decoder: a disc and
 // eight short rounded rays on a 32-unit grid. Hollow while the brain can't be reached, struck
@@ -141,8 +137,6 @@ function sunImage(kind, frame = 0) {
   return img;
 }
 
-// ---------------------------------------------------------------- windows over everything
-
 function allSpaces(w) {
   if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
@@ -152,8 +146,6 @@ function allSpaces(w) {
 function raise(w) {
   if (isWindows && !w.isDestroyed()) w.setAlwaysOnTop(true, "screen-saver");
 }
-
-// ---------------------------------------------------------------- from the page
 
 ipcMain.on("connection", (_e, ok) => {
   connected = ok;
@@ -165,8 +157,6 @@ ipcMain.on("light", (_e, on) => setLight(!!on));
 
 ipcMain.handle("servers", () => SERVERS);
 ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
-
-// ---------------------------------------------------------------- the screen frame
 
 // While the cube's ring is lit, a thin line runs around the edge of every screen: white with a
 // dark rim, so it reads on anything. One click-through window per display, above everything, on
@@ -262,11 +252,9 @@ function rebuildFrames() {
   makeFrames();
 }
 
-// ---------------------------------------------------------------- computer audio
-
 // A small helper per platform prints 1 or 0 whenever this computer starts or stops
 // playing sound; the page passes it to the server, which then won't take that sound
-// for him. Mac: the level of a system audio process tap. Windows: the output
+// for the speaker. Mac: the level of a system audio process tap. Windows: the output
 // endpoint's peak meter.
 function sendAudio() {
   menubar?.send("computer-audio", audioPlaying);
@@ -301,8 +289,6 @@ function startMeter() {
   // One that never started (no pid) has no "exit", so it is tried again from here.
   proc.on("error", (e) => { console.error("the audio meter failed", e); if (!proc.pid) again(); });
 }
-
-// ---------------------------------------------------------------- the Mac ear
 
 // MacEarService.py listens for "sunday" on this Mac and defers to the cube: see popup/services/ears.
 // It runs from its own Python environment, made once beside the settings, and
@@ -393,8 +379,6 @@ function setEar(on) {
   else ear?.kill();
   updateTray();
 }
-
-// ---------------------------------------------------------------- the tunnel (the Mac)
 
 // On the Mac, one SSH connection carries the voice server's port and the phone gateway's, so the
 // popup reaches both as this machine. Windows reaches them directly over the tailnet.

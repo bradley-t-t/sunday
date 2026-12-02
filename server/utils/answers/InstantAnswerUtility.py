@@ -1,4 +1,4 @@
-"""What InstantAnswerService.py and its parts share: what he said, cleaned; numbers, heard and said; and the
+"""What InstantAnswerService.py and its parts share: what the speaker said, cleaned; numbers, heard and said; and the
 small speaking helpers."""
 import math
 import os
@@ -30,8 +30,6 @@ def _data_dir(data_dir) -> Path:
     return Path(data_dir) if data_dir else Path(os.environ.get("VOICE_DATA", HERE / "data"))
 
 
-# --- what he said, cleaned -------------------------------------------------------------
-
 # The name and the noises in front of a question, in any order: "Hey Sunday,", "Sunday.",
 # "Okay so Sunday", "Sunday Sunday,".
 _OPENING = re.compile(r"^(?:(?:hey|hi|hello|okay|ok|yo|so|um+|uh+|er|alright|all right|and|well|sunday|someday|"
@@ -54,7 +52,7 @@ _CONTRACTIONS = [(re.compile(a), b) for a, b in _CONTRACTIONS]
 
 
 def clean(heard: str) -> str:
-    """What he said, as one lowercase sentence of plain words, or "" when it is not one sentence."""
+    """What the speaker said, as one lowercase sentence of plain words, or "" when it is not one sentence."""
     s = (heard or "").replace("’", "'").replace("‘", "'").replace("—", " ").replace("–", "-")
     s = " ".join(s.split())
     if not s or len(s) > MAX_CHARS:
@@ -68,7 +66,7 @@ def clean(heard: str) -> str:
         prev = s
         s = _CLOSING.sub("", _POLITE.sub("", _OPENING.sub("", s))).strip()
     s = re.sub(r"[.?!]+$", "", s).strip()
-    # A stop left between words means he said two things, and two things are the model's.
+    # A stop left between words means the speaker said two things, and two things are the model's.
     if re.search(r"[?!;]|(?<!\d)\.|\.(?!\d)|(?<!\d):|:(?!\d)", s):
         return ""
     s = s.lower()
@@ -81,8 +79,6 @@ def clean(heard: str) -> str:
         s = pattern.sub(said, s)
     return " ".join(s.split())
 
-
-# --- numbers, heard and said ------------------------------------------------------------
 
 _SMALL = {w: i for i, w in enumerate(spoken.ONES)}
 _TENS = {w: 10 * i for i, w in enumerate(spoken.TENS) if w != "_"}

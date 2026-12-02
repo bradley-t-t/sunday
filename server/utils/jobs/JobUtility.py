@@ -38,17 +38,17 @@ LIMIT_HOURS = env_float("VOICE_JOB_LIMIT_HOURS", 12)      # ... for this long af
 LIMIT_WAITING = "waiting for the usage limit to reset"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "failed", "stopped")
-# A job's last words that say it isn't finished: it ended its turn on a wait of its own ("I'm
-# waiting for the autodeploy to put the change live", "I'll check it once the deploy is done"),
-# not on something left for him to decide, like a release that waits on his word. Nothing comes
+# A job's last words that say it isn't finished: it ended its turn on a wait of its own (waiting
+# on an autodeploy, checking once a deploy is done), not on something left for the owner to
+# decide, like a release that waits on the owner's word. Nothing comes
 # back to a session once it ends, so that wait would never be followed up; the session is told
 # to finish instead, up to NUDGES times.
 UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
                         r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
                         r"\b(?:once|when|after|as soon as)\b", re.I)
 NUDGES = 2
-# Every job's end is checked against what he asked before it is said: a quick model reads his
-# words and the job's own report, and when the report shows part of it undone (saved but not
+# Every job's end is checked against what the owner asked before it is said: a quick model reads the
+# request and the job's own report, and when the report shows part of it undone (saved but not
 # released, fixed in one place of several, not checked), the same session is told what is left,
 # up to CHECKS times.
 JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", HAIKU_DATED)
@@ -82,8 +82,6 @@ def render(text: str) -> str:
         return text.replace("{assistant}", "Sunday").replace("{user}", "him").replace("{he}", "he") \
             .replace("{him}", "him").replace("{his}", "his").replace("{He}", "He").replace("{His}", "His")
 
-
-# ---------------------------------------------------------------- speaking about jobs
 
 def words(n: int) -> str:
     n = int(n)
@@ -152,7 +150,7 @@ _NOT_VERB = {"the", "a", "an", "my", "his", "her", "our", "their", "your", "this
 
 def label_for(task: str) -> str:
     """A few words for a job that read well after "running:", from its task: "Hide the game
-    overlay when he's in a game" is "hiding the game overlay"."""
+    overlay in games" is "hiding the game overlay"."""
     # A sentence ends at a stop followed by a space, so "done.txt" stays whole.
     first = re.split(r"[.!?](?:\s|$)|[;:\n(]|,\s|\s[-\u2013\u2014]\s", (task or "").strip(), maxsplit=1)[0]
     first = _LEAD.sub("", first.strip())
@@ -180,7 +178,7 @@ def _name(r: dict) -> str:
 
 
 def describe_jobs(records: list, now: float | None = None) -> str:
-    """One short line he can hear: "Two jobs running: hiding the game overlay, about four
+    """One short line the listener can hear: "Two jobs running: hiding the game overlay, about four
     minutes in; checking the Stripe totals, just started." """
     now = time.time() if now is None else now
     running = sorted((r for r in records if r["status"] == "running"), key=lambda r: r.get("started") or now)
@@ -274,7 +272,7 @@ class _Live:
         self.progress_at = 0.0
         self.task = None            # the coroutine running it, so the pickup can tell a lost job
         self.nudges = 0             # times its session was told it ended before the job was done
-        self.checks = 0             # times its end was checked against what he asked
+        self.checks = 0             # times its end was checked against what the owner asked
 
 
 def _signal_group(pid: int, sig):

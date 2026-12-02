@@ -40,7 +40,7 @@ def norm(text: str) -> str:
 
 
 # One line sitting inside another is the same line only when it is most of it, so a stock
-# opener shared by two answers, or his words quoted back inside a long reply, is no match.
+# opener shared by two answers, or the speaker's words quoted back inside a long reply, is no match.
 CONTAINED_ENOUGH = 0.6
 
 
@@ -89,9 +89,9 @@ ASK_NOISE = re.compile(r"^(?:sunday|sundays|sunday's|sundae|sundaes|someday|sond
                        r"|monday|mondays|sunny|hey|ok|okay|yo|um|uh|so|and)$")
 
 
-# Asking to hear something again. The repeat guard lets a request of his move the starting
+# Asking to hear something again. The repeat guard lets the speaker's request move the starting
 # point, so the line it asks for is never held back, and the audit draws the same line or every
-# "what did you say?" goes out as a fault. The ask has to be the whole of what he said once the
+# "what did you say?" goes out as a fault. The ask has to be the whole of what was said once the
 # wake word is off it: "What did you say about the roofer?" is a question of its own, and a
 # line said again off one of those is still a fault.
 SAY_AGAIN = re.compile(r"^(?:(?:sorry|please|wait|again)\s+)*"
@@ -111,7 +111,7 @@ SAY_AGAIN = re.compile(r"^(?:(?:sorry|please|wait|again)\s+)*"
 
 
 def without_noise(text) -> str:
-    """His words from the first one that isn't the wake word or the like."""
+    """The speaker's words from the first one that isn't the wake word or the like."""
     words = norm(text).split()
     while words and ASK_NOISE.match(words[0]):
         words.pop(0)
@@ -119,17 +119,17 @@ def without_noise(text) -> str:
 
 
 def asked_to_repeat(text) -> bool:
-    """He asked to hear the last thing again, rather than asking anything new."""
+    """The speaker asked to hear the last thing again, rather than asking anything new."""
     said = without_noise(text)
     return bool(said) and bool(SAY_AGAIN.match(said))
 
 
 def ask_core(text: str) -> list:
-    """The questions inside something he said, with the wake word and the order taken out.
-    The same ask reaches the log spelled differently every time he makes it - the name
+    """The questions inside something the speaker said, with the wake word and the order taken out.
+    The same ask reaches the log spelled differently every time it is made - the name
     doubled, the name misheard, a complaint about the last answer tacked on the end, the
-    whole question said eight times into one utterance - and every one of those is him
-    asking the one thing again. Fragments shorter than a few words are dropped: "yes" or
+    whole question said eight times into one utterance - and every one of those is the
+    speaker asking the one thing again. Fragments shorter than a few words are dropped: "yes" or
     "thanks" said before two different questions is not the same ask."""
     parts = []
     for chunk in re.split(r"[.!?;,]+", text or ""):
@@ -146,10 +146,10 @@ def was_echo(rec: dict) -> bool:
 
 # What a drop reason says about whether there was anything to answer. "No words" in all its
 # forms, and a line too short to be an ask while the Mac is playing, mean the server found
-# nothing in the line to act on: the quiet after it is the gate holding rather than him going
+# nothing in the line to act on: the quiet after it is the gate holding rather than the speaker going
 # unanswered, and the same empty line twice is the room repeating itself. Every other reason
 # ("not said to Sunday", "heard while talking, not addressed") is the server holding words it
-# did have, and that landing the same way twice inside a minute is the gate dropping him.
+# did have, and that landing the same way twice inside a minute is the gate dropping the speaker.
 NOTHING_TO_ANSWER = re.compile(r"^(?:no words\b|under \d+ words?\b|filler\b)")
 
 
@@ -164,7 +164,7 @@ def spoken_text(rec: dict) -> str:
     return " ".join(sentences[:played])
 
 
-# A harness standing in for a device ("fake-cube", "test-ear", "overlay-test", ...) is not him,
+# A harness standing in for a device ("fake-cube", "test-ear", "overlay-test", ...) is not the speaker,
 # and a replay saying one line twice is exactly the double-heard rule's shape, so none of the
 # rules see it. Any name carrying "test" or "fake" as a word is a stand-in, wherever it sits.
 TEST_DEVICE = re.compile(r"(?:^|[^a-z0-9])(?:test|fake)(?:$|[^a-z0-9])")
@@ -202,8 +202,8 @@ def clip(text: str, n: int = 90) -> str:
 
 # Two lines carrying the same words are a fault only when the second one came out on its
 # own: asked the same thing twice, the same answer back is consistency, the rule the repeat
-# guard keeps. Both turns have to have started with words of his own that match, so a doubled
-# dispatch off one utterance (one shared qid) is still raised, and anything he never asked
+# guard keeps. Both turns have to have started with the speaker's own words that match, so a doubled
+# dispatch off one utterance (one shared qid) is still raised, and anything never asked
 # for (an announcement, a late answer, a relay) is untouched. The words heard are the test
 # rather than the "question" field, because only a reply carries one. Whole transcripts are
 # compared first and then their sentences, because two asks of the same thing almost never
@@ -238,7 +238,6 @@ def _said_twice(said, asked_for) -> list:
                 found.append((b["at"], kind, f'{when(b["at"])} said again ({b.get("source")}, first at {when(a["at"])}): '
                                              f'"{clip(spoken_text(b))}"'))
                 break
-        # A sentence repeated inside one utterance.
         seen = set()
         for s in (a.get("sentences") or [])[: a.get("played", 0)]:
             k = norm(s)
@@ -248,7 +247,7 @@ def _said_twice(said, asked_for) -> list:
     return found
 
 
-# Its own voice taken for his. A line the server itself threw away was never taken for his,
+# Its own voice taken for the speaker's. A line the server itself threw away was never taken for the speaker's,
 # so the echo guard catching one is not a fault.
 def _self_heard(heard, said) -> list:
     """Its own speech heard as a question."""
@@ -264,12 +263,12 @@ def _self_heard(heard, said) -> list:
 
 
 # The same words heard twice in a minute with nothing said back in between. The silence is
-# the whole signal: he repeats himself because the first try got no answer, which is either
-# the gate dropping him or the pipeline handing the same utterance over twice. Once he has
-# been answered, saying it again is conversation. Words first dropped as its own voice and
+# the whole signal: the speaker repeats because the first try got no answer, which is either
+# the gate dropping them or the pipeline handing the same utterance over twice. Once
+# answered, saying it again is conversation. Words first dropped as its own voice and
 # then answered are an echo-leak (the echo guard read the same words twice and changed its
 # mind); caught both times, there is nothing to raise. A line dropped for holding no words
-# (had_no_words) is not him either, and neither is a second copy of one.
+# (had_no_words) is not the speaker either, and neither is a second copy of one.
 def _heard_twice(heard, answered_back) -> list:
     """The same words heard twice, unanswered, or dropped as an echo and then answered."""
     found = []
@@ -298,7 +297,6 @@ def _heard_twice(heard, answered_back) -> list:
     return found
 
 
-# A reply that started after a newer question had come in.
 def _stale(heard, said) -> list:
     """Answers given after a newer question."""
     found = []
@@ -315,12 +313,12 @@ def _stale(heard, said) -> list:
 
 def audit(rows, window_start):
     said = [r for r in rows if r.get("kind") == "said" and r.get("played", 0) > 0 and r.get("source") != "filler"]
-    # Filler is not a reply, but he hears it, so it counts as an answer when telling a repeat he
-    # got nothing for from one he did.
+    # Filler is not a reply, but the listener hears it, so it counts as an answer when telling an
+    # unanswered repeat from an answered one.
     answered_back = [r for r in rows if r.get("kind") == "said"
                      and (r.get("played", 0) > 0 or r.get("filler_played"))]
     heard = [r for r in rows if r.get("kind") == "heard"]
-    # What he said that started each turn, by qid. A line of his the server threw away
+    # What the speaker said that started each turn, by qid. A line the server threw away
     # started nothing, so it is not an ask.
     asked_for = {}
     for h in heard:

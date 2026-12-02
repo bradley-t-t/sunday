@@ -316,8 +316,8 @@ def _opening(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-# What he asked, read for whether a yes or no answers it: a question that opens on a verb
-# like "is", "did" or "can", or a statement asked as one ("You tried my accounts?"). A what,
+# What the speaker asked, read for whether a yes or no answers it: a question that opens on a verb
+# like "is", "did" or "can", or a statement asked as one ("You tried the accounts?"). A what,
 # why or how anywhere in it asks for more than the word, and so does a request.
 _ASKS_MORE = re.compile(r"\b(?:what|what's|whats|why|how|how's|when|where|where's|who|who's|whom|whose|which|"
                         r"explain|describe|tell me|walk me|talk me|show me)\b", re.I)
@@ -330,7 +330,7 @@ _ADDRESS = re.compile(r"^\W*(?:(?:sunday|someday|sundae|hey|okay|ok|so|and|but|w
 
 
 def yes_no(question: str) -> bool:
-    """A yes or no answers this: he said "yes or no", or every question in it is one that a
+    """A yes or no answers this: the speaker said "yes or no", or every question in it is one that a
     yes or no answers and none asks what, why or how."""
     q = " ".join((question or "").replace("’", "'").split())
     if re.search(r"\byes or no\b", q, re.I):
@@ -347,7 +347,7 @@ def yes_no(question: str) -> bool:
 def brief(text: str, question: str = "", most: int = BRIEF_WORDS) -> tuple:
     """(said, unsaid): the answer to a yes or no question, cut to the word and a few words.
 
-    Only when what he asked is a yes or no question (yes_no) and the answer opens with the
+    Only when what the speaker asked is a yes or no question (yes_no) and the answer opens with the
     word. Whole when it is that short already. Otherwise its first sentence, if that is short
     enough; otherwise that sentence up to its first clause ("Yes, the overlay is running
     on both machines" out of "... on both machines and the small bar matches"); and when
