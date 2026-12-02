@@ -1,5 +1,5 @@
 // Sunday's desktop app: one popup from its mark, in the menu bar on the Mac and in the notification
-// area on Windows, with everything Sunday in it (menubar.js, app.html), and a live caption beside
+// area on Windows, with everything Sunday in it (services/menu-bars/MenuBarService.js, views/popups/PopupView.html), and a live caption beside
 // the mark while he talks to Sunday with the popup closed. This process keeps the audio meter, the
 // screen frame and, on the Mac, the SSH tunnel to the Core and the ear.
 
@@ -15,7 +15,7 @@ const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
-// Where the voice server is: `host` in the owner's profile (server/mtoa_config.py), read
+// Where the voice server is: `host` in the owner's profile (server/constants/profiles/mtoaConfig.py), read
 // from this machine's profile or, for a copy built elsewhere, the host.json `npm run host`
 // bakes in beside this file.
 function hostSettings() {
@@ -45,7 +45,7 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
 
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
-let menubar = null;       // the popup and its mark (menubar.js)
+let menubar = null;       // the popup and its mark (services/menu-bars/MenuBarService.js)
 let connected = false;
 let audioPlaying = false;
 
@@ -275,11 +275,11 @@ function sendAudio() {
 let meter = null;
 function startMeter() {
   if (app.isQuitting) return;
-  const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, "native");
+  const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, "services", "audio");
   const [cmd, args] = isMac
-    ? [path.join(res, "audio-playing"), []]
+    ? [path.join(res, app.isPackaged ? "audio-playing" : "AudioPlayingService"), []]
     : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-        "-File", path.join(res, "audio-playing.ps1")]];
+        "-File", path.join(res, app.isPackaged ? "audio-playing.ps1" : "AudioPlayingService.ps1")]];
   if (isMac && !fs.existsSync(cmd)) return;
   meter = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let buf = "";
@@ -304,7 +304,7 @@ function startMeter() {
 
 // ---------------------------------------------------------------- the Mac ear
 
-// mac_ear.py listens for "sunday" on this Mac and defers to the cube: see popup/ear.
+// MacEarService.py listens for "sunday" on this Mac and defers to the cube: see popup/services/ears.
 // It runs from its own Python environment, made once beside the settings, and
 // reaches the brain through the same tunnel as the page.
 const EAR_PACKAGES = ["pymicro-wakeword==2.5.0", "numpy", "websockets"];
@@ -354,13 +354,14 @@ function earPython(done) {
 function startEar() {
   if (!isMac || app.isQuitting || ear || !settings.ear) return;
   const res = app.isPackaged ? process.resourcesPath : __dirname;
-  const helper = app.isPackaged ? path.join(res, "ear-audio") : path.join(__dirname, "native", "ear-audio");
-  const script = path.join(res, "ear", "mac_ear.py");
+  const helper = app.isPackaged ? path.join(res, "ear-audio") : path.join(__dirname, "services", "ears", "EarAudioService");
+  const script = app.isPackaged ? path.join(res, "ear", "mac_ear.py") : path.join(__dirname, "services", "ears", "MacEarService.py");
+  const wakeDir = app.isPackaged ? path.join(res, "ear", "wake") : path.join(__dirname, "constants", "wake-words");
   if (!fs.existsSync(helper) || !fs.existsSync(script)) return;
   earPython((py) => {
     if (ear || app.isQuitting || !settings.ear) return;
     const started = Date.now();
-    ear = spawn(py, ["-u", script, helper, path.join(res, "ear", "wake")],
+    ear = spawn(py, ["-u", script, helper, wakeDir],
       { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, SUNDAY_EAR_SERVER: `ws://127.0.0.1:${TUNNEL_PORT}` } });
     ear.stdin.on("error", () => {});
     ear.stdout.pipe(earLogStream(), { end: false });
@@ -433,10 +434,10 @@ function updateTray() {
   menubar?.update();
 }
 
-// The Mac's glass (native/glass.m), when it loads.
+// The Mac's glass (services/windows/GlassService.m), when it loads.
 function loadGlass() {
   try {
-    return require(app.isPackaged ? path.join(process.resourcesPath, "glass.node") : path.join(__dirname, "native", "glass.node"));
+    return require(app.isPackaged ? path.join(process.resourcesPath, "glass.node") : path.join(__dirname, "services", "windows", "GlassService.node"));
   } catch (e) {
     console.log(`no Liquid Glass, the popover material instead: ${e.message}`);
     return null;
@@ -460,7 +461,7 @@ app.whenReady().then(() => {
   // The Mac reaches the Core through the tunnel; Windows over the tailnet, the phone gateway
   // through the Core's own address.
   const direct = HOST.tailnet_ip || HOST.lan_ip;
-  menubar = require("./menubar.js")({
+  menubar = require("./services/menu-bars/MenuBarService.js")({
     settings: () => settings,
     save: saveSettings,
     setEar,

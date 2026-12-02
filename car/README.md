@@ -8,11 +8,11 @@ it on cellular with no VPN. Every route but `/car/health` needs the voice server
 | File | What it is |
 | --- | --- |
 | `car_gateway.py` | the HTTP server: the phone's questions, the truck, the briefing, the app's screens |
-| `truck.py` | one truck command or status read through Uconnect ([py-uconnect](https://github.com/hass-uconnect/py-uconnect)); prints one JSON line |
-| `briefing.py` | the spoken drive briefing, built with no model |
+| `services/trucks/TruckService.py` | one truck command or status read through Uconnect ([py-uconnect](https://github.com/hass-uconnect/py-uconnect)); prints one JSON line |
+| `services/briefings/BriefingService.py` | the spoken drive briefing, built with no model |
 | `routine.py` | the morning and evening truck routine, on the Pi's clock |
-| `home_feed.py` | the live feed behind the app's Home tab |
-| `car_common.py` | helpers they share (paths, JSON files, the log, clock times, running `truck.py`) |
+| `services/home_feeds/HomeFeedService.py` | the live feed behind the app's Home tab |
+| `services/cars/carHelpers.py` | helpers they share (paths, JSON files, the log, clock times, running `TruckService.py`) |
 
 ## Questions
 
@@ -21,7 +21,7 @@ it on cellular with no VPN. Every route but `/car/health` needs the voice server
     GET /car/phone/next?sid=<n>             each later piece's WAV, then the text "done"
 
 A truck command ("start the truck", "lock the truck", "is the truck locked", "how much gas") runs
-`truck.py` with no model, and the exchange is noted in Sunday's conversation through the voice
+`TruckService.py` with no model, and the exchange is noted in Sunday's conversation through the voice
 server's `/phone/note`. Anything else goes to the voice server's `/phone` (or `/phone/text` for the
 streaming routes); the gateway voices the words through the voice server's localhost-only `/speak`.
 
@@ -35,7 +35,7 @@ answered as a chat reply and never voiced, and its words come back in X-Sunday-S
     GET /car/truck?do=start|stop|lock|unlock|horn|status    {"ok", "say", "action", "status"}
     GET /car/status                                         the widgets' JSON
 
-`truck.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`, `uconnect-pin`)
+`TruckService.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`, `uconnect-pin`)
 through `~/bin/with-credential.py` and runs under `venv/`. Uconnect's remote-status snapshot can sit
 stale for days and this truck supports no live refresh, so a status read also weighs confirmed
 remote commands (Sunday's, kept in `state/truck-events.json`, and the official app's from Uconnect's
@@ -60,7 +60,7 @@ gets nothing, since there was no arm. The words: the weather in Springfield, tod
 events, any pipeline follow-up due or overdue, a new email from a lead or a partner, and the truck
 only when a tire is low or range is under about 50 miles. Once per 30 minutes at most.
 
-`tools/phone_shortcut.py --arm` and `--briefing` build the two shortcuts. The steps a script can't
+`tools/services/shortcuts/PhoneShortcutService.py --arm` and `--briefing` build the two shortcuts. The steps a script can't
 do, on the phone:
 
 1. Shortcuts, Automation: when CarPlay connects, run Sunday Briefing Arm.
@@ -106,10 +106,10 @@ change.
 ## On the Pi
 
     ~/sunday-car/          this folder, plus venv/ (pip install -r requirements.txt) and state/
-    sunday-car.service     runs car_gateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
+    deploy/sunday-car.service  runs car_gateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
 
-    ./truck.py status                    one live read of the truck
+    ./services/trucks/TruckService.py status                    one live read of the truck
     python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
 Log: `~/sunday-car/car-gateway.log`.

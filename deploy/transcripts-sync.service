@@ -5,4 +5,4 @@ Description=Index Claude Code chat transcripts from this host and the Mac for th
 Type=oneshot
 User=@USER@
 Environment=HOME=@HOME@
-ExecStart=/usr/bin/python3 @HOME@/voice-assistant/transcripts.py sync
+ExecStart=/usr/bin/python3 @HOME@/voice-assistant/services/transcripts/TranscriptService.py sync

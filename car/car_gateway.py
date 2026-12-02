@@ -5,7 +5,7 @@ https://<pi>.ts.net/car to 127.0.0.1:8795 here.
 Every route but /health needs the voice server's phone key (~/voice-assistant/data/phone_key) in
 X-Sunday-Key. Funnel hands every request over from 127.0.0.1, so the address is never trusted, and
 an address that sends a wrong key BAD_KEYS times is shut out for SHUT_OUT_S. A truck command
-("start the truck", "is the truck locked") runs truck.py with no model; any other question goes to
+("start the truck", "is the truck locked") runs services/trucks/TruckService.py with no model; any other question goes to
 the voice server's /phone. Every route may also be asked without the /car prefix.
 
     GET /phone?text=<q>                    the answer as one WAV (the Sunday shortcut)
@@ -41,15 +41,15 @@ import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import briefing
-import home_feed
+from services.briefings import BriefingService as briefing
+from services.home_feeds import HomeFeedService as home_feed
 import routine
-from car_common import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
+from services.cars.carHelpers import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
                     VOICE_DATA, ask_truck, log, read_json, voice_json, voice_request, write_json)
 
 PORT = 8795
 PHONE_KEY = VOICE_DATA / "phone_key"
-FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's followups.py writes it
+FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's FollowUpService.py writes it
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
 
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
@@ -115,7 +115,7 @@ def widget_command(cmd, brief, now=None):
 
 
 def cached_status():
-    """What the phone's widgets show: only files already on the Pi. It never runs truck.py,
+    """What the phone's widgets show: only files already on the Pi. It never runs TruckService.py,
     so it never asks Uconnect or wakes the truck; the truck part is the last status read and
     the last command Sunday sent, each with its time."""
     truck = read_json(TRUCK_STATUS)
@@ -167,7 +167,7 @@ def voice_text(heard, chat=False):
 
 
 def truck_out(action):
-    """truck.py's whole answer to one action."""
+    """TruckService.py's whole answer to one action."""
     out = ask_truck(action, 55) or {"ok": False, "say": NO_TRUCK}
     log("truck %s -> ok=%s %s" % (action, out.get("ok"), out.get("error", "")))
     return out
