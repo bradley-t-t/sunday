@@ -24,9 +24,8 @@ path as if the mode were local, and the log says why.
 Grok runs in push-to-talk form (turn_detection null): Sunday decides when he has finished,
 sends the audio of what he said, and asks for one answer. xAI bills such a session only for
 audio sent and received. The xAI key never enters the voice server: `talk.py grok-token`, run
-as a subprocess, trades it for an ephemeral token that lasts an hour, the way baton_bridge.py
-keeps the key in a process of its own. The key comes from XAI_API_KEY, ~/.config/baton/secrets.env
-or the vault (xai-api-key), in that order.
+as a subprocess, trades it for an ephemeral token that lasts an hour, so the key stays in a
+process of its own. The key comes from XAI_API_KEY or the vault (xai-api-key), in that order.
 
 The ElevenLabs agent is made on first use (POST /v1/convai/agents/create), with its one client
 tool, and its ids are kept in data/talk_elevenlabs.json; a changed prompt or tool updates it.
@@ -80,7 +79,6 @@ GROK_URL = os.environ.get("VOICE_GROK_URL", "wss://api.x.ai/v1/realtime")
 GROK_MODEL = os.environ.get("VOICE_GROK_MODEL", "grok-voice-latest")
 GROK_VOICE = os.environ.get("VOICE_GROK_VOICE", "eve")
 GROK_REASONING = os.environ.get("VOICE_GROK_REASONING", "none")   # Claude does the thinking; this one talks
-GROK_SECRETS = Path(os.environ.get("VOICE_GROK_SECRETS", str(Path.home() / ".config" / "baton" / "secrets.env")))
 CREDENTIAL = Path(os.environ.get("VOICE_CREDENTIAL", str(Path.home() / "bin" / "with-credential.py")))
 
 EL_API = "https://api.elevenlabs.io"
@@ -592,18 +590,8 @@ class Grok:
 
 
 def grok_key() -> str:
-    """The xAI key, for grok-token only: the environment, Baton's secrets file, then the vault."""
-    key = os.environ.get("XAI_API_KEY", "").strip()
-    if key:
-        return key
-    try:
-        for line in GROK_SECRETS.read_text().splitlines():
-            name, _, value = line.strip().partition("=")
-            if name.strip().removeprefix("export ").strip() == "XAI_API_KEY" and value.strip():
-                return value.strip().strip("'\"")
-    except OSError:
-        pass
-    return ""
+    """The xAI key, for grok-token only: the environment (the vault puts it there)."""
+    return os.environ.get("XAI_API_KEY", "").strip()
 
 
 def grok_token() -> int:
@@ -614,7 +602,7 @@ def grok_token() -> int:
         return subprocess.run([str(CREDENTIAL), "xai-api-key=XAI_API_KEY", "--", sys.executable,
                                str(Path(__file__).resolve()), "grok-token"], env=env, timeout=90).returncode
     if not key:
-        print("no xAI key (XAI_API_KEY, Baton's secrets.env or the vault's xai-api-key)", file=sys.stderr)
+        print("no xAI key (XAI_API_KEY or the vault's xai-api-key)", file=sys.stderr)
         return 2
     req = urllib.request.Request("https://api.x.ai/v1/realtime/client_secrets", method="POST",
                                  data=json.dumps({"expires_after": {"seconds": 3600}}).encode(),

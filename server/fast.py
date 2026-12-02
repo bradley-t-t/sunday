@@ -6,10 +6,6 @@ Three pieces, each kept out of voice_server.py so it can be tested on its own:
 - Spares: model processes started ahead of time and used once each, the way the speech gate's
   judges are. A cold `claude -p` on the Pi spends one to three seconds starting before it
   reads a word; a spare has already done that.
-- TetherJudge: Tether's verdict on a spoken reply, from a spare. Tether judged every reply in a
-  fresh process, cold, and the answer waited on it: three to eight seconds a turn. It still
-  judges every reply, with the same prompt, schema and model, but in parallel with the speech
-  gate and without holding the voice: what it finds goes back to the session as a lesson.
 - Responder: a quick voice that answers what needs no lookup (settled knowledge, the
   conversation, the live picture of now) in about a second, while the full agent starts on
   the same question beside it. It answers PASS for everything else, and code drops anything
@@ -199,75 +195,6 @@ class Spares:
         finally:
             if not handed and proc.returncode is None:
                 proc.kill()
-
-
-# ---------------------------------------------------------------- Tether
-
-class TetherJudge:
-    """Tether's judge for spoken replies, the same command tether.judge runs, started ahead of
-    time. Only the common case is kept spare (no manual rule change, not an automated event, not
-    a request to ship); anything else starts its own process, as tether.judge does."""
-
-    def __init__(self, tether, model: str | None = None, count: int = 1):
-        self.tether = tether
-        self.model = model or tether.MODEL
-        self.common = Spares(lambda: self._argv(False), self._env, count=count)
-
-    def _argv(self, ship: bool) -> list:
-        t, manual = self.tether, self.tether.NO_MANUAL
-        return [t.claude_bin(), "-p", "--model", self.model, "--system-prompt", t.system(manual, False, ship),
-                "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-                "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--json-schema", json.dumps(t.schema(manual, False, ship))]
-
-    def _env(self) -> dict:
-        env = {**os.environ, "TETHER_JUDGE": "1"}
-        if not env.get("CLAUDE_CODE_OAUTH_TOKEN"):
-            token = env.get("TETHER_OAUTH_TOKEN") or self.tether.token_file()
-            if token:
-                env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-        return env
-
-    def case(self, question: str, reply: str, before: str = "") -> str:
-        t = self.tether
-        case = (f"<message>\n{t.clip(question, t.QUESTION_CAP)}\n</message>\n\n"
-                f"<reply>\n{t.clip(reply, t.REPLY_CAP)}\n</reply>")
-        if before.strip():
-            case = f"<before>\n{t.clip(before, t.BEFORE_CAP, 'tail')}\n</before>\n\n" + case
-        return case
-
-    async def judge(self, question: str, reply: str, before: str = "") -> dict:
-        """{"pass", "failures", "ms"} and "error" when it could not judge (then pass), like tether.judge."""
-        t0 = time.monotonic()
-        try:
-            ship = self.tether.ship_asked(self.tether.spoken(question))
-            spares = self.common if not ship else Spares(lambda: self._argv(True), self._env, count=0)
-            out = await asyncio.wait_for(spares.run(self.case(question, reply, before)), self.tether.TIMEOUT)
-            res = out["result"] or {}
-            verdict = res.get("structured_output")
-            if not isinstance(verdict, dict):
-                verdict = json.loads(re.search(r"\{.*\}", res.get("result") or out["text"] or "", re.S).group(0))
-            failures = [f for f in verdict.get("failures") or [] if isinstance(f, dict)]
-            return {"pass": bool(verdict.get("pass")) and not failures, "failures": failures,
-                    "ms": int((time.monotonic() - t0) * 1000)}
-        except Exception as e:
-            return {"pass": True, "failures": [], "ms": int((time.monotonic() - t0) * 1000),
-                    "error": f"{type(e).__name__}: {e}"[:300]}
-
-
-def lesson(verdict: dict) -> str:
-    """A failed Tether verdict, as a note the session reads with the next question, so a reply
-    that was already said still changes how the next one is said."""
-    lines = []
-    for f in verdict.get("failures") or []:
-        fix = " ".join(str(f.get("fix") or "").split())
-        quote = " ".join(str(f.get("quote") or "").split())
-        if fix:
-            lines.append(f"{f.get('rule') or 'reply'}: you said \"{quote[:160]}\". {fix[:240]}")
-    if not lines:
-        return ""
-    return ("(A check on your last spoken answer found this; it was already said, so just answer "
-            "differently from now on: " + " ".join(lines) + ")")
 
 
 # ---------------------------------------------------------------- the quick voice
