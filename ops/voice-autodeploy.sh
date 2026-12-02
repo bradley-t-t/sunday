@@ -46,6 +46,12 @@ cd "$SRC/Sunday"
 # The deploy below overwrites the running copies, so a live file changed outside a release (one
 # that differs from the release last deployed) is first kept as a diff in
 # ~/voice-assistant/data/drift/<time>/ and named in this log.
+keep_drift() {   # path in the repo, the live file, its name in the log, the diff's name
+  git show "$PREV:$1" | cmp -s - "$2" && return
+  mkdir -p "$DRIFT"
+  git show "$PREV:$1" | diff -u - "$2" > "$DRIFT/$4"
+  echo "$(date -Is) drift: $3 was changed on the Pi outside a release; kept in $DRIFT/$4"
+}
 PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)
 if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   DRIFT=$HOME/voice-assistant/data/drift/$(date +%Y%m%d-%H%M%S)
@@ -54,19 +60,11 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     src=server/$f
     git cat-file -e "$PREV:$src" 2>/dev/null || continue
     [ -f "$HOME/voice-assistant/$f" ] || continue
-    if ! git show "$PREV:$src" | cmp -s - "$HOME/voice-assistant/$f"; then
-      mkdir -p "$DRIFT"
-      git show "$PREV:$src" | diff -u - "$HOME/voice-assistant/$f" > "$DRIFT/$f.diff"
-      echo "$(date -Is) drift: $f was changed on the Pi outside a release; kept in $DRIFT/$f.diff"
-    fi
+    keep_drift "$src" "$HOME/voice-assistant/$f" "$f" "$f.diff"
   done
   for f in $(git ls-tree --name-only "$PREV" car/ | sed 's|^car/||'); do
     [ -f "$HOME/sunday-car/$f" ] || continue
-    if ! git show "$PREV:car/$f" | cmp -s - "$HOME/sunday-car/$f"; then
-      mkdir -p "$DRIFT"
-      git show "$PREV:car/$f" | diff -u - "$HOME/sunday-car/$f" > "$DRIFT/car-$f.diff"
-      echo "$(date -Is) drift: car/$f was changed on the Pi outside a release; kept in $DRIFT/car-$f.diff"
-    fi
+    keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$f.diff"
   done
 fi
 # The server is deployed when its code moved (server/ or deploy/), or on --force.

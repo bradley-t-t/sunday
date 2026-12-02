@@ -110,12 +110,18 @@ SAY_AGAIN = re.compile(r"^(?:(?:sorry|please|wait|again)\s+)*"
                        r"(?:\s+(?:again|please|one\s+more\s+time|for\s+me))*$")
 
 
-def asked_to_repeat(text) -> bool:
-    """He asked to hear the last thing again, rather than asking anything new."""
+def without_noise(text) -> str:
+    """His words from the first one that isn't the wake word or the like."""
     words = norm(text).split()
     while words and ASK_NOISE.match(words[0]):
         words.pop(0)
-    return bool(words) and bool(SAY_AGAIN.match(" ".join(words)))
+    return " ".join(words)
+
+
+def asked_to_repeat(text) -> bool:
+    """He asked to hear the last thing again, rather than asking anything new."""
+    said = without_noise(text)
+    return bool(said) and bool(SAY_AGAIN.match(said))
 
 
 def ask_core(text: str) -> list:
@@ -127,10 +133,7 @@ def ask_core(text: str) -> list:
     "thanks" said before two different questions is not the same ask."""
     parts = []
     for chunk in re.split(r"[.!?;,]+", text or ""):
-        words = norm(chunk).split()
-        while words and ASK_NOISE.match(words[0]):
-            words.pop(0)
-        k = " ".join(words)
+        k = without_noise(chunk)
         if len(k) >= 8 and k not in parts:
             parts.append(k)
     return parts

@@ -30,6 +30,7 @@ import history       # noqa: E402
 import mtoa_config   # noqa: E402
 import nonspeech     # noqa: E402
 import spoken        # noqa: E402
+from util import VOICE_PORT_DEFAULT  # noqa: E402
 
 DAY = json.loads((HERE / "fixtures" / "oct-15.json").read_text())
 failures = []
@@ -166,7 +167,7 @@ def live():
         return
     q = urllib.parse.urlencode({"text": DAY["conversation"][0]["he"]})
     try:
-        got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', '8794')}/ask?{q}", timeout=100).read())
+        got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', VOICE_PORT_DEFAULT)}/ask?{q}", timeout=100).read())
     except OSError as e:
         got = {"error": str(e)}
     said = got.get("said", "")

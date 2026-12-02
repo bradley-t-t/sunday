@@ -72,20 +72,17 @@ final class Voice: ObservableObject {
                 if type == .began { self.running = false } else if type == .ended { await self.revive() }
             }
         })
-        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.running = false
-                await self.revive()
-            }
-        })
-        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.running = false
-                await self.revive()
-            }
-        })
+        let stopped: [(Notification.Name, AVAudioEngine?)] = [(.AVAudioEngineConfigurationChange, engine),
+                                                              (AVAudioSession.mediaServicesWereResetNotification, nil)]
+        for (name, object) in stopped {
+            observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.running = false
+                    await self.revive()
+                }
+            })
+        }
     }
 
     // MARK: What the app asks for

@@ -15,9 +15,7 @@ word (default 2.5).
 """
 import argparse
 import asyncio
-import base64
 import contextlib
-import json
 import pathlib
 import sys
 import time
@@ -26,16 +24,10 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import voice_server as V  # noqa: E402
+import selftest_fakes as fakes  # noqa: E402
 
-CLIPS = pathlib.Path(__file__).resolve().parent / "fixtures" / "mac-wakes"
-WAKE_WORD_S = 1.5        # as in selftest_mac_wake.py: the wake word as the Mac sends it, then what followed
-LEAD_S = 0.8
 CASES = [("sunday-what-time.wav", 0.69, -16.4), ("sunday-square-root.wav", 0.605, -15.8),
          ("yeah-sunday-what-time.wav", 0.641, -33.4)]
-
-
-def pcm(samples: np.ndarray) -> bytes:
-    return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
 
 
 def last_voiced(audio: np.ndarray) -> float:
@@ -48,77 +40,29 @@ def last_voiced(audio: np.ndarray) -> float:
     return (loud[-1] + 1) * 0.02 if len(loud) else 0.0
 
 
-class FakeMac:
+class TimedMac(fakes.FakeMac):
+    """FakeMac, with when the first sound came back."""
+
     def __init__(self, audio: np.ndarray, prob: float, level: float):
-        self.session = None
+        super().__init__(audio, prob, level)
         self.heard_end = None    # when the server put his last word (its end of turn check)
-        wake = audio[: int(WAKE_WORD_S * V.RATE)]
-        head = wake[int((WAKE_WORD_S - LEAD_S) * V.RATE):][: V.MIC_SETTLE]
-        self.wake, self.after = wake, np.concatenate([head, audio[int(WAKE_WORD_S * V.RATE):]])
         self.last_word_s = last_voiced(self.after)
-        self.state = V.State.OPEN
-        self.inbox: asyncio.Queue = asyncio.Queue()
-        self.sent: list = []
-        self.listening = False
-        self.t0 = None
         self.first_sound = None
-        self.said = []
-        for m in ({"type": "hello", "device": "mac", "role": "ear", "away": False, "idle": 0},
-                  {"type": "wake", "word": True, "sure": False, "prob": prob, "level": level,
-                   "floor": -50.0, "lead": LEAD_S}):
-            self.inbox.put_nowait(json.dumps(m))
 
     async def send(self, m):
-        if not isinstance(m, str):
+        await super().send(m)
+        if not isinstance(m, str) or self.sent[-1] == "speak_start":
             if self.t0 is not None and self.first_sound is None:
                 self.first_sound = time.monotonic()
                 self.heard_end = getattr(self.session, "t_last_word", None)
-            return
-        d = json.loads(m)
-        self.sent.append(d.get("type"))
-        if d.get("type") == "go":
-            self.listening = True
-            asyncio.get_running_loop().create_task(self.stream())
-        elif d.get("type") in ("stop_listening", "standdown", "idle"):
-            self.listening = False
-        elif d.get("type") in ("speak_start",) and self.first_sound is None and self.t0 is not None:
-            self.first_sound = time.monotonic()
-            self.heard_end = getattr(self.session, "t_last_word", None)
 
-    async def stream(self):
-        self.inbox.put_nowait(json.dumps({"type": "preroll", "pcm": base64.b64encode(pcm(self.wake)).decode()}))
-        step = int(0.02 * V.RATE)
-        quiet = np.zeros(step, np.float32)
-        self.t0, i = time.monotonic(), 0
-        while self.listening and i * 0.02 < 30:
-            piece = self.after[i * step:(i + 1) * step]
-            self.inbox.put_nowait(pcm(piece if len(piece) == step else quiet))
-            i += 1
-            await asyncio.sleep(max(0.0, self.t0 + i * 0.02 - time.monotonic()))
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        m = await self.inbox.get()
-        if m is None:
-            raise StopAsyncIteration
-        return m
+    def done(self) -> bool:
+        return self.first_sound is not None or super().done()
 
 
 async def replay(name: str, prob: float, level: float) -> dict:
-    audio = V.nonspeech._read_wav(CLIPS / name)
-    ws = FakeMac(audio, prob, level)
-    session = V.CubeSession(ws)
-    ws.session = session
-    V.cubes.clear()
-    V.cubes.add(session)
-    run = asyncio.create_task(session.run())
-    began = time.monotonic()
-    while time.monotonic() - began < 45:
-        await asyncio.sleep(0.1)
-        if ws.first_sound is not None or ("go" in ws.sent and session.vad is None and not session.turns):
-            break
+    ws, run = await fakes.replay(TimedMac, name, prob, level, poll=0.1)
+    session = ws.session
     await asyncio.sleep(0.5)
     ws.inbox.put_nowait(None)
     with contextlib.suppress(Exception):

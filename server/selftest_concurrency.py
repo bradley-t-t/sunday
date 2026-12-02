@@ -44,8 +44,8 @@ import urllib.error
 import urllib.request
 
 import selftest_latency
+from util import VOICE_PORT_DEFAULT as LIVE_PORT
 
-LIVE_PORT = 8794
 JOB_TEXT = ("Start a job: in the folder /tmp/sunday-jobtest-{n}, create a file named done.txt "
             "containing the word ready, then tell me it's done.")
 QUESTIONS = ["What time is it?", "What's the capital of Australia?"]

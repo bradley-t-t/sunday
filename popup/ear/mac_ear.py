@@ -298,8 +298,7 @@ class Ear:
             self.track_near_miss(fired)
             if fired and now > self.cooldown_until and self.state == "idle":
                 self.cooldown_until = now + 1.5
-                probs = self.wake._probabilities
-                p = sum(probs) / len(probs) if probs else 0.0
+                p = self.wake_probability()
                 level = max(self.levels) if self.levels else -90.0
                 self.button = False
                 with self.lock:
@@ -330,9 +329,12 @@ class Ear:
             if ear:
                 self.loop.call_soon_threadsafe(self.forward_ear, pcm)
 
-    def track_near_miss(self, fired: bool):
+    def wake_probability(self) -> float:
         probs = self.wake._probabilities
-        p = sum(probs) / len(probs) if probs else 0.0
+        return sum(probs) / len(probs) if probs else 0.0
+
+    def track_near_miss(self, fired: bool):
+        p = self.wake_probability()
         if fired:
             self.near_peak = 0.0
         elif p > self.near_peak:

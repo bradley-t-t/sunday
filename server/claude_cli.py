@@ -14,6 +14,8 @@ import subprocess
 import tempfile
 import time
 
+from util import HAIKU_DATED, env_float, env_int, env_str
+
 CLAUDE = "claude"
 # No settings, MCP servers or tools: the model reads its case and nothing else.
 BARE = ["--setting-sources", "", "--strict-mcp-config", "--tools", ""]
@@ -223,6 +225,17 @@ class Spares:
             self._give_back(spare, uses)
         except BaseException:
             _kill(spare[1])
+
+
+def judge_from_env(prefix: str, prompt, *, timeout: float, spares: int, spare_age: float = 1200,
+                   model: str = HAIKU_DATED) -> tuple:
+    """(judge, its timeout in seconds), from prefix + MODEL, TIMEOUT, SPARES and SPARE_AGE in the
+    environment, else as given. Every setting is read before the judge is made."""
+    model = env_str(prefix + "MODEL", model)
+    timeout = env_float(prefix + "TIMEOUT", timeout)
+    count = env_int(prefix + "SPARES", spares)
+    max_age = env_float(prefix + "SPARE_AGE", spare_age)
+    return Spares.judge(model, prompt, count=count, max_age=max_age), timeout
 
 
 def _send(proc, content: str):

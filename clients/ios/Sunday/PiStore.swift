@@ -16,22 +16,22 @@ final class PiStore: ObservableObject {
     var demo = false
 
     func loadRoutine() async {
-        guard !demo else { return }
-        do {
-            routine = try await SundayClient().routineStatus()
-            routineError = nil
-        } catch {
-            routineError = SundayClient.message(error)
-        }
+        await load(\.routine, error: \.routineError) { try await SundayClient().routineStatus() }
     }
 
     func loadRoutines() async {
+        await load(\.routines, error: \.routinesError) { try await SundayClient().routines() }
+    }
+
+    private func load<Value>(_ value: ReferenceWritableKeyPath<PiStore, Value?>,
+                             error failure: ReferenceWritableKeyPath<PiStore, String?>,
+                             from fetch: @MainActor () async throws -> Value) async {
         guard !demo else { return }
         do {
-            routines = try await SundayClient().routines()
-            routinesError = nil
+            self[keyPath: value] = try await fetch()
+            self[keyPath: failure] = nil
         } catch {
-            routinesError = SundayClient.message(error)
+            self[keyPath: failure] = SundayClient.message(error)
         }
     }
 

@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -65,3 +67,17 @@ def ask_truck(action, timeout, env=None):
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
         return None
+
+
+def voice_request(path, q=None, *, timeout, key=None):
+    """The body (bytes) of the voice server's answer to path, asked with the fields in q. key goes
+    in X-Sunday-Key, even when empty; None sends no such header. Raises as urlopen does."""
+    req = urllib.request.Request(VOICE + path + ("?" + urllib.parse.urlencode(q) if q is not None else ""),
+                                 headers={} if key is None else {"X-Sunday-Key": key})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def voice_json(path, q=None, *, timeout, key=None):
+    """voice_request's answer read as JSON, {} when it is empty. Raises ValueError when it isn't JSON."""
+    return json.loads(voice_request(path, q, timeout=timeout, key=key).decode() or "{}")

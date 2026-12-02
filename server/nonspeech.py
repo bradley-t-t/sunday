@@ -234,10 +234,10 @@ def _load_asr():
 
 def _read_wav(path: Path):
     import wave
-    import numpy as np
+    from talk import pcm_float
     with wave.open(str(path)) as w:
         assert w.getframerate() == RATE and w.getnchannels() == 1 and w.getsampwidth() == 2, path
-        return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768
+        return pcm_float(w.readframes(w.getnframes()))
 
 
 def _synthetic() -> list:

@@ -11,6 +11,12 @@ function el(tag, cls, text) {
   return e;
 }
 
+function button(cls, text) {
+  const b = el("button", cls, text);
+  b.type = "button";
+  return b;
+}
+
 // Only touches the node when the text differs.
 function setText(node, text) {
   text = text ?? "";
@@ -48,6 +54,12 @@ const ICONS = {
   chat: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-8.5L6 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8 10h8M8 13h5"/>',
 };
 const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+
+function iconEl(tag, cls, name) {
+  const e = el(tag, cls);
+  e.innerHTML = icon(name);
+  return e;
+}
 
 const SPINNER = `<svg class="spinner" viewBox="0 0 16 16" aria-hidden="true">${
   Array.from({ length: 8 }, (_, i) => `<path d="M8 1.6v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity="${(1 - i * 0.11).toFixed(2)}" transform="rotate(${-i * 45} 8 8)"/>`).join("")

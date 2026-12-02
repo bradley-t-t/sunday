@@ -229,6 +229,8 @@ const tasks = new Map();            // id -> { id, label, status, started, ended
 
 const visibleTasks = () => [...tasks.values()].filter((t) => !(t.id.startsWith("q-") && cards.has(t.id.slice(2))));
 
+const runningTasks = () => visibleTasks().filter((t) => !t.ended);
+
 function startTask(e) {
   if (tasks.has(e.id)) { updateTask(e); return; }
   tasks.set(e.id, { id: e.id, label: e.label || e.kind || "Working", status: e.status || "", started: Date.now(), ended: 0 });
@@ -607,8 +609,7 @@ $("pSettings").addEventListener("click", () => showTab("settings"));
 
 const nav = $("nav");
 for (const [key, label, ic] of TABS) {
-  const b = el("button", "tab");
-  b.type = "button";
+  const b = button("tab");
   b.dataset.tab = key;
   b.title = label;
   b.setAttribute("role", "tab");
@@ -724,7 +725,7 @@ function render() {
   $("aNow").hidden = state.kind === "idle";
   $("aNow").classList.toggle("quiet", !!view.quiet);
 
-  const running = visibleTasks().filter((t) => !t.ended);
+  const running = runningTasks();
   const talking = ["speaking", "thinking"].includes(state.kind);
   $("aStop").hidden = !connected || !talking;
 
@@ -772,7 +773,7 @@ function routinesLine() {
 }
 
 function workLine() {
-  const running = visibleTasks().filter((t) => !t.ended).length;
+  const running = runningTasks().length;
   return running ? `${plural(running, "thing", "things")} in progress` : jobsLine();
 }
 
@@ -841,9 +842,8 @@ function liveLine() {
 }
 
 function liveButton(label, glyph, onClick, ink) {
-  const b = el("button", `pillbtn small${ink ? " ink" : ""}`);
-  b.type = "button";
-  if (glyph) { const g = el("span", "glyph-xs"); g.innerHTML = icon(glyph); b.append(g); }
+  const b = button(`pillbtn small${ink ? " ink" : ""}`);
+  if (glyph) b.append(iconEl("span", "glyph-xs", glyph));
   b.append(document.createTextNode(label));
   b.addEventListener("click", (e) => { e.stopPropagation(); onClick(b); });
   return b;
@@ -902,7 +902,7 @@ function liveRow(it) {
 
 const clock = (ms) => {
   const d = new Date(ms), t = new Date();
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = timeOf(ms);
   return d.toDateString() === t.toDateString() ? time
     : d.toDateString() === new Date(t.getTime() + DAY_MS).toDateString() ? `Tomorrow ${time}`
     : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
@@ -926,8 +926,7 @@ function renderLive() {
   setText($("aQuietSaid"), finished.length ? `Finished lately: ${finished.join(", ")}.` : "Nothing running right now.");
   $("aNextBlock").hidden = !quiet || !next.length;
   $("aNext").replaceChildren(...next.map((r) => {
-    const b = el("button", "row");
-    b.type = "button";
+    const b = button("row");
     b.append(el("span", "what", r.name), el("span", "sub2", clock(msOf(r.next))));
     b.addEventListener("click", () => { showTab("routines"); openRoutineDetail(r.id); });
     return b;
@@ -940,8 +939,7 @@ function renderLive() {
 // the one picked opened over the list with its state pill, facts and sections.
 
 function listRow({ id, picked, dot, title, time, timeCls = "", sub, onOpen }) {
-  const row = el("button", `c-row${picked ? " sel" : ""}`);
-  row.type = "button";
+  const row = button(`c-row${picked ? " sel" : ""}`);
   row.dataset.id = id;
   row.setAttribute("role", "option");
   row.setAttribute("aria-selected", String(picked));
@@ -978,8 +976,7 @@ function groupedRows(items, groupOf, rowOf) {
 function signInFoot(foot, title, text, waiting, then) {
   const words = el("div", "grow");
   words.append(el("b", null, title), document.createTextNode(text));
-  const b = el("button", "pillbtn ink", "Sign in");
-  b.type = "button";
+  const b = button("pillbtn ink", "Sign in");
   b.disabled = waiting;
   b.addEventListener("click", async () => {
     b.disabled = true;
@@ -995,8 +992,7 @@ function countFoot(foot, count, note, onRefresh) {
   const words = el("div", "grow");
   words.append(document.createTextNode(count));
   if (note) words.append(el("b", null, note));
-  const r = el("button", "icon-btn");
-  r.type = "button";
+  const r = button("icon-btn");
   r.title = "Refresh";
   r.setAttribute("aria-label", "Refresh");
   r.innerHTML = icon("refresh");
@@ -1006,8 +1002,7 @@ function countFoot(foot, count, note, onRefresh) {
 
 function emptyDetail(box, glyph, title, text) {
   const empty = el("div", "empty");
-  const m = el("div", "empty-mark");
-  m.innerHTML = icon(glyph);
+  const m = iconEl("div", "empty-mark", glyph);
   empty.append(m, el("div", "empty-title", title), el("div", "empty-text", text));
   box.replaceChildren(empty);
 }
@@ -1026,8 +1021,7 @@ function section(label, ...body) {
 
 function stands(glyph, text) {
   const box = el("div", "cd-stands");
-  const g = el("span", "glyph-sm");
-  g.innerHTML = icon(glyph);
+  const g = iconEl("span", "glyph-sm", glyph);
   box.append(g, el("div", "t", text));
   return box;
 }
@@ -1105,10 +1099,15 @@ function allConvos() {
   return out.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
-function matches(c, q) {
+// Every word of a search is somewhere in the text. An empty search finds everything.
+function hasWords(text, q) {
   if (!q) return true;
-  const hay = `${c.title} ${c.summary || ""} ${c.project || ""} ${c.asked || ""} ${c.said || ""}`.toLowerCase();
+  const hay = text.toLowerCase();
   return q.split(/\s+/).every((w) => hay.includes(w));
+}
+
+function matches(c, q) {
+  return hasWords(`${c.title} ${c.summary || ""} ${c.project || ""} ${c.asked || ""} ${c.said || ""}`, q);
 }
 
 // Where a conversation falls in the list: by day, then by month.
@@ -1153,19 +1152,27 @@ function convoRow(c) {
     onOpen: () => openConvoDetail(c.id) });
 }
 
+function scrollToRow(list, id) {
+  $(list).querySelector(`.c-row[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+function showDetail(detail, render) {
+  placePage();
+  render(true);
+  $(detail).scrollTop = 0;
+}
+
 function pickConvo(id, scroll) {
   convoPick = id;
   renderConvos(true);
-  if (scroll) $("cList").querySelector(`.c-row[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+  if (scroll) scrollToRow("cList", id);
 }
 
 // A conversation picked in the list opens over it, with the way back in the header.
 function openConvoDetail(id) {
   convoPick = id;
   convoOpen = true;
-  placePage();
-  renderConvos(true);
-  $("cDetail").scrollTop = 0;
+  showDetail("cDetail", renderConvos);
 }
 
 // It can be opened where it lives: the Claude app on this computer, for its own sessions and for
@@ -1188,8 +1195,7 @@ function renderConvos(force) {
   // The list, newest first, grouped by day and month.
   const out = groupedRows(shownList.slice(0, convoShown), (c) => bucket(c, now), convoRow);
   if (shownList.length > convoShown) {
-    const more = el("button", "cl-more", `Show ${Math.min(120, shownList.length - convoShown)} more`);
-    more.type = "button";
+    const more = button("cl-more", `Show ${Math.min(120, shownList.length - convoShown)} more`);
     more.addEventListener("click", () => { convoShown += 120; renderConvos(true); });
     out.push(more);
   }
@@ -1255,8 +1261,7 @@ function renderConvoDetail(c) {
   if (c.project) top.append(el("span", "meta", c.project));
   top.append(el("span", "sp"));
   if (canOpen(c)) {
-    const open = el("button", "pillbtn ink", "Open");
-    open.type = "button";
+    const open = button("pillbtn ink", "Open");
     open.title = "Open it";
     open.addEventListener("click", () => openConvo(c));
     top.append(open);
@@ -1367,9 +1372,7 @@ const routinePasses = {
 };
 
 function routineMatches(r, q) {
-  if (!q) return true;
-  const hay = `${r.name} ${r.schedule || ""} ${r.about || ""} ${r.summary || ""}`.toLowerCase();
-  return q.split(/\s+/).every((w) => hay.includes(w));
+  return hasWords(`${r.name} ${r.schedule || ""} ${r.about || ""} ${r.summary || ""}`, q);
 }
 
 // Where a routine falls in the list: what is happening, then by when it runs next.
@@ -1418,15 +1421,13 @@ function routineRow(r) {
 function pickRoutine(id, scroll) {
   routinePick = id;
   renderRoutines(true);
-  if (scroll) $("rList").querySelector(`.c-row[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+  if (scroll) scrollToRow("rList", id);
 }
 
 function openRoutineDetail(id) {
   routinePick = id;
   routineOpen = true;
-  placePage();
-  renderRoutines(true);
-  $("rDetail").scrollTop = 0;
+  showDetail("rDetail", renderRoutines);
 }
 
 function renderRoutines(force) {
@@ -1443,8 +1444,7 @@ function renderRoutines(force) {
   list.dataset.key = key;
 
   $("rFilter").replaceChildren(...ROUTINE_FILTERS.map(([k, label]) => {
-    const b = el("button");
-    b.type = "button";
+    const b = button();
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(routineFilter === k));
     b.className = routineFilter === k ? "on" : "";
@@ -1517,8 +1517,7 @@ function renderRoutineDetail(r) {
     const about = el("p", `cd-about${r.about.length > 420 ? " clamped" : ""}`, r.about);
     const sec = section("What it does", about);
     if (r.about.length > 420) {
-      const more = el("button", "cd-more", "Show all");
-      more.type = "button";
+      const more = button("cd-more", "Show all");
       more.addEventListener("click", () => { const open = about.classList.toggle("clamped"); setText(more, open ? "Show all" : "Show less"); });
       sec.append(more);
     }
@@ -1626,8 +1625,7 @@ function renderThread() {
     m.innerHTML = SUN;
     const asks = el("div", "empty-asks");
     for (const q of ["What’s on my calendar today?", "Is the truck locked?", "What needs me right now?"]) {
-      const b = el("button", "pillbtn", q);
-      b.type = "button";
+      const b = button("pillbtn", q);
       b.addEventListener("click", () => { $("aAskText").value = q; $("aAsk").requestSubmit(); });
       asks.append(b);
     }
@@ -1651,7 +1649,8 @@ function scrollThread(now) {
 // ---------------------------------------------------------------- Activity
 
 let jobs = null, jobsError = "", jobsAt = 0, jobsTimer = null;
-const activeJobs = () => (jobs?.jobs || []).filter((j) => j.status === "running" || j.status === "queued").length;
+const underway = (j) => j.status === "running" || j.status === "queued";
+const activeJobs = () => (jobs?.jobs || []).filter(underway).length;
 function jobsLine() {
   if (!jobs) return "Operations";
   const n = activeJobs();
@@ -1682,8 +1681,7 @@ function group(title, children, extra) {
 
 function item({ lead, leadInk, title, text, clip, side, actions, track }) {
   const row = el("div", "item");
-  const l = el("span", `lead${leadInk ? " ink" : ""}`);
-  l.innerHTML = icon(lead);
+  const l = iconEl("span", `lead${leadInk ? " ink" : ""}`, lead);
   const body = el("div", "body");
   body.append(el("div", "title", title));
   if (text) body.append(el("div", `text${clip ? " clip" : ""}`, text));
@@ -1724,15 +1722,13 @@ function renderJobs() {
     return;
   }
   const list = jobs.jobs || [];
-  const going = list.filter((j) => j.status === "running" || j.status === "queued");
-  const finished = list.filter((j) => !(j.status === "running" || j.status === "queued"))
+  const going = list.filter(underway);
+  const finished = list.filter((j) => !underway(j))
     .sort((a, b) => (toMs(b.ended) || 0) - (toMs(a.ended) || 0));
-  const refresh = el("button", "link", jobsError ? "Try again" : `Updated ${ago(jobsAt)}`);
-  refresh.type = "button";
+  const refresh = button("link", jobsError ? "Try again" : `Updated ${ago(jobsAt)}`);
   refresh.addEventListener("click", loadJobs);
   live.append(group("Operations", going.length ? going.map((j) => {
-    const stop = el("button", "pillbtn", "Stop");
-    stop.type = "button";
+    const stop = button("pillbtn", "Stop");
     stop.addEventListener("click", async () => {
       if (!armed(stop)) return;
       stop.disabled = true;
@@ -1824,8 +1820,7 @@ function renderTruck() {
   const t = truck?.truck;
   const w = truckWords(t);
   hero.replaceChildren();
-  const g = el("div", "big-glyph");
-  g.innerHTML = icon(t?.ignition_on ? "engine" : t?.locked === false ? "unlock" : t?.locked ? "lock" : "truck");
+  const g = iconEl("div", "big-glyph", t?.ignition_on ? "engine" : t?.locked === false ? "unlock" : t?.locked ? "lock" : "truck");
   const body = el("div");
   body.append(el("div", "state", t ? w.state : truck ? "No status yet" : "Truck"), el("div", "facts", t ? w.facts : "Sunday hasn’t read the truck yet."));
   if (t?.say) body.append(el("div", "say", t.say));
@@ -1833,8 +1828,7 @@ function renderTruck() {
 
   const box = $("truckButtons");
   box.replaceChildren(...TRUCK_ACTIONS.map(([key, label, glyph, ask]) => {
-    const b = el("button", "tile");
-    b.type = "button";
+    const b = button("tile");
     const gl = el("span", "glyphs");
     gl.innerHTML = truckBusy === key ? SPINNER : icon(glyph);
     b.append(gl, el("span", "t1", confirming[key] ? "Tap to confirm" : label));
@@ -1931,13 +1925,11 @@ async function setSetting(key, value) {
 // A setting on or off, or (choice) one of several in its card, marked with a check like the
 // platform's own lists rather than a switch that reads as if each could be on alone.
 function switchItem({ lead, title, text, on, disabled, choice, onClick }) {
-  const b = el("button", "item");
-  b.type = "button";
+  const b = button("item");
   b.disabled = !!disabled;
   b.setAttribute("role", choice ? "radio" : "switch");
   b.setAttribute("aria-checked", String(!!on));
-  const l = el("span", "lead");
-  l.innerHTML = icon(lead);
+  const l = iconEl("span", "lead", lead);
   const body = el("div", "body");
   body.append(el("div", "title", title));
   if (text) body.append(el("div", "text", text));
@@ -2012,8 +2004,7 @@ function renderSettings() {
     })), el("div", "note-line", "Shifts with what it keeps finding and how you react to its thoughts."));
   }
   const quit = el("div", "card-group");
-  const q = el("button", "pillbtn", "Quit on this computer");
-  q.type = "button";
+  const q = button("pillbtn", "Quit on this computer");
   q.addEventListener("click", () => api.quit());
   quit.append(q);
   box.append(mac, voice, talking, about, attention, quit);

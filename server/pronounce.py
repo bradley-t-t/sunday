@@ -30,6 +30,7 @@ import re
 import sys
 
 import mtoa_config
+from spoken import cap
 
 I = re.I
 
@@ -235,7 +236,7 @@ _COMPILED = [(name, re.compile(pat, 0 if name in _AS_WRITTEN else I),
 def _cased(new: str, old: str) -> str:
     # "Live" -> "Lyve", but an acronym's capital is not a sentence's: "SQL" -> "sequel".
     if old[:1].isupper() and new[:1].islower() and (len(old) == 1 or old[1:2].islower()):
-        return new[:1].upper() + new[1:]
+        return cap(new)
     return new
 
 

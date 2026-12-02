@@ -56,7 +56,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-from util import machine_env, read_json
+from util import machine_env, read_json, write_json
 
 log = logging.getLogger("voice")
 
@@ -188,21 +188,7 @@ def write_atomic(path, doc):
     """Write the whole file or nothing: a reader either sees the old file or the new one, never
     half of either. The temporary name carries the pid, so a `live.py refresh` run by hand beside
     the server's loop can't write into the server's temporary file."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(".%s.%d.tmp" % (path.name, os.getpid()))
-    try:
-        body = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(body)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
+    write_json(path, doc, fsync=True, parents=True, encoding="utf-8", separators=(",", ":"), ensure_ascii=False)
 
 
 # ---- weather -------------------------------------------------------------------------------
@@ -247,9 +233,12 @@ def parse_weather(raw: dict, place: str, now: float) -> dict:
     today = _local(now).date()
     days = [_local(t).date() if _num(t) is not None else None for t in daily.get("time") or []]
 
-    def col(name, i):
-        vals = daily.get(name) or []
+    def at(block, name, i):
+        vals = block.get(name) or []
         return vals[i] if i is not None and i < len(vals) else None
+
+    def col(name, i):
+        return at(daily, name, i)
 
     def day(d):
         i = days.index(d) if d in days else None
@@ -269,12 +258,9 @@ def parse_weather(raw: dict, place: str, now: float) -> dict:
         t = _num(t)
         if t is None or t < start or t >= start + 24 * 3600:
             continue
-        def pick(name):
-            vals = hourly.get(name) or []
-            return vals[i] if i < len(vals) else None
-        hours.append({"at": int(t), "temp_f": _int(pick("temperature_2m")),
-                      "rain_chance": _int(pick("precipitation_probability")),
-                      "desc": describe(pick("weather_code"), day=False)})
+        hours.append({"at": int(t), "temp_f": _int(at(hourly, "temperature_2m", i)),
+                      "rain_chance": _int(at(hourly, "precipitation_probability", i)),
+                      "desc": describe(at(hourly, "weather_code", i), day=False)})
     return {
         "at": now, "place": place, "date": today.isoformat(),
         "now": {"temp_f": _int(cur.get("temperature_2m")), "feels_f": _int(cur.get("apparent_temperature")),
@@ -487,8 +473,8 @@ def build_presence(told, mac, now) -> dict:
         p["playing"] = sorted({str(m) for m in told["playing"] if m})
     if told.get("front_app"):
         p["front_app"] = str(told["front_app"])
-    mac_at = _num((mac or {}).get("at")) if isinstance(mac, dict) else None
-    if mac_at is not None and -120 <= now - mac_at <= STALE["presence"]:
+    if _fresh(mac, "presence", now):
+        mac_at = _num(mac["at"])
         idle = _num(mac.get("idle_s"))
         if idle is not None:
             p["mac_idle_s"] = int(idle + max(0.0, now - mac_at))
