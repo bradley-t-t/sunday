@@ -19,7 +19,7 @@ final class Voice: ObservableObject {
     @Published private(set) var heard = ""
     @Published var problem: String?
 
-    /// Called with the question once he stops talking.
+    /// Called with the question once the speaker stops talking.
     var onHeard: ((String) -> Void)?
     /// Called the moment "Sunday" is heard, so anything playing can stop.
     var onWake: (() -> Void)?
@@ -147,9 +147,9 @@ final class Voice: ObservableObject {
         return true
     }
 
-    /// `report` is true only when he asked for voice (a tap, the Action button). The mic
+    /// `report` is true only when the speaker asked for voice (a tap, the Action button). The mic
     /// opening by itself in the background (launch, a call ending, a route change) fails
-    /// quietly: it must not put a message up while he's typing.
+    /// quietly: it must not put a message up while the speaker is typing.
     private func openMic(report: Bool) async -> Bool {
         if running { return true }
         guard await authorize(report: report), let recognizer, recognizer.isAvailable else {

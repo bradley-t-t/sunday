@@ -6,7 +6,7 @@ import UIKit
 /// that failed) is told by its symbol and its words, never by a color. Light and dark follow the
 /// phone.
 enum Theme {
-    /// The ink: his bubble, the main buttons, the active voice state, links. Black in light,
+    /// The ink: the user's bubble, the main buttons, the active voice state, links. Black in light,
     /// white in dark. The app's asset catalog has the same as AccentColor.
     static let accent = Color(light: 0x000000, dark: 0xFFFFFF)
     /// What sits on the ink: white in light, black in dark.

@@ -217,8 +217,8 @@ struct SundayClient {
         return try routineChatReply(await fetch("/routines/chat", items, timeout: 20)).thread
     }
 
-    /// Sends one message about a routine. Claude answers, and makes the change once he has agreed
-    /// to it, which can take a while.
+    /// Sends one message about a routine. Claude answers, and makes the change once the user has
+    /// agreed to it, which can take a while.
     func routineChat(_ id: String, text: String) async throws -> RoutineChatReply {
         try routineChatReply(await fetch("/routines/chat", [.init(name: "id", value: id), .init(name: "text", value: text)], timeout: 175))
     }

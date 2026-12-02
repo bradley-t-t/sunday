@@ -31,8 +31,6 @@ def _home_path(p: Path) -> str:
 JOBS = _home_path(JOBS_FILE)     # how the deny reasons name JobService.py
 
 
-# ---------------------------------------------------------------- the voice sessions' hook
-
 # Paths a spoken turn may write, move or delete under: scratch space only.
 _SCRATCH = ("/tmp", "/private/tmp", "/var/tmp", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/fd",
             "/dev/tty", "/proc/self/fd")
@@ -573,7 +571,7 @@ def hook() -> int:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                      "permissionDecisionReason": reason}}))
     except Exception:
-        _hook_failed()        # fail open: a broken hook must never stand between him and an answer
+        _hook_failed()        # fail open: a broken hook must never stand between the speaker and an answer
     return 0
 
 

@@ -73,7 +73,7 @@ def new_vad(silence: float = END_SILENCE, longest: float = MAX_UTTERANCE):
 asr = load_asr()
 tts = load_tts()
 TTS_RATE = tts.sample_rate
-# Whether he has finished, read at a short pause (TurnEndService.py). Without it every listen waits
+# Whether the speaker has finished, read at a short pause (TurnEndService.py). Without it every listen waits
 # the full END_SILENCE.
 turn_ender = None
 if turn_end is not None and env_flag("VOICE_TURN_END", True):
@@ -222,10 +222,10 @@ def voice_rules(text: str, first: bool) -> str:
     """The spoken rules, enforced here rather than trusted to the prompt: no opening
     acknowledgement, no narration of what is being done, the session wording for
     handed-off work, and nothing that only makes sense written down."""
-    # A canvas is for his screen and never for the voice, whichever way it arrived.
+    # A canvas is for the screen and never for the voice, whichever way it arrived.
     if "canvas" in text.lower():
         text = canvases.split(text)[0]
-    # SKIP is a word for the code, never for him: on its own it means say nothing.
+    # SKIP is a word for the code, never for the listener: on its own it means say nothing.
     text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
     if not text:
         return ""

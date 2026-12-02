@@ -57,7 +57,7 @@ BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
 
 TRUCK_WORD = r"(?:truck|ram|car|pickup)"
-# Words that come before a command without changing it ("also start my truck").
+# Words that come before a command without changing it ("also start the truck").
 LEAD = re.compile(r"^(?:(?:hey|ok|okay|sunday|please|also|and|then|now|oh|can you|could you|would you|go ahead and|"
                   r"i need you to|i want you to)[\s,]+)+", re.I)
 # Each command, the status check included, must be the whole question's head: a sentence that
@@ -99,7 +99,7 @@ def phone_key():
 
 def widget_command(cmd, brief, now=None):
     """The last command as the widgets should show it. A remote start is only "running" for
-    its 15-minute cycle, or while he is still driving; after that the truck has shut off, so
+    its 15-minute cycle, or while the truck is still being driven; after that the truck has shut off, so
     the widget gets an "off" at the time it shut off instead of a start from hours ago."""
     if not cmd or cmd.get("action") != "start" or not cmd.get("ok") or not cmd.get("at"):
         return cmd
@@ -139,7 +139,7 @@ def cached_status():
 
 
 def truck_intent(heard):
-    """The truck command in what he said, or ''. Commands must lead the sentence, so a
+    """The truck command in what the speaker said, or ''. Commands must lead the sentence, so a
     question that merely mentions locking ("how do I lock it from the app") is a question."""
     text = LEAD.sub("", heard.strip().rstrip(".?!")).strip()
     for name, pattern in COMMANDS:
@@ -222,7 +222,7 @@ def noted(heard, said):
 
 
 def answer(heard):
-    """(how, WAV) for what he said."""
+    """(how, WAV) for what the speaker said."""
     if not re.search(r"\w", heard):
         return "silence", speak("")
     action = truck_intent(heard)
@@ -236,7 +236,7 @@ def answer(heard):
 
 
 def answer_text(heard, chat=False):
-    """(how, the words to say) for what he said: answer()'s path, as text."""
+    """(how, the words to say) for what the speaker said: answer()'s path, as text."""
     if not re.search(r"\w", heard):
         return "silence", ""
     action = truck_intent(heard)

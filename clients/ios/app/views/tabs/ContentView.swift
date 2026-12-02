@@ -8,8 +8,8 @@ enum AppTab: Hashable {
 /// Chat is the conversation and the way to talk; Truck has the truck's status, its buttons and the
 /// routine; Routines is everything that runs on a clock, as one list.
 struct ContentView: View {
-    @EnvironmentObject var model: SundayModel
-    @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var model: SundayContext
+    @EnvironmentObject var pi: PiContext
 
     var body: some View {
         TabView(selection: $model.tab) {

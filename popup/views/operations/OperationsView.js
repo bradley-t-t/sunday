@@ -1,7 +1,5 @@
 "use strict";
-// What Sunday does on its own and for him: its rhythm, its operations and the truck.
-
-// ---------------------------------------------------------------- Sunday's own rhythm
+// What Sunday does on its own and for the owner: its rhythm, its operations and the truck.
 
 // What Sunday looks into on its own between exchanges (RhythmService.py on the Pi): its mood heads the
 // popup when nothing else needs saying, and Settings shows where its attention goes.
@@ -40,7 +38,7 @@ function markdownBubble(text, cls) {
   return b;
 }
 
-// The whole dialogue since Sunday opened on this computer, his words on the right.
+// The whole dialogue since Sunday opened on this computer, the user's words on the right.
 let threadSize = 0;
 function renderThread() {
   const list = [...cards.values()].filter((c) => (c.heard && c.you) || (c.reply && !c.filler) || c.state === "thinking")
@@ -94,8 +92,6 @@ function scrollThread(now) {
   const s = $("homeScroll");
   requestAnimationFrame(() => s.scrollTo({ top: s.scrollHeight, behavior: now ? "auto" : "smooth" }));
 }
-
-// ---------------------------------------------------------------- Activity
 
 let jobs = null, jobsError = "", jobsAt = 0, jobsTimer = null;
 const underway = (j) => j.status === "running" || j.status === "queued";
@@ -203,8 +199,6 @@ function renderJobs() {
     }))));
   }
 }
-
-// ---------------------------------------------------------------- Truck
 
 let truck = null, truckAt = 0, truckBusy = null, routine = null, routineError = "";
 const TRUCK_ACTIONS = [

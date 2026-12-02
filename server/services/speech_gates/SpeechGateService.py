@@ -68,8 +68,6 @@ RULES = _render_all({
     "F": "reading out machine text: an error line, a stack trace, an exit code or a path",
 })
 
-# ---------------------------------------------------------------- prefilter
-
 _A = re.compile(
     r"\b(?:can(?:no|')?t|cannot|could(?:n'?t| not)|unable|not able|isn'?t (?:working|available|responding|loading)|"
     r"not (?:working|available|responding|loading|reachable|connected)|(?:doesn'?t|won'?t|didn'?t) (?:work|load|connect|go through)|"
@@ -92,8 +90,8 @@ _D = re.compile(
     r"went out|sent|merged|landed|resolved|solved)\b", re.I)
 
 
-# The words rule D allows for unfinished work: "I'm sending it", "I'm working on it", "it hasn't
-# gone out yet". They are struck out before the D words are looked for, so the right way
+# The words rule D allows for unfinished work, such as "still sending it" or "it hasn't gone
+# out yet". They are struck out before the D words are looked for, so the right way
 # to describe work underway never needs a judge to clear it.
 _D_UNDERWAY = re.compile(
     r"\b(?:(?:I'?m|I am|we'?re|we are|still)\s+(?:still\s+)?\w+ing\b(?:\s+on\b)?|"
@@ -101,8 +99,8 @@ _D_UNDERWAY = re.compile(
     r"not yet|(?:I'?ll|I will) (?:tell|let) you (?:when|once|as soon as)[^.!?]*)", re.I)
 
 
-# Saying the detail is on his screen, when a canvas went there with this answer: "the breakdown
-# is on your screen", "I've put the steps on your screen". It asks him nothing, so it is struck
+# Saying the detail is on the screen, when a canvas went there with this answer: "the breakdown
+# is on your screen". It asks the speaker nothing, so it is struck
 # out before the B words are looked for. Only with a canvas actually sent; anything else that
 # mentions a screen still goes to the judge, and so does any request left in the sentence.
 _NAMED = r"(?!(?:click|tap|type|open|scroll|read|look|press|enter|reply|write|check|select|copy|paste)\b)\w+"
@@ -113,8 +111,8 @@ _B_SHOWN = re.compile(
     r"(?: up)?)(?: all| also| now)?(?: up)? on (?:your|the|his) screens?(?: now)?|\bon (?:your|the) screen now\b", re.I)
 
 
-# A sentence that states nothing: a question back to him, a greeting or thanks, saying what
-# it is doing now, or that it didn't catch him or couldn't check. A reply made only of these
+# A sentence that states nothing: a question back to the speaker, a greeting or thanks, saying
+# what it is doing now, or that it didn't catch the speaker or couldn't check. A reply made only of these
 # is cleared on E without a judge; any other sentence is a claim, and a claim is judged.
 _STATES_NOTHING = re.compile(
     r"(?:.*\?|(?:hi|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|you'?re welcome|"
@@ -130,7 +128,7 @@ def states_nothing(text: str) -> bool:
 
 def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") -> list:
     """The rules this text might break. Empty means it is cleared without a judge. `shown` names
-    the canvas sent to his screen with this speech, if one was."""
+    the canvas sent to the screen with this speech, if one was."""
     hits = []
     if "A" in rules and _A.search(text):
         hits.append("A")
@@ -153,8 +151,6 @@ def rules_for(kind: str) -> str:
     and an announcement reports the work that made it. F, machine text, holds everywhere."""
     return {"announcement": "ABCF", "late answer": "ABCDF"}.get(kind, "ABCDEF")
 
-
-# ---------------------------------------------------------------- judge
 
 JUDGE_PROMPT = _render(prompt_text("speech_gate_prompt.md"))
 
@@ -209,8 +205,8 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
         parts.append("ON HIS SCREEN: " + (f"a canvas was sent with this speech: {shown}" if shown
                                           else "nothing was sent to his screen with this speech"))
     # The day needs no check, but a judge left to work out the weekday itself gets it wrong.
-    # Given only when he asks what day it is: elsewhere the line makes the judge easier on "I'm
-    # still working on that" and harder on "last Thursday". The date alone, since a time would
+    # Given only when the speaker asks what day it is: elsewhere the line makes the judge easier
+    # on "still working on that" and harder on "last Thursday". The date alone, since a time would
     # contradict a tool's own "read at".
     if now and DAY_QUESTION.search(question):
         parts.append(time.strftime("TODAY (the day needs no check): %A, %B %-d, %Y", time.localtime(now)))
@@ -242,8 +238,8 @@ def _parse(out: str) -> dict:
 async def check(text: str, question: str = "", tools=(), in_progress=(), kind: str = "reply",
                 shown: str = "", context: str = "", now: float | None = None) -> dict:
     """{"verdict": "ok"|"broken"|"error", "rule", "why", "by": "code"|"prefilter"|"judge"|"error", "ms", "flags"}.
-    shown: the canvas sent to his screen with this speech ("" when none), which is what lets it say so.
-    context: the exchanges just before, so the judge knows what he was asking about.
+    shown: the canvas sent to the screen with this speech ("" when none), which is what lets it say so.
+    context: the exchanges just before, so the judge knows what the speaker was asking about.
     now: when it is said, for the day the judge is told: the clock's unless a replay gives its own."""
     t0 = time.monotonic()
     tools, in_progress = list(tools), list(in_progress)
@@ -295,8 +291,6 @@ def failed(output: str) -> bool:
     return bool(_FAILED.search(output or ""))
 
 
-# ---------------------------------------------------------------- what to tell Sunday
-
 ROUTES = _render_all({
     "A": ("Solve it another way before answering: `~/voice-assistant/services/facts/FactService.py` for what it lists, "
           "`~/voice-assistant/services/relays/RelayService.py ask desk \"<{his} question>\"` for anything on {his} accounts (mail, calendar, "
@@ -346,7 +340,7 @@ def fallback_line() -> str:
     return FALLBACK
 
 
-# Said while an answer is looked up, before anything is known, so they carry nothing of his
+# Said while an answer is looked up, before anything is known, so they carry nothing of the
 # question. Taken in turn, so two questions close together don't hear the same one.
 FILLERS = ("Let me check.", "One sec.", "Let me look.")
 _fillers = itertools.cycle(FILLERS)

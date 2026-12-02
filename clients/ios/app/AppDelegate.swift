@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         FollowUpFeed.scheduleRefresh()
     }
 
-    /// With the app in front, a follow-up is in the thread he's looking at and shows nothing
+    /// With the app in front, a follow-up is in the thread on screen and shows nothing
     /// more. The truck routine's is shown with its sound: it is the only word of what the truck did.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

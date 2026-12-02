@@ -78,7 +78,6 @@ CONTAINED_MIN = 4                   # meaningful words a line needs before conta
 COVER = float(os.environ.get("VOICE_REPEAT_COVER", "0.6"))   # restated: the share of a line's telling
                                     # words what it repeats must hold, before the judge is asked and after
 
-# ---------------------------------------------------------------- one form for every line
 
 # Words that carry no meaning of their own. "not", "no" and "never" are not among them:
 # "the site is live" and "the site is not live" are different news.
@@ -126,7 +125,7 @@ class Line:
         self.words = words(self.text)
         self.nums = Counter(w for w in self.words if w.isdigit())
         self.content = Counter(_stem(w) for w in self.words if not w.isdigit() and w not in _STOP)
-        # What it tells him: its meaningful words less the general ones, and its numbers.
+        # What it tells: its meaningful words less the general ones, and its numbers.
         self.telling = {w for w in self.content if w not in _GENERIC} | set(self.nums)
         self.qid, self.device, self.kind, self.source = qid, device, kind, source
 
@@ -175,15 +174,13 @@ def covered(new: Line, earlier: list) -> float:
     return len(new.telling & have) / len(new.telling)
 
 
-# ---------------------------------------------------------------- greetings and his requests
-
-# Sounds and the wake word, which ask for nothing. A line of his made only of these is not a
+# Sounds and the wake word, which ask for nothing. A line of the speaker's made only of these is not a
 # request, so it does not move the starting point and never earns a greeting of its own.
 _NOT_ASKING = set("sunday hey hi hello oh ohh um umm uh uhh hmm hm mm mmm mhm ah ahh er erm yo so well like huh".split())
 
 
 def has_content(heard: str) -> bool:
-    """Whether what he said asks for anything: anything beyond the wake word and sounds."""
+    """Whether what the speaker said asks for anything: anything beyond the wake word and sounds."""
     return any(w not in _NOT_ASKING for w in words(heard))
 
 
@@ -201,7 +198,7 @@ what did you need|what can i do|at your service|talk to me|i'm back|i'm here for
 
 
 def is_greeting(text: str) -> bool:
-    """A line that only says Sunday is here or invites him to talk: "I'm here", "What do you
+    """A line that only says Sunday is here or invites the speaker to talk: "I'm here", "What do you
     need?", "Yes?", "Hey, go ahead". "Yes." answering a question is not one."""
     parts = [p for p in re.split(r"[,.;:!?—-]+\s*", text or "") if p.strip()]
     if not parts:
@@ -222,18 +219,16 @@ def is_greeting(text: str) -> bool:
     return True
 
 
-# ---------------------------------------------------------------- what has been said
-
 class Guard:
-    """Every line said aloud lately and every request he made, and the rule over them."""
+    """Every line said aloud lately and every request the speaker made, and the rule over them."""
 
     def __init__(self):
         self.lines: list = []        # Line, oldest first
-        self.requests: list = []     # (when, what he said) for each request with words in it
+        self.requests: list = []     # (when, what the speaker said) for each request with words in it
         self.version = 0             # moves whenever what counts as said changes
         self.judged: dict = {}       # (line words, ids it was judged against) -> matched text or ""
 
-    # what he asked
+    # what the speaker asked
 
     def heard(self, at: float, text: str):
         if has_content(text):
@@ -241,7 +236,7 @@ class Guard:
             self.requests = [r for r in self.requests if r[0] > time.time() - KEEP_FOR][-500:]
 
     def last_request(self, before: float | None = None) -> float | None:
-        """When he last asked for something, at or before `before`."""
+        """When the speaker last asked for something, at or before `before`."""
         for at, _ in reversed(self.requests):
             if before is None or at <= before + 0.5:
                 return at
@@ -323,7 +318,7 @@ class Guard:
 
     def seed(self, records: list):
         """Rebuild the record from the speech log after a restart, so a restart is never a
-        reason to say again what he heard a minute before it."""
+        reason to say again what the listener heard a minute before it."""
         now = time.time()
         for r in records:
             at = r.get("at", 0)
@@ -342,8 +337,6 @@ class Guard:
         self.requests.sort()
         self.version += 1
 
-
-# ---------------------------------------------------------------- the judge, for restatements
 
 JUDGE_PROMPT = _render(prompt_text("repeat_judge_prompt.md"))
 
@@ -431,7 +424,7 @@ async def vet(guard: Guard, lines: list, since: float, greet_since: float, use_j
                 out[i] = {"say": True, "by": v["by"], "ms": v["ms"], "why": v["why"]}
                 continue
             # The judge's "restated" stands only when the lines it names hold most of what this
-            # line tells him. Otherwise it is new information, and it is said.
+            # line tells. Otherwise it is new information, and it is said.
             olds = cited(quotes, ask)
             share = covered(line, olds)
             if share < COVER:
@@ -456,9 +449,9 @@ def since_for(guard: Guard, source: str, now: float, question: str = "", asked_a
     moment on is what it must not repeat.
 
       reply, followup  the request it answers; an answer to "Sunday" or "hey" alone answers
-                       his request before it
-      anchor given     /say answer=1 (his latest request, or ?asked=) and /late (when asked)
-      say, relay       the last half hour: an announcement answers nothing he asked
+                       the speaker's request before it
+      anchor given     /say answer=1 (the speaker's latest request, or ?asked=) and /late (when asked)
+      say, relay       the last half hour: an announcement answers nothing the speaker asked
       anything else    now: a command's confirmation only refuses what is said at the same moment"""
     if anchor is not None:
         return anchor
@@ -470,7 +463,7 @@ def since_for(guard: Guard, source: str, now: float, question: str = "", asked_a
 
 
 def greeting_since(guard: Guard, now: float) -> float:
-    """A greeting is refused when anything was said from here on: since his latest request,
+    """A greeting is refused when anything was said from here on: since the speaker's latest request,
     and within the last two minutes."""
     return max(guard.last_request(now) or 0.0, now - GREETING_WINDOW)
 

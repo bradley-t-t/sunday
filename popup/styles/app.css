@@ -2,13 +2,13 @@
    notification area on Windows. Drawn with the Sunday design system: black, white and Liquid Glass.
    Ink is black in light and white in dark, every surface is a film on the glass with the specular
    edge and the soft lift, and the type, radii and spacing are the system's. The one colour is the
-   status dot beside a state's word (in progress, waiting on him, stopped, at rest).
+   status dot beside a state's word (in progress, waiting on the user, stopped, at rest).
    The window is the platform's own glass (macOS Liquid Glass through services/windows/GlassService.m, Windows
    acrylic); the popup draws on it with a clear background. Light and dark follow the system. */
 
+/* Colour values mirror design/tokens.json; change them there. */
 :root {
   color-scheme: light dark;
-  /* colour (tokens.json) */
   --ink: #000;
   --on-ink: #fff;
   --text: #0b0b0c;
@@ -24,26 +24,21 @@
   --sheen-bottom: rgba(255, 255, 255, 0.18);
   --switch-knob: #fff;
   --backdrop-2: #f2f2f2;
-  /* the chat status dots */
   --status-working: #28a745;
   --status-waiting: #e08600;
   --status-error: #e0362c;
   --status-idle: rgba(0, 0, 0, 0.28);
-  /* shadow */
   --edge: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
   --lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 18px rgba(0, 0, 0, 0.06);
   --ink-edge: inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
   --mark-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 0, 0, 0.18);
   --knob: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
   --sheen: linear-gradient(180deg, var(--sheen-top), var(--sheen-bottom));
-  /* type */
   --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
-  /* radius */
   --radius-xs: 6px; --radius-lg: 16px; --radius-xl: 18px; --radius-2xl: 22px;
   --radius-full: 9999px;
   --opacity-disabled: 0.4;
-  /* motion */
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --spring: cubic-bezier(0.34, 1.32, 0.5, 1);
 }
@@ -92,8 +87,6 @@ svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
 svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .sun { width: 18px; height: 18px; flex: none; color: currentColor; }
 
-/* ---- Sunday's mark: the sun on a disc of ink */
-
 .mark {
   width: 34px; height: 34px; border-radius: var(--radius-full); flex: none; display: grid; place-items: center;
   color: var(--on-ink); background: var(--ink); box-shadow: var(--mark-shadow);
@@ -103,8 +96,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .mark.live { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { transform: scale(1.06); } }
 .mark.offline { color: var(--text-2); background: var(--fill-2); box-shadow: var(--edge); }
-
-/* ---- buttons */
 
 .round {
   width: 30px; height: 30px; border-radius: var(--radius-full); display: grid; place-items: center; flex: none;
@@ -132,8 +123,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .pillbtn[disabled] { opacity: var(--opacity-disabled); }
 .stop-now { height: 24px; padding: 0 10px; font-size: 12px; margin-left: 2px; }
 
-/* ---- the voice state: words, with a dot, level bars, a spinner or a glyph */
-
 .pill {
   display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 7px;
   border-radius: 11px; font: 600 11.5px/1 var(--font-text); white-space: nowrap; letter-spacing: 0.01em;
@@ -155,8 +144,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .spinner { width: 12px; height: 12px; animation: spin 0.8s steps(8) infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---- the exchange now */
-
 .now {
   border-radius: var(--radius-xl); padding: 12px 14px 13px;
   background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift);
@@ -176,8 +163,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .now .steps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; color: var(--text-2); background: var(--fill); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .chip.cur { color: var(--text); background: var(--fill-2); }
-
-/* ---- asking in words */
 
 .ask {
   position: relative; display: flex; align-items: center; height: 38px; padding: 0 4px 0 14px; border-radius: 19px;
@@ -205,8 +190,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 }
 .talk.on { color: var(--on-ink); background: var(--ink); }
 
-/* ---- the popup: a header that names the page, the tabs, the page, and the field to ask in */
-
 .pop { height: 100vh; display: flex; flex-direction: column; }
 .p-head { flex: none; display: flex; align-items: center; gap: 11px; min-height: 62px; padding: 14px 14px 12px 16px; }
 .p-head .mark { width: 32px; height: 32px; }
@@ -217,7 +200,7 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .name { font: 650 15px/1.2 var(--font-display); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { margin-top: 1px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* The tabs: a strip of glyphs on a well, the one he's on lifted out of it with its name beside it. */
+/* The tabs: a strip of glyphs on a well, the current one lifted out of it with its name beside it. */
 .tabs { flex: none; display: flex; gap: 2px; margin: 0 12px 12px; padding: 3px; border-radius: 14px; background: var(--fill); }
 .tab {
   position: relative; flex: 1 1 0; min-width: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -244,8 +227,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .p-foot { flex: none; padding: 10px 12px 12px; border-top: 0.5px solid var(--hair); }
 .p-foot .ask-note { margin: 0 6px 8px; }
 
-/* ---- tiles: the truck's controls, three to a row */
-
 .tile {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   min-width: 0; padding: 10px 10px 9px; border-radius: var(--radius-lg); text-align: left;
@@ -258,8 +239,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .tile .t1 { font-size: 12.5px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .tile[disabled] .glyphs, .tile[disabled] .t1 { opacity: 0.42; }
 .tile[disabled]:active { transform: none; }
-
-/* ---- groups of rows */
 
 .block { display: flex; flex-direction: column; }
 .group-title {
@@ -281,8 +260,6 @@ button.row:hover { background: var(--fill); }
 .track::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: 1px; background: var(--ink); animation: sweep 1.6s ease-in-out infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
-/* ---- the status dot beside a conversation or a routine */
-
 .cdot { position: relative; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--status-idle); }
 .cdot.working { background: var(--status-working); }
 .cdot.working::after {
@@ -294,8 +271,6 @@ button.row:hover { background: var(--fill); }
 .cdot.error { background: var(--status-error); }
 .cdot.closed { background: none; box-shadow: inset 0 0 0 1.2px var(--status-idle); }
 
-/* ---- the pages */
-
 .view { display: none; flex: 1; min-height: 0; position: relative; flex-direction: column; }
 .view.on { display: flex; animation: viewin 0.24s var(--ease); }
 @keyframes viewin { from { opacity: 0; transform: translateY(3px); } }
@@ -303,7 +278,7 @@ button.row:hover { background: var(--fill); }
 .scroller::-webkit-scrollbar { width: 8px; }
 .scroller::-webkit-scrollbar-thumb { background: var(--fill-2); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
 
-/* The dialogue: everything said since Sunday opened here, his words on the right. */
+/* The dialogue: everything said since Sunday opened here, the speaker's words on the right. */
 .thread-scroll { padding: 0 14px 10px; display: block; }
 .thread { display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; padding: 6px 0 4px; min-height: 100%; }
 .day { align-self: center; margin: 8px 0 2px; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
@@ -350,7 +325,6 @@ button.row:hover { background: var(--fill); }
 .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: var(--radius-xs); font-size: 10.5px; font-weight: 700; line-height: 16px; vertical-align: 1px; color: var(--text-2); background: var(--fill-2); }
 .note-line { padding: 14px; font-size: 12.5px; color: var(--text-2); }
 
-/* ---- Conversations and Routines: the list to find one in, and the one picked, opened over it */
 .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .stack > .cd { display: none; }
 .stack.detail > .cl { display: none; }
@@ -437,8 +411,6 @@ button.row:hover { background: var(--fill); }
   font: 11.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* ---- the truck page */
-
 .truck-hero { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: var(--radius-2xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); }
 .truck-hero .big-glyph { width: 50px; height: 50px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--on-ink); background: var(--ink); }
 .truck-hero .big-glyph svg.i { width: 28px; height: 28px; stroke-width: 1.4; }
@@ -452,8 +424,6 @@ button.row:hover { background: var(--fill); }
 .truck-buttons .tile.confirm .glyphs { background: var(--on-ink); color: var(--ink); }
 .truck-result { margin: 0 4px; font-size: 13px; line-height: 1.45; }
 .truck-result.bad::before { content: "Couldn\2019t do it. "; font-weight: 650; }
-
-/* ---- settings */
 
 .switch { position: relative; width: 38px; height: 23px; flex: none; border-radius: 12px; background: var(--fill-2); box-shadow: inset 0 0 0 0.5px var(--hair-2); transition: background 0.2s ease; align-self: center; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: var(--knob); transition: transform 0.25s var(--spring); }
@@ -475,8 +445,6 @@ button.item[disabled] { opacity: 0.45; }
 .kv.meter .meter-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
 .kv.meter .meter-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink); transition: width 0.4s ease; }
 
-/* ---- opening */
-
 body.arriving .pop { animation: arrive 0.28s var(--ease); }
 @keyframes arrive { from { opacity: 0; transform: translateY(-4px) scale(0.99); } }
 
@@ -486,8 +454,6 @@ body.arriving .pop { animation: arrive 0.28s var(--ease); }
   .view.on, .stack.detail > .cd, .tab.on .label, body.arriving .pop { animation: none; }
   .switch::after { transition: none; }
 }
-
-/* ---- the live caption under the menu bar (CaptionView.html) */
 
 body.caption-page { height: auto; }
 .cap { padding: 11px 14px 12px; }
@@ -500,7 +466,6 @@ body.caption-page { height: auto; }
 .cap .said:empty { display: none; }
 .cap .said.quiet, .cap .said.tail { color: var(--text-2); }
 
-/* ---- Home: what Sunday is doing now */
 .live { display: flex; flex-direction: column; gap: 9px; }
 .live:empty { display: none; }
 .live-item { border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); padding: 11px 12px; }

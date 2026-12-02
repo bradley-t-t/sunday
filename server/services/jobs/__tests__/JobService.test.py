@@ -15,8 +15,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of server/
 
 
-# ---------------------------------------------------------------- selftest
-
 FAKE_CLAUDE = r'''
 import json, queue, re, sys, threading, time
 q = queue.Queue()

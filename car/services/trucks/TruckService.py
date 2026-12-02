@@ -16,7 +16,7 @@ active Ram Connect subscription.
 
 Uconnect's remote-status snapshot (running, locked) can sit stale for days, even after a command
 the truck confirmed, and this Ram supports no live refresh. So status also weighs confirmed remote
-commands (ours, and the official app's from Uconnect's notifications) and the briefing's CarPlay
+commands (this script's, and the official app's from Uconnect's notifications) and the briefing's CarPlay
 arm and Driving Focus play times, states running or locked only while that evidence is current,
 and always names its source.
 """
@@ -42,7 +42,7 @@ WRAPPED = "SUNDAY_TRUCK_WRAPPED"
 # past this a command is reported as sent rather than waited on. CarRoutine.py sets it per command.
 CONFIRM_S = float(os.environ.get("SUNDAY_TRUCK_CONFIRM_S", "35"))
 FRESH_HOURS = 2             # a Uconnect reading older than this is not spoken as current
-COMMAND_FRESH_S = 15 * 60   # a confirmed lock, unlock or stop stays current this long, unless he got in since
+COMMAND_FRESH_S = 15 * 60   # a confirmed lock, unlock or stop stays current this long, unless the owner got in since
 LOW_PSI = 28                # Uconnect's own low-pressure flags are set on every tire at a normal 32 psi
 
 ACTIONS = {
@@ -155,7 +155,7 @@ def load_local_events():
 
 
 def record_event(action, ok, at=None, source="sunday"):
-    """Remember a command we sent, so later status can use it."""
+    """Remember a command sent from here, so later status can use it."""
     if action not in ("start", "stop", "lock", "unlock"):
         return
     ev = {"action": action, "ok": bool(ok), "at": (at or time.time()), "source": source}
@@ -210,7 +210,7 @@ def load_briefing_times():
 
 
 def merge_events(*groups):
-    """Dedupe the same command from us and from notifications (within 30 seconds)."""
+    """Dedupe the same command from here and from notifications (within 30 seconds)."""
     evs = []
     for g in groups:
         evs.extend(g or [])
@@ -238,7 +238,7 @@ def later_ts(*vals):
 
 
 def infer_ignition(events, entered_at, now, notes):
-    """(running, its source) from past commands and when he got in, adding what's too old to `notes`."""
+    """(running, its source) from past commands and when the owner got in, adding what's too old to `notes`."""
     now_ts = now.timestamp()
     last_start = last_success(events, "start")
     last_stop = last_success(events, "stop")
@@ -246,7 +246,7 @@ def infer_ignition(events, entered_at, now, notes):
     ignition_src = None
 
     def driving():
-        """(running, its source) from when he got in, noted instead once that isn't recent."""
+        """(running, its source) from when the owner got in, noted instead once that isn't recent."""
         if now_ts - entered_at <= DRIVE_RECENT_S:
             return True, "you were driving %s" % speak_time(entered_at, now)
         notes.append("You were driving %s." % speak_time(entered_at, now))
@@ -312,7 +312,7 @@ def infer_state(v, events, briefing, now=None):
     ignition_src = None
     locked = None
     lock_src = None
-    notes = []  # older facts, spoken only if we cannot state current values
+    notes = []  # older facts, spoken only when no current value can be stated
 
     if status_fresh:
         if v.ignition_on is not None:

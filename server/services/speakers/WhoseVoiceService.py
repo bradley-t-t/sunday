@@ -27,7 +27,7 @@ def turns_since(seconds: float) -> list:
 
 
 def just_before(heard: str) -> str:
-    """The exchanges just before his question, for the speech gate."""
+    """The exchanges just before the owner's question, for the speech gate."""
     return history.just_before(turns_since(history.WITHIN)[-24:], heard)
 
 
@@ -48,7 +48,7 @@ class Gatekeeper:
 
     async def directed(self, text: str, said_last: str = "", idle: bool = False, his_last: str = ""):
         """True, False, or None when it can't say. idle: heard by always listening, not in a
-        window it opened; his_last: what he last asked it, lately, for words that carry on from
+        window it opened; his_last: what the owner last asked it, lately, for words that carry on from
         it before it has answered."""
         if not idle:
             asked = f"The assistant just said: {said_last}\n\nTranscript: {text}" if said_last else f"Transcript: {text}"
@@ -78,7 +78,7 @@ def last_said(within: float = 150.0) -> str:
 
 
 def last_asked(within: float = 120.0) -> str:
-    """What he last said to Sunday, while recent: always listening's judge reads words that
+    """What the owner last said to Sunday, while recent: always listening's judge reads words that
     carry on from it as said to Sunday, even before Sunday has answered."""
     for _, role, text in reversed(turns_since(within)):
         if role == "user":
@@ -114,7 +114,7 @@ async def not_for_sunday(heard: str, followup: bool, playing: bool) -> str:
 
 
 speaker_last: dict = {}        # the last decision, for /health
-passive: dict = {}             # his last answered turn, kept as a sample once he follows it up
+passive: dict = {}             # the owner's last answered turn, kept as a sample once followed up
 
 
 def decode_pcm(b64) -> np.ndarray | None:
@@ -157,7 +157,7 @@ def speaker_action(spk: dict, barge: bool = False, playback: bool = False) -> tu
     if v == "accept":
         return "pass", "his voice"
     if playback and v in ("reject", "borderline", "short"):
-        # Never on its own: his voice from across the room is no louder than its own residual.
+        # Never on its own: the owner's voice from across the room is no louder than its own residual.
         return "reject", "its own playback: no more than its own voice's residual, and not plainly his voice"
     if v in ("off", "error", "unknown", None):
         return "pass", f"no voiceprint verdict ({v})"
@@ -173,7 +173,7 @@ def speaker_action(spk: dict, barge: bool = False, playback: bool = False) -> tu
 
 def not_his_line(dev=None) -> float:
     """Under this a voice is plainly someone else's: SPEAKER_NOT_HIS, or SPEAKER_AT_IT on the
-    computer he is at now."""
+    computer the owner is at now."""
     return SPEAKER_AT_IT if dev is not None and at_it_now(dev) else SPEAKER_NOT_HIS
 
 
@@ -205,7 +205,7 @@ directed_asked: dict = {}     # the words lately put to the judge: when, and its
 
 async def directed(heard: str, idle: bool = False) -> bool | None:
     """The directed-or-overheard judge on a transcript: was it said to Sunday? The same words
-    asked again within half a minute (while he spoke, then once he stopped) are judged once.
+    asked again within half a minute (while still speaking, then once done) are judged once.
     idle: heard by always listening, with no wake word and no window opened for it."""
     async def ask():
         try:
@@ -248,7 +248,7 @@ def keep_sample(spk: dict, meta: dict, source: str):
 
 
 def followed_up(heard_spk: dict):
-    """A new turn of his: the answered turn before it, if recent, was his, so it is kept."""
+    """A new turn of the owner's: the answered turn before it, if recent, was the owner's, so it is kept."""
     p = passive.pop("pending", None)
     if not p or time.time() - p["answered_at"] > FOLLOWED_UP or heard_spk.get("verdict") == "reject":
         return

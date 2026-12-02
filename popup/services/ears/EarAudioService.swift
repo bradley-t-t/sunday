@@ -13,7 +13,7 @@
 //   stdin   'P'  48 kHz mono s16le audio to play
 //           'F'  the end of what is to be played; "drained" follows once it has
 //           'S'  stop playing now and drop what is queued
-//           'V'  a little-endian Float32: the reply volume, 1 for full, lower while he talks over it
+//           'V'  a little-endian Float32: the reply volume, 1 for full, lower while the speaker talks over it
 //
 // It is started by MacEarService.py, which owns the wake word and the connection. The
 // microphone permission is asked for, and granted to, Sunday.app.

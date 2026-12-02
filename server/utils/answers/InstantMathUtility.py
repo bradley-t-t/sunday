@@ -5,8 +5,6 @@ from fractions import Fraction
 
 from utils.answers.InstantAnswerUtility import _ORDINALS, _number, _rounded, _said, spoken
 
-# --- arithmetic -----------------------------------------------------------------------
-
 # Spoken operators, longest first, each turned into one symbol the parser reads.
 _OPERATORS = [
     ("raised to the power of", "^"), ("to the power of", "^"), ("raised to the", "^"), ("raised to", "^"),
@@ -176,7 +174,7 @@ def _pow(base, exponent):
 
 def _math(text: str, now: float, data_dir) -> dict | None:
     m = _ASK_MATH.match(text)
-    # "1/4" on its own is a fraction he said, not a sum he asked for.
+    # "1/4" on its own is a fraction said, not a sum to work out.
     if not m or re.fullmatch(r"\d+/\d+", text):
         return None
     try:
@@ -197,8 +195,6 @@ def _math(text: str, now: float, data_dir) -> dict | None:
     said = _said(digits)
     return {"say": spoken.cap(said if exact else "about " + said) + ".", "kind": "math"}
 
-
-# --- units ----------------------------------------------------------------------------
 
 _TSP = Fraction("4.92892159375")        # milliliters in a US teaspoon, exactly
 _INCH = Fraction("0.0254")              # meters, exactly

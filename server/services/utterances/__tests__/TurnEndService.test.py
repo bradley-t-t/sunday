@@ -18,7 +18,7 @@ from services.utterances.TurnEndService import (  # noqa: E402
 
 
 # (transcript, reads finished). Parakeet's own punctuation and capitals; the first block is real
-# requests as they were transcribed once he had stopped.
+# requests as they were transcribed once the speaker had stopped.
 TEXT_CASES = [
     ("Sunday. What time is it?", True),
     ("Sunday, what's the square root of five hundred?", True),
@@ -213,8 +213,8 @@ def _check_early(check, te, whole, cut_src, room):
     v = te.decide(whole[: end + RATE // 2], "Sunday. What time is it?", 0.5)
     check(v["done"] and v["p"] == round(p_early, 3) and v["ms"] < 20,
           f"an early probability() is reused by decide(): {p_early:.3f} then {v}")
-    # A snapshot taken at the start of the pause, decided once he has been quiet longer:
-    # the model sees the same clip, and the clock's silence never trims his last word.
+    # A snapshot taken at the start of the pause, decided after a longer silence:
+    # the model sees the same clip, and the clock's silence never trims the speaker's last word.
     snap = whole[: end + RATE // 2]
     late = te.decide(snap, "Sunday. What time is it?", 0.9, quiet_s=0.5)
     check(late["done"] and late["p"] == v["p"], f"decide() with quiet_s: {late}, want p {v['p']}")
@@ -224,12 +224,12 @@ def _check_early(check, te, whole, cut_src, room):
 
 
 def _check_loaded(check, path):
-    """The model itself, on his own voice."""
+    """The model itself, on the owner's recorded voice."""
     te = TurnEnd(path=path)
     check(te.has_model, f"the model did not load: {te.model_why}")
-    # His own voice from the Mac's microphone (the fixtures): "Sunday. What time is it?" whole,
+    # The owner's voice from the Mac's microphone (the fixtures): "Sunday. What time is it?" whole,
     # its speech ending 6.12 s in, and "Sunday. You're activating" cut off 2.62 s in, before
-    # "if I cough", with the room's own sound after it.
+    # the rest of the sentence, with the room's own sound after it.
     whole = _clip(SERVER / "__tests__" / "fixtures" / "mac_wakes" / "yeah-sunday-what-time.wav")
     cut_src = _clip(TESTS / "fixtures" / "cut-off-wake.wav")
     if te.has_model and whole is not None and cut_src is not None:

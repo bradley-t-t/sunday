@@ -17,7 +17,7 @@ Device -> server: {"type":"hello","device","role","away","idle","hw_muted","resu
                  <binary PCM>               mic audio, between wake and stop_listening, and between
                                             ear on and off
                  {"type":"ear","on":bool}   it streams its mic with no wake word: while it talks,
-                                            when what he says over it is decided here (stopped,
+                                            when what is said over it is decided here (stopped,
                                             corrected, or left to finish unanswered), and while it
                                             is the device listening all the time
                  {"type":"preroll","pcm"}   the Mac's wake word itself, once its wake is cleared
@@ -31,11 +31,11 @@ Server -> device: {"type":"stop_listening"}  the utterance is over, close the mi
                  {"type":"clause_end","seq":n} after each clause's audio, and
                  {"type":"sentence_end","seq":n} once the whole sentence n has been sent
                  {"type":"stop_audio"}      drop whatever is queued for the speaker
-                 {"type":"duck","on":bool}  play quieter while he talks over it, or back to full
+                 {"type":"duck","on":bool}  play quieter while someone talks over it, or back to full
                  {"type":"listen"}          open the mic again without a wake word
                  {"type":"idle"}            nothing more is coming for this turn
                  {"type":"verify","hold","words"}  hold a wake's chime, ring and overlay until
-                                            {"type":"speech"}: his words (and, holding, his voice)
+                                            {"type":"speech"}: the words (and, holding, the voice)
                  {"type":"go","hold"}, {"type":"standdown","why"}  a Mac wake goes ahead or yields
                  {"type":"always","on"}, {"type":"mute","muted"},
                  {"type":"computer_audio","playing","machines"}, {"type":"error","text"}
@@ -62,7 +62,7 @@ Server -> popup (/events): "hello" on connect, with "active", "live", "playing",
                  "blocks"} the detail of an answer, full screen (CanvasService.py has the blocks); nothing
                  in it is spoken. {"type":"canvas_close","id","by"} takes it down on every screen.
                  {"type":"chats","chats":[{"id","title","status","since","at"}]} every Claude
-                 chat on his machines (ChatService.py); status: waiting, working, error or idle.
+                 chat on the owner's machines (ChatService.py); status: waiting, working, error or idle.
                  {"type":"mind","mind":{"mood","doing","thought","lately"}} what Sunday looks into
                  on its own (RhythmService.py).
                  {"type":"voice","elevenlabs"}, {"type":"talk",..}, {"type":"always","on"},
@@ -70,8 +70,8 @@ Server -> popup (/events): "hello" on connect, with "active", "live", "playing",
 Popup -> server: {"type":"audio","machine","playing"} whether its computer is playing sound.
                  {"type":"overlay","machine","shown","game","off","gameOn"} the Windows popup's
                  overlay, on connect and on every change; in /health as "overlay".
-                 {"type":"react","id","how":"more"|"less"} his answer to one of Sunday's thoughts.
-                 {"type":"canvas_closed","id","by"} he closed it there (Esc, a click, the button);
+                 {"type":"react","id","how":"more"|"less"} the user's answer to one of Sunday's thoughts.
+                 {"type":"canvas_closed","id","by"} closed there (Esc, a click, the button);
                  {"type":"canvas_state","id","machine","shown","why","reopened"} where it landed
                  or was held back.
                  {"type":"mute"|"unmute"}, {"type":"voice","elevenlabs"}, {"type":"talk","mode"},
@@ -85,9 +85,9 @@ HTTP (health()), from this machine: /say, /late, /ask, /show, /activity, /jobs/*
                  item belongs to the question whose Claude process started it and ends with that
                  question, however it ends; any item ends when its reporting process dies.
                  GET /late?about=..&text=..&asked=..  a lookup that answered after its question
-                 was answered: said on its own, briefly, once he can hear it (the late answers).
+                 was answered: said on its own, briefly, once the speaker can hear it (the late answers).
                  GET /show?spec=<canvas JSON> | ?md=<markdown>&title=.. | ?close=1  a canvas on
-                 his screen from any of his sessions; it answers with the screens it reached.
+                 the owner's screen from any of the owner's sessions; it answers with the screens it reached.
 """
 
 import asyncio
@@ -196,7 +196,7 @@ from services.voices.VoiceModelService import (
     voiceprint)
 
 # Every model process (the sessions, the judges, the spares, the jobs) runs niced below the
-# server: starting one takes a core for a second or two, and his words are read first.
+# server: starting one takes a core for a second or two, and the speaker's words are read first.
 CHILD_NICE = env_int("VOICE_CHILD_NICE", 10)
 _exec = asyncio.create_subprocess_exec
 
@@ -224,11 +224,11 @@ convo = talk.Conversation(log)
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands
 
 # Always listening (talk.Always): one device keeps its mic open while it is quiet, as it does
-# while it talks, and what he says there is listened to like a follow-up window. Which device:
-# where he showed himself last (always_device); never two at once, so nothing is answered twice.
+# while it talks, and what the speaker says there is listened to like a follow-up window. Which device:
+# where the speaker showed up last (always_device); never two at once, so nothing is answered twice.
 listen_always = talk.Always(DATA / "always_listen.json", log)
 ALWAYS_STICKY = env_float("VOICE_ALWAYS_STICKY", 600)
-ALWAYS_AT_MAC = env_float("VOICE_ALWAYS_AT_MAC", 900)   # used this recently: he is at it
+ALWAYS_AT_MAC = env_float("VOICE_ALWAYS_AT_MAC", 900)   # used this recently: the speaker is at it
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
 last_spoke_to = {"device": "", "at": 0.0}
@@ -243,11 +243,11 @@ from services.devices.CubeRegistryService import (
 
 
 def always_device():
-    """The one device listening all the time now, or None: where he showed himself last - the
-    device he last talked to, within ALWAYS_STICKY, or the computer he last typed or pointed at,
-    within ALWAYS_AT_MAC, whichever was later - and with neither, a home cube while he is home.
-    Never a cube while he is away. Typing at the Mac after talking to the cube moves it to the Mac,
-    where he is."""
+    """The one device listening all the time now, or None: where the speaker showed up last - the
+    device last talked to, within ALWAYS_STICKY, or the computer last typed or pointed at,
+    within ALWAYS_AT_MAC, whichever was later - and with neither, a home cube while the speaker is home.
+    Never a cube while the speaker is away. Typing at the Mac after talking to the cube moves it to the Mac,
+    where the speaker is."""
     if not listen_always.on or muted:
         return None
     live = [c for c in cubes if c.is_open() and c.successor is None and not c.hw_muted]
@@ -401,12 +401,10 @@ def first_said(answer: str, heard: str) -> str:
     return spoken.form(speakable(chunk)) if chunk else ""
 
 
-# ---------------------------------------------------------------- Claude
-
-# Sunday acts without asking him first. Every send, payment, deletion or new piece of work it
+# Sunday acts without asking the owner first. Every send, payment, deletion or new piece of work it
 # starts passes ActionGateService.py as it runs: a hook on each of its sessions' commands, told which
 # session it is by SUNDAY_THREAD, that reads whose question the session is answering from TURNS
-# and decides as he would.
+# and decides as the owner would.
 TURNS = DATA / "turns"
 TURNS.mkdir(parents=True, exist_ok=True)
 GATE_SETTINGS = DATA / "action_gate_settings.json"
@@ -416,7 +414,7 @@ _thread_names = itertools.count()
 
 def gate_settings() -> str:
     """The whole of a voice session's settings. Its sessions read no user settings at all
-    (--setting-sources ""): those are for his coding sessions, and their hooks would slow every
+    (--setting-sources ""): those are for the owner's coding sessions, and their hooks would slow every
     spoken answer. What a voice session needs is here: action_gate in front of its commands, and
     JobService.py's hook, which keeps a spoken turn short by sending real work to a job."""
     pre = [{"matcher": "Bash", "hooks": [
@@ -439,10 +437,10 @@ def note_turn(qid: str, **who):
 
 def whose_voice(spk: dict, action: str) -> str:
     """Whose voice a question was in, for anything its answer sends, pays or deletes: "pass" when
-    plainly his; "reject" when plainly not (under the line and no more like him than the loudest
+    plainly the owner's; "reject" when plainly not (under the line and no more like the owner than the loudest
     of the other voices it has measured, the TV and its own among them); and "borderline" for the
-    stretch between, which the reviewer weighs with what was said. Stopping something he asked
-    for is a failure too, so being under his 2nd percentile alone is not "not him"."""
+    stretch between, which the reviewer weighs with what was said. Stopping something the owner asked
+    for is a failure too, so being under the owner's 2nd percentile alone is not "not the owner"."""
     if spk.get("verdict") == "accept":
         return "pass"
     if action != "reject":
@@ -455,7 +453,7 @@ def whose_voice(spk: dict, action: str) -> str:
 
 def write_turn(name: str, qid: str | None):
     """The question session `name` is now answering, where the gate reads it; none at all when
-    the session is asked something that is not his question, so nothing stale speaks for him."""
+    the session is asked something that is not the owner's question, so nothing stale speaks for the owner."""
     path = TURNS / f"{name}.json"
     if not qid:
         path.unlink(missing_ok=True)
@@ -608,8 +606,6 @@ def free_thread() -> Claude:
     return next((c for c in pool if not c.lock.locked()), pool[0])
 
 
-# ---------------------------------------------------------------- when Claude can't answer
-
 # What `claude` says when the account's usage limit is used up.
 CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
                           r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
@@ -674,7 +670,7 @@ _car = None
 
 
 def truck_intent(heard: str) -> str:
-    """The truck command in what he said ("start", "lock", "status" ...), or "": the
+    """The truck command in what the speaker said ("start", "lock", "status" ...), or "": the
     gateway's own reading (sunday-car/CarGateway.py), so the phone and the house agree."""
     global _car
     if _car is None:
@@ -721,7 +717,7 @@ async def run_truck(action: str) -> str:
     return said or "I couldn't reach the truck."
 
 
-timers: set = set()      # timers he set, each a task that says its line when it rings
+timers: set = set()      # timers the speaker set, each a task that says its line when it rings
 
 
 def _instant(heard: str):
@@ -785,7 +781,7 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
     answered): the caller's view of each event, with the message being written so far."""
     message, final, answered, stopped = "", "", False, False
-    # A part of a split request (SplitService.py) is answered by its own words; "heard" stays his whole
+    # A part of a split request (SplitService.py) is answered by its own words; "heard" stays the whole
     # request, which is what the action check reads.
     who = turn_who.get(qid) or {}
     heard = who.get("part") or who.get("heard", "")
@@ -963,8 +959,8 @@ def with_now(question: str) -> tuple:
 
 
 def presence_now() -> dict:
-    """What the server knows of where he is, for the live picture: the computer he typed or
-    pointed at within AT_COMPUTER, whether an ear says he is away, and which computers play."""
+    """What the server knows of where the speaker is, for the live picture: the computer last typed or
+    pointed at within AT_COMPUTER, whether an ear says the speaker is away, and which computers play."""
     now = time.time()
     near = max((c for c in open_ears() if now - c.used_at <= AT_COMPUTER), key=lambda c: c.used_at, default=None)
     at = None
@@ -994,7 +990,7 @@ job_runner = None
 
 async def job_report(items: list):
     """Jobs that finished, failed, stopped or found news, close together: said as one late
-    answer where he is, the way a lookup that came back late is."""
+    answer where the speaker is, the way a lookup that came back late is."""
     # A job finding a phone question's answer reports only the answer: no news on the way. After
     # a restart phone_jobs is empty, so such a job is known by where its question came from.
     def finding(i):
@@ -1026,8 +1022,8 @@ async def job_report(items: list):
 
 
 def start_jobs():
-    """The background jobs: real work he asks for runs here, several at once, while he goes
-    on talking; each says what it did when it ends."""
+    """The background jobs: real work asked for runs here, several at once, while the talk
+    goes on; each says what it did when it ends."""
     global job_runner
     try:
         job_runner = jobs.JobRunner(DATA, job_report, here=HERE, port=PORT)
@@ -1045,7 +1041,7 @@ def may_race(heard: str, redirect_note: str = "") -> bool:
 
 def may_split(heard: str, redirect_note: str = "") -> bool:
     """Whether the split judge looks at this: anything a model answers, but not a correction, or
-    something code answers on its own (the truck only when it is all he asked about)."""
+    something code answers on its own (the truck only when it is all that was asked)."""
     return not (splitter is None or redirect_note or (truck_intent(heard) and not split.maybe_several(heard))
                 or code_answers(heard))
 
@@ -1088,8 +1084,8 @@ def job_started(tools: list) -> bool:
 
 
 async def his_sessions(n: int) -> list:
-    """Sessions for the parts of a spoken request: his own pool's free ones, then /ask's idle
-    warm ones, then his busy ones (a part there waits for the turn ahead of it, which beats a
+    """Sessions for the parts of a spoken request: the voice pool's free ones, then /ask's idle
+    warm ones, then the voice pool's busy ones (a part there waits for the turn ahead of it, which beats a
     cold start). (session, from /ask's pool)."""
     free = [c for c in pool if not c.lock.locked()]
     warm = [s for s in ask_pool if s not in asking and s.proc is not None and s.proc.returncode is None]
@@ -1113,13 +1109,13 @@ async def ask_sessions(n: int) -> list:
 async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list:
     """Each part of a split request answered on a session of its own, side by side, through the
     whole answer path (ask_text: the quick voice, the agent, the speech gate, the action check
-    on his whole request). say(text, kind, unsaid) is called with the opening line
+    on the whole request). say(text, kind, unsaid) is called with the opening line
     (split.opening_line) at once, so the first sound comes as soon as the split is known, then
-    with each part's answer in the order he asked them, so "Yes, it's up. Yes, it's running."
-    follows his question; an answer that is back is held for the parts asked before it at
+    with each part's answer in the order asked, so "Yes, it's up. Yes, it's running."
+    follows the question; an answer that is back is held for the parts asked before it at
     most PART_HOLD, then said, and a slow part is said when it comes.
     A work part's answer is said only when it did not start its job, since the opening line
-    already said it was starting. Returns each part's ask_text result, in his order."""
+    already said it was starting. Returns each part's ask_text result, in the order asked."""
     base = dict(turn_who.get(qid) or {"source": "typed", "heard": heard})
     # The line first: finding a session for every part can mean starting one.
     await say(split.opening_line(parts), "line", "")
@@ -1232,7 +1228,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
     """The whole answer to `heard`, as text and with no sound: a session of its own with the same
     prompt and tools, the same speech gate and the same cut as a spoken turn. Nothing is said,
     shown or written into the conversation, so checking the answer path end to end touches
-    nothing he hears. Given a thread (the phone's warm one from the pool), it answers there,
+    nothing the listener hears. Given a thread (the phone's warm one from the pool), it answers there,
     and given a qid, under the id the popups already show the question by. A whole request goes
     past the split judge as well (SplitService.py), and several separate things are answered as parts
     side by side (answer_parts); whole=False is one of those parts."""
@@ -1387,9 +1383,9 @@ def ask_out(ask: Ask, answer: str, visual, timing: bool, chat: bool) -> dict:
     return out
 
 
-ask_pool: list = []      # /ask's own warm sessions, out of his pool: their conversations are never his
+ask_pool: list = []      # /ask's own warm sessions, out of the voice pool: their conversations are never the speaker's
 asking: set = set()      # the ones answering an /ask now
-ASK_POOL = env_int("VOICE_ASK_POOL", THREADS)   # as many as questions he can have worked on at once
+ASK_POOL = env_int("VOICE_ASK_POOL", THREADS)   # as many as questions that can be worked on at once
 ASK_USES = 6             # a session is swapped for a fresh one after this many questions
 
 
@@ -1403,7 +1399,7 @@ async def new_ask_session() -> "Claude":
 
 async def ask_session() -> "Claude":
     """A warm session for a timed /ask, so it measures what a spoken turn costs, not a cold
-    start: an idle one, else a new one, the way his own pool has a free session for each
+    start: an idle one, else a new one, the way the voice pool has a free session for each
     question being worked on. The caller discards it from `asking` when done. A session that
     has answered ASK_USES questions is replaced, its successor started a question ahead."""
     for s in [s for s in ask_pool if s not in asking and
@@ -1430,21 +1426,19 @@ async def ask_session() -> "Claude":
     return s
 
 
-# ---------------------------------------------------------------- the iPhone
-
 # The iPhone has no ear of its own: a Vocal Shortcut hears "Sunday", the shortcut it runs
-# dictates his question and asks GET /phone?text=.. with this key in X-Sunday-Key, and it
+# dictates the question and asks GET /phone?text=.. with this key in X-Sunday-Key, and it
 # plays the WAV that comes back. The key keeps a guest on the home network from asking.
 PHONE_KEY = DATA / "phone_key"
 # How long the phone waits for the answer before it hears that the answer will follow. An
 # answer still coming then is not dropped: the phone hears a line that says so (phone_working),
 # and once the answer is in it goes to the Sunday app on the phone (FollowUpService.py), which shows it
-# and notifies him, and says it only while he is still talking to it. It is not said in the
-# house: he asked the phone.
+# and notifies, and says it only while the speaker is still talking to it. It is not said in the
+# house: the question came from the phone.
 PHONE_ANSWER_S = 15
 # That line is one sentence, worded differently from the last one (phone_working). One that
-# names what he asked names it in his own words (phone_topic: a small model picks a few of them
-# while the answer runs, after PHONE_TOPIC_AFTER, and a pick with a word that isn't his is
+# names what was asked names it in the speaker's own words (phone_topic: a small model picks a few of them
+# while the answer runs, after PHONE_TOPIC_AFTER, and a pick with a word the speaker didn't say is
 # dropped), so it can't answer the question or claim anything. Without a topic it is a plain one.
 PHONE_WORKING_ON = (
     "I'm still working on {t}, so I'll send it to your phone when it's ready.",
@@ -1462,7 +1456,7 @@ PHONE_WORKING_PLAIN = (
 )
 PHONE_WORKING_RE = re.compile("|".join("^" + re.escape(x).replace(re.escape("{t}"), ".+") + "$"
                                        for x in PHONE_WORKING_ON + PHONE_WORKING_PLAIN))
-PHONE_TOPIC_AFTER = 6.0     # an answer not in by now is likely late: name what he asked meanwhile
+PHONE_TOPIC_AFTER = 6.0     # an answer not in by now is likely late: name what was asked meanwhile
 PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone waits for that name
 PHONE_TOPIC_PROMPT = ("Name the topic of the question you are given in two to six words taken from the question "
                       "itself, as a phrase that reads right after \"I'm still working on\". Turn my, me and I into "
@@ -1490,7 +1484,7 @@ phone_work: set = set()     # their answers still coming after the phone stopped
 
 def phone_working(topic: str = "") -> str:
     """The one sentence the phone hears when its answer will come to the phone later: worded
-    differently from the last one, and naming `topic` (his own words for what he asked) if any."""
+    differently from the last one, and naming `topic` (the speaker's own words for the question) if any."""
     lines = PHONE_WORKING_ON if topic else PHONE_WORKING_PLAIN
     pick = random.choice([x for x in lines if x != phone_working_last["line"]] or list(lines))
     phone_working_last["line"] = pick
@@ -1516,7 +1510,7 @@ def _stem(word: str) -> str:
 
 def phone_topic_from(heard: str, raw: str) -> str:
     """The topic a small model named for `heard`, kept only when it is two to nine words that are
-    all his (or plain joining words), with my and I turned to your and you; otherwise ""."""
+    all the speaker's (or plain joining words), with my and I turned to your and you; otherwise ""."""
     text = (raw or "").strip().splitlines()[0] if (raw or "").strip() else ""
     text = re.sub(r"^(?:i'?m |i am )?(?:still )?(?:working on|looking into|checking on)\s+", "", text, flags=re.I)
     text = text.strip(" \"'.!?,;:")
@@ -1527,12 +1521,12 @@ def phone_topic_from(heard: str, raw: str) -> str:
     if any(w not in _TOPIC_FREE and _stem(w) not in his for w in words):
         return ""
     first = text.split()[0]
-    # A word he said with a capital (a name) keeps it; anything else starts the phrase lowercase.
+    # A word said with a capital (a name) keeps it; anything else starts the phrase lowercase.
     return text if re.search(rf"\b{re.escape(first)}\b", heard or "") and first[:1].isupper() else text[:1].lower() + text[1:]
 
 
 async def phone_topic(heard: str) -> str:
-    """A few of his own words naming what he asked, from the quick model, or "" if it can't."""
+    """A few of the speaker's own words naming the question, from the quick model, or "" if it can't."""
     try:
         out = await claude_cli.ask_async(f"Question: {heard}", QUICK_MODEL, PHONE_TOPIC_PROMPT, timeout=20,
                                          cwd=str(DATA))
@@ -1546,7 +1540,7 @@ async def phone_topic(heard: str) -> str:
 
 
 def phone_topic_got(topic) -> str:
-    """The topic task's name for his question if it is in, and the task stopped if it isn't."""
+    """The topic task's name for the question if it is in, and the task stopped if it isn't."""
     if topic is None:
         return ""
     if not topic.done():
@@ -1572,7 +1566,7 @@ def phone_key() -> str:
 
 
 async def phone_answer(heard: str, chat: bool = False) -> str:
-    """His question from the iPhone, answered the way ask_text answers it on a warm session from
+    """A question from the iPhone, answered the way ask_text answers it on a warm session from
     the pool and kept in the conversation like a spoken turn, so the cube and the Mac follow on
     from it. The popups show it like one, the question and then the answer. What the phone
     plays: the answer, phone_working's line when it is still coming, or "" when it failed."""
@@ -1620,7 +1614,7 @@ async def phone_answer(heard: str, chat: bool = False) -> str:
 
 def phone_noted(heard: str, said: str) -> bool:
     """A phone exchange answered without this server (the car gateway's own truck commands and
-    status), into the conversation and the popups as phone_answer keeps its own, so what he asks
+    status), into the conversation and the popups as phone_answer keeps its own, so what is asked
     next follows on from it. False when either side is empty."""
     heard, said = " ".join((heard or "").split()), " ".join((said or "").split())
     if not re.search(r"\w", heard) or not said:
@@ -1697,7 +1691,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     phone_kept(qid)
 
 
-# A phone question told "I'll send the answer to your phone" is kept here until that answer is
+# A phone question promised a later answer on the phone is kept here until that answer is
 # sent or a job has it, so a restart in between (a deploy, a job restarting the server) doesn't
 # leave the promise unkept: the next start hands it to a job that finds the answer.
 PHONE_OPEN = DATA / "phone_open.json"
@@ -1817,7 +1811,7 @@ def phone_rate(q: dict) -> int:
 
 
 def shared_context(heard: str) -> str:
-    """His new question, after what the other threads have heard and said, so each one
+    """The new question, after what the other threads have heard and said, so each one
     follows the whole conversation (history.context)."""
     return history.context(turns_since(history.WITHIN)[-24:], heard, list(inflight))
 
@@ -1835,7 +1829,7 @@ def late_words(answer: str) -> str:
 
 
 # A follow-up's notification on the phone is a summary of at most two sentences, packed with
-# the words that carry it, and never a copy of his question. The quick model writes it from the
+# the words that carry it, and never a copy of the question. The quick model writes it from the
 # answer alone (an answer already that short is its own), and code holds it to two sentences; if
 # the model can't, it is the answer's first two.
 NOTE_PROMPT = ("You write the notification for an answer a voice assistant sends to {user}'s phone. Summarize the "
@@ -1880,7 +1874,7 @@ follow_ups_out: set = set()     # follow-ups being summarized for the phone, kep
 
 async def follow_up_on_phone(about: str, answer: str, source: str = ""):
     """A late answer goes to the Sunday app on the phone as well as into the house: it took
-    longer than its question could wait, so he hears or sees it wherever he is."""
+    longer than its question could wait, so the speaker hears or sees it wherever they are."""
     if followups is None:
         return
     text = voice_rules(answer, True) or " ".join(answer.split())
@@ -1894,8 +1888,8 @@ async def follow_up_on_phone(about: str, answer: str, source: str = ""):
 
 async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     """Say a late lookup on its own, the way an announcement is said, and send it to the
-    phone. It answers a question he asked, so it is never dropped for being old news. In the
-    house it is dropped only when the same answer already reached him there since he asked:
+    phone. It answers a question the speaker asked, so it is never dropped for being old news. In the
+    house it is dropped only when the same answer already reached the speaker there since the question:
     the chat that answered can read it out itself through /say while RelayService.py is still
     holding the lookup open. Then the two are one late answer, said once (late_find). The
     phone gets it either way, since nothing said in the house reached the phone. `source` is
@@ -1910,7 +1904,7 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     if (item := late_find(answer)) is not None:
         late_join(item, "/late")
         return
-    # Every sentence of the answer already said word for word since he asked: nothing to say.
+    # Every sentence of the answer already said word for word since the question: nothing to say.
     kept, refused = await precheck(answer, asked, qid, "late", use_judge=False, quiet=True)
     if not kept:
         if refused:
@@ -1937,8 +1931,6 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     log.info("late answer: %s", line[:120])
     late_add(LateItem(qid, line, answer, "late", asked, about, asked))
 
-
-# ---------------------------------------------------------------- one cube
 
 class Speaking:
     """Where one run of CubeSession.speak has got to."""
@@ -1974,7 +1966,7 @@ class TalkAnswer:
 
 
 class HeardTurn:
-    """One turn as it was heard (CubeSession.hear_turn): his words, whose voice, and what they are."""
+    """One turn as it was heard (CubeSession.hear_turn): the speaker's words, whose voice, and what they are."""
 
     def __init__(self, cube, qid: str, followup: bool, barge: dict | None):
         self.cube, self.qid, self.followup, self.barge = cube, qid, followup, barge
@@ -2019,7 +2011,7 @@ class SpokenAnswer:
             await self.failed(e)
 
     def question(self) -> str:
-        """What the agent is asked: his words, with what it needs to know in front."""
+        """What the agent is asked: the speaker's words, with what it needs to know in front."""
         heard, qid, said, spk, redirect_note = self.heard, self.qid, self.said, self.spk, self.redirect_note
         question = shared_context(heard)
         if redirect_note:
@@ -2040,7 +2032,7 @@ class SpokenAnswer:
         heard, qid, tools = self.heard, self.qid, self.tools
         # Once a canvas starts, the sentences before it are the whole spoken answer: they are
         # checked and said while the rest is still being written, and the canvas fills in on
-        # his screen as it comes, so the detail never makes him wait for the answer.
+        # the screen as it comes, so the detail never holds up the answer.
         early = self.early = {"text": None, "seen": asyncio.Event(), "last": 0.0, "sig": "", "sent": False}
         collecting = asyncio.create_task(self.collect(question, early))
         seen = asyncio.create_task(early["seen"].wait())
@@ -2124,7 +2116,7 @@ class SpokenAnswer:
                 log.info("quick voice on %s passed in %d ms (%s)", qid, got["ms"], got["why"] or "the agent answers")
 
     async def say_parts(self, collecting, seen, quick):
-        """Answer the several things he asked for, each on its own."""
+        """Answer the several things the speaker asked for, each on its own."""
         # The agent's turn on the whole of it is let go; the parts run side by side, each said
         # as it comes back.
         self.hold.cancel()
@@ -2172,9 +2164,9 @@ class SpokenAnswer:
         # The main agent stays quiet until it knows. Once it goes to look something up and
         # hasn't started its answer shortly, one line covers the wait: what it is looking at,
         # named from the command actually running ("Checking your calendar."), so it is true
-        # and tells him something (fast.waiting_line). Nothing of his question is in it, and
+        # and says something (fast.waiting_line). Nothing of the question is in it, and
         # nothing it might find. A command with no plain name gets no line at all. An answer
-        # written from what it already has is never covered: "Let me check." in front of "No."
+        # written from what it already has is never covered: a wait line in front of "No."
         # is longer than the answer.
         utt, spoken, heard, qid = self.utt, self.spoken, self.heard, self.qid
         sentences, tools, looking = self.sentences, self.tools, self.looking
@@ -2197,7 +2189,7 @@ class SpokenAnswer:
             if text or spoken or utt.get("_answered"):
                 break
             await asyncio.sleep(0.1)
-        # Not once he has moved on to another question, or over another answer.
+        # Not once the speaker has moved on to another question, or over another answer.
         if text and not spoken and not utt.get("_answered") and self.cube.vad is None and not self.cube.voice.locked():
             utt["filler"].append(text)
             await sentences.put(text)
@@ -2212,7 +2204,7 @@ class SpokenAnswer:
         text, unsaid = text.strip(), ""
         if not spoken and self.held is None and not briefed:
             # The answer to a yes or no question is said as the word and a few words at most.
-            # The rest goes to his screen with it and is never read out; he asks if he wants it.
+            # The rest goes to the screen with it and is never read out; the speaker can ask for it.
             text, unsaid = brief(text, heard)
         # The first chunk goes at the earliest clause, since time to first audio is
         # the latency people hear; the rest one sentence at a time.
@@ -2280,7 +2272,7 @@ class SpokenAnswer:
         self.hold.cancel()
         t_ready = time.monotonic()
         if visual and (answer.strip() or self.said_early):
-            # On his screen as the first words of it are said, so "it's on your screen" is true.
+            # On the screen as the first words of it are said, so "it's on your screen" is true.
             show_canvas(visual, qid, "reply", heard, voice_rules(answer or self.said_early, True))
         if answer.strip():
             await self.release(answer)
@@ -2292,7 +2284,7 @@ class SpokenAnswer:
         task("update", "q-" + qid, status="Answering")
         await sentences.put(None)
         await self.speaker
-        # The stopwatch: every spoken turn's steps from his last word, in the speech log.
+        # The stopwatch: every spoken turn's steps from the speaker's last word, in the speech log.
         stopwatch = self.cube.stopwatch(qid, heard, utt, said.t_end0, said.t_text, t_ready, said.end_why0,
                                         "split" if self.parts else "quick" if self.quick_said else "code" if qid in by_code else "agent")
         log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
@@ -2314,7 +2306,7 @@ class SpokenAnswer:
         if reply and not self.barge and self.segment is not None and spk.get("emb") is not None \
                 and (spk.get("speech_s") or 0) >= 1.0 and said.action != "reject" \
                 and (voiceprint.centroid is not None or not (self.playing or computer_playing())):
-            # Answered: his, if he goes on to follow it up and it sounds like him (with a
+            # Answered: the speaker's, if a follow-up comes and it sounds like the same voice (with a
             # computer playing, only once there is a voiceprint to check it against).
             passive["pending"] = {"answered_at": time.time(), "spk": spk,
                                   "meta": {"device": self.cube.device, "seconds": spk.get("speech_s"), "text": heard,
@@ -2363,15 +2355,15 @@ class CubeSession:
         self.t_end = 0.0
         self.unsaid = None
         self.connected_at = time.monotonic()
-        self.announcing: set = set()   # announcement tasks, cut off like an answer when he speaks
+        self.announcing: set = set()   # announcement tasks, cut off like an answer when the speaker speaks
         self.play_until = 0.0          # when the cube should finish playing what it has been sent
         self.ear = False               # a secondary ear (the Mac): it defers to the cube
         self.away = False              # an ear away from home, out of the cube's hearing
-        self.used_at = 0.0             # an ear's computer: when he last typed or pointed at it
+        self.used_at = 0.0             # an ear's computer: when the speaker last typed or pointed at it
         self.hw_muted = False          # the cube's mute button: it hears nothing
         self.trigger_until = 0.0       # it is saying "Sunday" or "stop" itself until then
         self.light = False             # the cube's ring is lit
-        self.barge = None              # what was being said when he woke it mid-speech
+        self.barge = None              # what was being said when the speaker woke it mid-speech
         self.last_utt = None           # the utterance it was last sent audio for
         self.successor = None          # the connection the same cube came back on
         self.lost_at = 0.0             # when this connection dropped
@@ -2384,7 +2376,7 @@ class CubeSession:
         self.over_audio = deque()      # (first sample, samples) of the open ear, the last OVER_KEEP seconds
         self.over_n = 0                # samples heard by the open ear since it opened
         self.over_base = 0             # the sample the open ear's detector counts from
-        self.over_seg = None           # what he is saying over it now, until it is decided
+        self.over_seg = None           # what the speaker is saying over it now, until it is decided
         self.over_stats = {"from": 0, "speech": 0, "own": 0, "read": 0, "partials": 0}
         # Always listening: the open ear while it is quiet. Speech there opens a listen of its own.
         self.always_sent = None        # what this device was last told: listen all the time or not
@@ -2392,7 +2384,7 @@ class CubeSession:
         self.idle_vad = None           # the speech detector on what the open ear hears while quiet
         self.idle_base = 0             # the sample idle_vad counts from
         self.idle_heard = None         # speech it is weighing before listening to it: {start, busy, score}
-        self.idle_skip = False         # speech plainly not his: passed over until it stops
+        self.idle_skip = False         # speech plainly not the owner's: passed over until it stops
         self.idle = False              # the open listen began from always listening
         self.over_levels = deque(maxlen=500)   # dBFS of each 20 ms the open ear heard, the last 10 s
         self.wake_info = None          # the last wake word's report: prob, level, the cube's echo figures
@@ -2400,9 +2392,9 @@ class CubeSession:
         self.hold = False              # this wake's chime, ring and overlay wait for the speaker check
         self.spk_ok = False            # the speaker check has cleared this wake
         self.spk_busy = False
-        self.spk_early = None          # the last score taken while he was still talking
+        self.spk_early = None          # the last score taken while the speaker was still talking
         self.spk_next = SPEAKER_EARLY_S   # seconds heard at which a held wake is scored next
-        self.enroll_until = 0.0        # the next follow-up window here is his enrollment, until then
+        self.enroll_until = 0.0        # the next follow-up window here is the owner's enrollment, until then
         self.followup = False
         self.qid = None
         self.by_word = False           # this listen began with the wake word, which must be heard in it
@@ -2441,7 +2433,7 @@ class CubeSession:
         return self.ws.state is State.OPEN
 
     def used(self, idle):
-        """An ear's report of how long since he last typed or pointed at its computer."""
+        """An ear's report of how long since the speaker last typed or pointed at its computer."""
         try:
             idle = float(idle)
         except (TypeError, ValueError):
@@ -2469,14 +2461,14 @@ class CubeSession:
         broadcast(type="idle", id=qid)
 
     async def dropped(self, qid):
-        """What he said is not answered: its card goes, and the device idles if nothing else is on."""
+        """What the speaker said is not answered: its card goes, and the device idles if nothing else is on."""
         broadcast(type="idle", id=qid)
         await self.idle_if_done()
 
     async def confirm(self, qid, heard: str, line: str, followup: bool = False):
         """A command done: its question and the few words that confirm it, shown and said. In a
         follow-up or always-listening listen that did not open with its name, the command still
-        runs, but his words are not shown: nothing has said they were for Sunday."""
+        runs, but the speaker's words are not shown: nothing has said they were for Sunday."""
         if not followup or nonspeech.opens_with_name(heard):
             broadcast(type="heard", id=qid, text=heard)
         broadcast(type="reply", id=qid, text=line)
@@ -2572,7 +2564,7 @@ class CubeSession:
                     elif self.over_vad is not None:
                         seed = self.on_over_audio(msg)
                         if seed is not None and self.vad is not None:
-                            # Always listening heard him: what it held from just before he began
+                            # Always listening heard speech: what it held from just before it began
                             # goes into the listen first, then the live audio after it.
                             await self.on_audio(seed)
                     continue
@@ -2597,7 +2589,6 @@ class CubeSession:
                 orphans[self.device] = self
                 spawn(self.orphan_expiry())
 
-    # ---- what the device says, one method for each kind of message
 
     async def _on_hello(self, data: dict):
         self.device = data.get("device", self.device)
@@ -2646,7 +2637,7 @@ class CubeSession:
         self.over_open(bool(data.get("on")))
 
     async def _on_stopped(self, data: dict):
-        # He said "stop" or pressed the button: the cube has gone quiet, so stop
+        # The speaker said "stop" or pressed the button: the cube has gone quiet, so stop
         # sending it the rest of whatever was being said.
         log.info("stopped on %s by %s", self.device, data.get("by", "stop"))
         self.box.forget()
@@ -2679,7 +2670,7 @@ class CubeSession:
             spawn(self.ear_wake(data.get("sure", True)))
             return
         if self.ear and not self.away and (hearing := cubes_hearing()):
-            # Its follow-up window would hear the cube's voice as his.
+            # Its follow-up window would hear the cube's voice as the speaker's.
             await self.standdown(f"follow-up window: {', '.join(c.device for c in hearing)} is talking "
                                  "and hears him itself")
             return
@@ -2690,7 +2681,6 @@ class CubeSession:
     _ON = {"hello": _on_hello, "presence": _on_presence, "hw_mute": _on_hw_mute, "unmute": _on_unmute, "light": _on_light,
            "playing": _on_playing, "ear": _on_ear, "stopped": _on_stopped, "preroll": _on_preroll, "wake": _on_wake}
 
-    # ---- which device answers
 
     async def standdown(self, why: str):
         log.info("%s stands down: %s", self.device, why)
@@ -2700,19 +2690,19 @@ class CubeSession:
             await self.release_barge(self.barge, go_on("stood down: " + why), "", getattr(self, "qid", None))
         await self.send(type="standdown", why=why)
         if any(c.barge and self in c.barge["devices"] for c in cubes if c is not self):
-            # The other device took this wake and he is talking over this one: stay ducked.
+            # The other device took this wake and the speaker is talking over this one: stay ducked.
             await self.send(type="duck", on=True)
 
     async def cube_yields(self) -> bool:
         """A cube wake: the cube has priority, unless the Mac was already cleared for this
-        same word or is still listening to him, or the wake is the Mac saying "Sunday" in a
+        same word or is still listening to the speaker, or the wake is the Mac saying "Sunday" in a
         reply."""
         now = time.monotonic()
         arb.cube_woke_at = now
         arb.cube_woke.set()
         at_mac = [c for c in cubes if at_it_now(c)]
         if at_mac and now - arb.ear_cleared_at >= EAR_LATE_CUBE:
-            # He is at a computer: its ear hears him from a foot away and answers where he is. Its
+            # The speaker is at a computer: its ear hears from a foot away and answers there. Its
             # report of this same word is waited for, as the Mac waits for the cube's otherwise.
             log.info("%s waits up to %d ms for %s: he is at it", self.device, EAR_WAIT * 1000, at_mac[0].device)
             arb.cube_waiting += 1
@@ -2725,12 +2715,12 @@ class CubeSession:
                 arb.cube_waiting -= 1
             now = time.monotonic()
         mac = arb.ear_dev
-        # The listen the Mac went ahead with, still open: this is him going on there.
+        # The listen the Mac went ahead with, still open: this is the speaker going on there.
         mac_listening = mac is not None and mac.vad is not None and not mac.followup and mac.is_open()
         if now - arb.ear_cleared_at < EAR_LATE_CUBE or mac_listening:
             if mac is not None and mac.vad is not None and not mac.words_ok and not at_it_now(mac):
                 # The Mac went ahead on a sound or a far-off word and has heard nothing
-                # yet; the cube heard the name itself, so he is by the cube: it answers.
+                # yet; the cube heard the name itself, so the speaker is by the cube: it answers.
                 await mac.standdown("the cube heard it, and the Mac had heard no words yet")
             else:
                 await self.standdown("he is at the Mac, and it heard him" if mac is not None and at_it_now(mac)
@@ -2743,8 +2733,8 @@ class CubeSession:
         return False
 
     async def ear_wake(self, sure: bool):
-        """A wake from the Mac: held until the cube has had its chance, unless he is at this
-        computer now (at_it_now), when it answers where he is."""
+        """A wake from the Mac: held until the cube has had its chance, unless the speaker is at this
+        computer now (at_it_now), when it answers where the speaker is."""
         now = time.monotonic()
         # The open ears' stretches are only taken over once the Mac goes ahead (on_wake): a
         # wake that stands down here leaves them to finish what they heard.
@@ -2788,14 +2778,13 @@ class CubeSession:
         arb.ear_went.set()
         await self.on_wake(True, sure)
         # hold: the ding waits for the brain's "speech", which it sends once the wake word is
-        # heard in what the Mac sends (and, enforcing, once the voice is his).
+        # heard in what the Mac sends (and, enforcing, once the voice is the speaker's).
         await self.send(type="go", hold=True)
 
-    # ---- listening
 
     async def on_wake(self, word: bool = True, sure: bool = True):
         # Waking it while it talks cuts that answer, or an announcement, off. A question
-        # still being looked into carries on until he asks a newer one.
+        # still being looked into carries on until the speaker asks a newer one.
         if not word and self.vad is not None:
             log.info("follow-up window already open; ignoring the second")
             return
@@ -2813,8 +2802,8 @@ class CubeSession:
             await self.send(type="stop_listening")
             await self.send(type="idle")
             return
-        # He spoke to Sunday while it talks: nothing is cut off yet. Every device saying
-        # something keeps saying it, ducked, until his words show whether they need it to
+        # The speaker spoke to Sunday while it talks: nothing is cut off yet. Every device saying
+        # something keeps saying it, ducked, until the speaker's words show whether they need it to
         # stop (BargeInService.py). This device ducks itself; the others are told to.
         # Words first: a cough turns nothing down (heard_words).
         talking = [d for d in [self] + [c for c in cubes if c is not self] if d.is_talking()]
@@ -2829,12 +2818,12 @@ class CubeSession:
         if self.by_word and self.preroll is not None:
             spawn(self.word_check())
         if self.hold and self.preroll is not None:
-            # The wake word alone may already be plainly his: then the chime comes at once.
+            # The wake word alone may already be plainly the owner's: then the chime comes at once.
             spawn(self.early_check("wake word"))
 
     async def early_check(self, what: str):
         """While a held wake listens: score what there is so far, and clear it the moment it
-        is plainly his voice. Anything less waits for the whole utterance, unseen and unheard."""
+        is plainly the owner's voice. Anything less waits for the whole utterance, unseen and unheard."""
         if self.spk_busy or self.spk_ok or not self.hold:
             return
         self.spk_busy = True
@@ -2857,7 +2846,7 @@ class CubeSession:
             self.spk_busy = False
 
     async def verified(self):
-        """The voice is his: once words have been heard too, the device chimes and lights,
+        """The voice is the speaker's: once words have been heard too, the device chimes and lights,
         and the overlay shows."""
         if self.spk_ok:
             return
@@ -2866,9 +2855,9 @@ class CubeSession:
             await self.show()
 
     async def word_check(self):
-        """A wake word: is "Sunday" itself in the second before it fired? Then the words he
+        """A wake word: is "Sunday" itself in the second before it fired? Then the words the speaker
         goes on to say clear it (words_in). Either way nothing chimes, lights, shows or turns
-        down until words of his are heard (partial()): a cough, a click, a dish set down or a
+        down until the speaker's words are heard (partial()): a cough, a click, a dish set down or a
         television never get that far."""
         if self.words_ok or self.words_busy or self.preroll is None:
             return
@@ -2889,14 +2878,14 @@ class CubeSession:
         if named and nonspeech.wake_word_heard(said_lately(began - 3.0)):
             named = False      # a word like its name, in what a device was just saying itself
         if named:
-            # Its name alone is not a request: nothing chimes until his words are in (words_in).
+            # Its name alone is not a request: nothing chimes until the speaker's words are in (words_in).
             log.info("wake word heard on %s in %.0f ms: %s; nothing chimes until his words are in",
                      self.device, ms, text)
             self.named = True
         elif self.ear and self.barge and self in self.barge["devices"]:
             # Woken while it talks here, with no name in the wake word: that is its own reply. The
             # mic closes now rather than holding the open ear off for seconds, or still being open
-            # when the reply ends and he goes on without its name. Words of his over the reply are
+            # when the reply ends and the speaker goes on without its name. The speaker's words over the reply are
             # the open ear's to hear.
             log.info("no wake word in the wake on %s over its own reply (%.0f ms, %r): the mic closes",
                      self.device, ms, text)
@@ -2905,16 +2894,16 @@ class CubeSession:
             await self.release_barge(self.barge, go_on("no name over its own reply"), "", qid)
             await self.close_mic(qid)
         else:
-            # Its name may still turn up in what he goes on to say (words_in).
+            # Its name may still turn up in what the speaker goes on to say (words_in).
             log.info("no wake word in the wake on %s (%.0f ms, %r): nothing chimes, lights or shows until "
                      "words are heard", self.device, ms, text)
 
     async def words_in(self, text: str, scored: list):
         """A running transcript of a listen not yet cleared. A plain stop or mute clears it at
         once. Anything else takes real words besides its name: after its name in the wake word,
-        or with its name in what he goes on to say. A wake word wake with no name heard is never
-        cleared, on the cube as on the Mac: whatever woke it, he was not talking to Sunday. In a
-        follow-up window real words are enough. Then those words must read as his and said to
+        or with its name in what the speaker goes on to say. A wake word wake with no name heard is never
+        cleared, on the cube as on the Mac: whatever woke it, the speaker was not talking to Sunday. In a
+        follow-up window real words are enough. Then those words must read as the speaker's and said to
         Sunday (words_for_sunday)."""
         plain = " ".join(text.split())
         if MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain):
@@ -2943,11 +2932,11 @@ class CubeSession:
 
     async def words_for_sunday(self):
         """The newest words that would clear this listen, put to the question whether they are
-        his: his voice by the speaker check, or else words the directed judge reads as said to
+        the speaker's: the voice by the speaker check, or else words the directed judge reads as said to
         Sunday (a judge with no verdict in time lets them through). Until one says so nothing
         chimes, lights, turns down or shows. Words that came in while it asked are asked about
-        next, so a first fragment never holds up the rest. Nothing is dropped here: what he said
-        is decided when he stops."""
+        next, so a first fragment never holds up the rest. Nothing is dropped here: what the speaker said
+        is decided when the speaker stops."""
         qid, vad = self.qid, self.vad
         try:
             while self.said_next and self.qid == qid and self.vad is vad and not self.words_ok:
@@ -2960,8 +2949,8 @@ class CubeSession:
                 score = spk.get("score")
                 verdict = None
                 if score is not None and score >= SPEAKER_HIS:
-                    # His voice clears the chime and the duck. With no name or wake (a follow-up,
-                    # always listening), his words still show only with `heard`, once the final judge
+                    # The owner's voice clears the chime and the duck. With no name or wake (a follow-up,
+                    # always listening), the speaker's words still show only with `heard`, once the final judge
                     # accepts them.
                     ok, by = True, f"his voice, {score:.2f}"
                 elif n < 2:
@@ -2986,8 +2975,8 @@ class CubeSession:
                 self.said_busy = False      # otherwise the next listen has begun, and is its own
 
     async def heard_words(self, why: str):
-        """Words, not a sound: whatever was talking turns down for him now, and once the voice
-        is his too (when that is checked) the device chimes and lights and the overlay shows."""
+        """Words, not a sound: whatever was talking turns down for the speaker now, and once the voice
+        is the speaker's too (when that is checked) the device chimes and lights and the overlay shows."""
         if self.words_ok:
             return
         self.words_ok = True
@@ -3036,7 +3025,7 @@ class CubeSession:
                              or {}).get("source", "")} for d, t in tasks]}
 
     async def stop_everything(self, why: str):
-        """He said stop: every answer still being written or said and every announcement
+        """The speaker said stop: every answer still being written or said and every announcement
         is cancelled on every device, not only what looks like it is playing, so nothing
         more of it is sent after the stop."""
         me = asyncio.current_task()
@@ -3059,7 +3048,7 @@ class CubeSession:
 
     async def release_barge(self, barge: dict, verdict: dict, heard: str, qid) -> str:
         """Act on a barge-in decision and log it: "stop" silences, "redirect" cuts what was
-        being said so his correction is answered, "continue" puts the volume back."""
+        being said so the speaker's correction is answered, "continue" puts the volume back."""
         if self.barge is barge:
             self.barge = None
         devices = list(dict.fromkeys(barge["devices"] + [self]))
@@ -3098,7 +3087,6 @@ class CubeSession:
             t.cancel()
         return talking
 
-    # ---- the open ear: what he says while it talks, with no wake word
 
     def over_open(self, on: bool):
         """The device started or stopped streaming its mic while it talks."""
@@ -3112,7 +3100,7 @@ class CubeSession:
             return
         self.over_vad = None
         if self.over_seg is not None:
-            # It stopped talking while he was still speaking: decide on what was heard.
+            # It stopped talking while the speaker was still speaking: decide on what was heard.
             self.over_end(self.over_seg, self.over_n)
         st = self.over_stats
         if self.over_n > st["from"]:
@@ -3126,8 +3114,8 @@ class CubeSession:
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
     def on_over_audio(self, pcm: bytes) -> bytes | None:
-        """The open ear's audio. While it talks: what he says over it (BargeInService.py). While it is quiet
-        and this device is listening all the time: speech that may be him opens a listen, and the
+        """The open ear's audio. While it talks: what the speaker says over it (BargeInService.py). While it is quiet
+        and this device is listening all the time: speech that may be the speaker opens a listen, and the
         audio held from just before it began is returned, for the listen to hear first."""
         samples = talk.pcm_float(pcm)
         self.over_audio.append((self.over_n, samples))
@@ -3236,7 +3224,7 @@ class CubeSession:
 
     def idle_listen(self, start: int) -> bytes:
         """Open a listen for what always listening heard, as a follow-up window: the words decide
-        whether it was said to Sunday. Returns the audio from just before he began."""
+        whether it was said to Sunday. Returns the audio from just before the speaker began."""
         first = self.over_audio[0][0] if self.over_audio else 0
         frm = max(start - int(ALWAYS_PAD * RATE) - MIC_SETTLE, first)
         clip = self.over_clip(frm, self.over_n)
@@ -3250,7 +3238,7 @@ class CubeSession:
         return talk.pcm16(clip)
 
     def drop_idle(self, why: str):
-        """A listen always listening opened, given up for a wake elsewhere that has him."""
+        """A listen always listening opened, given up for a wake elsewhere that has the speaker."""
         if self.idle and self.vad is not None:
             log.info("always listening on %s: listen given up (%s)", self.device, why)
             self.vad, self.idle = None, False
@@ -3267,7 +3255,7 @@ class CubeSession:
 
     def over_begin(self, start: int) -> dict:
         """Speech over its own voice. Nothing is cut or answered on the strength of it; the
-        talking devices are turned down only once his words show it is him."""
+        talking devices are turned down only once the words show it is the speaker."""
         now = time.monotonic()
         frm = max(start - int(OVER_PAD * RATE), self.over_audio[0][0] if self.over_audio else 0)
         talking = [d for d in dict.fromkeys([self] + list(cubes)) if d.is_talking()]
@@ -3290,8 +3278,8 @@ class CubeSession:
         return seg
 
     def over_mine(self, seg: dict, spans: list, at: float) -> tuple:
-        """(the sentences of what the open ear heard that hold words of his, those words, and
-        the run of his words that ends each of those sentences).
+        """(the sentences of what the open ear heard that hold the speaker's words, those words, and
+        the run of the speaker's words that ends each of those sentences).
         spans are the recognizer's sentences with their seconds into audio that began at
         time at. In each, runs of Sunday's own words are taken out first, then the sentence
         is dropped if every word left loosely matches what it was playing around that
@@ -3326,9 +3314,9 @@ class CubeSession:
             await d.send(type="duck", on=False)
 
     async def over_partial(self, seg: dict, audio: np.ndarray, at: float, tail: int):
-        """A running transcript of the last few seconds while he talks over it: stop at once
-        on a plain stop, turn it down once he says its name, and decide what he said as
-        soon as he has finished, rather than when its own voice lets the detector end it."""
+        """A running transcript of the last few seconds while the speaker talks over it: stop at once
+        on a plain stop, turn it down once the speaker says its name, and decide what was said as
+        soon as the speaker has finished, rather than when its own voice lets the detector end it."""
         try:
             text, spans = await asyncio.get_running_loop().run_in_executor(None, transcribe_timed, audio)
             if seg["dropped"] or seg["stopped"] or seg["ended_at"]:
@@ -3340,7 +3328,7 @@ class CubeSession:
                     if seg["quiet"] == 1:
                         seg["quiet_from"] = tail
                     elif self.over_vad is not None:
-                        # Two running transcripts in a row with nothing of his: he has finished.
+                        # Two running transcripts in a row with nothing of the speaker's: finished.
                         self.over_vad = new_vad(OVER_END_SILENCE, OVER_MAX)
                         self.over_base = self.over_n
                         self.over_end(seg, min(seg["quiet_from"] + int(0.6 * RATE), self.over_n))
@@ -3381,8 +3369,8 @@ class CubeSession:
             if seg["ducked"]:
                 spawn(self.over_release(seg))
             return
-        # Read from a little before his words were first seen, when every bit of it was read
-        # as it went: the recognizer folds a few words of his into seconds of its own voice
+        # Read from a little before the speaker's words were first seen, when every bit of it was read
+        # as it went: the recognizer folds a few of the speaker's words into seconds of its own voice
         # read with them, and writes them as more of its sentence.
         frm = seg["from"] if seg["his_from"] is None or seg["gap"] else \
             max(seg["from"], seg["his_from"] - int(1.2 * RATE))
@@ -3391,7 +3379,7 @@ class CubeSession:
         spawn(self.over_decide(seg, audio, seg["t0"] + (frm - seg["from"]) / RATE))
 
     async def over_decide(self, seg: dict, audio: np.ndarray, at: float):
-        """He said something while it talked, with no wake word. Its own voice and anything
+        """The speaker said something while it talked, with no wake word. Its own voice and anything
         not for Sunday is dropped unanswered and changes nothing; an obvious stop stops
         everything; an explicit correction cuts it to answer; words that start with its
         name are taken as the wake-word barge-in they are."""
@@ -3442,7 +3430,7 @@ class CubeSession:
                 await self.over_release(seg)
 
     async def over_drop(self, said: "Overheard") -> bool:
-        """Drops what is not a word of his for Sunday: its own voice, no words, not his voice. True when dropped."""
+        """Drops what is not the owner's words for Sunday: its own voice, no words, not the owner's voice. True when dropped."""
         seg, ctx, heard, mine, tails = said.seg, said.seg["ctx"], said.heard, said.mine, said.tails
         rec, spk_done = said.rec, said.spk_done
         if not said.his:
@@ -3464,7 +3452,7 @@ class CubeSession:
             speech_log({**rec, "discarded": "heard on another device too", "speaker": spk_done("another device has it")})
             return True
         if not any(bargein.STOP.match(x) for x in tails):
-            # Its own voice, written down badly enough that a few words looked like his:
+            # Its own voice, written down badly enough that a few words looked like the speaker's:
             # mostly its own words, so dropped whole.
             own = bargein.own_voice(mine, " ".join(x for x in (said_lately(
                 seg["t0"] - ECHO_LAG), ctx["saying"]) if x))
@@ -3478,7 +3466,7 @@ class CubeSession:
         plain_stop = any(bargein.STOP.match(x) for x in tails + bargein.sentences(mine)) \
             or bool(MUTE_SAID.match(" ".join(mine.split())))
         if said.enforce and said.action == "reject" and not plain_stop and not words_decide(said.spk, self):
-            # Not his voice: a TV, a phone, the other computer. It changes nothing.
+            # Not the owner's voice: a TV, a phone, the other computer. It changes nothing.
             await self.over_release(seg)
             speech_log({**rec, "discarded": "not his voice", "speaker": spk_done("ignored", mine)})
             return True
@@ -3491,7 +3479,7 @@ class CubeSession:
         # takes it itself.
         named = said_to_sunday(mine) if seg["gated"] in ("", OVER_AUDIO_GATE) else ""
         if named:
-            # He said its name: the barge-in a wake word starts, which may answer him.
+            # The speaker said its name: the barge-in a wake word starts, which may answer it.
             log.info("heard over its speech, said to Sunday: %s", named)
             await self.over_duck(seg)
             seg["ducked"] = []           # the barge-in owns the volume now
@@ -3502,7 +3490,7 @@ class CubeSession:
         return False
 
     async def over_verdict(self, said: "Overheard") -> dict:
-        """What his words over its speech ask for."""
+        """What the speaker's words over its speech ask for."""
         seg, ctx, mine, tails = said.seg, said.seg["ctx"], said.mine, said.tails
         if any(bargein.STOP.match(x) for x in tails):
             # A stop run into the sentence of its own voice around it.
@@ -3563,7 +3551,7 @@ class CubeSession:
                  verdict.get("reason", ""), verdict.get("by", ""), verdict.get("ms", 0), heard)
 
     def over_turn(self, qid: str, ctx: dict, heard: str, began: float = 0.0):
-        """Hand what he said over it to the barge-in path, as if he had woken it to say it."""
+        """Hand what the speaker said over it to the barge-in path, as if it had been said after a wake."""
         task = spawn(self.turn(None, qid, False, computer_playing(), ctx, heard=heard,
                                began=began or None, spk=ctx.get("spk")))
         task.qid = qid
@@ -3606,7 +3594,7 @@ class CubeSession:
         self.no_speech_timeout = convo.window(FOLLOWUP_WINDOW) if followup else NO_SPEECH_TIMEOUT
         enrolling = followup and time.monotonic() < self.enroll_until
         if enrolling:
-            # His answer to the request for his voice: more time to start, and pauses between
+            # The answer to the voiceprint request: more time to start, and pauses between
             # sentences don't end it.
             self.no_speech_timeout = 12.0
         # A normal listen is checked for its end after a short pause (end_check, TurnEndService.py), and
@@ -3627,13 +3615,13 @@ class CubeSession:
         self.unmute_only = muted       # muted: listen for "unmute" and nothing else
         if followup:
             self.preroll, self.wake_info = None, None
-        # Enforcing, a wake is quiet and unseen until the voice is his (verified()).
+        # Enforcing, a wake is quiet and unseen until the voice is the speaker's (verified()).
         # A follow-up window has no chime to hold, but what shows of it waits the same way.
         self.hold = SPEAKER and voiceprint.enforcing and not self.unmute_only \
             and (self.wake_info or {}).get("by") != "button"
         self.spk_ok, self.spk_busy, self.spk_early, self.spk_next = False, False, None, SPEAKER_EARLY_S
         # Nothing chimes, lights, turns down or shows until words are heard: the wake word's
-        # own name in it (word_check), or words as he goes on (words_in). A cough, a click or
+        # own name in it (word_check), or words as the speaker goes on (words_in). A cough, a click or
         # a dish has neither. The button is someone at the cube, and needs no words.
         button = (self.wake_info or {}).get("by") == "button"
         self.by_word = not followup and not button
@@ -3643,7 +3631,7 @@ class CubeSession:
         self.show_ok = False           # the judge said yes to words of this listen: its captions may show
         self.named = False             # "Sunday" itself was heard in this listen
         self.last_said = None          # the newest running transcript, (text, scored)
-        self.name_busy, self.name_wait_until = False, 0.0   # name_only: deciding, and open for his words until
+        self.name_busy, self.name_wait_until = False, 0.0   # name_only: deciding, and open for the speaker's words until
         self.show_pending = True
         if self.words_ok and not self.hold and not self.unmute_only:
             broadcast(type="listening", id=self.qid, device=self.device, ear=self.ear, followup=followup)
@@ -3656,7 +3644,7 @@ class CubeSession:
         while self.vad is vad:
             stalled = time.monotonic() - self.last_audio > 1.5
             if self.heard_speech and (stalled or time.monotonic() - self.listen_started > MAX_UTTERANCE):
-                # Background sound can keep the detector from ever hearing him stop, and
+                # Background sound can keep the detector from ever hearing the speaker stop, and
                 # the cube stops sending when muted. Answer what was heard rather than drop it.
                 log.info("ending the utterance (%s): %d bytes of audio", "audio stopped" if stalled else "time limit",
                          self.audio_bytes)
@@ -3690,7 +3678,7 @@ class CubeSession:
         if self.qid != qid or self.vad is not vad or self.words_ok:
             return
         if self.named:
-            return      # its name turned up meanwhile (name_only): the mic is open for his words
+            return      # its name turned up meanwhile (name_only): the mic is open for the speaker's words
         if nonspeech.wake_word_heard(text, scored) and not nonspeech.wake_word_heard(said_lately(time.monotonic() - 3.0)):
             self.named = True
             if words_past_name(text, scored):
@@ -3721,9 +3709,9 @@ class CubeSession:
         await self.close_mic(qid)
 
     async def end_utterance(self, heard: str | None = None, scored=None, spk_future=None):
-        """He has stopped: the utterance is everything since the mic opened. He starts talking
+        """The speaker has stopped: the utterance is everything since the mic opened. The speaker starts talking
         right after the wake word, and the detector notices speech too late to mark where it
-        began, so it is only trusted for "he has stopped". Given what end_check already read
+        began, so it is only trusted for "the speaker has stopped". Given what end_check already read
         (the transcript and the voiceprint's score), the turn starts from those."""
         segment = np.concatenate(self.heard_audio)[MIC_SETTLE:]
         self.vad = None
@@ -3734,9 +3722,9 @@ class CubeSession:
         self.start_turn(segment, heard, scored, spk_future)
 
     async def read_all(self, audio: np.ndarray) -> tuple:
-        """(text, scored) for `audio`, which ends TURN_CHECK into his pause. The recognizer is
-        the slow part, and a running transcript (partial) is often already reading all he said:
-        one that started after his last word is waited for and used, so the two never run side
+        """(text, scored) for `audio`, which ends TURN_CHECK into the speaker's pause. The recognizer is
+        the slow part, and a running transcript (partial) is often already reading all the speaker said:
+        one that started after the speaker's last word is waited for and used, so the two never run side
         by side on the same words."""
         last_word = len(audio) - int(max(0.0, TURN_CHECK - 0.1) * RATE)
 
@@ -3748,7 +3736,7 @@ class CubeSession:
         if self.partial_busy and self.partial_len >= last_word:
             # Its transcript is what is waited for, not the rest of its work: a running
             # transcript goes on to ask whether the words were said to Sunday, which can take
-            # a second, and his answer never waits on that.
+            # a second, and the speaker's answer never waits on that.
             for _ in range(75):
                 if (got := covering()) is not None:
                     return got
@@ -3760,12 +3748,12 @@ class CubeSession:
         return await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio)
 
     async def end_check(self, qid, vad, read: tuple | None = None, snap: tuple | None = None):
-        """He paused for TURN_CHECK: finished, or only thinking? Read now, while the mic stays
-        open: the transcript of everything he said (handed on to the turn, so it isn't read
-        twice), his voice's score alongside, and TurnEndService.py's verdict on the words and the way
+        """The speaker paused for TURN_CHECK: finished, or only thinking? Read now, while the mic stays
+        open: the transcript of everything the speaker said (handed on to the turn, so it isn't read
+        twice), the voice's score alongside, and TurnEndService.py's verdict on the words and the way
         they ended. Finished, it ends here, well before the long wait. Unfinished ("and then...",
-        "um", a trailing voice), it waits out the rest of END_SILENCE, and anything he says
-        meanwhile is read again at his next pause."""
+        "um", a trailing voice), it waits out the rest of END_SILENCE, and anything said
+        meanwhile is read again at the next pause."""
         loop = asyncio.get_running_loop()
         # snap: (the audio as it was at the pause, when) - name_only's, read before this.
         audio, paused = snap if snap is not None else (np.concatenate(self.heard_audio)[MIC_SETTLE:], time.monotonic())
@@ -3773,7 +3761,7 @@ class CubeSession:
         pre = self.preroll
         spk_task = loop.create_task(speaker_score(np.concatenate([pre, audio]) if pre is not None else audio))
         text, scored, verdict, text_ms = None, None, {"done": False, "why": "not read"}, 0
-        # How he sounded is read beside the transcript, not after it; decide() then finds it
+        # How the speaker sounded is read beside the transcript, not after it; decide() then finds it
         # remembered. The snapshot ends TURN_CHECK into the silence.
         sounded = loop.run_in_executor(None, turn_ender.probability, audio, TURN_CHECK) \
             if turn_ender.has_model else None
@@ -3796,7 +3784,7 @@ class CubeSession:
         if self.end_spoke:
             spk_task.cancel()
             self.end_text = None
-            return                       # he went on: his next pause is read again
+            return                       # the speaker went on: the next pause is read again
         took = int((time.monotonic() - paused) * 1000)
         if verdict.get("done"):
             self.end_why = f"finished ({verdict.get('why', '')}), read in {took} ms (text at {text_ms} ms)"
@@ -3804,7 +3792,7 @@ class CubeSession:
                      (text or "")[:80])
             await self.end_utterance(text, scored, spk_task)
             return
-        # His voice's score is kept for the turn the wait may end in, so it isn't read twice.
+        # The voice score is kept for the turn the wait may end in, so it isn't read twice.
         self.end_spk = spk_task
         # Words that read finished, said in a voice that sounded mid-thought, wait less than words
         # that plainly go on: the voice model misses some finished questions, and real thinking
@@ -3818,7 +3806,7 @@ class CubeSession:
                  (text or "")[-60:])
 
     def may_wait_for_words(self) -> bool:
-        """He paused in a Mac listen that nothing has cleared and that has its name in it: it
+        """The speaker paused in a Mac listen that nothing has cleared and that has its name in it: it
         may hold its name and nothing else yet (name_only)."""
         if not (self.ear and self.by_word and not self.words_ok and not self.unmute_only and not self.barge):
             return False
@@ -3826,10 +3814,10 @@ class CubeSession:
         return self.named or bool(said and nonspeech.wake_word_heard(*said))
 
     async def name_only(self, qid, vad):
-        """He paused in a Mac listen its name opened. With his words after its name in it, it
+        """The speaker paused in a Mac listen its name opened. With the speaker's words after its name in it, it
         ends here as any utterance does. With its name and nothing after it ("Sunday." and a
-        wait for the chime, which waits for his words, or "Sunday" said again), the mic stays
-        open NAME_WAIT_S for what he wants, and nothing chimes, lights or shows until it is in
+        wait for the chime, which waits for the speaker's words, or "Sunday" said again), the mic stays
+        open NAME_WAIT_S for what the speaker wants, and nothing chimes, lights or shows until it is in
         (words_in). No name anywhere in it, the wake word and everything since read as one
         stretch, and it was a sound: it ends, and is dropped as one."""
         loop = asyncio.get_running_loop()
@@ -3852,9 +3840,9 @@ class CubeSession:
             self.named = True
         if self.words_ok or not self.named or words_past_name(text, scored):
             if self.short_vad and (self.words_ok or words_past_name(text, scored)):
-                # His words after its name, at a short pause: finished, or only thinking? The
+                # The speaker's words after its name, at a short pause: finished, or only thinking? The
                 # same reading as any other pause (end_check).
-                # What was read here is all he said, unless he went on meanwhile.
+                # What was read here is all that was said, unless the speaker went on meanwhile.
                 spoke = self.end_spoke
                 self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
                 if spoke:
@@ -3882,7 +3870,7 @@ class CubeSession:
         self.score_held()
         self.read_so_far()
         if (self.end_busy or self.name_busy) and self.vad.is_speech_detected():
-            self.end_spoke = True        # he went on while his pause was being read: it wasn't the end
+            self.end_spoke = True        # the speaker went on while the pause was being read: it wasn't the end
         if await self.paused() or await self.pause_ended() or await self.name_wait_ended():
             return
         self.check_unnamed()
@@ -3890,11 +3878,11 @@ class CubeSession:
             await self.no_speech()
 
     def score_held(self):
-        """Whose voice a held wake is, while he is still talking."""
+        """Whose voice a held wake is, while the speaker is still talking."""
         if self.hold and not self.spk_ok and self.heard_speech and not self.spk_busy \
                 and self.received - MIC_SETTLE >= self.spk_next * RATE:
-            # Held: score the wake word and what he has said so far, again a little later if
-            # the first try was not plainly him.
+            # Held: score the wake word and what the speaker has said so far, again a little later if
+            # the first try was not plainly the owner.
             self.spk_next += SPEAKER_EARLY_S
             spawn(self.early_check("so far"))
 
@@ -3910,18 +3898,18 @@ class CubeSession:
             spawn(self.partial(so_far, self.qid))
 
     async def paused(self) -> bool:
-        """The detector heard him pause: read whether he has finished. True when the listen ends here."""
+        """The detector heard the speaker pause: read whether the turn is over. True when the listen ends here."""
         if not self.vad.empty() and not self.name_busy and not self.end_busy:
             if self.may_wait_for_words():
                 # A pause after its name, perhaps with nothing else said: read it before the mic
-                # closes on him (name_only), and keep listening meanwhile.
+                # closes on the speaker (name_only), and keep listening meanwhile.
                 self.name_busy, self.end_spoke = True, False
                 while not self.vad.empty():
                     self.vad.pop()
                 spawn(self.name_only(self.qid, self.vad))
             elif self.short_vad:
-                # A short pause: whether he has finished is read from what he said and how he
-                # said it (end_check), while the mic stays open.
+                # A short pause: whether the speaker has finished is read from the words and how they were
+                # said (end_check), while the mic stays open.
                 while not self.vad.empty():
                     self.vad.pop()
                 self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
@@ -3934,11 +3922,11 @@ class CubeSession:
     async def pause_ended(self) -> bool:
         """The wait after a pause that sounded unfinished. True when the listen ends here."""
         if self.end_until and not self.end_busy:
-            # He sounded unfinished: the rest of the long wait, unless he goes on.
+            # The speaker sounded unfinished: the rest of the long wait, unless speech resumes.
             if self.vad.is_speech_detected():
                 self.end_until = 0.0
                 if (spk := getattr(self, "end_spk", None)) is not None:
-                    spk.cancel()         # he went on: the turn is scored on all of it
+                    spk.cancel()         # the speaker went on: the turn is scored on all of it
                     self.end_spk = None
             elif time.monotonic() >= self.end_until:
                 # Nothing said since the pause was read, so what was read then is all of it,
@@ -3950,7 +3938,7 @@ class CubeSession:
         return False
 
     async def name_wait_ended(self) -> bool:
-        """The wait for his words after its name. True when the listen ends here."""
+        """The wait for the speaker's words after its name. True when the listen ends here."""
         if self.name_wait_until and not self.name_busy and time.monotonic() > self.name_wait_until \
                 and not self.vad.is_speech_detected():
             log.info("nothing after its name on %s in %.0f s: the mic closes", self.device, NAME_WAIT_S)
@@ -3967,14 +3955,14 @@ class CubeSession:
             spawn(self.unnamed_check(self.qid, self.vad))
 
     async def no_speech(self):
-        """He said nothing before the window ran out: the mic closes."""
+        """The speaker said nothing before the window ran out: the mic closes."""
         self.vad = None
         await self.send(type="stop_listening")
         audio = np.concatenate(self.heard_audio)[MIC_SETTLE:]
         frames = audio[: len(audio) // 800 * 800].reshape(-1, 800) if len(audio) >= 800 else audio.reshape(1, -1)
         peak = 20 * np.log10(max(float(np.sqrt((frames ** 2).mean(axis=1)).max()), 1e-9))
         if peak > NO_SPEECH_RETRY_DB:
-            # The detector can miss him right after a reply, while the echo canceller
+            # The detector can miss the speaker right after a reply, while the echo canceller
             # settles. If there was real sound, let speech recognition decide.
             log.info("wake with no speech detected, peak %.0f dBFS: transcribing anyway", peak)
             self.t_end = time.monotonic()
@@ -3992,26 +3980,26 @@ class CubeSession:
             log.info("voiceprint: no answer to the request for his voice")
 
     async def partial(self, audio: np.ndarray, qid: str):
-        """A running transcript while he is still talking: what clears a wake that has not
+        """A running transcript while the speaker is still talking: what clears a wake that has not
         been cleared yet (words_in), and the popup's."""
         try:
             text, scored = await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio, False)
             if self.qid == qid:
-                self.partial_read = (len(audio), text, scored)   # end_check takes it when it holds all he said
+                self.partial_read = (len(audio), text, scored)   # end_check takes it when it holds all the speaker said
             if text and self.vad is not None and self.qid == qid:
                 self.last_said = (text, scored)
                 if not self.words_ok:
                     await self.words_in(text, scored)
                 if self.words_ok and not (self.hold and not self.spk_ok) \
                         and (self.show_ok or self.named or not (self.followup or self.idle)):
-                    # Held: nothing shows until it is his. With no name and no wake (a follow-up
+                    # Held: nothing shows until it is the speaker's. With no name and no wake (a follow-up
                     # window, always listening), nothing shows until the judge says it was said to Sunday.
                     broadcast(type="partial", id=qid, text=text)
                 barge = self.barge
                 if barge and self not in barge["devices"] and not barge["early"] and self.words_ok:
                     await self.barge_volume(barge, text)
                 if barge and not barge["early"] and bargein.EARLY_STOP.match(" ".join(text.split())):
-                    # "Stop", "hold on", "never mind" stay instant: cut now, while he is still
+                    # "Stop", "hold on", "never mind" stay instant: cut now, while the speaker is still
                     # talking, and let the whole transcript decide whether anything follows.
                     barge["early"] = text
                     log.info("barge-in: stopped at once on %r", text)
@@ -4021,9 +4009,9 @@ class CubeSession:
 
     async def barge_volume(self, barge: dict, text: str):
         """This device woke while another one talks, so its mic hears that one's voice
-        for as long as it goes on, and his turn is decided only once it stops. The voice
+        for as long as it goes on, and the speaker's turn is decided only once it stops. The voice
         it is listening over goes back to full volume while all it has heard is that
-        voice, and down again once his words show up."""
+        voice, and down again once the speaker's words show up."""
         rest, _ = bargein.strip_echo(text, barge["saying"])
         his = bargein.his_words(rest, barge["saying"])
         if not his and time.time() - barge["at"] > 1.5 and not barge.get("unducked"):
@@ -4042,8 +4030,8 @@ class CubeSession:
                     await d.send(type="duck", on=True)
 
     async def enroll_capture(self, segment: np.ndarray, qid: str):
-        """His answer to the one spoken request for his voice: kept as samples of it, never
-        answered as a question. Stretches unlike the rest (a TV under him) are left out."""
+        """The answer to the one spoken request for voice samples: kept as samples, never
+        answered as a question. Stretches unlike the rest (a TV underneath) are left out."""
         loop = asyncio.get_running_loop()
         try:
             heard = await loop.run_in_executor(None, transcribe, segment, False)
@@ -4077,7 +4065,7 @@ class CubeSession:
             await self.idle_if_done()
 
     async def ask_for_voice(self):
-        """The one spoken request for a few sentences of his voice."""
+        """The one spoken request for a few sentences of the owner's voice."""
         qid = new_qid()
         broadcast(type="announce", id=qid, text=ENROLL_ASK)
         await self.announce(ENROLL_ASK, qid, "enroll")
@@ -4093,31 +4081,29 @@ class CubeSession:
             log.info("muted; dropped: %s", heard or "(nothing)")
         await self.send(type="idle")
 
-    # ---- thinking and speaking
-
     def archive(self, audio, meta: dict):
         """Keep this wake's audio and what was decided, for setting the threshold from real wakes."""
         if SPEAKER and audio is not None and len(audio):
             asyncio.get_running_loop().run_in_executor(None, voiceprint.keep_wake, audio, meta)
 
     async def ignore(self, qid, heard: str, followup: bool, why: str, spk_rec: dict):
-        """Not his voice: nothing is said, nothing chimes, nothing shows."""
+        """Not the owner's voice: nothing is said, nothing chimes, nothing shows."""
         log.info("ignored (%s): %s", why, heard)
         self.log_heard(qid, heard, followup=followup, discarded=why, speaker=spk_rec)
         await self.dropped(qid)
 
     async def hear_turn(self, segment, qid: str, followup: bool, playing: bool, barge: dict | None, heard: str | None,
                         wake: dict | None, spk: dict | None, pre_scored, spk_future) -> "HeardTurn":
-        """What he said and whose voice it is: the transcription and the voice score, side by side."""
+        """What was said and whose voice it is: the transcription and the voice score, side by side."""
         loop = asyncio.get_running_loop()
         said = HeardTurn(self, qid, followup, barge)
         said.heard, said.spk = heard, spk
-        # His last word and how the end of his turn was read, for this turn's stopwatch (the next
+        # The last word and how the end of the turn was read, for this turn's stopwatch (the next
         # listen moves both).
         said.t_end0 = getattr(self, "t_last_word", 0) or self.t_end
         said.end_why0 = getattr(self, "end_why", "")
         said.enforce = SPEAKER and voiceprint.enforcing
-        # Held, nothing shows until the voice is his; the same while enforcing for anything else.
+        # Held, nothing shows until the voice is the owner's; the same while enforcing for anything else.
         # And nothing shows for a listen no words have cleared yet, until these are found to be words.
         said.words = not wake or wake.get("words", True)
         said.quiet = (said.enforce and not (wake and wake.get("cleared"))) or not said.words
@@ -4131,7 +4117,7 @@ class CubeSession:
         spk_task = spk_future or (loop.create_task(speaker_score(said.spk_audio)) if said.spk is None else None)
         said.scored = pre_scored        # how sure the recognizer was of each word (NonspeechService.py)
         try:
-            if said.heard is None:      # already transcribed when the open ear heard it, or at his pause
+            if said.heard is None:      # already transcribed when the open ear heard it, or at the pause
                 said.heard, said.scored = await loop.run_in_executor(None, transcribe_scored, segment)
         except BaseException:
             if spk_task:
@@ -4154,7 +4140,7 @@ class CubeSession:
         plain = " ".join((said.heard or "").split())
         said.always = bool(MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain)
                            or (barge and barge.get("early")))
-        # "Close that", "got it", "thanks": with a canvas on his screen, words that take it down.
+        # "Close that", "got it", "thanks": with a canvas on screen, words that take it down.
         said.dismiss = bool(showing) and canvases.is_dismissal(plain)
         said.spk_extra = {"kind": said.kind, "waited_ms": int(waited * 1000), "prob": info.get("prob"),
                           "echo": info.get("echo"), "computer_audio": playing or computer_playing(),
@@ -4162,7 +4148,7 @@ class CubeSession:
         return said
 
     async def wordless(self, said: "HeardTurn", wake: dict | None, segment) -> str:
-        """Why what he said has no words in it for Sunday, or ""."""
+        """Why what was said has no words in it for Sunday, or ""."""
         # No words, no answer and no sound: a cough, a click or a dish written down as nothing,
         # a filler, an annotation or a word the recognizer made up. A wake word no words have
         # cleared needs its own name in what it heard too, or what woke it was a sound. A
@@ -4171,14 +4157,14 @@ class CubeSession:
         if no_words == "a phrase the recognizer makes up from noise" and said.dismiss and said.scored \
                 and all(c >= nonspeech.SURE for _, c in said.scored):
             # A plain "thanks" is what the recognizer writes for noise, so on its own it is dropped.
-            # With a canvas up and every word of it heard clearly, it is him closing it.
+            # With a canvas up and every word of it heard clearly, it closes the canvas.
             no_words = ""
         if not no_words and not said.always and not said.dismiss and not said.words and (wake or {}).get("by_word") \
                 and not words_past_name(said.heard or "", said.scored):
             no_words = "its name and nothing after it"     # its name alone asks for nothing
         # A wake word wake is answered only if its name was heard: in the wake word's own second,
-        # or in what he said, read on its own or with the wake word before it. Otherwise a cough
-        # or a television woke it while he talked to someone else, and his voice or how the words
+        # or in what was said, read on its own or with the wake word before it. Otherwise a cough
+        # or a television woke it during talk to someone else, and the voice or how the words
         # read does not change that. The same on the cube and the Mac. A loud word and then a
         # pause ("Huh?", "Sit.") is not its name either.
         if not no_words and not said.always and not said.words and (wake or {}).get("by_word") \
@@ -4203,21 +4189,21 @@ class CubeSession:
         return own["why"] if own else ""
 
     async def turn_barge(self, said: "HeardTurn", barge: dict, recent: str) -> str | None:
-        """He talked over Sunday. None when that ends the turn; otherwise the note that goes in front of
+        """Someone talked over Sunday. None when that ends the turn; otherwise the note that goes in front of
         a correction, or ""."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         enforce, always, spk, action, spk_why = said.enforce, said.always, said.spk, said.action, said.spk_why
         redirect_note = ""
         if enforce and action == "reject" and not always and not words_decide(spk, self):
-            # Not his voice over Sunday's: it keeps talking at full volume, and nothing is answered.
+            # Not the owner's voice over Sunday's: it keeps talking at full volume, and nothing is answered.
             await self.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
                                              "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
             return None
         # Only an explicit stop or a correction of what it is
         # saying cuts it off; anything else waits its turn behind it. A device that woke
-        # on its own speech while it talked heard its own voice as often as his: only a
-        # plain stop or a plain correction acts then, unless the voice is plainly his.
+        # on its own speech while it talked heard its own voice as often as the owner's: only a
+        # plain stop or a plain correction acts then, unless the voice is plainly the owner's.
         strict = self in barge["devices"] and not (enforce and spk.get("verdict") == "accept")
         if MUTE_SAID.match(heard.strip()):
             verdict = {"decision": "stop", "reason": "mute", "by": "regex", "ms": 0}
@@ -4233,7 +4219,7 @@ class CubeSession:
                                            strict=strict)
         decision = await self.release_barge(barge, verdict, heard, qid)
         if verdict.get("by") == "echo":
-            # Nothing he said: the mic heard Sunday's own voice. Never answered.
+            # Nothing was said: the mic heard Sunday's own voice. Never answered.
             log.info("discarded (its own voice): %s", heard)
             self.log_heard(qid, heard, followup=followup, discarded="its own voice coming back through the mic",
                            speaker=spk_done("its own voice"))
@@ -4252,7 +4238,7 @@ class CubeSession:
             return None
         if decision != "redirect" and enforce and action in ("borderline", "reject") \
                 and verdict.get("by") != "echo" and (heard or "").strip():
-            # Over its speech, with a voice that may not be his: what he said waits its turn
+            # Over its speech, with a voice that may not be the owner's: what was said waits its turn
             # only if it was said to Sunday.
             # With no name to open it (a follow-up window), no verdict in time is not a yes either.
             verdict = await directed(heard)
@@ -4269,11 +4255,11 @@ class CubeSession:
         return redirect_note
 
     async def said_own_voice(self, said: "HeardTurn", barge: dict | None, recent: str) -> bool:
-        """Its own voice, written down as if he had said it. True when that ends the turn."""
+        """Its own voice, written down as if the speaker had said it. True when that ends the turn."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         own = self.own_echo(said, barge, recent)
         if own:
-            # Dropped whole. No answer, and nothing said about it either - not "I didn't catch that", not an apology.
+            # Dropped whole. No answer, and nothing said about it either: no "didn't catch that", no apology.
             log.info("discarded (its own voice: %s): %s", own, heard)
             self.log_heard(qid, heard, followup=followup, discarded="its own voice", reason=own,
                            speaker=spk_done("its own voice"))
@@ -4282,10 +4268,10 @@ class CubeSession:
         return False
 
     async def not_his_voice(self, said: "HeardTurn") -> bool:
-        """Plainly not his voice, or borderline and not said to Sunday. True when that ends the turn."""
+        """Plainly not the owner's voice, or borderline and not said to Sunday. True when that ends the turn."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         enforce, spk, action, idle = said.enforce, said.spk, said.action, said.idle
-        # Whose voice: plainly not his is ignored without a sound; a borderline score goes
+        # Whose voice: plainly not the owner's is ignored without a sound; a borderline score goes
         # ahead only if the words were said to Sunday.
         if enforce and action == "reject" and not words_decide(spk, self):
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
@@ -4301,11 +4287,11 @@ class CubeSession:
         return False
 
     async def said_talk_mode(self, said: "HeardTurn") -> bool:
-        """Who holds the conversation. True when he asked to switch it."""
+        """Who holds the conversation. True when asked to switch it."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         talk_to = talk.asked_mode(heard)
         if talk_to:
-            # Switching to a brain that can't be had yet still switches: until it connects, he is answered
+            # Switching to a brain that can't be had yet still switches: until it connects, answers come
             # the usual way, and the line says so.
             self.log_heard(qid, heard, followup=followup, command="talk " + talk_to,
                            speaker=spk_done("talk mode switched"))
@@ -4315,7 +4301,7 @@ class CubeSession:
         return False
 
     async def said_always(self, said: "HeardTurn") -> bool:
-        """Listening all the time or only for its name. True when he asked to switch it."""
+        """Listening all the time or only for its name. True when asked to switch it."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         always_to = talk.asked_always(heard)
         if always_to is not None:
@@ -4327,7 +4313,7 @@ class CubeSession:
         return False
 
     async def said_voice(self, said: "HeardTurn") -> bool:
-        """Which voice it speaks in. True when he asked to switch it."""
+        """Which voice it speaks in. True when asked to switch it."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         voice = "elevenlabs" if ELEVEN_ON_SAID.match(heard.strip()) else \
             "local" if ELEVEN_OFF_SAID.match(heard.strip()) else ""
@@ -4348,12 +4334,12 @@ class CubeSession:
         return False
 
     async def said_overlay(self, said: "HeardTurn") -> bool:
-        """The Windows overlay, on or off. True when he asked to switch it."""
+        """The Windows overlay, on or off. True when asked to switch it."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         overlay = "on" if OVERLAY_ON_SAID.match(heard.strip()) else \
             "off" if OVERLAY_OFF_SAID.match(heard.strip()) else ""
         if overlay:
-            # He is heard and answered the same either way; only that screen changes.
+            # Heard and answered the same either way; only that screen changes.
             self.log_heard(qid, heard, followup=followup, command="overlay " + overlay,
                            speaker=spk_done("overlay switched"))
             line = overlay_line(overlay == "on")
@@ -4364,7 +4350,7 @@ class CubeSession:
         return False
 
     async def said_command(self, said: "HeardTurn") -> bool:
-        """Closing the canvas, mute and stop. True when he said one."""
+        """Closing the canvas, mute and stop. True when one was said."""
         qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         command = "mute" if MUTE_SAID.match(heard.strip()) else \
             "stop" if STOP_SAID.match(heard.strip()) or bargein.STOP.match(" ".join(heard.split())) else ""
@@ -4381,12 +4367,12 @@ class CubeSession:
             await self.idle_if_done()
             return True
         if command:
-            # Done without a word: "mute" turns the microphone off, "stop" silences him.
+            # Done without a word: "mute" turns the microphone off, "stop" silences Sunday.
             self.log_heard(qid, heard, followup=followup, command=command,
                            speaker=spk_done(f"{command}: acts whoever says it"))
             if command == "mute":
                 set_muted(True, "voice")
-            # Either way every speaker goes quiet now, whichever one heard him.
+            # Either way every speaker goes quiet now, whichever one heard it.
             await self.stop_everything(command)
             broadcast(type="done", id=qid, command=command)
             await self.send(type="idle")
@@ -4394,10 +4380,10 @@ class CubeSession:
         return False
 
     async def not_said_to_it(self, said: "HeardTurn", wake: dict | None, playing: bool) -> bool:
-        """Whether his words were for Sunday. True when they were not, which ends the turn."""
+        """Whether the words were for Sunday. True when they were not, which ends the turn."""
         qid, followup, heard, barge, spk_done = said.qid, said.followup, said.heard, said.barge, said.spk_done
         words, idle, spk = said.words, said.idle, said.spk
-        # He said its name to open this listen: what follows is said to Sunday, whatever
+        # Its name opened this listen: what follows is said to Sunday, whatever
         # the computer is playing.
         why = "" if ((wake or {}).get("named") and not followup) else \
             await not_for_sunday(heard, followup, playing or computer_playing())
@@ -4405,8 +4391,8 @@ class CubeSession:
                 and (verdict := await directed(heard, idle)) is not True:
             # After a reply it listens without its name, so what it heard there is a decision: put
             # to the judge with what it just said, an answer to it or more for it is answered, and
-            # him talking to someone else, or the room, is not. No verdict in time is not a yes.
-            # Words that open with its name ("Someday, you told me differently", as the recognizer
+            # talk to someone else, or the room, is not. No verdict in time is not a yes.
+            # Words that open with its name ("Someday, that was wrong", as the recognizer
             # wrote "Sunday") are said to it, and are never put to the judge.
             why = "not said to Sunday: " + ("what always listening heard" if idle else "the follow-up") \
                 + (" read as overheard" if verdict is False else ": no verdict")
@@ -4423,9 +4409,9 @@ class CubeSession:
         if why:
             log.info("discarded (%s): %s", why, heard)
             if len(nonspeech.real_words(heard)) >= 3 and (not idle or (spk.get("score") or 0) >= SPEAKER_HIS):
-                # Into the conversation as heard and set aside, so "did you hear me?" gets the
+                # Into the conversation as heard and set aside, so "did you hear that?" gets the
                 # truth and the words can still be answered. Of what always listening sets aside,
-                # only what sounds like him: the rest is the room, all day.
+                # only what sounds like the owner: the rest is the room, all day.
                 notes.log("dropped", heard)
             await self.dropped(qid)
             return True
@@ -4438,12 +4424,12 @@ class CubeSession:
         quiet, action, spk_why = said.quiet, said.action, said.spk_why
         t_end0, end_why0, t_text = said.t_end0, said.end_why0, said.t_text
         if quiet:
-            # Nothing cleared it while he spoke, and it is answered: the held chime and ring,
+            # Nothing cleared it while the speaker talked, and it is answered: the held chime and ring,
             # late but not lost, and only now anything on the overlay.
             if wake and self.vad is None:
                 await self.send(type="speech")
             broadcast(type="status", id=qid, text="Thinking", kind="thinking")
-        # He went on talking to it: the answered turn before this one was his.
+        # The talk went on: the answered turn before this one was the owner's.
         followed_up(spk)
         broadcast(type="heard", id=qid, text=heard)
         close_canvas("next question")     # a new question: the last answer's detail comes down
@@ -4493,7 +4479,7 @@ class CubeSession:
 
         if not enforce and action != "pass":
             spk_why = said.spk_why = f"shadow, would {'ignore' if action == 'reject' else 'judge the words'}: {spk_why}"
-        # What any device was playing while he spoke: a transcript that is mostly that is its
+        # What any device was playing while the speaker talked: a transcript that is mostly that is its
         # own voice coming back through a mic, and is dropped whole, never answered.
         recent = said_lately((began if began is not None else self.t_end - 10) - ECHO_LAG, self, own_after)
         redirect_note = ""
@@ -4535,7 +4521,7 @@ class CubeSession:
 
     def stopwatch(self, qid, heard: str, utt: dict, t_end0: float, t_text: float, t_ready, end_check: str,
                   by: str, **extra) -> dict:
-        """A spoken turn's steps from his last word, into the speech log."""
+        """A spoken turn's steps from the last word, into the speech log."""
         ms = lambda t: int((t - t_end0) * 1000) if t else None   # noqa: E731
         rec = {"kind": "timing", "at": time.time(), "qid": qid, "device": self.device, "heard": heard,
                "text_ms": ms(t_text), "first_sound_ms": ms(utt.get("_first")), "answer_ms": ms(t_ready),
@@ -4545,9 +4531,9 @@ class CubeSession:
 
     async def follow_up(self, me, reply: str):
         """After a reply: a window to keep talking without the wake word, FOLLOWUP_WINDOW seconds,
-        or TALK_WINDOW once he and Sunday are talking (talk.Conversation). None after a goodbye.
+        or TALK_WINDOW once the speaker and Sunday are talking (talk.Conversation). None after a goodbye.
         A Mac listen over the reply that no words have cleared does not cost it: the Mac opens
-        the window once that listen closes, and drops it if his words were taken."""
+        the window once that listen closes, and drops it if the words were taken."""
         if reply:
             last_spoke_to.update(device=self.device, at=time.monotonic())   # always listening stays here
         if FOLLOWUP and reply and not getattr(me, "goodbye", False) and not (AUDIO_GATE and computer_playing()) \
@@ -4557,7 +4543,7 @@ class CubeSession:
 
     async def talk_turn(self, heard: str, qid: str, me, followup: bool, spk: dict, action: str, spk_why: str,
                         segment, t_end0: float, end_why0: str, t_text: float) -> bool:
-        """He is answered by the talk brain (TalkModeService.py): Grok or an ElevenLabs agent, in its own
+        """Answered by the talk brain (TalkModeService.py): Grok or an ElevenLabs agent, in its own
         voice, with Claude behind its sunday tool. Everything before this (whose voice, the
         commands, whether it was said to Sunday) has already run. False, before a sound of it,
         when it can't be had: then Sunday's own answer path answers, as if the mode were local."""
@@ -4759,9 +4745,9 @@ class CubeSession:
 
     async def say_late(self, item: "LateItem") -> str:
         """Say a late answer here, and follow it until the last of it has played: sent is not
-        heard. "heard" when every sound of it played at full volume, "repeat" when he had
-        already heard all of it and nothing went out, "stop" when he stopped it; otherwise
-        what kept him from hearing it, and then none of it counts as said, so it can be said
+        heard. "heard" when every sound of it played at full volume, "repeat" when the listener had
+        already heard all of it and nothing went out, "stop" when the listener stopped it; otherwise
+        what kept the listener from hearing it, and then none of it counts as said, so it can be said
         again in full."""
         me = asyncio.current_task()
         me.qid = item.qid
@@ -4769,7 +4755,7 @@ class CubeSession:
         utt = utterance(item.qid, item.source, item.about, item.asked or 0.0)
         utt.update(device=self.device, intended=item.text, since=item.since, late_try=item.tries,
                    came=list(item.came))
-        # Up to its first sound it also waits for his newer question to be answered.
+        # Up to its first sound it also waits for a newer question to be answered.
         waited = time.monotonic()
         utt["_wait"] = lambda: bool(late_busy(waited))
         me.utt = utt
@@ -4861,7 +4847,7 @@ class CubeSession:
 
     async def speak(self, sentences: asyncio.Queue, qid: str | None = None, utt: dict | None = None):
         """Speak sentences as they arrive. The speaker is taken only while there is
-        something to say and never while he is talking, so a slow answer can wait
+        something to say and never while the speaker is talking, so a slow answer can wait
         while another question is asked and answered."""
         me = asyncio.current_task()
         turn = getattr(me, "turn", None)
@@ -4897,7 +4883,7 @@ class CubeSession:
         text = speakable(chunk)
         if not text:
             return
-        # The repeat guard: a line that repeats what he has already heard is never said,
+        # The repeat guard: a line that repeats what the listener has already heard is never said,
         # whichever path sent it. First the free check, before any voice is made for it.
         if not await vet_line(chunk, text, utt, self.device, final=False):
             return
@@ -4923,9 +4909,9 @@ class CubeSession:
             if not pcm:
                 continue
             if not line.holding:
-                # He is talking, or another device in the room is listening for him:
+                # The speaker is talking, or another device in the room is listening:
                 # either way this answer waits rather than playing into an open mic.
-                # A late answer also waits while his newer question is being answered.
+                # A late answer also waits while a newer question is being answered.
                 await self.wait_to_speak(utt)
                 if utt is not None and chunk in utt.get("filler", ()) and utt.get("_answered"):
                     # The answer was ready before the filler made a sound: it is never said.
@@ -4989,7 +4975,7 @@ class CubeSession:
     async def play_piece(self, line: "Speaking", piece: str, following: str | None, pcm: bytes, audio, seq: int,
                          continuing: bool):
         """Play one clause as its audio arrives."""
-        # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for his.
+        # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for the speaker's.
         await self.speech(json.dumps({"type": "sentence", "text": piece, "seq": seq, "boot": BOOT}), seq)
         if continuing:
             # The pause between two sentences of one answer, less any the cube has
@@ -5016,8 +5002,6 @@ class CubeSession:
         self.live().timeline.append((began, self.live().play_until, piece))
         await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
 
-
-# ---------------------------------------------------------------- server
 
 TOOL_LABELS = {
     "Bash": "Running a command", "WebSearch": "Searching the web", "WebFetch": "Reading a page",
@@ -5046,7 +5030,7 @@ ELEVEN_OFF_SAID = re.compile(
     r"(?:the |your |my )?(?:normal|regular|usual|old|local|default|original|own|kokoro) voice"
     r"|(?:turn(?:ed)? off|switch(?:ed)? off|disable|stop using) (?:the )?" + _EL + r"(?: voice| mode)?)" + _POST, re.I)
 # "Sunday, turn the overlay off" / "overlay on": the popup on the Windows computer. It goes
-# dark there, or comes back, even over a game, until he turns it off or the game ends.
+# dark there, or comes back, even over a game, until it is turned off or the game ends.
 _OVL = (r"(?:the |your |my |sunday'?s )?(?:windows |computer |pc |desktop |screen )?(?:overlay|over ?lay|pop-? ?up)"
         r"(?: on (?:the |my )?(?:windows|windows computer|pc|computer|desktop|screen))?")
 _SET = r"(?:turn(?:ed)?|switch(?:ed)?|put|set)"
@@ -5087,17 +5071,14 @@ def set_muted(on: bool, by: str):
             spawn(cube.send(type="stop_audio"))
 
 
-# ---------------------------------------------------------------- announcements
-
-
 async def announce_news(text: str, targets: list, checked: bool = False, answer: bool = False,
                         asked: float | None = None) -> tuple:
-    """Speak an announcement, less whatever of it he has already heard. Returns (what is being
-    said, why nothing is), so the caller learns whether it reached him. A plain announcement
-    answers nothing he asked, so it is checked against everything said in the last half hour.
-    answer: it answers a question he has just asked, so only what was said aloud since that
-    question counts against it - his latest request, or `asked` when the caller gives it. It is
-    a late answer then: it waits for him in the late answers (late_worker) rather than going
+    """Speak an announcement, less whatever of it the listener has already heard. Returns (what is being
+    said, why nothing is), so the caller learns whether it was heard. A plain announcement
+    answers no question, so it is checked against everything said in the last half hour.
+    answer: it answers a question just asked, so only what was said aloud since that
+    question counts against it (the latest request, or `asked` when the caller gives it). It is
+    a late answer then: it waits in the late answers (late_worker) rather than going
     out at once, and the same answer handed on through /late as well is said once."""
     if (said := spoken.machine(text)):
         # Machine text is never said, whoever sent it and whatever checked it before.
@@ -5140,9 +5121,7 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
     return text, ""
 
 
-# ---------------------------------------------------------------- the canvas
-
-showing: dict | None = None    # the canvas up on his screens: {"id", "title", "at", "source"}
+showing: dict | None = None    # the canvas up on the screens: {"id", "title", "at", "source"}
 canvas_screens: dict = {}      # canvas id -> {machine: "shown" | "held: why"}, as the popups report it
 
 
@@ -5160,13 +5139,13 @@ def shown_part(answer: str, qid: str) -> tuple:
             spoken = spoken or canvases.plain_text(visual)
             visual = None
     if visual:
-        # The detail is on his screen, so what is said stays a sentence or two.
+        # The detail is on screen, so what is said stays a sentence or two.
         spoken = brevity.enforce(canvases.trim_spoken(spoken)) or "It's on your screen."
     return spoken, visual
 
 
 def canvas_brief(visual: dict | None) -> str:
-    """What the speech gate is told went to his screen with an answer."""
+    """What the speech gate is told went to the screen with an answer."""
     if not visual:
         return ""
     kinds = sorted({b["type"] for b in visual["blocks"]} - {"text", "heading", "divider"}) or ["text"]
@@ -5175,7 +5154,7 @@ def canvas_brief(visual: dict | None) -> str:
 
 def show_canvas(payload: dict, qid: str, source: str, question: str = "", said: str = "",
                 partial: bool = False) -> None:
-    """Put a canvas on his screens. Each popup decides which screen he is at, and the Windows
+    """Put a canvas on the user's screens. Each popup decides which screen the user is at, and the Windows
     one holds it back over a game unless the overlay is on, like everything else it draws.
     partial: still being written; the same id comes again as it grows, and last whole."""
     global showing
@@ -5197,7 +5176,7 @@ def show_canvas(payload: dict, qid: str, source: str, question: str = "", said: 
 
 def watch_canvas(watch: dict, message: str, qid: str, heard: str):
     """Follow an answer's canvas as the model writes it: what comes before it is the spoken part,
-    and the canvas goes to his screen as it grows, a few times a second, once it holds enough to
+    and the canvas goes to the user's screen as it grows, a few times a second, once it holds enough to
     be worth a screen."""
     low = message.lower()
     at = min((i for i in (low.find("<canvas"), low.find("```canvas")) if i >= 0), default=-1)
@@ -5220,7 +5199,7 @@ def watch_canvas(watch: dict, message: str, qid: str, heard: str):
 
 
 def close_canvas(by: str) -> bool:
-    """Take the canvas down on every screen: he said so, closed it on one screen, or asked again."""
+    """Take the canvas down on every screen: asked by voice, closed it on one screen, or asked again."""
     global showing
     if not showing:
         return False
@@ -5231,7 +5210,7 @@ def close_canvas(by: str) -> bool:
 
 
 def canvas_reopened(qid: str):
-    """He brought a closed canvas back from its card: "close that" closes it again."""
+    """A closed canvas brought back from its card: "close that" closes it again."""
     global showing
     if not showing:
         showing = {"id": qid, "title": "", "at": time.time(), "source": "reopened"}
@@ -5375,7 +5354,7 @@ async def keep_in_sync():
 
 def seed_repeats():
     """After a restart, the repeat guard reads back what was heard and said in the speech log,
-    so a restart is never the reason a line he heard a minute ago is said again."""
+    so a restart is never the reason a line heard a minute ago is said again."""
     rows = []
     for p in (SPEECH_LOG.with_name(SPEECH_LOG.name + ".1"), SPEECH_LOG):
         try:
@@ -5436,11 +5415,11 @@ async def route_say(q: dict) -> Response:
     """/say: an announcement from another service on this machine, said aloud."""
     # Said whole: an announcement answers no question, so nothing cuts it to a yes or no.
     text = voice_rules(q.get("text", "").strip(), True)
-    # Said where he is (late_targets): the cubes, unless he is at a computer or away from
+    # Said where the owner is (late_targets): the cubes, unless the owner is at a computer or away from
     # home. A cube whose link has just dropped still gets it once it is back.
     targets = late_targets() or [c for c in speakers() if not c.ear or c.away]
-    # answer=1: it answers a question he has just asked. Him asking again is never a reason to
-    # say less, so only what was said aloud since that question counts against it: since his
+    # answer=1: it answers a question just asked. Asking again is never a reason to
+    # say less, so only what was said aloud since that question counts against it: since the
     # latest request, or since asked=<epoch seconds> when the caller knows.
     try:
         asked = float(q.get("asked") or 0) or None
@@ -5449,7 +5428,7 @@ async def route_say(q: dict) -> Response:
     said, reason = "", "empty" if not text else ""
     if text:
         # One announcement is one card, spoken once on each speaker however many connections
-        # a cube has open while it reconnects, and only the part he has not already heard. The
+        # a cube has open while it reconnects, and only the part not already heard. The
         # caller waits for the verdict, so a refusal, a repeat or a drop comes back to it.
         try:
             said, reason = await asyncio.wait_for(announce_news(
@@ -5477,7 +5456,7 @@ async def route_jobs(path: str, q: dict) -> Response:
 
 async def route_ask(q: dict) -> Response:
     """/ask: the answer path end to end, as text."""
-    # No sound (ask_text): GET /ask?text=<his question>. timing=1: answered on /ask's own warm
+    # No sound (ask_text): GET /ask?text=<question>. timing=1: answered on /ask's own warm
     # session, with when the first useful line and the whole answer would have been ready.
     text = q.get("text", "").strip()
     try:
@@ -5493,8 +5472,8 @@ async def route_ask(q: dict) -> Response:
 
 
 async def route_show(q: dict) -> Response:
-    """/show: a canvas on his screen."""
-    # From any of his sessions, the way /say speaks: ?spec=<canvas JSON>
+    """/show: a canvas on the owner's screen."""
+    # From any of the owner's sessions, the way /say speaks: ?spec=<canvas JSON>
     # (CanvasService.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
     # so a caller only says "it's on your screen" when a screen actually shows it.
     if q.get("close"):
@@ -5538,7 +5517,7 @@ def route_late(q: dict) -> Response:
 
 
 def route_enroll(q: dict) -> Response:
-    """/enroll: ask him for a few sentences of his voice."""
+    """/enroll: ask the owner for a few sentences of voice."""
     # Asked aloud and once. ?force=1 asks again.
     asked = DATA / "voiceprint" / "asked.json"
     reason, dev = "", None
@@ -5646,7 +5625,7 @@ async def route_speak(q: dict, qs: dict) -> Response:
 
 
 def route_chats() -> Response:
-    """/chats: every Claude chat running on his machines, as one list (ChatService.py)."""
+    """/chats: every Claude chat running on the owner's machines, as one list (ChatService.py)."""
     return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []})
 
 
@@ -5695,7 +5674,7 @@ async def route_routines_change(path: str, q: dict) -> Response:
     """/routines/chat and /routines/delete: the app changing a routine."""
     # From this machine only (RoutineService.py): the car gateway, with the phone's key, is the way
     # in. GET /routines/chat?id=core:<id>|new[&text=..][&reset=1]
-    # answers one chat message about a routine, making the change once he has agreed to it,
+    # answers one chat message about a routine, making the change once it is agreed to,
     # or with no text gives the conversation so far. GET /routines/delete?id=core:<id> removes
     # a crontab routine.
     rid, text = q.get("id", "")[:80], q.get("text", "")
@@ -5820,7 +5799,7 @@ async def health(connection, request):
 async def handler(ws):
     if ws.request.path.startswith("/events"):
         # A popup: it says whether its computer is playing sound, how its overlay stands (Windows),
-        # and what he switched or closed there.
+        # and what was switched or closed there.
         viewers.add(ws)
         try:
             await ws.send(json.dumps({"type": "hello", "cubes": len(cubes), **snapshot(),

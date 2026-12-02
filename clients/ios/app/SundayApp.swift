@@ -3,8 +3,8 @@ import SwiftUI
 @main
 struct SundayApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = SundayModel()
-    @StateObject private var pi = PiStore()
+    @StateObject private var model = SundayContext()
+    @StateObject private var pi = PiContext()
     @ObservedObject private var bridge = IntentBridge.shared
     @Environment(\.scenePhase) private var phase
 

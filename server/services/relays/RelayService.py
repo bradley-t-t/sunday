@@ -91,7 +91,7 @@ def log(*a):
 def session(sid: str):
     db = sqlite3.connect(DB)
     if sid == "desk":
-        # The desk on his Mac holds his app connectors: Outlook, Teams, GitHub, Figma and the rest.
+        # The desk on the owner's Mac holds the app connectors: Outlook, Teams, GitHub, Figma and the rest.
         row = transcripts.desk_row(db)
         if not row:
             sys.exit(transcripts.NO_DESK)
@@ -375,7 +375,7 @@ STATUS = re.compile(
 def route(sid: str, question: str):
     """Where a question really goes: (row, question to put, why it was moved or "").
 
-    A question about where work stands goes to the desk, which holds his accounts and checks
+    A question about where work stands goes to the desk, which holds the owner's accounts and checks
     the work itself, whichever chat it was aimed at. A session that never did any work - a
     judge, a delivery run, a test bench - answers nothing at all, so whatever is asked of it
     goes to the desk too. No chat's report, of finishing or of anything else, is carried as
@@ -437,8 +437,8 @@ def asked_from() -> str:
 
 
 def ask(sid: str, question: str) -> str:
-    """Put a question to one of his chats and wait up to ASK_WAIT for its answer, so the
-    speaker can tell him in its own words. The asking itself runs on in the background:
+    """Put a question to one of the owner's chats and wait up to ASK_WAIT for its answer, so the
+    speaker can tell the listener in its own words. The asking itself runs on in the background:
     an answer that lands after the wait is said on its own, if no question took it."""
     aimed = session(sid)
     source = asked_from()

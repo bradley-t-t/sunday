@@ -3,7 +3,7 @@ import Foundation
 /// What the Truck and Routines screens read from the Pi: the truck routine's status, every
 /// routine, and the truck button that's running. In demo mode it holds sample data and sends nothing.
 @MainActor
-final class PiStore: ObservableObject {
+final class PiContext: ObservableObject {
     @Published var routine: RoutineStatus?
     @Published var routineError: String?
     @Published var routines: RoutineList?
@@ -23,8 +23,8 @@ final class PiStore: ObservableObject {
         await load(\.routines, error: \.routinesError) { try await SundayClient().routines() }
     }
 
-    private func load<Value>(_ value: ReferenceWritableKeyPath<PiStore, Value?>,
-                             error failure: ReferenceWritableKeyPath<PiStore, String?>,
+    private func load<Value>(_ value: ReferenceWritableKeyPath<PiContext, Value?>,
+                             error failure: ReferenceWritableKeyPath<PiContext, String?>,
                              from fetch: @MainActor () async throws -> Value) async {
         guard !demo else { return }
         do {

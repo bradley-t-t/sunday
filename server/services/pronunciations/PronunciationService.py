@@ -139,7 +139,7 @@ RULES = [
     ("tears: rips", r"\b(?P<w>tears)(?=\s+(?:it|that|this|them|down|up|apart|off|out|through|into|open)\b)",
      r"\b(?:in|of|the|my|your|her|his|no|into|to)\s*$", {"eleven": "tares", "kokoro": "tares"}),
 
-    # ---- minute: "my newt" only when it means tiny
+    # ---- minute: said as tiny only before the nouns below, never after a count
     ("minute: tiny", r"\b(?P<w>minute)(?=\s+(?:details?|amounts?|differences?|changes?|fractions?|adjustments?|"
      r"particles?|quantities|quantity|traces?|variations?|errors?)\b)",
      r"\b(?:one|every|each|per|last|next|first|\d+|two|three|four|five|ten|fifteen|thirty)\s*$",

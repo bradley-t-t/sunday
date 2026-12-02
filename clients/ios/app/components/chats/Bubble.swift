@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A chat bubble: his in ink (black in light, white in dark) with the text reversed out of it,
+/// A chat bubble: the user's in ink (black in light, white in dark) with the text reversed out of it,
 /// Sunday's on clear glass.
 struct Bubble: View {
     var text: String

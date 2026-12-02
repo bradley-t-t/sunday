@@ -14,16 +14,16 @@ What it picks is chance, weighed by the moment:
     looks less often;
   - what is going on: a conversation waiting pulls it to the conversations, an unlocked or
     running truck to the truck, a site down to the sites, rain on the way to the sky, an
-    event within the hour to the day ahead, operations running to them, him being away to
+    event within the hour to the day ahead, operations running to them, the owner being away to
     keeping watch; a pursuit with nothing to look at is not a candidate at all;
   - what it did lately: it seldom does the same thing twice running;
-  - how he reacts: each thought can be answered "more" or "less". More raises that
+  - how the owner reacts: each thought can be answered "more" or "less". More raises that
     pursuit's pull and less lowers it; a pursuit that keeps finding something worth saying
     slowly gains pull and one that keeps finding nothing slowly loses it, and every pull
     drifts back toward even over weeks. The pulls live in DATA/rhythm.json with the last
-    thoughts, so what Sunday attends to changes with him and survives a restart.
+    thoughts, so what Sunday attends to changes with the owner and survives a restart.
 
-A new conversation waiting on him wakes the rhythm early, straight to the conversations.
+A new conversation waiting on the owner wakes the rhythm early, straight to the conversations.
 
 The popups get {"type": "mind", "mind": view()} on every change, and the snapshot carries it:
     {"mood", "doing", "thought": {"id", "kind", "said", "at", "notable", "open", "reaction"} | None,
@@ -125,7 +125,6 @@ def _fresh(doc, kind, now) -> bool:
         return False
 
 
-# ------------------------------------------------------------------ the pursuits
 # Each reads what it needs and returns (said, notable, pull) or None when there is nothing for
 # it to look at. pull multiplies its weight this round: what the moment makes urgent.
 
@@ -375,8 +374,6 @@ class Rhythm:
         self._next = None
         self._load()
 
-    # -------------------------------------------------------------- state
-
     def _load(self):
         doc = read_json(self.path)
         for k, v in (doc.get("pulls") or {}).items():
@@ -448,8 +445,6 @@ class Rhythm:
             except Exception:
                 if self.log:
                     self.log.exception("rhythm: the popups could not be told")
-
-    # -------------------------------------------------------------- choosing and thinking
 
     def choose(self, ctx, now, prefer=None):
         found = {}
@@ -539,7 +534,7 @@ class Rhythm:
         return False
 
     def saw_chats(self, rows):
-        """A conversation that has just begun waiting on him wakes the rhythm, to look at it now."""
+        """A conversation that has just begun waiting on the owner wakes the rhythm, to look at it now."""
         waiting = {r.get("id") for r in rows or [] if isinstance(r, dict) and r.get("status") == "waiting"}
         new = waiting - self.waiting_seen
         self.waiting_seen = waiting
