@@ -47,6 +47,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from spoken import cap  # noqa: E402
 from util import clock, read_json, write_json  # noqa: E402
 
 try:
@@ -98,6 +99,15 @@ def _clock(t) -> str:
 
 def _night(hour: int) -> bool:
     return hour >= 23 or hour < 6
+
+
+def _presence(ctx) -> dict:
+    sec = ctx["live"].get("presence")
+    return sec if isinstance(sec, dict) else {}
+
+
+def _in_range(pull) -> float:
+    return min(max(pull, PULL_RANGE[0]), PULL_RANGE[1])
 
 
 def _fresh(doc, kind, now) -> bool:
@@ -306,7 +316,7 @@ def look_self(ctx, now):
     if "disk" in b and b["disk"] >= 0.85:
         bits.append(f"storage {round(b['disk'] * 100)}% full")
         notable = True
-    said = (", ".join(bits)[:1].upper() + ", ".join(bits)[1:] + ".") if bits else ""
+    said = (cap(", ".join(bits)) + ".") if bits else ""
     if "up" in b:
         days = int(b["up"] // 86400)
         said += f" Awake {days} day{'s' if days != 1 else ''}." if days else " Awake since earlier today."
@@ -366,7 +376,7 @@ class Rhythm:
         doc = read_json(self.path)
         for k, v in (doc.get("pulls") or {}).items():
             if k in self.pulls and isinstance(v, (int, float)):
-                self.pulls[k] = min(max(float(v), PULL_RANGE[0]), PULL_RANGE[1])
+                self.pulls[k] = _in_range(float(v))
         self.lately = [t for t in doc.get("lately") or [] if isinstance(t, dict) and t.get("id")][:KEEP]
         self.last_kinds = [t.get("kind") for t in self.lately[:3]]
 
@@ -400,7 +410,7 @@ class Rhythm:
         hour = datetime.fromtimestamp(now).hour
         if any(r.get("status") == "waiting" for r in ctx["chats"] if isinstance(r, dict)):
             return "Attentive"
-        presence = ctx["live"].get("presence") if isinstance(ctx["live"].get("presence"), dict) else {}
+        presence = _presence(ctx)
         if presence.get("home") is False:
             return "Keeping watch"
         if _night(hour):
@@ -446,7 +456,7 @@ class Rhythm:
         if prefer in found:
             return prefer, found[prefer]
         base = hour_weights(datetime.fromtimestamp(now).hour)
-        presence = ctx["live"].get("presence") if isinstance(ctx["live"].get("presence"), dict) else {}
+        presence = _presence(ctx)
         weights = {}
         for kind, (_, _, pull) in found.items():
             w = base.get(kind, 0.5) * pull * self.pulls.get(kind, 1.0)
@@ -483,7 +493,7 @@ class Rhythm:
         # What keeps finding something gains pull; what keeps finding nothing loses a little.
         p = self.pulls.get(kind, 1.0) * (1.04 if notable else 0.985)
         self.pulls = {k: 1 + (v - 1) * 0.998 for k, v in self.pulls.items()}
-        self.pulls[kind] = min(max(p, PULL_RANGE[0]), PULL_RANGE[1])
+        self.pulls[kind] = _in_range(p)
         self.lately = [thought, *self.lately][:KEEP]
         self.last_kinds = [kind, *self.last_kinds][:3]
         self.doing = ""
@@ -504,7 +514,7 @@ class Rhythm:
                 kind = t.get("kind")
                 if kind in self.pulls:
                     p = self.pulls[kind] * (1.35 if how == "more" else 0.6)
-                    self.pulls[kind] = min(max(p, PULL_RANGE[0]), PULL_RANGE[1])
+                    self.pulls[kind] = _in_range(p)
                 self.reacted = (how, time.time())
                 self._save()
                 self._changed()

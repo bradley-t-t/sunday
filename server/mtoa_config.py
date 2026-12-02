@@ -174,6 +174,10 @@ def owners():
                  if o and o.strip())
 
 
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
 def render(text, extra=None):
     """Fill the profile's names into a prompt or a message.
 
@@ -209,9 +213,9 @@ def render(text, extra=None):
     values.update(extra or {})
     for name, value in values.items():
         text = text.replace("{%s}" % name, str(value))
-        cap = "{%s}" % (name[:1].upper() + name[1:])
+        cap = "{%s}" % _cap(name)
         if cap in text:
-            text = text.replace(cap, str(value)[:1].upper() + str(value)[1:])
+            text = text.replace(cap, _cap(str(value)))
     return text
 
 

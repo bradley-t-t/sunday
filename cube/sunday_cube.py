@@ -277,13 +277,17 @@ class Speaker:
         self.silence = b"\0" * OUT_FRAME * 4
         threading.Thread(target=self._run, daemon=True).start()
 
+    def stereo(self, pcm_mono_48k: bytes) -> bytes:
+        """Mono audio at the set volume, on both channels."""
+        a = np.frombuffer(pcm_mono_48k, dtype="<i2").astype(np.float32) * self.volume
+        return np.repeat(np.clip(a, -32768, 32767).astype("<i2"), 2).tobytes()
+
     def play(self, pcm_mono_48k: bytes, final: bool = True, seq=None):
         """Queue audio in whole 10 ms frames. A partial frame waits for the next
         packet rather than being padded, because padding mid-stream is a click;
         only the end of a stream (final) is padded out with silence. seq is the
         brain's sentence the audio belongs to; None is the cube's own sound."""
-        a = np.frombuffer(pcm_mono_48k, dtype="<i2").astype(np.float32) * self.volume
-        stereo = np.repeat(np.clip(a, -32768, 32767).astype("<i2"), 2).tobytes()
+        stereo = self.stereo(pcm_mono_48k)
         size = OUT_FRAME * 4
         with self.lock:
             if self.partial and self.partial_seq != seq:
@@ -365,8 +369,7 @@ class Speaker:
 
     def mix(self, pcm_mono_48k: bytes):
         """Play over whatever is playing now rather than after it."""
-        a = np.frombuffer(pcm_mono_48k, dtype="<i2").astype(np.float32) * self.volume
-        stereo = np.repeat(np.clip(a, -32768, 32767).astype("<i2"), 2).tobytes()
+        stereo = self.stereo(pcm_mono_48k)
         with self.lock:
             self.overlay += stereo
 
@@ -438,6 +441,12 @@ class Speaker:
                 a[:len(over) // 2] += np.frombuffer(over, dtype="<i2").astype(np.float32)
                 out = np.clip(a, -32768, 32767).astype("<i2").tobytes()
             self.proc.stdin.write(out)
+
+
+def probability(model) -> float:
+    """How sure a wake model is, over the frames it scores together."""
+    probs = model._probabilities
+    return sum(probs) / len(probs) if probs else 0.0
 
 
 def chime(speaker: Speaker, up: bool = True, over: bool = False):
@@ -731,8 +740,7 @@ class Cube:
                     continue
                 fired = self.wake.process_streaming(heard_feats)
                 if not voiced and not self.quiet_armed:
-                    probs = self.wake_quiet._probabilities
-                    if (sum(probs) / len(probs) if probs else 0.0) < REARM:
+                    if probability(self.wake_quiet) < REARM:
                         self.quiet_armed = True
                     elif fired:
                         log("wake word held: its own voice was still in what the wake word heard")
@@ -743,11 +751,9 @@ class Cube:
                 fired = fired or by_fresh
                 self.track_near_miss(fired, talking)
                 if probe is not None:
-                    probs = self.wake._probabilities
-                    probe["peak"] = max(probe["peak"], sum(probs) / len(probs) if probs else 0.0)
+                    probe["peak"] = max(probe["peak"], probability(self.wake))
                     if now < self.fresh_until and self.wake_fresh._probabilities:
-                        probs = self.wake_fresh._probabilities
-                        probe["peak"] = max(probe["peak"], sum(probs) / len(probs))
+                        probe["peak"] = max(probe["peak"], probability(self.wake_fresh))
                         probe["feeds"].add("fresh")
                     probe["fired"] = probe["fired"] or fired
                     if fired and (now <= self.cooldown_until or self.listening):
@@ -863,8 +869,7 @@ class Cube:
 
     def track_near_miss(self, fired: bool, talking: bool):
         """Log a "sunday" the model nearly took, so a missed wake shows how close it came."""
-        probs = self.wake._probabilities
-        p = sum(probs) / len(probs) if probs else 0.0
+        p = probability(self.wake)
         if fired:
             self.near_peak = 0.0
         elif p > self.near_peak:
@@ -877,8 +882,7 @@ class Cube:
     def on_wake_word(self):
         # A clear "sunday" chimes at once. A doubtful one (a rattle, a word like it)
         # lights the ring and listens quietly; the chime waits until the brain hears speech.
-        probs = self.wake_model._probabilities
-        self.wake_prob = sum(probs) / len(probs) if probs else 0.0
+        self.wake_prob = probability(self.wake_model)
         sure = self.wake_prob >= self.cfg["sure_wake"]
         log(f"wake word {self.wake_prob:.2f} at {self.wake_level:.0f} dBFS"
             + (" (chime and ring wait for words)" if self.words_hold
@@ -1032,6 +1036,10 @@ class Cube:
     def rest_led(self):
         led("muted" if (self.muted or self.voice_muted) else "idle")
 
+    def rest_led_if_idle(self):
+        if not (self.listening or self.speaking or self.speaker.busy()):
+            self.rest_led()
+
     def set_muted(self, muted: bool):
         self.muted = muted
         try:
@@ -1106,8 +1114,7 @@ class Cube:
         elif t == "idle":
             self.held_wake = False
             self.duck_pending = False
-            if not (self.listening or self.speaking or self.speaker.busy()):
-                self.rest_led()
+            self.rest_led_if_idle()
         elif t == "sentence":
             words = m.get("text", "").lower()
             self.speaker.tag = bool(TRIGGER_WORDS.search(words))
@@ -1140,8 +1147,7 @@ class Cube:
         elif t == "mute":
             self.voice_muted = bool(m.get("muted"))
             log("voice mute", "on" if self.voice_muted else "off")
-            if not (self.listening or self.speaking or self.speaker.busy()):
-                self.rest_led()
+            self.rest_led_if_idle()
         elif t == "computer_audio":
             if bool(m.get("playing")) != self.computer_playing:
                 log("computer audio", "playing" if m.get("playing") else "quiet")

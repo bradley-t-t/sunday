@@ -27,16 +27,17 @@ and nothing has been done.
 
 import asyncio
 import json
-import os
 import re
 import sys
 import time
 
 import claude_cli
 import fast
+from spoken import cap
+from util import HAIKU_DATED, env_float, env_str
 
 MAX_PARTS = 4
-JUDGE_TIMEOUT = float(os.environ.get("VOICE_SPLIT_TIMEOUT", "4"))
+JUDGE_TIMEOUT = env_float("VOICE_SPLIT_TIMEOUT", 4)
 
 SPLIT_PROMPT = """You judge one request someone said aloud to their home voice assistant: does it ask for two or more separate things? The assistant works on separate things at the same time, each on its own, so splitting them brings every answer sooner.
 
@@ -64,7 +65,7 @@ LONG_WORDS = 14
 
 
 def plain(heard: str) -> str:
-    return " ".join((heard or "").split())
+    return fast._plain(heard)
 
 
 def maybe_several(heard: str) -> bool:
@@ -122,7 +123,7 @@ def parse(text: str) -> list:
         if fast.asks_job(said):
             # "Start a job to ..." in his words is work, whatever the judge called it.
             do, said = "work", _JOB_ASK.sub("", said, count=1)
-            said = said[:1].upper() + said[1:]
+            said = cap(said)
         if not said or len(said) > 400:
             return []
         out.append({"do": do, "text": said})
@@ -268,6 +269,6 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         sys.exit(selftest())
     if len(sys.argv) > 2 and sys.argv[1] == "try":
-        sys.exit(asyncio.run(_try(sys.argv[2:], os.environ.get("VOICE_QUICK_MODEL", "claude-haiku-4-5-20251001"))))
+        sys.exit(asyncio.run(_try(sys.argv[2:], env_str("VOICE_QUICK_MODEL", HAIKU_DATED))))
     print(__doc__)
     sys.exit(2)

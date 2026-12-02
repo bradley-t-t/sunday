@@ -49,7 +49,7 @@ from pathlib import Path
 import mtoa_config  # the owner's names and hosts; see mtoa_config.py
 import transcripts
 from transcripts import working
-from util import env_float, env_int, machine_env, read_json, write_json
+from util import VOICE_PORT_DEFAULT, env_float, env_int, machine_env, read_json, ssh_argv, write_json
 
 _render = mtoa_config.render
 
@@ -62,7 +62,7 @@ DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
 MAC = mtoa_config.get("desk.ssh", "")
 HOST = mtoa_config.get("host.ssh", "")
-PORT = env_int("VOICE_PORT", 8794)   # the voice server this runs beside (a test copy has its own)
+PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server this runs beside (a test copy has its own)
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
          'in the first person, from that one point of view. A voice reads out every character, so write it the way '
          'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
@@ -90,9 +90,9 @@ def session(sid: str):
         # The desk on his Mac holds his app connectors: Outlook, Teams, GitHub, Figma and the rest.
         row = transcripts.desk_row(db)
         if not row:
-            sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+            sys.exit(transcripts.NO_DESK)
         return row
-    row = db.execute("select id, machine, cwd, title from sessions where id like ?", (sid + "%",)).fetchone()
+    row = transcripts.by_id(db, sid)
     if not row:
         sys.exit(f"no indexed chat starts with {sid}")
     return row
@@ -120,7 +120,7 @@ def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
     if machine == "mac":
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, remote]
+        cmd = ssh_argv(MAC, remote)
         # A Claude Code Bash tool may not pass its own login through: then it is the Pi's env file's.
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
         return subprocess.run(cmd, input=token + "\n", capture_output=True, text=True, timeout=timeout)
@@ -173,6 +173,26 @@ ADAPT = ("\n\n(If this touches work you are running or have handed to a backgrou
          "and change any work of your own the same way. What is said by voice outranks an earlier answer in chat.)")
 
 
+def about(row) -> str:
+    return f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
+
+
+def background(*args):
+    """One of this script's own commands, run detached."""
+    subprocess.Popen([sys.executable, __file__, *args],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def resume(cwd, sid: str, message: str) -> str:
+    """The shell script that puts a message to a chat headless, in its own folder."""
+    return (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
+            f"--permission-mode bypassPermissions --output-format json {shlex.quote(message)} < /dev/null")
+
+
+def last_json(p):
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
 def send(sid: str, message: str):
     if not message.strip():
         log("send refused, nothing to send, was for", sid)
@@ -181,16 +201,14 @@ def send(sid: str, message: str):
     if not is_desk(row) and machinery(row):
         # A judge or a delivery run never did the work, so a change of course goes to the desk.
         log("send rerouted to the desk (never did any work), was for", row[3], "|", message)
-        message += f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
+        message += about(row)
         row = session("desk")
     desk = is_desk(row)
     sid, machine, cwd, title = row
-    subprocess.Popen([sys.executable, __file__, "_run", sid, message + (ADAPT if desk else "")],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    background("_run", sid, message + (ADAPT if desk else ""))
     if not desk:
         # The desk may be running this same work in an agent of its own, so the change reaches it too.
-        subprocess.Popen([sys.executable, __file__, "_copy", title or "untitled", message],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        background("_copy", title or "untitled", message)
     print(f"passing it to '{title}' on {machine}; its reply will be spoken when it arrives")
 
 
@@ -234,11 +252,10 @@ def _run(sid, machine, cwd, title, message):
     log("->", title, "|", message)
     if machine == "mac" and deliver_live(title, message):
         return ""   # the live chat speaks its own reply
-    script = (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
-              f"--permission-mode bypassPermissions --output-format json {shlex.quote(message + SUFFIX)} < /dev/null")
+    script = resume(cwd, sid, message + SUFFIX)
     try:
         p = on(machine, script, 1800)
-        reply = json.loads(p.stdout.strip().splitlines()[-1]).get("result", "") if p.stdout.strip() else ""
+        reply = last_json(p).get("result", "") if p.stdout.strip() else ""
         if not reply:
             reply = "I didn't get an answer on that one." if p.returncode == 0 else failure(p.stderr, title)
     except subprocess.TimeoutExpired:
@@ -277,8 +294,7 @@ def new(folder: str, task: str):
         log("new refused, no such folder on the Mac |", folder, "|", task)
         sys.exit(f"there is no folder {folder} on the Mac, so nothing was started. The projects are under "
                  f"{mtoa_config.get('desk.home', '~')}/Development; list it with ssh {MAC} ls and pass the absolute path")
-    subprocess.Popen([sys.executable, __file__, "_new", folder, task],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    background("_new", folder, task)
     print(f"started a new chat in {folder} on the Mac; its result will be spoken when it finishes")
 
 
@@ -286,7 +302,7 @@ def doctor():
     """Whether voice work has somewhere to go: the desk chat found, and which one it is."""
     row = desk_or_none()
     if not row:
-        sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
+        sys.exit(transcripts.NO_DESK)
     print(f"desk: {row[0]}  {row[3] or '(untitled)'}  [{row[1]} {row[2]}]")
 
 
@@ -313,7 +329,7 @@ def _run_new(folder: str, task: str):
               f"--output-format json {shlex.quote(task + NEW_SUFFIX)} < /dev/null")
     try:
         p = on("mac", script, 4 * 3600)
-        out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
+        out = last_json(p) if p.stdout.strip() else {}
         reply = out.get("result", "") or failure(p.stderr, folder)
         log("new chat", out.get("session_id", "?"), "finished |", reply)
     except subprocess.TimeoutExpired:
@@ -371,7 +387,7 @@ def route(sid: str, question: str):
             sys.exit("the desk chat can't be found, and that chat never did any work to ask about")
         log("ask kept with", row[3], "(the desk can't be found) |", question)
         return row, question, ""
-    context = f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
+    context = about(row)
     return desk, question + context, "never did any work" if junk else "status goes to the desk"
 
 
@@ -392,12 +408,16 @@ def asks_locked():
         yield
 
 
+def ask_file(key: str) -> Path:
+    return REPLIES / f"ask-{key}.json"
+
+
 def state(key: str) -> dict:
-    return read_json(REPLIES / f"ask-{key}.json")
+    return read_json(ask_file(key))
 
 
 def save(key: str, st: dict):
-    write_json(REPLIES / f"ask-{key}.json", st)
+    write_json(ask_file(key), st)
 
 
 def asked_from() -> str:
@@ -438,8 +458,7 @@ def ask(sid: str, question: str) -> str:
             rid = f"r{time.time_ns()}"
             save(key, {"rid": rid, "asked": now, "question": question, "title": row[3], "answer": "",
                        "answered_at": 0, "taken": False, "said_late": False, "from": source})
-            subprocess.Popen([sys.executable, __file__, "_ask", rid, key, row[0], put],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            background("_ask", rid, key, row[0], put)
     with working("Chat Lookup", f"{aimed[3] or 'a chat'}: {question}", "Waiting for Answer"):
         deadline = time.time() + ASK_WAIT
         while time.time() < deadline:
@@ -473,11 +492,10 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
             time.sleep(0.5)
             answer = f.read_text().strip()
     else:
-        script = (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
-                  f"--permission-mode bypassPermissions --output-format json {shlex.quote(question + ASK_SUFFIX)} < /dev/null")
+        script = resume(cwd, sid, question + ASK_SUFFIX)
         try:
             p = on(machine, script, ASK_LATE_WAIT)
-            answer = json.loads(p.stdout.strip().splitlines()[-1]).get("result", "")
+            answer = last_json(p).get("result", "")
         except (subprocess.TimeoutExpired, ValueError, IndexError):
             answer = ""
     log("ask <-", title, "|", answer or "(none)")
@@ -487,7 +505,7 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
         st = state(key)
         if not answer:
             # Nothing came back: the next asking of it starts afresh rather than joining this one.
-            (REPLIES / f"ask-{key}.json").unlink(missing_ok=True)
+            ask_file(key).unlink(missing_ok=True)
             return
         st.update(answer=answer, answered_at=time.time())
         save(key, st)

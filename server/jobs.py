@@ -86,14 +86,14 @@ import sys
 import time
 from pathlib import Path
 
-from util import env_float, env_int, env_str, machine_env, read_json, write_json
+from util import (HAIKU_DATED, SONNET, TURN_FRESH, VOICE_PORT_DEFAULT, env_float, env_int, env_str, machine_env,
+                  read_json, ssh_argv, write_json)
 
 HERE = Path(__file__).resolve().parent
 JOBS_FILE = Path(__file__).resolve()
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
-PORT = env_int("VOICE_PORT", 8794)
+PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)
 TURN_BUDGET = env_float("VOICE_TURN_BUDGET", 0)    # seconds a spoken turn may look things up; 0 is no limit
-TURN_FRESH = 1800      # as action_gate: a turn file older than this answers no question still open
 
 
 def _home_path(p: Path) -> str:
@@ -488,7 +488,7 @@ def live_write(call: dict, home: str | None = None) -> str:
         if not argv:
             continue
         base = os.path.basename(argv[0])
-        args = [a for a in argv[1:] if not a.startswith("-")]
+        args = _plain(argv[1:])
         if base == "cd":
             cwd = os.path.normpath(os.path.join(cwd, _home(args[0], home))) if args else home
             continue
@@ -595,10 +595,11 @@ import urllib.request  # noqa: E402
 from collections import deque  # noqa: E402
 
 from claude_cli import first_json, once_argv  # noqa: E402
+from spoken import ONES, TENS, cap  # noqa: E402
 
 log = logging.getLogger("jobs")
 
-JOB_MODEL = env_str("VOICE_JOB_MODEL", "claude-sonnet-5-5")
+JOB_MODEL = env_str("VOICE_JOB_MODEL", SONNET)
 JOB_HOURS = env_float("VOICE_JOB_HOURS", 4)          # a Pi or headless job is stopped after this
 MAC_HOURS = env_float("VOICE_JOB_MAC_HOURS", 4)      # how long the desk's answer is waited on
 # A Mac job whose Mac doesn't answer (asleep, off the network) waits for it and starts the
@@ -633,7 +634,7 @@ NUDGES = 2
 # words and the job's own report, and when the report shows part of it undone (saved but not
 # released, fixed in one place of several, not checked), the same session is told what is left,
 # up to CHECKS times.
-JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", "claude-haiku-4-5-20251001")
+JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", HAIKU_DATED)
 CHECKS = 2
 JUDGE_PROMPT = """You check whether a background job finished everything he asked, going by the job's own final report.
 
@@ -674,22 +675,13 @@ def render(text: str) -> str:
 
 # ---------------------------------------------------------------- speaking about jobs
 
-_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
-         "sixteen seventeen eighteen nineteen").split()
-_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
-
-
 def words(n: int) -> str:
     n = int(n)
     if n < 20:
-        return _ONES[n]
+        return ONES[n]
     if n < 100:
-        return _TENS[n // 10] + ("" if n % 10 == 0 else "-" + _ONES[n % 10])
+        return TENS[n // 10] + ("" if n % 10 == 0 else "-" + ONES[n % 10])
     return str(n)
-
-
-def _cap(s: str) -> str:
-    return s[:1].upper() + s[1:]
 
 
 def since_phrase(secs: float) -> str:
@@ -786,13 +778,13 @@ def describe_jobs(records: list, now: float | None = None) -> str:
     parts = []
     if running:
         n = len(running)
-        parts.append(f"{_cap(words(n))} job{'s' if n != 1 else ''} running: "
+        parts.append(f"{cap(words(n))} job{'s' if n != 1 else ''} running: "
                      + "; ".join(f"{_name(r)}, " + (MAC_WAITING if r.get("progress") == MAC_WAITING
                                                      else since_phrase(now - (r.get('started') or now)))
                                  for r in running) + ".")
     if queued:
         n = len(queued)
-        lead = f"{_cap(words(n))} more waiting: " if running else f"{_cap(words(n))} job{'s' if n != 1 else ''} waiting: "
+        lead = f"{cap(words(n))} more waiting: " if running else f"{cap(words(n))} job{'s' if n != 1 else ''} waiting: "
         parts.append(lead + "; ".join(_name(r) + (f", {LIMIT_WAITING}" if r.get("progress") == LIMIT_WAITING else "")
                                       for r in queued) + ".")
     if not parts:
@@ -820,7 +812,7 @@ def _error_code(text: str) -> str:
 
 def failure_line(label: str, error: str) -> str:
     """What is said for a job that didn't finish. The error itself stays in the job list."""
-    lab = _cap(label or "that job")
+    lab = cap(label or "that job")
     code = (error or "").split(":", 1)[0]
     return {
         "restart": f"{lab} didn't finish: I was restarted while it was running.",
@@ -907,6 +899,37 @@ create index if not exists jobs_status on jobs (status);
 # retry_at  a waiting job isn't started before this (the usage limit, a session that just died)
 COLUMNS = {"resumes": "integer not null default 0", "cut": "text not null default ''",
            "retry_at": "real not null default 0"}
+
+
+def _signal_group(pid: int, sig):
+    """Signal a process group, if it is still there to be signalled."""
+    try:
+        os.killpg(pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+async def _end_group(proc, first_wait: float):
+    """Give proc first_wait seconds to exit, then end its process group, for certain by the last try."""
+    for sig, wait in ((None, first_wait), (signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+        if sig is not None:
+            _signal_group(proc.pid, sig)
+        try:
+            await asyncio.wait_for(proc.wait(), wait)
+            return
+        except asyncio.TimeoutError:
+            continue
+
+
+def _succeeded(m: dict) -> bool:
+    """Whether a session's result message says it ended well."""
+    return not m.get("is_error") and m.get("subtype", "success") == "success"
+
+
+async def _read_errs(proc, errs):
+    """Put each line proc writes to stderr into errs."""
+    async for line in proc.stderr:
+        errs.append(line.decode(errors="replace").rstrip())
 
 
 class JobRunner:
@@ -1089,12 +1112,15 @@ class JobRunner:
         self._pump()
         return self._rec(self._row(n))
 
+    def _running(self) -> int:
+        return self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+
     def _pump(self):
         """Start waiting jobs, oldest first, while there are free slots. One held back for a
         while (retry_at: the usage limit, a session that just died) waits until then."""
         if self._closed:
             return
-        running = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+        running = self._running()
         while self.max_jobs is None or running < self.max_jobs:
             row = self.db.execute("select * from jobs where status = 'queued' and retry_at <= ? order by n limit 1",
                                   (time.time(),)).fetchone()
@@ -1138,6 +1164,9 @@ class JobRunner:
     def _job_thread(self, row) -> str:
         return f"job-{row['id']}"
 
+    def _turn_file(self, row) -> Path:
+        return self.turns / f"{self._job_thread(row)}.json"
+
     def _write_turn(self, row, turn: dict | None = None):
         """The question the job answers, where action_gate reads it, stamped now."""
         try:
@@ -1145,7 +1174,7 @@ class JobRunner:
         except ValueError:
             t = {}
         t.update(at=time.time(), job=row["id"])
-        write_json(self.turns / f"{self._job_thread(row)}.json", t)
+        write_json(self._turn_file(row), t)
 
     async def _run(self, n: int, live: _Live):
         row = self._row(n)
@@ -1303,12 +1332,7 @@ class JobRunner:
         live.proc = proc
         self._update(n, pid=proc.pid)
         errs = deque(maxlen=40)
-
-        async def read_errs():
-            async for line in proc.stderr:
-                errs.append(line.decode(errors="replace").rstrip())
-
-        err_task = self._spawn(read_errs())
+        err_task = self._spawn(_read_errs(proc, errs))
         refresh = self._spawn(self._keep_turn_fresh(n)) if fresh_turn else None
         if live.stopping:
             await self._kill(live)
@@ -1365,7 +1389,7 @@ class JobRunner:
             elif kind == "result":
                 said = str(m.get("result") or last_text or "")
                 if (not live.stopping and live.nudges < NUDGES and live.replayed >= live.sent
-                        and not m.get("is_error") and m.get("subtype", "success") == "success"
+                        and _succeeded(m)
                         and UNFINISHED.search(said)):
                     # It ended its turn with the job still going: told to finish, on the same session.
                     live.nudges += 1
@@ -1376,7 +1400,7 @@ class JobRunner:
                     except (ConnectionError, OSError, RuntimeError):
                         pass
                 if (not live.stopping and live.checks < CHECKS and live.replayed >= live.sent
-                        and not m.get("is_error") and m.get("subtype", "success") == "success"):
+                        and _succeeded(m)):
                     live.checks += 1
                     missing = await self._left_undone(self._row(n), said)
                     if missing and not live.stopping:
@@ -1401,7 +1425,7 @@ class JobRunner:
         tail = " ".join(errs)[-600:]
         if timed_out:
             self._finish(n, "failed", error=f"timeout: past {JOB_HOURS:g} hours")
-        elif final and not final.get("is_error") and final.get("subtype", "success") == "success":
+        elif final and _succeeded(final):
             self._finish(n, "done", result=(final.get("result") or last_text or "").strip() or "It's done.")
         elif final:
             text = str(final.get("result") or final.get("subtype") or "")
@@ -1450,17 +1474,7 @@ class JobRunner:
                 proc.stdin.close()
             except (ConnectionError, OSError, RuntimeError):
                 pass
-        for sig, wait in ((None, 15), (signal.SIGTERM, 5), (signal.SIGKILL, 5)):
-            if sig is not None:
-                try:
-                    os.killpg(proc.pid, sig)
-                except (ProcessLookupError, PermissionError):
-                    pass
-            try:
-                await asyncio.wait_for(proc.wait(), wait)
-                return
-            except asyncio.TimeoutError:
-                continue
+        await _end_group(proc, 15)
 
     async def _kill(self, live: _Live):
         """Stop a session mid-work: interrupt it, close its input, then end it for certain."""
@@ -1474,17 +1488,7 @@ class JobRunner:
             proc.stdin.close()
         except (ConnectionError, OSError, RuntimeError, asyncio.TimeoutError):
             pass
-        for sig, wait in ((None, 3), (signal.SIGTERM, 5), (signal.SIGKILL, 5)):
-            if sig is not None:
-                try:
-                    os.killpg(proc.pid, sig)
-                except (ProcessLookupError, PermissionError):
-                    pass
-            try:
-                await asyncio.wait_for(proc.wait(), wait)
-                return
-            except asyncio.TimeoutError:
-                continue
+        await _end_group(proc, 3)
 
     # ------------------------------------------------------------ Mac jobs
 
@@ -1509,7 +1513,7 @@ class JobRunner:
         # As relay.py's on(): the Pi's token goes over stdin, never on a command line.
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
-        return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30", mac, remote]
+        return ssh_argv(mac, remote, alive=30)
 
     def _relay_send_argv(self, rec: dict, message: str) -> list:
         return [self.python, str(self.here / "relay.py"), "send", "desk", message]
@@ -1562,12 +1566,7 @@ class JobRunner:
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True)
         live.helper = proc
         errs = deque(maxlen=20)
-
-        async def read_errs():
-            async for line in proc.stderr:
-                errs.append(line.decode(errors="replace").rstrip())
-
-        err_task = self._spawn(read_errs())
+        err_task = self._spawn(_read_errs(proc, errs))
         try:
             async for line in proc.stdout:
                 try:
@@ -1741,7 +1740,7 @@ class JobRunner:
             return
         self._update(n, status=status, ended=time.time(), result=result or row["result"], error=error, pid=0,
                      reported=0, cut="", retry_at=0)
-        (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
+        self._turn_file(row).unlink(missing_ok=True)
         live = self.live.pop(n, None)
         label = row["label"] or label_for(row["task"])
         said = text or (result if status == "done" else failure_line(label, error) if status == "failed"
@@ -1821,7 +1820,7 @@ class JobRunner:
                         row["resumes"])
             return False
         self.live.pop(n, None)
-        (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
+        self._turn_file(row).unlink(missing_ok=True)
         self._update(n, status="queued", cut=why, resumes=row["resumes"] + (1 if count else 0), pid=0,
                      retry_at=time.time() + delay if delay else 0,
                      progress=LIMIT_WAITING if why == LIMIT_WAITING else "picking it back up where it stopped")
@@ -1851,7 +1850,7 @@ class JobRunner:
                 continue
             self._update(row["n"], status="failed", ended=now, error="restart: the server restarted while it ran",
                          reported=0, pid=0, cut="", retry_at=0)
-            (self.turns / f"{self._job_thread(row)}.json").unlink(missing_ok=True)
+            self._turn_file(row).unlink(missing_ok=True)
             log.info("job %s was running when the server stopped, again: marked failed", row["id"])
 
     def sweep(self) -> dict:
@@ -1885,7 +1884,7 @@ class JobRunner:
             self._queue_report(row["n"], row["status"], self._said(row))
             resent.append(row["id"])
         held = [r["id"] for r in self.db.execute("select id from jobs where status = 'queued' and retry_at > ?", (now,))]
-        running = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+        running = self._running()
         if picked or failed or started or resent:
             log.info("pickup: picked back up %s, failed %s, started %s, said again %s", picked, failed, started, resent)
         return {"picked": picked, "failed": failed, "started": started, "resent": resent, "held": held,
@@ -1936,10 +1935,7 @@ class JobRunner:
         except OSError:
             return
         if b"claude" in cmdline or b"jobs.py" in cmdline or b"ssh" in cmdline:
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
+            _signal_group(pid, signal.SIGTERM)
 
     def _ensure_boot(self):
         if not self._booted:
@@ -1970,10 +1966,7 @@ class JobRunner:
         for live in list(self.live.values()):
             for proc in (live.proc, live.helper):
                 if proc and proc.returncode is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
+                    _signal_group(proc.pid, signal.SIGKILL)
                     try:
                         await asyncio.wait_for(proc.wait(), 5)
                     except asyncio.TimeoutError:
@@ -1985,7 +1978,7 @@ class JobRunner:
     def started_line(self, rec: dict) -> str:
         where = "on the Pi" if rec["where"] == "pi" else "on your Mac"
         if rec["status"] == "queued":
-            ahead = self.db.execute("select count(*) from jobs where status = 'running'").fetchone()[0]
+            ahead = self._running()
             return f"Queued {rec['id']} {where} behind {words(ahead)} running: {rec['label']}. It starts when one finishes."
         if rec["status"] == "running" and rec.get("progress") == MAC_WAITING:
             return (f"Your Mac isn't answering, so {rec['id']} is waiting for it and starts the moment it's back: "
@@ -2188,7 +2181,7 @@ def cli(argv: list) -> int:
         folder = a.folder
         if a.where == "pi":
             folder = os.path.abspath(os.path.expanduser(folder or str(Path.home())))
-        wait = float(os.environ.get("VOICE_JOB_START_WAIT", "12")) if a.where == "mac" else 0
+        wait = env_float("VOICE_JOB_START_WAIT", 12) if a.where == "mac" else 0
         out = _call("/jobs/start", timeout=wait + 15, task=" ".join(a.task), where=a.where, folder=folder,
                     label=a.label, thread=thread, wait=wait or None)
         if not out.get("ok"):

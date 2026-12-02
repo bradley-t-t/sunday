@@ -37,6 +37,8 @@ import re
 import sys
 import time
 
+from util import ssh_argv
+
 # Runs on each machine as plain Python 3 with no dependencies, the Mac and the PC over ssh with
 # the script on stdin. It prints one JSON list.
 SCAN = r'''
@@ -173,12 +175,8 @@ def doing_of(block):
     words = name.split("__")[-1].replace("_", " ").strip()
     return short(words[:1].upper() + words[1:], 90) if words else ""
 
-def read(lines):
-    # What the end of a transcript says: its title, the last thing he asked and the last thing
-    # said back, whether it is stopped on a question to him, and whether its last turn failed.
-    custom = ai = prompt = None
-    pending, failed = {}, False
-    asked = said = ""
+def records(lines):
+    # Each transcript line that parses, skipping any with no type.
     for line in lines:
         if '"type"' not in line:
             continue
@@ -186,6 +184,15 @@ def read(lines):
             m = json.loads(line)
         except ValueError:
             continue
+        yield m
+
+def read(lines):
+    # What the end of a transcript says: its title, the last thing he asked and the last thing
+    # said back, whether it is stopped on a question to him, and whether its last turn failed.
+    custom = ai = prompt = None
+    pending, failed = {}, False
+    asked = said = ""
+    for m in records(lines):
         t = m.get("type")
         if t == "custom-title":
             custom = m.get("customTitle") or custom
@@ -216,19 +223,38 @@ def read(lines):
     return {"title": custom or ai, "prompt": prompt, "asking": asking, "failed": failed,
             "asked": short(asked or prompt, 280), "said": short(said, 600), "doing": doing_of(last) if last else ""}
 
+def transcript_info(sid):
+    lines, mtime = transcript(sid)
+    return read(lines), mtime
+
+def in_temp(cwd):
+    return any(t and cwd.startswith(t) for t in TEMP)
+
 def project(cwd):
     # The folder a session works in, by its last name; nothing for the home folder or a scratch one.
     cwd = str(cwd or "").rstrip("/\\")
-    if not cwd or cwd == str(H).rstrip("/\\") or "scratch" in cwd or any(t and cwd.startswith(t) for t in TEMP):
+    if not cwd or cwd == str(H).rstrip("/\\") or "scratch" in cwd or in_temp(cwd):
         return ""
     name = os.path.basename(cwd.replace("\\", "/"))
     return "" if name.lower() in ("desktop", "documents", "downloads", "home") else name
 
+def title_of(info, cwd):
+    return info["title"] or short(info["prompt"]) or project(cwd) or "Conversation"
+
+def sid_of(a):
+    return a.get("cliSessionId") or a.get("sessionId")
+
+def wrap_of(a):
+    return a.get("turnWrapUp") if isinstance(a.get("turnWrapUp"), dict) else {}
+
+def turn_failed(a, info):
+    return info["failed"] or (a.get("error") and (a.get("errorAt") or 0) >= (a.get("lastTurnEdgeAt") or 0))
+
 def from_app(a, info, mtime, status):
-    sid = a.get("cliSessionId") or a.get("sessionId")
-    title = a.get("title") or info["title"] or short(info["prompt"]) or project(a.get("originCwd") or a.get("cwd")) or "Conversation"
+    sid = sid_of(a)
+    title = a.get("title") or title_of(info, a.get("originCwd") or a.get("cwd"))
     post = a.get("postTurnSummary") if isinstance(a.get("postTurnSummary"), dict) else {}
-    wrap = a.get("turnWrapUp") if isinstance(a.get("turnWrapUp"), dict) else {}
+    wrap = wrap_of(a)
     last = int(a.get("lastActivityAt") or 0)
     return {"id": sid, "title": short(title, 90), "status": status, "since": int(a.get("lastTurnEdgeAt") or last),
             "at": max(last, int(mtime * 1000)) or int(a.get("createdAt") or 0), "created": int(a.get("createdAt") or 0),
@@ -238,12 +264,12 @@ def from_app(a, info, mtime, status):
             "doing": info.get("doing", "")}
 
 def app_status(a, info):
-    wrap = a.get("turnWrapUp") if isinstance(a.get("turnWrapUp"), dict) else {}
+    wrap = wrap_of(a)
     if a.get("isArchived"):
         return "closed"
     if info["asking"] or a.get("interruptedAwaitingPerson") or wrap.get("blocked"):
         return "waiting"
-    if info["failed"] or (a.get("error") and (a.get("errorAt") or 0) >= (a.get("lastTurnEdgeAt") or 0)):
+    if turn_failed(a, info):
         return "error"
     return "idle"
 
@@ -253,13 +279,7 @@ if MODE == "log":
     msgs = []
     try:
         fh = open(f, encoding="utf-8", errors="replace") if f else []
-        for line in fh:
-            if '"type"' not in line:
-                continue
-            try:
-                m = json.loads(line)
-            except ValueError:
-                continue
+        for m in records(fh):
             t = m.get("type")
             if t not in ("user", "assistant") or m.get("isSidechain") or m.get("isMeta") or m.get("isApiErrorMessage") or m.get("isCompactSummary"):
                 continue
@@ -303,7 +323,7 @@ if MODE == "live":
         # A check or helper that a hook starts inherits its session's entrypoint, and runs in a
         # scratch folder: not a chat.
         cwd = str(r.get("cwd") or "")
-        if any(t and cwd.startswith(t) for t in TEMP):
+        if in_temp(cwd):
             continue
         host = r.get("hostSessionId") or ""
         app = apps.get(host)
@@ -312,21 +332,20 @@ if MODE == "live":
         app = app or {}
         if app.get("isArchived") or (entry == "claude-desktop" and not app):
             continue
-        lines, mtime = transcript(sid)
-        info = read(lines)
+        info, mtime = transcript_info(sid)
         said = str(r.get("status") or "idle")
         status = "working" if said == "busy" else "idle" if said == "idle" else "waiting"
-        wrap = app.get("turnWrapUp") if isinstance(app.get("turnWrapUp"), dict) else {}
+        wrap = wrap_of(app)
         if info["asking"] or app.get("interruptedAwaitingPerson") or (status == "idle" and wrap.get("blocked")):
             status = "waiting"
-        elif status == "idle" and (info["failed"] or (app.get("error") and (app.get("errorAt") or 0) >= (app.get("lastTurnEdgeAt") or 0))):
+        elif status == "idle" and turn_failed(app, info):
             status = "error"
         since = int(r.get("statusUpdatedAt") or r.get("updatedAt") or r.get("startedAt") or 0)
         if app:
             row = from_app(app, info, mtime, status)
             row.update(id=sid, since=since, title=short(r.get("name") or row["title"], 90))
         else:
-            title = r.get("name") or info["title"] or short(info["prompt"]) or project(cwd) or "Conversation"
+            title = r.get("name") or title_of(info, cwd)
             row = {"id": sid, "title": short(title, 90), "status": status, "since": since,
                    "at": max(int(r.get("updatedAt") or 0), int(mtime * 1000)) or since, "created": int(r.get("startedAt") or 0),
                    "summary": "", "project": project(cwd), "link": "", "turns": 0, "asked": info["asked"], "said": info["said"],
@@ -336,12 +355,11 @@ if MODE == "live":
     # A chat open in the Claude app that is between turns may have no process at all: the app
     # starts one when he next writes. One not archived and active within IDLE_FOR still counts.
     for a in apps.values():
-        sid = a.get("cliSessionId") or a.get("sessionId")
+        sid = sid_of(a)
         if a.get("isArchived") or sid in seen or NOW - int(a.get("lastActivityAt") or 0) > IDLE_FOR:
             continue
         seen.add(sid)
-        lines, mtime = transcript(sid)
-        info = read(lines)
+        info, mtime = transcript_info(sid)
         out.append(from_app(a, info, mtime, app_status(a, info)))
 else:
     # The history: every Code tab session the app holds from the last HISTORY_FOR, archived or
@@ -362,8 +380,13 @@ else:
         c = cache.get(str(f))
         return dict(c) if isinstance(c, dict) and c.get("stamp") == stamp else {"stamp": stamp}
 
+    def info_in(c, f):
+        if "info" not in c:
+            c["info"] = read(tail(f)[0])
+        return c["info"]
+
     for a in sorted(app_records(HISTORY_FOR).values(), key=lambda a: -int(a.get("lastActivityAt") or 0))[:250]:
-        sid = a.get("cliSessionId") or a.get("sessionId")
+        sid = sid_of(a)
         if sid in seen:
             continue
         seen.add(sid)
@@ -373,10 +396,8 @@ else:
             try:
                 stamp, mtime = stamp_of(f)
                 c = cached(f, stamp)
-                if "info" not in c:
-                    c["info"] = read(tail(f)[0])
+                info = info_in(c, f)
                 kept[str(f)] = c
-                info = c["info"]
             except OSError:
                 pass
         out.append(from_app(a, info, mtime, app_status(a, info)))
@@ -412,13 +433,11 @@ else:
             c["entry"], c["cwd"] = entry, cwd
         kept[str(f)] = c
         cwd = c.get("cwd") or ""
-        if c["entry"] != "cli" or any(t and cwd.startswith(t) for t in TEMP):
+        if c["entry"] != "cli" or in_temp(cwd):
             continue
         seen.add(sid)
-        if "info" not in c:
-            c["info"] = read(tail(f)[0])
-        info = c["info"]
-        title = info["title"] or short(info["prompt"]) or project(cwd) or "Conversation"
+        info = info_in(c, f)
+        title = title_of(info, cwd)
         out.append({"id": sid, "title": short(title, 90), "status": "closed", "since": int(mtime * 1000),
                     "at": int(mtime * 1000), "created": 0, "summary": "", "project": project(cwd), "link": "",
                     "turns": 0, "asked": info["asked"], "said": info["said"]})
@@ -433,8 +452,8 @@ print(json.dumps(out))
 '''
 
 ORDER = {"waiting": 0, "working": 1, "error": 2, "idle": 3}
-SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=15",
-       "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/sunday-chats-%C", "-o", "ControlPersist=600"]
+SSH = {"connect_timeout": 6, "alive": 15,
+       "options": ("ControlMaster=auto", "ControlPath=/tmp/sunday-chats-%C", "ControlPersist=600")}
 
 
 def ordered(rows: list) -> list:
@@ -496,7 +515,7 @@ class Chats:
         if host is None:
             cmd = [sys.executable, "-"]
         else:
-            cmd = [*SSH, host["ssh"], host.get("python") or "python3", "-"]
+            cmd = ssh_argv(host["ssh"], host.get("python") or "python3", "-", **SSH)
         proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.DEVNULL)
         try:

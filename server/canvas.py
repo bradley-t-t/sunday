@@ -56,6 +56,8 @@ import math
 import re
 import sys
 
+from util import sentences
+
 MAX_TITLE = 120
 MAX_SUBTITLE = 240
 MAX_BLOCKS = 40
@@ -412,15 +414,11 @@ def plain_text(payload: dict) -> str:
     return " ".join(" ".join(out).split())
 
 
-def _sentences(text: str) -> list:
-    return [s for s in re.split(r"(?<=[.!?])\s+", " ".join((text or "").split())) if s]
-
-
 def trim_spoken(spoken: str, words: int = 45) -> str:
     """With the detail on his screen, what is said stays short: two sentences at most, and no
     more than about forty-five words, cut at a sentence."""
     kept: list = []
-    for s in _sentences(spoken)[:2]:
+    for s in sentences(spoken)[:2]:
         if kept and len(" ".join(kept + [s]).split()) > words:
             break
         kept.append(s)
@@ -433,7 +431,7 @@ _ABOUT_SCREEN = re.compile(r"\bon (?:your|the|his) screens?\b", re.I)
 def said_line(spoken: str) -> str:
     """What was said, as the canvas shows it under its title: a sentence that only points at the
     screen ("The steps are on your screen.") is left out, since he is already looking at it."""
-    kept = [s for s in _sentences(spoken) if not (_ABOUT_SCREEN.search(s) and len(s.split()) <= 14)]
+    kept = [s for s in sentences(spoken) if not (_ABOUT_SCREEN.search(s) and len(s.split()) <= 14)]
     return " ".join(kept)
 
 

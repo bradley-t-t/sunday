@@ -29,7 +29,7 @@ targets:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PhoneKey
     entitlements:
       path: Sunday/Sunday.entitlements
-      properties:
+      properties: &shared
         com.apple.security.application-groups: [group.com.trentontaylor.sunday]
         keychain-access-groups: ["$(AppIdentifierPrefix)com.trentontaylor.sunday.shared"]
     settings:
@@ -65,9 +65,7 @@ targets:
       - path: Shared
     entitlements:
       path: SundayWidgets/SundayWidgets.entitlements
-      properties:
-        com.apple.security.application-groups: [group.com.trentontaylor.sunday]
-        keychain-access-groups: ["$(AppIdentifierPrefix)com.trentontaylor.sunday.shared"]
+      properties: *shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trentontaylor.sunday.widgets

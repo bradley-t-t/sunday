@@ -59,7 +59,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util import read_json, write_json
+from util import HAIKU, WITH_CREDENTIAL, read_json, write_json
 
 try:
     import soxr
@@ -80,10 +80,9 @@ GROK_URL = "wss://api.x.ai/v1/realtime"
 GROK_MODEL = "grok-voice-latest"
 GROK_VOICE = "eve"
 GROK_REASONING = "none"      # Claude does the thinking; this one talks
-CREDENTIAL = Path.home() / "bin" / "with-credential.py"
 
 EL_API = "https://api.elevenlabs.io"
-EL_LLM = "claude-haiku-4-5"
+EL_LLM = HAIKU
 EL_TTS_MODEL = "eleven_flash_v2"
 EL_DONE_QUIET = 0.9          # after its words are in, this long with no audio is the end of its answer
 # A refusal for money (no credit left, a spending limit, an unpaid plan) is not tried again for
@@ -375,7 +374,7 @@ class _Up:
         raw = self.carry + raw
         cut = len(raw) // 2 * 2
         raw, self.carry = raw[:cut], raw[cut:]
-        x = np.frombuffer(raw, dtype="<i2").astype(np.float32) * (self.gain / 32768)
+        x = pcm_float(raw) * self.gain
         out = self.rs.resample_chunk(x, last=last)
         return (np.clip(out, -1, 1) * 32767).astype("<i2").tobytes()
 
@@ -388,6 +387,11 @@ class _Up:
 def pcm16(samples: np.ndarray) -> bytes:
     """What the ears heard (float32, 16 kHz) as 16 kHz s16le."""
     return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def pcm_float(raw: bytes) -> np.ndarray:
+    """s16le bytes as float32 samples, -1 to 1."""
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
 
 
 # ---------------------------------------------------------------- the talk brains
@@ -658,10 +662,10 @@ class Grok(_Brain):
 
 def grok_token() -> int:
     key = os.environ.get("XAI_API_KEY", "").strip()
-    if not key and CREDENTIAL.exists() and not os.environ.get("TALK_TOKEN_VAULT_TRIED"):
+    if not key and WITH_CREDENTIAL.exists() and not os.environ.get("TALK_TOKEN_VAULT_TRIED"):
         # The vault puts the key into a child's environment and nowhere else.
         env = dict(os.environ, TALK_TOKEN_VAULT_TRIED="1")
-        return subprocess.run([str(CREDENTIAL), "xai-api-key=XAI_API_KEY", "--", sys.executable,
+        return subprocess.run([str(WITH_CREDENTIAL), "xai-api-key=XAI_API_KEY", "--", sys.executable,
                                str(Path(__file__).resolve()), "grok-token"], env=env, timeout=90).returncode
     if not key:
         print("no xAI key (XAI_API_KEY or the vault's xai-api-key)", file=sys.stderr)

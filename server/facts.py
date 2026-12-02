@@ -110,10 +110,15 @@ def count(r, table: str, where: str) -> int:
     return len(rows)
 
 
+def sent_on(d) -> str:
+    """The filter for what was sent on one of Houston's days."""
+    start, end = bounds(d)
+    return urllib.parse.quote(f"(sent_at.gte.{start},sent_at.lt.{end})", safe="(),.:")
+
+
 def previews(word: str = ""):
     r, d = routine(), day(word)
-    start, end = bounds(d)
-    when = urllib.parse.quote(f"(sent_at.gte.{start},sent_at.lt.{end})", safe="(),.:")
+    when = sent_on(d)
     letters = count(r, "preview_sites", f"channel=eq.email&and={when}")
     texted = count(r, "preview_sites", f"channel=eq.text&and={when}")
     print(f"{letters} preview letters went out by email {said_day(d)}, and {texted} previews by text "
@@ -122,8 +127,7 @@ def previews(word: str = ""):
 
 def texts(word: str = ""):
     r, d = routine(), day(word)
-    start, end = bounds(d)
-    when = urllib.parse.quote(f"(sent_at.gte.{start},sent_at.lt.{end})", safe="(),.:")
+    when = sent_on(d)
     n = count(r, "outreach_texts", f"direction=eq.outbound&and={when}")
     print(f"{n} outreach texts went out {said_day(d)} (Houston's day; read from the database at {now()}).")
 
@@ -133,8 +137,12 @@ def waiting():
     print(f"{n} prospects are due a preview site now (read from the database at {now()}).")
 
 
+def moment(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def when_said(value: str) -> str:
-    t = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(HOUSTON)
+    t = moment(value).astimezone(HOUSTON)
     return f"{said_day(t.date())} at {t.strftime('%-I:%M %p')}"
 
 
@@ -146,7 +154,7 @@ def mailbox():
                          "&order=sent_at.desc&limit=1") or []
     out = ["Outreach sending is " + ("on" if s.get("sending_enabled") else "off") + "."]
     rests = s.get("mailbox_rests_until")
-    if rests and datetime.fromisoformat(rests.replace("Z", "+00:00")) > datetime.now(timezone.utc):
+    if rests and moment(rests) > datetime.now(timezone.utc):
         out.append(f"The mailbox is resting until {when_said(rests)}"
                    + (f", because {s['mailbox_rest_reason'].rstrip('. ')}." if s.get("mailbox_rest_reason") else "."))
     if s.get("ramp_halted_at"):

@@ -255,6 +255,13 @@ def infer_state(v, events, briefing, now=None):
     lock_src = None
     notes = []  # older facts, spoken only if we cannot state current values
 
+    def driving():
+        """(running, its source) from when he got in, noted instead once that isn't recent."""
+        if now_ts - entered_at <= DRIVE_RECENT_S:
+            return True, "you were driving %s" % speak_time(entered_at, now)
+        notes.append("You were driving %s." % speak_time(entered_at, now))
+        return None, None
+
     if status_fresh:
         if v.ignition_on is not None:
             ignition_on = v.ignition_on
@@ -268,11 +275,7 @@ def infer_state(v, events, briefing, now=None):
         stop_at = last_stop["at"] if last_stop else None
         if start_at and (not stop_at or start_at > stop_at):
             if entered_at and entered_at > start_at:
-                if now_ts - entered_at <= DRIVE_RECENT_S:
-                    ignition_on = True
-                    ignition_src = "you were driving %s" % speak_time(entered_at, now)
-                else:
-                    notes.append("You were driving %s." % speak_time(entered_at, now))
+                ignition_on, ignition_src = driving()
             elif now_ts - start_at <= REMOTE_START_S:
                 ignition_on = True
                 ignition_src = "a remote start the truck confirmed %s" % speak_time(start_at, now)
@@ -286,11 +289,7 @@ def infer_state(v, events, briefing, now=None):
             else:
                 notes.append("The last remote stop the truck confirmed was %s." % speak_time(stop_at, now))
         elif entered_at:
-            if now_ts - entered_at <= DRIVE_RECENT_S:
-                ignition_on = True
-                ignition_src = "you were driving %s" % speak_time(entered_at, now)
-            else:
-                notes.append("You were driving %s." % speak_time(entered_at, now))
+            ignition_on, ignition_src = driving()
 
         door = None
         for ev in (last_lock, last_unlock):
@@ -431,12 +430,15 @@ async def request_live(client, vin, v):
         await asyncio.sleep(2)
 
 
-async def fetch_notifications(client, vin):
+async def raw_notifications(client, vin):
     try:
-        raw = await client.api.get_vehicle_notifications(vin)
+        return await client.api.get_vehicle_notifications(vin)
     except Exception:
-        return []
-    return parse_notifications(raw)
+        return {}
+
+
+async def fetch_notifications(client, vin):
+    return parse_notifications(await raw_notifications(client, vin))
 
 
 async def command_verdict(client, vin, cid, action, tries=4, gap=2):
@@ -444,10 +446,7 @@ async def command_verdict(client, vin, cid, action, tries=4, gap=2):
     A success anywhere wins; a start refused because the ignition is on counts as running."""
     seen = None
     for i in range(tries):
-        try:
-            raw = await client.api.get_vehicle_notifications(vin)
-        except Exception:
-            raw = {}
+        raw = await raw_notifications(client, vin)
         block = (raw or {}).get("notifications") if isinstance(raw, dict) else None
         items = (block or {}).get("items") if isinstance(block, dict) else []
         for n in items or []:

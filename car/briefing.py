@@ -82,9 +82,11 @@ def weather():
     }
 
 
-def _ssh(argv, timeout, inp=None):
-    return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC] + argv,
-                          input=inp, capture_output=True, text=True, timeout=timeout)
+def _mac_lines(script):
+    """The lines an AppleScript prints on the Mac, or None when it fails there."""
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, "osascript", "-"],
+                       input=script, capture_output=True, text=True, timeout=10)
+    return (r.stdout or "").splitlines() if r.returncode == 0 else None
 
 
 CAL_TEMPLATE = '''
@@ -123,11 +125,11 @@ def _parse_mac_date(s):
 
 def calendar_events(days=1):
     """The Mac's events from the start of today for `days` days, all-day ones last."""
-    r = _ssh(["osascript", "-"], timeout=10, inp=CAL_SCRIPT.replace("@DAYS@", str(int(days))))
-    if r.returncode != 0:
+    lines = _mac_lines(CAL_SCRIPT.replace("@DAYS@", str(int(days))))
+    if lines is None:
         return []
     out = []
-    for line in (r.stdout or "").splitlines():
+    for line in lines:
         p = line.split("\t")
         if len(p) < 4:
             continue
@@ -203,15 +205,15 @@ def _parse_sender(s):
 
 def important_mail(leads=None):
     """Up to two unread emails from the last MAIL_HOURS sent by a lead or a partner."""
-    r = _ssh(["osascript", "-"], timeout=10, inp=MAIL_SCRIPT)
-    if r.returncode != 0:
+    lines = _mac_lines(MAIL_SCRIPT)
+    if lines is None:
         return []
     lead_emails, lead_words = set(), []
     for lead in leads or []:
         lead_emails.update(lead.get("emails") or [])
         lead_words.extend(w.lower() for w in ([lead.get("name")] + (lead.get("keys") or [])) if w)
     out = []
-    for line in (r.stdout or "").splitlines():
+    for line in lines:
         p = line.split("\t")
         if len(p) < 2:
             continue
@@ -419,11 +421,16 @@ def _save_state(payload):
     write_json(DEBOUNCE_FILE, payload)
 
 
-def last_briefing():
+def _stamp(st, key):
+    """The time kept under key in the state, 0.0 when there is none."""
     try:
-        return float(_load_state().get("last") or 0)
+        return float(st.get(key) or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def last_briefing():
+    return _stamp(_load_state(), "last")
 
 
 def mark_briefing(at=None):
@@ -445,10 +452,7 @@ def is_armed(now=None, force=False):
     if force:
         return True
     now = time.time() if now is None else now
-    try:
-        at = float(_load_state().get("armed_at") or 0)
-    except (TypeError, ValueError):
-        at = 0.0
+    at = _stamp(_load_state(), "armed_at")
     return at > 0 and (now - at) < ARM_WINDOW_S
 
 
@@ -511,10 +515,7 @@ def build_briefing(force=False, now=None):
         return {"said": "", "skipped": "not-armed"}
     now = now or datetime.datetime.now()
     st = _load_state()
-    try:
-        gathered_at = float(st.get("gathered_at") or 0)
-    except (TypeError, ValueError):
-        gathered_at = 0.0
+    gathered_at = _stamp(st, "gathered_at")
     cached = (st.get("said") or "").strip()
     if cached and gathered_at and (time.time() - gathered_at) < ARM_WINDOW_S:
         return {"said": cached, "skipped": ""}

@@ -71,8 +71,7 @@ const NUMERIC = /^[-+−]?[$€£]?\d[\d,]*(?:\.\d+)?\s?(?:%|[a-zA-Z]{1,3})?$/;
 function finishProse(root) {
   // Tables scroll sideways in their own frame, and number columns line up on the right.
   for (const table of root.querySelectorAll("table")) {
-    const wrap = document.createElement("div");
-    wrap.className = "table-wrap";
+    const wrap = el("div", "table-wrap");
     table.replaceWith(wrap);
     wrap.append(table);
     alignNumbers(table);
@@ -94,8 +93,7 @@ function alignNumbers(table) {
 }
 
 function prose(src, inline) {
-  const div = document.createElement("div");
-  div.className = "prose";
+  const div = el("div", "prose");
   div.innerHTML = clean(inline ? md.renderInline(String(src)) : md.render(String(src)));
   finishProse(div);
   return div;
@@ -211,8 +209,7 @@ function renderCode(b) {
   const head = el("div", "code-head");
   const lang = String(b.lang || "").toLowerCase();
   head.append(el("span", "lang", LANG_NAMES[lang] || (lang ? lang.replace(/^\w/, (c) => c.toUpperCase()) : "Code")));
-  const copy = el("button", "text-button", "Copy");
-  copy.type = "button";
+  const copy = button("text-button", "Copy");
   copy.addEventListener("click", () => {
     host.copy(b.text);
     copy.textContent = "Copied";
@@ -254,8 +251,7 @@ function renderChart(b) {
   const title = el("div", "chart-title", b.title || "");
   if (b.unit) title.append(el("span", "unit", b.unit));
   head.append(title);
-  const toggle = el("button", "text-button", "Show data");
-  toggle.type = "button";
+  const toggle = button("text-button", "Show data");
   head.append(toggle);
   const round = b.kind === "pie" || b.kind === "donut";
   const box = el("div", "chart-box" + (round ? " round" : ""));
