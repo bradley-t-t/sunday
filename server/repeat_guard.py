@@ -42,7 +42,7 @@ already told him Sunday is here.
 A refused line is silent: nothing about it is said aloud. voice_server.py writes it to the
 speech log as {"kind": "repeat"} with the earlier line it matched, and to the main log.
 
-    repeat_guard.py selftest           # the deterministic cases, today's real lines among them
+    repeat_guard.py selftest           # the deterministic cases, real lines among them
     repeat_guard.py selftest --judge   # also the restatements only the judge can see (Haiku)
     repeat_guard.py check "<new line>" --said "<earlier line>" [--said ...]
 """
@@ -59,21 +59,11 @@ import time
 from collections import Counter
 
 import barge
-import speech_gate
+import claude_cli
+import mtoa_config
+from util import clock
 
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
 _render = mtoa_config.render
-
-
-def _render_all(table):
-    return {key: _render(value) for key, value in table.items()}
-
 log = logging.getLogger("voice")
 
 JUDGE_MODEL = os.environ.get("VOICE_REPEAT_MODEL", "claude-haiku-4-5-20251001")
@@ -111,25 +101,9 @@ def _stem(w: str) -> str:
     return w
 
 
-def words(text: str) -> list:
-    """The words of a line in one form: lower case, contractions spelled out, punctuation gone,
-    and each number as its digits, one token per number however it was written or said -
-    the same reading barge.strip_echo uses, so "3:47" and "three forty seven" are both 347."""
-    out = []
-    for _, toks, _, _ in barge._tokens(text or ""):
-        run = ""
-        for t in toks:
-            if t.isdigit():
-                run += t
-                continue
-            if run:
-                out.append(run)
-                run = ""
-            if t != barge.ORDINAL_MARK:
-                out.append(t)
-        if run:
-            out.append(run)
-    return out
+# The words of a line in one form: lower case, contractions spelled out, punctuation gone, and
+# each number as one token however it was written or said, the same reading barge.strip_echo uses.
+words = barge.compared_words
 
 
 # Words that carry meaning but not news: too general to tell one piece of news from another,
@@ -382,51 +356,17 @@ A NEW sentence is NEW when it tells {him} anything ALREADY SAID does not: a diff
 Reply with one JSON object and nothing else: {"repeats": [{"n": <NEW sentence number>, "of": ["<every ALREADY SAID line that together hold all of it, copied exactly>"]}]}, with an empty list when every sentence is NEW.""")
 
 
-class RepeatJudge(speech_gate.Judge):
-    """Haiku processes started ahead of time and used once each, like the speech gate's, so
-    the rare call costs about a second rather than a cold start."""
-
-    async def _spawn(self):
-        proc = await asyncio.create_subprocess_exec(
-            "claude", "-p", "--model", JUDGE_MODEL,
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--setting-sources", "", "--strict-mcp-config", "--allowed-tools", "", "--tools", "",
-            "--system-prompt", JUDGE_PROMPT,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            cwd="/tmp", limit=1 << 22,
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})
-        return (time.monotonic(), proc)
-
-    async def fill(self):
-        now = time.monotonic()
-        for born, proc in [s for s in self.spares if now - s[0] > JUDGE_SPARE_AGE or s[1].returncode is not None]:
-            self.spares.remove((born, proc))
-            if proc.returncode is None:
-                proc.kill()
-        while len(self.spares) < JUDGE_SPARES:
-            self.spares.append(await self._spawn())
-
-    def close(self):
-        for _, p in self.spares:
-            if p.returncode is None:
-                p.kill()
-        self.spares.clear()
-
-
-judge = RepeatJudge()
+judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
 
 
 def _case(new: list, earlier: list) -> str:
-    said = "\n".join(f"- ({time.strftime('%-I:%M %p', time.localtime(x.at))}) {x.text}" for x in earlier[-40:])
+    said = "\n".join(f"- ({clock(x.at)}) {x.text}" for x in earlier[-40:])
     return f"ALREADY SAID:\n{said}\n\nNEW:\n" + "\n".join(f"{i}. {x.text}" for i, x in enumerate(new, 1))
 
 
 def _parse(out: str, n: int) -> dict:
     """{index of a NEW sentence: [the ALREADY SAID lines it names]}."""
-    start = out.find("{")
-    if start < 0:
-        raise ValueError(f"no JSON in {out[:120]!r}")
-    v, _ = json.JSONDecoder().raw_decode(out[start:])
+    v = claude_cli.first_json(out)
     found = {}
     for r in v.get("repeats") or []:
         k = int(r.get("n", 0)) if isinstance(r, dict) else int(r)
@@ -560,19 +500,19 @@ def _script(guard: Guard, events: list, t0: float):
 # with --judge, "restated" (the judge must refuse it) and "new" (the judge must let it through).
 T = "Thirty eight preview letters went out today."
 CASES = [
-    # ---- today's real lines, 2026-10-06
-    ("11:13 'I'm here. What do you need?' after the time was given, to 'Hey, oh, oh.'",
+    # ---- real lines
+    ("'I'm here. What do you need?' after the time was given, to 'Hey, oh, oh.'",
      [("heard", 0, "What time is it?"), ("said", 1, "Let me check the current time.", "q8", "filler"),
       ("said", 3, "It's eleven thirteen in the morning.", "q8"), ("heard", 13, "Hey, oh, oh.")],
      ("reply", 13.5, "q9", "Hey, oh, oh.", [("Got it, checking now.", "filler"), "I'm here.", "What do you need?"]),
      ["greeting", "greeting", "greeting"]),
-    ("22:25 'I'm here. What do you need?' to 'Sunday.' said over its own restated answer",
+    ("'I'm here. What do you need?' to 'Sunday.' said over its own restated answer",
      [("heard", 0, "I don't think you answered me."), ("said", 1, "You're right, checking on that now.", "q37", "filler"),
       ("said", 9, "For tomorrow I expect about thirty previews built and sent.", "q39"),
       ("said", 30, "About thirty tomorrow.", "q37"), ("heard", 43, "Sunday.")],
      ("reply", 43.2, "q43", "Sunday.", [("I'm looking into that for you.", "filler"), "I'm here.", "What do you need?"]),
      ["greeting", "greeting", "greeting"]),
-    ("22:25 the answer to 'I don't think you answered me' restating the /say that answered it first",
+    ("the answer to 'I don't think you answered me' restating the /say that answered it first",
      [("heard", 0, "Sunday. How many previews do you think will get through tomorrow?"),
       ("said", 35, "On the previews for tomorrow, I'm still working out a solid number and will tell you as soon as "
                    "I have it.", "q34"),
@@ -589,7 +529,7 @@ CASES = [
        "Eight are already built and go out at eight, and I expect around twenty-two more to get built and sent "
        "through the day."]),
      ["restated", "restated"]),
-    ("19:00 plant 401: an answer=1 /say restating the two said before it, with no new request",
+    ("plant 401: an answer=1 /say restating the two said before it, with no new request",
      [("heard", 0, "What did the supplier say about tomorrow's concrete order for plant 401?"),
       ("said", 290, "On plant 401, I checked your email, texts and Teams, and the supplier has sent nothing about the "
                     "concrete order for tomorrow.", "q16"),
@@ -655,7 +595,7 @@ CASES = [
     ("numbers that differ: plant 401 and plant 410",
      [("said", 0, "Plant 401 has no concrete order for tomorrow.", "s1")],
      ("say", 60, "s2", "", ["Plant 410 has no concrete order for tomorrow."]), ["judge"]),
-    ("the 22:31 announcement refused by the old news check: different work, shared words",
+    ("an announcement about different work that shares words",
      [("said", 0, "I am on two fixes now.", "s1"),
       ("said", 3, "The first makes sure I never say something again that you already heard, including short lines "
                   "like I am here, what do you need.", "s1"),
@@ -681,13 +621,13 @@ CASES = [
     ("lines older than the half hour are not compared for an announcement",
      [("said", 0, "The Live tab fix is live.", "s1")],
      ("say", 1900, "s2", "", ["The Live tab fix is live."]), ["say"]),
-    # ---- 23:03: a two-word test line stood in for a sentence of news, and the judge dropped it.
-    ("23:03 'Repeat check.' must not stand in for the news about the repeat check",
+    # ---- a two-word test line never stands in for a sentence of news
+    ("'Repeat check.' must not stand in for the news about the repeat check",
      [("said", 0, "Repeat check.", "s1")],
      ("say", 202, "s2", "", ["My answers never went through the repeat check, only announcements did, so I now check "
                              "every line in code before it reaches the speaker and stay silent when you already "
                              "heard it."]), ["say"]),
-    ("23:03 the same sentence against everything said in the half hour before it",
+    ("the same sentence against everything said in the half hour before it",
      [("heard", 0, "You're pulling up the blue outline around my screen even when words are not going on."),
       ("said", 1, "I'm on it.", "q113"),
       ("said", 3, "I'm finding what broke the blue outline fix and locking it down so it can't come back, and I'll "
@@ -726,10 +666,10 @@ CASES = [
 # What only the judge can tell, run with --judge: for each line the code handed over,
 # "restated" (it must be refused), "new" (it must be said) or "either".
 JUDGED = {
-    "22:25 the answer to 'I don't think you answered me' restating the /say that answered it first":
+    "the answer to 'I don't think you answered me' restating the /say that answered it first":
         ["restated", "restated"],
     # The second line adds that calls were checked too; the first is the same news outright.
-    "19:00 plant 401: an answer=1 /say restating the two said before it, with no new request": ["restated", "either"],
+    "plant 401: an answer=1 /say restating the two said before it, with no new request": ["restated", "either"],
     "different news that shares words, as an announcement": ["new"],
     "numbers that differ: plant 401 and plant 410": ["new"],
     "one word swapped in a long line is different news": ["new"],

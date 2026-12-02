@@ -1,8 +1,8 @@
 // electron-builder afterSign: signs the Mac app with this Mac's Apple Development certificate.
 // One certificate is one stable signature, so macOS keeps the app's microphone and system audio
-// permissions from one build to the next. Ad hoc (the build's own default here) is a new
-// signature every build, and until 2026-12-01 macOS asked for both again after every update.
-// A build with no certificate fails rather than come out ad hoc.
+// permissions from one build to the next; an ad hoc signature (the build's own default here) is
+// new every build, and macOS asks for both again after every update. A build with no certificate
+// fails rather than come out ad hoc.
 const { execFileSync } = require("child_process");
 const path = require("path");
 

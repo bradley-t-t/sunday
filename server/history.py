@@ -17,16 +17,13 @@ speech gate judges with. Nothing here is a source for a fact: it is what was sai
 
 import time
 
+from util import clock
+
 KEEP = 6            # exchanges carried in front of a question
 DROPPED_FOR = 600   # how long a line set aside stays in front of him
-WITHIN = 6 * 3600   # how far back those exchanges may go. It was 30 minutes, so a thread he came
-                    # back to after 44 minutes on 2026-11-30 ("I didn't ask for a current reading")
-                    # reached Sunday with nothing in front of it, and it guessed what he meant.
+WITHIN = 6 * 3600   # how far back those exchanges may go: long enough that a thread he comes back
+                    # to an hour on still reaches Sunday with what was said in it
 STAMP_AFTER = 600   # an exchange older than this shows its time, so a gap reads as one
-
-
-def _clock(at: float) -> str:
-    return time.strftime("%-I:%M %p", time.localtime(at))
 
 
 def items(rows, heard: str) -> tuple:
@@ -62,7 +59,7 @@ def render(pairs, now: float | None = None) -> str:
     now = time.time() if now is None else now
 
     def when(at):
-        return f" (at {_clock(at)})" if at is not None and now - at > STAMP_AFTER else ""
+        return f" (at {clock(at)})" if at is not None and now - at > STAMP_AFTER else ""
     return "\n".join(f"- He said{when(at)}: {q}\n  You said: {a}" if q else f"- You said, on your own{when(at)}: {a}"
                      for q, a, at in pairs)
 
@@ -83,7 +80,7 @@ def context(rows, heard: str, pending=(), now: float | None = None) -> str:
     if recent:
         parts.append("HEARD BUT NOT ANSWERED: you heard these and set them aside as not said to you. If he says "
                      "he was talking to you, say you heard it, and answer it now.\n"
-                     + "\n".join(f"- At {_clock(at)} he said: {text}" for at, text in recent))
+                     + "\n".join(f"- At {clock(at)} he said: {text}" for at, text in recent))
     pending = [q for q in pending if q != heard]
     if pending:
         parts.append("BEING ANSWERED RIGHT NOW BY ANOTHER COPY OF YOU. Do not answer these: " + "; ".join(pending))

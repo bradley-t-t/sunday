@@ -38,8 +38,9 @@ struct SundayApp: App {
                     handle()
                 }
                 .task {
+                    // A tapped follow-up is in the conversation, so show that.
                     let shown = model
-                    AppDelegate.onOpen = { asked, said in shown.showFollowUp(asked: asked, said: said) }
+                    AppDelegate.onOpen = { shown.tab = .chat }
                     await model.start()
                     handle()
                 }
@@ -69,10 +70,4 @@ struct SundayApp: App {
         case .ask(let q): model.tab = .chat; Task { await model.start(); model.ask(q) }
         }
     }
-}
-
-enum DemoLaunch {
-    static var name: String?
-    /// `-bottom` with `-demo`: long screens start scrolled to the end, for the design check.
-    static var bottom = false
 }

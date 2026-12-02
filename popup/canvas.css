@@ -1,6 +1,5 @@
-/* The details sheet: the detail of an answer, laid out as a document. On Windows the window is
-   the sheet, with acrylic behind it and the card colour at about 72% over that; on the Mac it is
-   the Details pane of the app window, straight on its Liquid Glass. A toolbar along the top and a
+/* The details sheet: the detail of an answer, laid out as a document, in a view menubar.js lays
+   over the popup's Details page, straight on the popup's glass. A toolbar along the top and a
    reading column down the middle. Light and dark follow the system. */
 
 /* Black, white and glass: ink is black in light and white in dark, every colour in a chart is a
@@ -9,23 +8,18 @@
   color-scheme: light dark;
   --accent: #000;
   --accent-tint: rgba(0, 0, 0, 0.06);
-  --success: #000;
-  --warning: #000;
-  --danger: #000;
   --text: #0b0b0c;
   --text-body: rgba(0, 0, 0, 0.86);
   --text-2: rgba(0, 0, 0, 0.56);
   --text-3: rgba(0, 0, 0, 0.36);
   --hair: rgba(0, 0, 0, 0.08);
   --hair-2: rgba(0, 0, 0, 0.13);
-  --card: rgba(255, 255, 255, 0.72);
   --fill: rgba(0, 0, 0, 0.04);
   --fill-2: rgba(0, 0, 0, 0.07);
   --code-bg: rgba(0, 0, 0, 0.035);
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
-  --radius: 16px;
 
   /* Charts: ink first, then greys stepping away from it, in a fixed order. */
   --chart-1: #111113;
@@ -56,16 +50,12 @@
   :root {
     --accent: #fff;
     --accent-tint: rgba(255, 255, 255, 0.1);
-    --success: #fff;
-    --warning: #fff;
-    --danger: #fff;
     --text: #f6f6f7;
     --text-body: rgba(255, 255, 255, 0.88);
     --text-2: rgba(255, 255, 255, 0.6);
     --text-3: rgba(255, 255, 255, 0.38);
     --hair: rgba(255, 255, 255, 0.1);
     --hair-2: rgba(255, 255, 255, 0.15);
-    --card: rgba(28, 28, 30, 0.72);
     --fill: rgba(255, 255, 255, 0.05);
     --fill-2: rgba(255, 255, 255, 0.09);
     --code-bg: rgba(0, 0, 0, 0.2);
@@ -94,7 +84,6 @@
     --hl-del-bg: rgba(255, 255, 255, 0.12);
   }
 }
-.win { --radius: 8px; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
@@ -112,24 +101,21 @@ button { font: inherit; }
 .sheet {
   position: fixed; inset: 0;
   display: flex; flex-direction: column;
-  border-radius: var(--radius);
-  background: var(--card);
+  border-radius: 18px;
   overflow: hidden;
 }
-.rim { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); z-index: 3; pointer-events: none; }
 
-/* ---- the toolbar: Sunday's mark, what this is, whether it is being read out, and Close */
+/* ---- the toolbar: whether it is being read out, and Close */
 
 .top {
   position: relative; z-index: 2; flex: none;
   display: flex; align-items: center; gap: 12px;
-  height: 48px; padding: 0 10px 0 16px;
+  height: 44px; padding: 0 10px 0 16px;
   border-bottom: 1px solid transparent; transition: border-color 0.15s ease;
   user-select: none;
 }
 .top.scrolled { border-bottom-color: var(--hair); }
-.brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
-.sun { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.brand { flex: 1; min-width: 0; display: flex; align-items: center; }
 .speaking-pill {
   display: none; align-items: center; gap: 6px; height: 22px; margin-left: 4px; padding: 0 9px 0 8px;
   border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--accent); background: var(--accent-tint);
@@ -155,7 +141,7 @@ body.speaking .speaking-pill { display: inline-flex; }
 
 .scroll {
   position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 8px 40px 28px;
+  padding: 0 34px 28px;
   overscroll-behavior: contain;
 }
 .scroll::-webkit-scrollbar { width: 12px; }
@@ -275,7 +261,6 @@ body.speaking .speaking-pill { display: inline-flex; }
 .chart-box { position: relative; height: 280px; }
 .chart-box.round { height: 260px; }
 .chart-data { margin-top: 12px; }
-.chart-data[hidden] { display: none; }
 
 /* figures */
 .b-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
@@ -284,17 +269,13 @@ body.speaking .speaking-pill { display: inline-flex; }
 .stat .label { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--text-2); }
 .stat .note { margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
 
-/* callouts */
+/* callouts: every tone in ink; its icon tells them apart */
 .b-callout {
-  --tone: var(--accent);
   position: relative; border-radius: 10px; padding: 11px 14px 11px 42px;
-  background: color-mix(in srgb, var(--tone) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tone) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.b-callout.good { --tone: var(--success); }
-.b-callout.warn { --tone: var(--warning); }
-.b-callout.bad { --tone: var(--danger); }
-.b-callout svg { position: absolute; left: 14px; top: 13px; color: var(--tone); }
+.b-callout svg { position: absolute; left: 14px; top: 13px; color: var(--accent); }
 
 /* while the rest is still being written */
 .writing {
@@ -308,7 +289,6 @@ body.speaking .speaking-pill { display: inline-flex; }
   transform: translateX(-100%);
   animation: sweep 1.4s ease-in-out infinite;
 }
-.writing[hidden] { display: none; }
 @keyframes sweep { to { transform: translateX(100%); } }
 
 .hint { margin-top: 28px; font-size: 12.5px; color: var(--text-2); user-select: none; }
@@ -322,12 +302,3 @@ body.speaking .speaking-pill { display: inline-flex; }
   .bars i, .writing::after { animation: none; }
   .bars i { transform: scaleY(0.6); }
 }
-
-/* ---- inside the Mac app's Details (menubar.js lays this page over the app's glass) */
-
-body.embedded .sheet { background: transparent; border-radius: 18px; }
-body.embedded .rim { display: none; }
-body.embedded .brand .sun, body.embedded .brand .name { display: none; }
-body.embedded .top { height: 44px; }
-body.embedded .scroll { padding: 0 34px 28px; }
-body.embedded .hint .key { background: var(--fill-2); }

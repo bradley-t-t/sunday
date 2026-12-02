@@ -44,7 +44,7 @@ const FIX = {
 };
 window.sunday = {
   servers: () => new Promise(() => {}), machine: async () => "mac",
-  connection() {}, voice() {}, light() {}, onComputerAudio() {}, onToggleVoice() {}, overlay() {},
+  connection() {}, light() {}, onComputerAudio() {}, overlay() {},
   hide() {}, quit() {}, touched() {}, wide() {},
   onShown(cb) { window.__shown = cb; }, onOpenTab() {},
   tray() {}, live() {},

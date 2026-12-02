@@ -1,32 +1,25 @@
 #!/usr/bin/env python3
-"""The truck: remote start and stop, lock, unlock, horn and a status read, through the
-Uconnect cloud the Ram app uses (py-uconnect, github.com/hass-uconnect/py-uconnect).
+"""The truck: remote start and stop, lock, unlock, horn and a status read, through the Uconnect
+cloud the Ram app uses (py-uconnect, github.com/hass-uconnect/py-uconnect).
 
     truck.py status | start | stop | lock | unlock | horn | where
+    truck.py --selftest
 
-Prints one JSON object, {"ok": bool, "say": "<one spoken sentence>"}, and nothing else, so
-car_gateway.py (and Claude, for a truck request it hears) can speak it whatever happened.
+Prints one JSON object, {"ok": bool, "say": "<one spoken sentence>", ...}, and nothing else, so
+whoever runs it can speak the answer whatever happened.
 
-The login is the Ram/Mopar (Uconnect) account's, kept in CryptoFort like every other
-secret on this Pi and read through ~/bin/with-credential.py, so it reaches this process's
-environment and nowhere else (no file, command line or log):
+The Ram/Mopar login lives in CryptoFort (uconnect-email, uconnect-password, and uconnect-pin, the
+remote-command PIN set in the Ram app). Run plainly, this re-runs itself under
+~/bin/with-credential.py, which puts them in this process's environment only, and this folder's
+venv, where py-uconnect lives. UCONNECT_BRAND (default RAM_US, any name in py_uconnect.BRANDS) and
+UCONNECT_VIN (when the account has more than one vehicle) may be set. Remote commands need an
+active Ram Connect subscription.
 
-    uconnect-email     -> UCONNECT_EMAIL      the Ram app sign-in
-    uconnect-password  -> UCONNECT_PASSWORD
-    uconnect-pin       -> UCONNECT_PIN        the remote-command PIN set in the Ram app
-
-Run plainly, it re-runs itself under with-credential.py and this folder's venv (where
-py-uconnect lives). UCONNECT_BRAND (default RAM_US, any name in py_uconnect.BRANDS) and
-UCONNECT_VIN (when the account has more than one vehicle) may be set in the environment.
-
-Remote commands need an active Ram Connect (Uconnect Remote) subscription on the truck.
-
-Uconnect's remote-status snapshot (running, locked) can sit stale for days, even after a
-command the truck confirmed, and this Ram does not support a live refresh (VF or
-DEEPREFRESH). Status therefore also uses confirmed remote commands (ours, and ones in
-Uconnect notifications, including the official app) and the drive-briefing arm/play
-times, and only states running or locked when that evidence is still current. It always
-names the source.
+Uconnect's remote-status snapshot (running, locked) can sit stale for days, even after a command
+the truck confirmed, and this Ram supports no live refresh. So status also weighs confirmed remote
+commands (ours, and the official app's from Uconnect's notifications) and the briefing's CarPlay
+arm and Driving Focus play times, states running or locked only while that evidence is current,
+and always names its source.
 """
 import asyncio
 import datetime
@@ -35,32 +28,21 @@ import os
 import sys
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-HERE = Path(__file__).resolve().parent
+from car_common import (BRIEFING_FILE, CT, DRIVE_RECENT_S, HERE, HOME, REMOTE_START_S, TRUCK_EVENTS, TRUCK_STATUS,
+                    clock, read_json, write_json)
+
 VENV_PYTHON = HERE / "venv" / "bin" / "python"
-WITH_CREDENTIAL = Path(os.environ.get("SUNDAY_WITH_CREDENTIAL", str(Path.home() / "bin" / "with-credential.py")))
+WITH_CREDENTIAL = HOME / "bin" / "with-credential.py"
 CREDENTIALS = {"uconnect-email": "UCONNECT_EMAIL", "uconnect-password": "UCONNECT_PASSWORD",
                "uconnect-pin": "UCONNECT_PIN"}
 WRAPPED = "SUNDAY_TRUCK_WRAPPED"
-STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
-EVENTS_FILE = Path(os.environ.get("SUNDAY_TRUCK_EVENTS", str(STATE / "truck-events.json")))
-BRIEFING_FILE = Path(os.environ.get("SUNDAY_BRIEFING_STATE", str(STATE / "briefing.json")))
-STATUS_FILE = Path(os.environ.get("SUNDAY_TRUCK_STATUS", str(STATE / "truck-status.json")))
-CT = ZoneInfo("America/Chicago")
-# The truck usually confirms in 10 to 40 seconds. The phone gives up after about a minute,
-# so past this the command is reported as sent rather than waited on.
+# The truck usually confirms in 10 to 40 seconds and the phone gives up after about a minute, so
+# past this a command is reported as sent rather than waited on. routine.py sets it per command.
 CONFIRM_S = float(os.environ.get("SUNDAY_TRUCK_CONFIRM_S", "35"))
-# A Uconnect reading older than this is not spoken as current.
-FRESH_HOURS = 2
-# A confirmed Ram remote start runs for a 15-minute cycle, then shuts off unless the
-# driver takes over.
-REMOTE_START_S = 15 * 60
-# A confirmed lock or unlock is treated as current for this long, if nothing later
-# (the other command, or getting in the truck) could have changed it.
-COMMAND_FRESH_S = 15 * 60
-# A briefing play (Driving Focus) this recent means he is still driving, so it is running.
-DRIVE_RECENT_S = 5 * 60
+FRESH_HOURS = 2             # a Uconnect reading older than this is not spoken as current
+COMMAND_FRESH_S = 15 * 60   # a confirmed lock, unlock or stop stays current this long, unless he got in since
+LOW_PSI = 28                # Uconnect's own low-pressure flags are set on every tire at a normal 32 psi
 
 ACTIONS = {
     "start": ("COMMAND_ENGINE_ON", "The truck's started.", "starting the truck"),
@@ -93,9 +75,6 @@ def miles(value, unit):
 
 def psi(value, unit):
     return float(value) * (0.145038 if str(unit or "").lower() == "kpa" else 1)
-
-
-LOW_PSI = 28    # its own pressure warning flags are set on every tyre at a normal 32 psi, so they are not used
 
 
 def _now(now=None):
@@ -140,12 +119,12 @@ def speak_time(stamp, now=None):
         return None
     local = stamp.astimezone(CT)
     today = now.astimezone(CT).date()
-    clock = local.strftime("%I:%M %p").lstrip("0")
+    at = clock(stamp.timestamp(), CT)
     if local.date() == today:
-        return "at %s" % clock
+        return "at %s" % at
     if local.date() == today - datetime.timedelta(days=1):
-        return "yesterday at %s" % clock
-    return "on %s at %s" % (local.strftime("%A"), clock)
+        return "yesterday at %s" % at
+    return "on %s at %s" % (local.strftime("%A"), at)
 
 
 def _doors(v):
@@ -171,11 +150,7 @@ def _low_tires(v):
 
 
 def load_local_events():
-    try:
-        data = json.loads(EVENTS_FILE.read_text())
-        return data.get("events") or []
-    except (OSError, ValueError, TypeError):
-        return []
+    return read_json(TRUCK_EVENTS).get("events") or []
 
 
 def record_event(action, ok, at=None, source="sunday"):
@@ -183,14 +158,8 @@ def record_event(action, ok, at=None, source="sunday"):
     if action not in ("start", "stop", "lock", "unlock"):
         return
     ev = {"action": action, "ok": bool(ok), "at": (at or time.time()), "source": source}
-    events = load_local_events()
-    events.append(ev)
-    events = events[-100:]
     try:
-        STATE.mkdir(parents=True, exist_ok=True)
-        tmp = EVENTS_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"events": events}))
-        tmp.replace(EVENTS_FILE)
+        write_json(TRUCK_EVENTS, {"events": (load_local_events() + [ev])[-100:]})
     except OSError:
         pass
 
@@ -200,10 +169,7 @@ def remember_status(out, at=None):
     if not out.get("ok"):
         return
     try:
-        STATE.mkdir(parents=True, exist_ok=True)
-        tmp = STATUS_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(dict(out, at=(at or time.time()))))
-        tmp.replace(STATUS_FILE)
+        write_json(TRUCK_STATUS, dict(out, at=(at or time.time())))
     except OSError:
         pass
 
@@ -231,10 +197,8 @@ def parse_notifications(raw):
 
 def load_briefing_times():
     """CarPlay arm and Driving Focus play times from the briefing state file."""
-    try:
-        st = json.loads(BRIEFING_FILE.read_text())
-    except (OSError, ValueError, TypeError):
-        st = {}
+    st = read_json(BRIEFING_FILE)
+
     def ts(key):
         try:
             v = float(st.get(key) or 0)
@@ -364,10 +328,9 @@ def infer_state(v, events, briefing, now=None):
     }
 
 
-def status_line(v, inferred=None, now=None):
+def status_line(v, inferred, now=None):
     """What a status read sounds like. Stale values are never spoken as current."""
     now = _now(now)
-    inferred = inferred or infer_state(v, [], load_briefing_times(), now)
     bits = []
     ign, locked = inferred.get("ignition_on"), inferred.get("locked")
     if ign is not None or locked is not None:
@@ -416,10 +379,9 @@ def status_line(v, inferred=None, now=None):
     return " ".join(bits)
 
 
-def status_fields(v, inferred=None, now=None):
-    """Structured fields for the briefing. Stale or superseded readings are omitted."""
+def status_fields(v, inferred, now=None):
+    """Structured fields for the briefing and the widgets. Stale or superseded readings are omitted."""
     now = _now(now)
-    inferred = inferred or infer_state(v, [], load_briefing_times(), now)
     rng = _range_miles(v)
     info_current = inferred.get("info_current")
     return {
@@ -524,8 +486,7 @@ async def run(action):
             if v is None:
                 return {"ok": False, "say": "The truck's VIN isn't on your Ram account."}
             if action == "where":
-                # Where Ram's service last saw it parked. A read of the cloud, never a command
-                # to the truck (this Ram refuses the live location refresh, VF, anyway).
+                # Where Ram's service last saw it parked: a read of the cloud, never a command.
                 loc = v.location
                 if not loc or loc.latitude is None or loc.longitude is None:
                     return {"ok": False, "say": "Ram's service doesn't know where the truck is."}
@@ -550,12 +511,9 @@ async def run(action):
             except CommandTimeoutError:
                 ok = None
             if ok is not True and cid:
-                # Uconnect can post two results for one command: a remote start shows
-                # START_SUCCESS and then, a second later, FAILED_IGNITION_ON for the same
-                # command (the engine is already on because it just started). The newest
-                # one is the failure, so the library reports a refusal for a truck that is
-                # running. Any success for this command wins; a start refused only because
-                # the ignition is already on means the truck is running.
+                # Uconnect can post two results for one command: a start's START_SUCCESS and,
+                # a second later, FAILED_IGNITION_ON (the engine it just started is on). The
+                # library reports the newest, so the verdict is read from all of them.
                 verdict = await command_verdict(client, vin, cid, action)
                 if verdict is not None:
                     ok = verdict
@@ -574,7 +532,6 @@ async def run(action):
 
 def _dummy(**kw):
     now = kw.pop("now", datetime.datetime(2026, 11, 11, 20, 15, tzinfo=datetime.timezone.utc))
-    # 20:15 UTC is 2:15 PM CT; tests pass an explicit now in CT when they care.
     base = dict(
         ignition_on=False,
         door_driver_locked=False,
@@ -605,7 +562,7 @@ def _ev(action, at, ok=True, source="uconnect"):
 
 
 def selftest():
-    # Tonight's real shape: stale Uconnect, lock+start at 6:17 PM, info at 6:25, driving at 7:07, now 8:15.
+    # Stale Uconnect status, a start and a lock at 6:17 PM, an info report at 6:25, driving at 7:07, now 8:15.
     now = datetime.datetime(2026, 11, 11, 20, 15, tzinfo=CT)
     lock_at = datetime.datetime(2026, 11, 11, 18, 17, 17, tzinfo=CT)
     start_at = datetime.datetime(2026, 11, 11, 18, 17, 10, tzinfo=CT)

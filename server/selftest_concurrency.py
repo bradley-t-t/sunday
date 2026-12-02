@@ -26,8 +26,8 @@ server it is pointed at. It stops before sending anything when GET /jobs does no
 with JSON, since a server without jobs would take the job requests as ordinary turns.
 Exit 0 on PASS, 1 on FAIL, 2 on refusing to run.
 
-/jobs and /jobs/reports are read loosely, since their shape is the new server's to choose: a
-list, or an object holding one ("jobs", "reports", "items"), or an object keyed by job id.
+/jobs and /jobs/reports are read loosely: a list, or an object holding one ("jobs", "reports",
+"items"), or an object keyed by job id.
 A job is ours when it is new since the run began (by id) and mentions its test folder; it is
 done when its state/status says done (done, finished, complete(d), succeeded, success, ok,
 reported), "done" is true, or it has a finished/done/ended time. A report is a job's when it
@@ -41,8 +41,9 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
+
+import selftest_latency
 
 LIVE_PORT = 8794
 JOB_TEXT = ("Start a job: in the folder /tmp/sunday-jobtest-{n}, create a file named done.txt "
@@ -121,24 +122,10 @@ def mentions(x, n: int) -> bool:
 
 
 def ask(host: str, port: int, text: str, timeout: float, out: dict):
-    url = f"http://{host}:{port}/ask?" + urllib.parse.urlencode({"text": text, "timing": "1"})
-    t0 = time.monotonic()
-    out.update(sent=time.time(), wall_s=None, error=None, body={})
-    try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
-            raw = r.read()
-        try:
-            out["body"] = json.loads(raw)
-        except ValueError:
-            out["error"] = f"reply is not JSON: {raw[:120]!r}"
-    except urllib.error.HTTPError as e:
-        out["error"] = f"HTTP {e.code} {e.reason}"
-    except Exception as e:  # timeouts and refusals alike: the ask failed
-        out["error"] = f"{type(e).__name__}: {getattr(e, 'reason', e)}"
-    out["wall_s"] = round(time.monotonic() - t0, 3)
-    body = out["body"] if isinstance(out["body"], dict) else {}
-    if body.get("error"):
-        out["error"] = str(body["error"])
+    out["sent"] = time.time()
+    got = selftest_latency.ask(host, port, text, timeout)
+    body = got["body"]
+    out.update(wall_s=got["wall_s"], error=got["error"], body=body)
     timing = body.get("timing") if isinstance(body.get("timing"), dict) else {}
     try:
         out["first_line_s"] = round(float(timing["first_line_s"]), 3)

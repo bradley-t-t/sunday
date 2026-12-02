@@ -15,7 +15,7 @@ enum RoutineSlot: String, AppEnum {
 
 /// A truck routine run by hand (the Pi runs both slots on its own clock): hands the Pi where the
 /// phone is, and shows what the Pi did as a notification. The Pi decides everything
-/// (sunday-car/routine.py); the app never opens for it.
+/// (car/routine.py); the app never opens for it.
 struct RunTruckRoutineIntent: AppIntent {
     static let title: LocalizedStringResource = "Run Truck Routine"
     static let description = IntentDescription(

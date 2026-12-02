@@ -4,13 +4,13 @@
 A chat is a Claude Code session he is having: one in the Claude app's Code tab or one in a
 terminal, on the Pi, the Mac or the PC. A chat open in the app but between turns, with no process
 of its own, still counts while it is not archived and was active in the last day. Each running
-session leaves a record in
-~/.claude/sessions (its process id, its name, and whether it is busy or idle); SCAN below reads
-those on one machine, keeps the ones whose process is alive and that a person is driving (not
-the `claude -p` runs Sunday and its checks start), and works out from the end of each transcript
-and the Claude app's own record whether the chat is waiting on him. The Pi runs SCAN here and,
-over ssh, on the Mac (desk.ssh) and the PC (pc.ssh); the voice server merges the three with the
-background jobs it is running into one list, sends it to every popup and serves it at /chats.
+session leaves a record in ~/.claude/sessions (its process id, its name, and whether it is busy
+or idle); SCAN below reads those on one machine, keeps the ones whose process is alive and that
+a person is driving (not the `claude -p` runs Sunday and its checks start), and works out from
+the end of each transcript and the Claude app's own record whether the chat is waiting on him.
+The Pi runs SCAN here and, over ssh, on the Mac (desk.ssh) and the PC (pc.ssh); the voice server
+merges the three with the background jobs it is running into one list, sends it to every popup
+and serves it at /chats.
 
 Each chat: {"id", "title", "status", "since", "at", "created", "summary", "project", "link",
 "turns", "asked", "said", "on"}. status is "waiting" (it asked him something and is stopped until
@@ -20,7 +20,7 @@ status, at its last activity and created its start, all in ms. summary is the ap
 where it stands, project the folder it works in, link the claude:// address that opens it in the
 Claude app, turns how many turns it has had, and asked and said the last thing he asked and the
 last thing said back. on is the machine it is on ("core", "desk" or "pc"): never shown, only
-used to know whether a link opens where the popup runs. The list is one list.
+used to know whether a link opens where the popup runs.
 
 The history (/chats/history) is every conversation of the last month that is not live: the app's
 sessions, archived or not, and terminal sessions, read on demand and cached.
@@ -34,7 +34,6 @@ import asyncio
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 
@@ -474,6 +473,7 @@ class Chats:
         self.seen = {}          # host key -> (rows, when)
         self.rows: list = []
         self._past = None       # (rows, when) of the last history read
+        self._quiet = set()     # hosts whose silence is already logged
 
     @staticmethod
     def role(host: dict | None) -> str:
@@ -492,6 +492,7 @@ class Chats:
         return [m for m in out if isinstance(m, dict) and m.get("text")]
 
     async def run(self, host: dict | None, script: str, timeout: float):
+        """SCAN (or a variant) run here or on a host, and the JSON it printed last."""
         if host is None:
             cmd = [sys.executable, "-"]
         else:
@@ -506,19 +507,8 @@ class Chats:
         return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
 
     async def scan(self, host: dict | None, mode: str = "live") -> list:
-        if host is None:
-            cmd = [sys.executable, "-"]
-        else:
-            cmd = [*SSH, host["ssh"], host.get("python") or "python3", "-"]
-        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.DEVNULL)
         script = SCAN if mode == "live" else f"MODE = {mode!r}\n" + SCAN
-        try:
-            out, _ = await asyncio.wait_for(proc.communicate(script.encode()), 20 if mode == "live" else 90)
-        except asyncio.TimeoutError:
-            proc.kill()
-            raise
-        rows = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
+        rows = await self.run(host, script, 20 if mode == "live" else 90)
         on = self.role(host)
         return [{**r, "on": on} for r in rows if isinstance(r, dict) and r.get("id")]
 
@@ -529,11 +519,11 @@ class Chats:
         for h, rows in zip(keys, got):
             key = "here" if h is None else h["ssh"]
             if isinstance(rows, Exception):
-                if self.log and key not in getattr(self, "_quiet", set()):
+                if self.log and key not in self._quiet:
                     self.log.info("chats: %s did not answer (%s)", key, type(rows).__name__)
-                    self._quiet = getattr(self, "_quiet", set()) | {key}
+                    self._quiet.add(key)
                 continue
-            getattr(self, "_quiet", set()).discard(key)
+            self._quiet.discard(key)
             self.seen[key] = (rows, now)
         merged, ids = [], set()
         for key, (rows, when) in list(self.seen.items()):

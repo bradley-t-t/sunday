@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Whether he has finished talking, decided a moment after he stops.
 
-A listen used to end only after 1.8 s of silence, because anything shorter cut him off while he
-paused to think ("set a timer for... twenty minutes"). That wait comes before transcription, so
-every answer started at least 1.8 s after his last word. This module lets the listen end sooner
-when he plainly has finished, and keeps the 1.8 s wait for when he may not have.
+A fixed wait for silence long enough not to cut him off mid-thought ("set a timer for...
+twenty minutes") would sit in front of every transcription. This lets the listen end sooner when
+he plainly has finished, and keeps the long wait for when he may not have.
 
 It is asked again as the silence grows. Under 0.5 s it never ends the turn; at 1.8 s it always
-does (the old behavior, kept as the ceiling). In between, the turn ends only when two things
-agree:
+does. In between, the turn ends only when two things agree:
 
   - the words read finished: the recognizer's punctuated transcript ends in ? . or ! and its
     last word is not one a sentence goes on from (and, but, the, to, of, my, um, if, that...),
@@ -41,10 +39,12 @@ from pathlib import Path
 
 import numpy as np
 
+import nonspeech
+
 RATE = 16000
 
-# The most it ever waits, and the least: today's END_SILENCE, and the pause under which nobody
-# can tell a breath from an ending.
+# The most it ever waits (voice_server's END_SILENCE), and the pause under which nobody can tell
+# a breath from an ending.
 CEILING_S = 1.8
 EARLIEST_S = 0.5
 # Smart Turn's own cut-off is 0.5. Here a word check has to agree as well, so the model only has
@@ -56,8 +56,7 @@ THRESHOLD = 0.5
 KEEP_SILENCE_S = 0.2
 
 MODEL_NAME = "smart-turn-v3.2-cpu.onnx"
-# The repository's commit of 2026-01-07, so the file under this URL never changes underneath
-# the hash.
+# A pinned commit, so the file under this URL never changes underneath the hash.
 MODEL_URL = ("https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/"
              "f766f81d3cfdf7737ac64aad813d91bbfd56bf93/" + MODEL_NAME)
 MODEL_SHA256 = "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"   # 8,679,182 bytes
@@ -143,8 +142,7 @@ STANDALONE = {
     "why", "what", "really", "seriously", "wait", "hello", "good", "fine", "done", "both",
     "neither", "either", "none", "all of them", "that's it", "that's all",
 }
-# The wake word as the recognizer writes it (as in nonspeech.py).
-NAME = re.compile(r"^(?:sunday|sundays|sunday's|sundae|sundaes|someday|sonday|sundy)$")
+NAME = nonspeech.SUNDAY_LIKE    # the wake word as the recognizer writes it
 GREETINGS = {"hey", "hi", "hello", "ok", "okay", "yo", "oh", "so", "and", "well", "alright",
              "excuse", "me", "good", "morning", "afternoon", "evening", "there", "um", "uh"} | FILLERS
 # A sentence of only these ("Huh?", "Uh-huh.", "Okay.") is a reaction before what he says, not a
@@ -244,11 +242,6 @@ def explain(text: str) -> tuple:
     return True, "it reads finished"
 
 
-def text_complete(text: str) -> bool:
-    """Whether Parakeet's punctuated transcript reads as a finished turn."""
-    return explain(text)[0]
-
-
 # ---------------------------------------------------------------- the voice
 
 N_FFT, HOP, N_MELS, SECONDS = 400, 160, 80, 8
@@ -332,8 +325,8 @@ class TurnEnd:
             return f"{self.path} is not the file that was pinned (sha256 differs)"
         try:
             so = ort.SessionOptions()
-            # One thread: the recognizer runs beside it on the other cores. On the Pi 5 one call
-            # takes about 150 ms on one thread and still about 135 ms on two, so more buy little.
+            # One thread: the recognizer runs beside it on the other cores, and more threads
+            # barely speed it up.
             so.intra_op_num_threads = threads
             so.inter_op_num_threads = 1
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
@@ -373,9 +366,6 @@ class TurnEnd:
                 self._cache.pop(next(iter(self._cache)))
             self._cache[key] = p
         return p
-
-    def text_complete(self, text: str) -> bool:
-        return text_complete(text)
 
     def decide(self, audio: np.ndarray, text: str, silence_s: float, quiet_s: float | None = None) -> dict:
         """Whether the turn is over. `audio` is the utterance so far at 16 kHz, its trailing silence
@@ -449,8 +439,8 @@ def fetch(models_dir) -> int:
 
 # ---------------------------------------------------------------- selftest
 
-# (transcript, reads finished). Parakeet's own punctuation and capitals; the first block is his
-# own requests from the speech log of 2026-11-12, as they were transcribed once he had stopped.
+# (transcript, reads finished). Parakeet's own punctuation and capitals; the first block is real
+# requests as they were transcribed once he had stopped.
 TEXT_CASES = [
     ("Sunday. What time is it?", True),
     ("Sunday, what's the square root of five hundred?", True),
@@ -569,14 +559,7 @@ def _test_sound() -> np.ndarray:
 
 def _clip(name: str):
     path = Path(__file__).resolve().parent / "fixtures" / name
-    if not path.exists():
-        return None
-    import wave
-    with wave.open(str(path)) as w:
-        if w.getframerate() != RATE or w.getsampwidth() != 2:
-            return None
-        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
-    return pcm.mean(axis=1).astype(np.float32) / 32768
+    return nonspeech._read_wav(path) if path.exists() else None
 
 
 def selftest(models_dir=None) -> int:
@@ -589,7 +572,7 @@ def selftest(models_dir=None) -> int:
 
     for text, want in TEXT_CASES:
         got, why = explain(text)
-        check(got == want and text_complete(text) == want, f"words {text!r}: {got} ({why}), want {want}")
+        check(got == want, f"words {text!r}: {got} ({why}), want {want}")
     print(f"words: {len(TEXT_CASES)} cases, {sum(w for _, w in TEXT_CASES)} finished and "
           f"{sum(not w for _, w in TEXT_CASES)} not")
 

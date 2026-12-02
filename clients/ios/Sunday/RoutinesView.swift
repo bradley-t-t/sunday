@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// Every routine Sunday knows of: what the Core runs on a clock (its crontab and timers) and the
-/// routines in the cloud (the Claude app's scheduled tasks, which a computer's Sunday app reads
-/// and hands to the Core), as one list wherever each runs. Grouped by what is happening and what
-/// runs next, each one opening to its schedule, its last run and what it does.
+/// Claude app's scheduled tasks in the cloud, as one list grouped by what is happening and what
+/// runs next. Each opens to its schedule, its last run and what it does.
 struct RoutinesView: View {
     @EnvironmentObject var pi: PiStore
     @State private var path: [String] = []
@@ -54,10 +53,7 @@ struct RoutinesView: View {
                 if let error = pi.routinesError {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                 } else {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Loading").foregroundStyle(.secondary)
-                    }
+                    LoadingRow()
                 }
             }
         } else {
@@ -233,7 +229,7 @@ private struct RoutineDetail: View {
                         await pi.loadRoutines()
                         gone()
                     } catch {
-                        deleteError = PiStore.message(error)
+                        deleteError = SundayClient.message(error)
                     }
                     deleting = false
                 }
@@ -253,8 +249,6 @@ final class RoutineChat: ObservableObject {
     @Published var messages: [SundayClient.RoutineMessage] = []
     @Published var sending = false
     @Published var error: String?
-    /// The routine was made or changed by the last answer.
-    @Published var changed = false
     /// Called when an answer made a change.
     var onChanged: () -> Void = {}
 
@@ -276,12 +270,11 @@ final class RoutineChat: ObservableObject {
         do {
             let got = try await SundayClient().routineChat(id, text: text)
             messages = got.thread.isEmpty ? messages + [.init(mine: false, text: got.reply)] : got.thread
-            changed = got.changed
             if got.changed { onChanged() }
             if got.changed, id == "new" { messages.append(.init(mine: false, text: "It's in your list now.")) }
             return got.changed
         } catch {
-            self.error = PiStore.message(error)
+            self.error = SundayClient.message(error)
             return false
         }
     }
@@ -334,22 +327,13 @@ private struct RoutineComposer: View {
                 .onSubmit(send)
                 .padding(.vertical, 11)
             if hasText {
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Theme.onAccent, Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .disabled(chat.sending)
-                .padding(.bottom, 7)
-                .accessibilityLabel("Send")
+                SendButton(action: send).disabled(chat.sending)
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, hasText ? 7 : 16)
         .frame(minHeight: 44)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
+        .glassPane()
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }
@@ -418,8 +402,6 @@ struct RoutineList {
         var result = ""
         var summary = ""
         var on = "core"
-        var enabled = true
-        var model = ""
         /// A crontab routine on the Core: the app can change it, by chat, or delete it.
         var editable = false
         /// The deploy that carries every change to the Core: shown, never changed or deleted here.
@@ -448,12 +430,10 @@ struct RoutineList {
 
     var core: [Routine] = []
     var cloud: [Routine] = []
-    var cloudAt: Date?
 
-    init(core: [Routine] = [], cloud: [Routine] = [], cloudAt: Date? = nil) {
+    init(core: [Routine] = [], cloud: [Routine] = []) {
         self.core = core
         self.cloud = cloud
-        self.cloudAt = cloudAt
     }
 
     init(json: [String: Any]) {
@@ -466,13 +446,11 @@ struct RoutineList {
                                last: Loose.date(r["last"]),
                                result: enabled ? (Loose.string(r["result"]) ?? "") : "paused",
                                summary: Loose.string(r["summary"]) ?? "", on: Loose.string(r["on"]) ?? "core",
-                               enabled: enabled, model: Loose.string(r["model"]) ?? "",
                                editable: Loose.bool(r["editable"]) ?? false, protected: Loose.bool(r["protected"]) ?? false)
             }
         }
         core = rows(json["core"])
         cloud = rows(json["cloud"])
-        cloudAt = Loose.date(json["cloud_at"])
     }
 
     /// Every routine: running and failing first, then by when each runs next.
@@ -510,30 +488,3 @@ struct RoutineList {
         return order.compactMap { t in byGroup[t].map { Group(title: t, items: $0) } }
     }
 }
-
-#if DEBUG
-extension RoutineList {
-    static var sample: RoutineList {
-        let now = Date()
-        var list = RoutineList(core: [
-            .init(id: "core:email-management-check", name: "Email Management Check", about: "Runs the Outlook filter every hour and checks the other mail readers.",
-                  schedule: "Every hour", next: now.addingTimeInterval(2700), last: now.addingTimeInterval(-900), result: "running"),
-            .init(id: "core:rh-grow", name: "RH grow", about: "Grows the employer record overnight and lands it on develop.",
-                  schedule: "Every day at 1 AM", next: now.addingTimeInterval(14 * 3600), last: now.addingTimeInterval(-20 * 3600),
-                  result: "failed", summary: "The crawl stopped after 2 h with the board list half read."),
-            .init(id: "core:speech-audit", name: "Speech audit", about: "Hourly check of Sunday's speech log for repeats and stale answers.",
-                  schedule: "Every hour at :20", next: now.addingTimeInterval(400), last: now.addingTimeInterval(-3200), result: "ok"),
-            .init(id: "core:sunday-design", name: "Design upkeep", about: "One careful improvement a day to Sunday's design system and its apps.",
-                  schedule: "Every day at 4:30 AM", next: now.addingTimeInterval(7 * 3600), last: now.addingTimeInterval(-17 * 3600), result: "ok",
-                  summary: "Tightened the Conversations list's row spacing on the Mac and matched it on the phone."),
-        ], cloud: [
-            .init(id: "cloud:map", name: "Material Locations Map Sync", about: "Keeps the map page and the sheet in step.",
-                  schedule: "Every day at 5:23 AM", next: now.addingTimeInterval(9 * 3600), on: "cloud", model: "claude-fable-5-2"),
-            .init(id: "cloud:aujs", name: "AUJS Order Notes Cleanup", schedule: "Monday to Saturday at 5 PM", result: "paused",
-                  on: "cloud", enabled: false, model: "claude-opus-5-5"),
-        ], cloudAt: now.addingTimeInterval(-1800))
-        list.core = list.core.map { var r = $0; r.editable = true; return r }
-        return list
-    }
-}
-#endif

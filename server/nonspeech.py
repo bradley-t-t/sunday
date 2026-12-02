@@ -4,10 +4,9 @@
 A cough, a throat clear, a click, a sneeze or a dish set down can set the wake word off, and
 the follow-up window and the open ear hear them too. The recognizer turns a sound like that
 into nothing, a filler ("Uh", "Hmm"), an annotation ("[cough]", "(coughs)"), a phrase it makes
-up from noise ("Thank you."), or a short word it is not sure of. On 2026-10-06 it wrote his
-coughs as "Yeah." and "Okay." with the word itself at a log probability of -1.4 to -2.1, where
-the words he actually said sit between 0 and -0.4. None of that is said to Sunday: it never
-reaches Claude, chimes, lights the ring or shows on the popup.
+up from noise ("Thank you."), or a short word it is not sure of (a cough as "Yeah." or
+"Okay."). None of that is said to Sunday: it never reaches Claude, chimes, lights the ring or
+shows on the popup.
 
 The test is deterministic. Lowercase the transcript, take out bracketed and parenthesized
 annotations, punctuation and filler sounds, and at least one real word must be left. A lone
@@ -25,8 +24,7 @@ from pathlib import Path
 
 RATE = 16000
 # A word the recognizer was sure of: its least certain piece at a log probability of at least
-# this. His words on 2026-10-06 sat between 0 and -0.4 (a word in a garbled stretch heard over
-# its own voice reached -1.9); the words it made up from his coughs sat at -1.4 to -2.1.
+# this. Words he says sit near 0 to -0.4; words it makes up from a cough sit near -1.4 to -2.1.
 SURE = -1.0
 
 FILLER_SOUNDS = {
@@ -283,8 +281,8 @@ def selftest() -> int:
     n = len(TEXT_CASES) + len(SCORED_CASES) + len(WAKE_CASES)
     print(f"text: {n - bad} of {n} passed")
     # Real and made audio through the recognizer, where it runs. cough-*: his coughs that woke
-    # it on 2026-10-06, and the made sounds: no words, and never its name. wake-*: "Sunday" and
-    # what he said after, kept, with its name heard. word-*: words without its name, kept.
+    # it, and the made sounds: no words, and never its name. wake-*: "Sunday" and what he said
+    # after, kept, with its name heard. word-*: words without its name, kept.
     asr = _load_asr()
     if asr is None:
         print("audio: skipped (the recognizer is not on this machine; run it on the Pi)")

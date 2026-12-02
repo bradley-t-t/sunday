@@ -3,11 +3,10 @@ a Mac ear's session as the Mac sends them: the wake, then once it is told to go 
 word and what it heard after, in real time, until the brain closes the mic.
 
 Words that never hold its name chime nothing and are never answered, however loud the word
-that woke it and however quiet the moment after: on 2026-10-27 "Sit." and "Huh?", each a loud
-word and then a pause, were taken for its name said alone, and "Sit sit good girl..." and
-"Uh-huh. Nice booty." were answered. "Sunday" and a question is answered, with its name in the
-wake word or only in what he went on to say. The judge is taken out (every word reads as said
-to Sunday), so only the name decides. Run from the voice-assistant directory:
+that woke it and however quiet the moment after (a loud "Sit." or "Huh?" then a pause is not its
+name said alone). "Sunday" and a question is answered, with its name in the wake word or only in
+what he went on to say. The judge is stubbed out (every word reads as said to Sunday), so only
+the name decides. Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/mac-wake-test venv/bin/python selftest_mac_wake.py
 """
@@ -15,19 +14,20 @@ import asyncio, base64, json, sys, time, pathlib
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import voice_server as V
+from talk import pcm16 as pcm
 
 CLIPS = pathlib.Path(__file__).resolve().parent / "fixtures" / "mac-wakes"
 WAKE_WORD_S = 1.5        # each clip: the wake word as the Mac sends it, then what the brain kept after the mic opened
 LEAD_S = 0.8             # the Mac sends this much from before the wake fired at the head of the stream
 # (clip, the wake word's probability and level as the Mac reported them, answered?)
 CASES = [
-    ("sit-good-girl.wav", 0.681, -21.6, False),          # 2026-10-27 16:15, the dog told to sit
-    ("huh-nice-booty.wav", 0.72, -18.8, False),          # 2026-10-27 18:38
-    ("huh-no-i-didnt.wav", 0.723, -13.9, False),         # 2026-10-25 15:12
-    ("hello.wav", 0.625, -17.0, False),                  # 2026-10-22 10:03
-    ("sunday-what-time.wav", 0.69, -16.4, True),         # 2026-10-24 12:08, its name in the wake word
-    ("sunday-square-root.wav", 0.605, -15.8, True),      # 2026-10-24 12:10
-    ("yeah-sunday-what-time.wav", 0.641, -33.4, True),   # 2026-10-23 09:39, the wake word read as "Yeah."
+    ("sit-good-girl.wav", 0.681, -21.6, False),          # the dog told to sit
+    ("huh-nice-booty.wav", 0.72, -18.8, False),
+    ("huh-no-i-didnt.wav", 0.723, -13.9, False),
+    ("hello.wav", 0.625, -17.0, False),
+    ("sunday-what-time.wav", 0.69, -16.4, True),         # its name in the wake word
+    ("sunday-square-root.wav", 0.605, -15.8, True),
+    ("yeah-sunday-what-time.wav", 0.641, -33.4, True),   # the wake word read as "Yeah."
 ]
 
 answered: list = []
@@ -55,10 +55,6 @@ async def said_to_sunday(heard, idle=False):
 
 V.followed_up = stop_at_answer
 V.directed = said_to_sunday
-
-
-def pcm(samples: np.ndarray) -> bytes:
-    return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
 
 
 class FakeMac:

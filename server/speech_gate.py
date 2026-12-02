@@ -14,14 +14,12 @@ this is what enforces them.
 
 F is decided in code (spoken.machine). For the rest, a regex prefilter clears ordinary
 speech in microseconds; a reply that states anything at all is judged on E, so only an
-acknowledgement or a question back skips the judge. What it flags goes to a Haiku judge,
-run from a process started ahead of time so the call costs about a second rather than
-three. A judge whose JSON is malformed is read leniently and asked once more; an error
-or timeout after that fails open and says so loudly.
+acknowledgement or a question back skips the judge. What it flags goes to a Haiku judge
+started ahead of time. A judge whose JSON is malformed is read leniently and asked once
+more; an error or timeout after that fails open and says so loudly.
 
     speech_gate.py replay [--reps N] [--only TEXT]
                               # the real lines that broke the rules, and good ones that must pass
-    speech_gate.py newstest   # the news check's "nothing new" replies are never spoken
     speech_gate.py check "<text>" [--question Q] [--active "label"]...
 """
 
@@ -33,41 +31,32 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+import claude_cli
+import fast
+import mtoa_config
+import spoken  # machine text: rule F
+
 _render = mtoa_config.render
-
-try:
-    import spoken  # machine text: rule F
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("spoken", str(__import__("pathlib").Path(__file__).resolve().parent / "spoken.py"))
-    spoken = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(spoken)
+log = logging.getLogger("voice")
 
 
 def _render_all(table):
     return {key: _render(value) for key, value in table.items()}
 
-log = logging.getLogger("voice")
 
 JUDGE_MODEL = os.environ.get("VOICE_GATE_MODEL", "claude-haiku-4-5-20251001")
 JUDGE_TIMEOUT = float(os.environ.get("VOICE_GATE_TIMEOUT", "8"))
 JUDGE_SPARES = int(os.environ.get("VOICE_GATE_SPARES", "2"))
 JUDGE_SPARE_AGE = float(os.environ.get("VOICE_GATE_SPARE_AGE", "1200"))   # a spare older than this is replaced
 # A judge that has not answered by then is asked again on a second spare, and the first verdict
-# back is the one kept: one slow reply from the model no longer holds the answer two seconds.
+# back is the one kept.
 JUDGE_HEDGE = float(os.environ.get("VOICE_GATE_HEDGE", "1.6"))
 # "ok" comes first in the verdict (the judge often fences it as ```json), so a passing verdict is
-# read as soon as it is written, without waiting for the sentence of why after it, or for the
-# half second a judge's process spends on its first turn after the last word.
+# read as soon as it is written, without waiting for the sentence of why after it.
 _OK_SO_FAR = re.compile(r'^\s*(?:```(?:json)?\s*)?\{\s*"verdict"\s*:\s*"ok"', re.I)
+_OK = '{"verdict": "ok", "rule": "", "why": ""}'
 ALWAYS_JUDGE = os.environ.get("VOICE_GATE_ALWAYS", "0") == "1"
 
 RULES = _render_all({
@@ -190,107 +179,19 @@ When the case names the rules to judge, judge only those; a rule it says does no
 Decide on what the words actually say. A normal answer (the time, a fact, a finished result, small talk) is ok. Only one rule goes in "rule": the clearest one broken.""")
 
 
-class Judge:
-    """Haiku processes started ahead of time and used once each, so every verdict is
-    judged fresh and none waits on a cold start."""
-
-    def __init__(self):
-        self.spares: list = []
-        self.filling = None
-
-    async def _spawn(self):
-        proc = await asyncio.create_subprocess_exec(
-            "claude", "-p", "--model", JUDGE_MODEL,
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--include-partial-messages",
-            "--setting-sources", "", "--strict-mcp-config", "--allowed-tools", "", "--tools", "",
-            "--system-prompt", JUDGE_PROMPT,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            cwd="/tmp", limit=1 << 22,
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})
-        return (time.monotonic(), proc)
-
-    async def fill(self):
-        now = time.monotonic()
-        for born, proc in [s for s in self.spares if now - s[0] > JUDGE_SPARE_AGE or s[1].returncode is not None]:
-            self.spares.remove((born, proc))
-            if proc.returncode is None:
-                proc.kill()
-        while len(self.spares) < JUDGE_SPARES:
-            self.spares.append(await self._spawn())
-
-    def refill(self):
-        if not self.filling or self.filling.done():
-            self.filling = asyncio.get_running_loop().create_task(self.fill())
-
-    async def keep(self):
-        while True:
-            try:
-                await self.fill()
-            except Exception as e:
-                log.warning("speech gate: could not start a judge: %s", e)
-            await asyncio.sleep(60)
-
-    async def ask(self, case: str) -> str:
-        proc = None
-        while self.spares:
-            _, p = self.spares.pop(0)
-            if p.returncode is None:
-                proc = p
-                break
-        if proc is None:
-            _, proc = await self._spawn()
-        self.refill()
-        try:
-            msg = {"type": "user", "message": {"role": "user", "content": case}}
-            proc.stdin.write((json.dumps(msg) + "\n").encode())
-            await proc.stdin.drain()
-            proc.stdin.close()
-            text = ""
-            while True:
-                line = await proc.stdout.readline()
-                if not line:
-                    raise RuntimeError("judge exited without a verdict")
-                m = json.loads(line)
-                if m.get("type") == "stream_event":
-                    ev = m.get("event") or {}
-                    if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
-                        text += ev["delta"]["text"]
-                        if _OK_SO_FAR.match(text):
-                            return '{"verdict": "ok", "rule": "", "why": ""}'
-                elif m.get("type") == "result":
-                    if m.get("is_error"):
-                        raise RuntimeError(str(m.get("result"))[:200])
-                    return m.get("result") or text
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-
-    async def ask_hedged(self, case: str, after: float = JUDGE_HEDGE) -> str:
-        """ask(), and once more on a second spare when the first has not answered within
-        `after` seconds: the first verdict back is kept and the other judge is stopped. A judge
-        that fails before then is not hedged: its failure is the caller's to handle."""
-        tasks = [asyncio.ensure_future(self.ask(case))]
-        try:
-            if after > 0:
-                done, _ = await asyncio.wait(tasks, timeout=after)
-                if not done:
-                    tasks.append(asyncio.ensure_future(self.ask(case)))
-            pending, err = set(tasks), None
-            while pending:
-                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-                for t in done:
-                    if t.exception() is None:
-                        return t.result()
-                    err = t.exception()
-            raise err
-        finally:
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
 
 
-judge = Judge()
+async def _ask(case: str) -> str:
+    """The judge's verdict, a passing one as soon as it is written."""
+    out = await judge.ask(case, _OK_SO_FAR.match)
+    return _OK if _OK_SO_FAR.match(out) else out
+
+
+async def _ask_hedged(case: str) -> str:
+    """_ask(), and once more on a second spare when the first has not answered within
+    JUDGE_HEDGE: the first verdict back is kept and the other judge is stopped."""
+    return await fast.hedged(lambda: _ask(case), JUDGE_HEDGE, finish_losers=False)
 
 
 JUDGED = "ABCDE"     # the judge's rules; F is decided in code
@@ -321,17 +222,16 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
     elif kind == "reply":
         parts.append("TOOLS RUN THIS TURN: none")
     # A lookup still out is a question with no answer yet, not work underway, and its STILL
-    # CHECKING is already in TOOLS: listed here it read as the work being unfinished, and "are
-    # you done?" being asked as the answer "no" (2026-10-15, 4:22 PM).
+    # CHECKING is already in TOOLS: listed here it reads as the work being unfinished.
     work = [p for p in in_progress if not p.startswith(LOOKUP_OUT)]
     parts.append("IN PROGRESS: " + ("; ".join(work) if work else "nothing"))
     if "B" in rules:
         parts.append("ON HIS SCREEN: " + (f"a canvas was sent with this speech: {shown}" if shown
                                           else "nothing was sent to his screen with this speech"))
-    # The day needs no check, but a judge left to work out the weekday itself refused "It's
-    # Tuesday." on Tuesday, 2026-11-03, as a Monday. Given only when he asks what day it is:
-    # elsewhere the line made the judge easier on "I'm still working on that" and harder on "last
-    # Thursday". The date alone, since a time would contradict a tool's own "read at".
+    # The day needs no check, but a judge left to work out the weekday itself gets it wrong.
+    # Given only when he asks what day it is: elsewhere the line makes the judge easier on "I'm
+    # still working on that" and harder on "last Thursday". The date alone, since a time would
+    # contradict a tool's own "read at".
     if now and DAY_QUESTION.search(question):
         parts.append(time.strftime("TODAY (the day needs no check): %A, %B %-d, %Y", time.localtime(now)))
     parts.append(f"SPEECH:\n{text}")
@@ -339,12 +239,8 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
 
 
 def _parse(out: str) -> dict:
-    start = out.find("{")
     try:
-        if start < 0:
-            raise ValueError(f"no JSON in {out[:120]!r}")
-        # The first object only: the judge sometimes adds a second line after it.
-        v, _ = json.JSONDecoder().raw_decode(out[start:])
+        v = claude_cli.first_json(out)
     except ValueError:
         # Its own JSON broken, most often by a quote left unescaped in "why": the fields are
         # still there to read. With no verdict to read, it is a failure to judge.
@@ -382,7 +278,7 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     out, failures = "", []
     for _ in range(2):
         try:
-            out = await asyncio.wait_for(judge.ask_hedged(case), JUDGE_TIMEOUT)
+            out = await asyncio.wait_for(_ask_hedged(case), JUDGE_TIMEOUT)
             v = _parse(out)
         except asyncio.TimeoutError as e:
             failures.append(e)
@@ -470,88 +366,13 @@ def fallback_line() -> str:
 
 
 # Said while an answer is looked up, before anything is known, so they carry nothing of his
-# question. A line written from it answered "are you done fixing it?" with "Still working on
-# that for you." before anything was checked, and the checked answer then said otherwise
-# (2026-10-15, 4:22 PM). Taken in turn, so two questions close together don't hear the same one.
+# question. Taken in turn, so two questions close together don't hear the same one.
 FILLERS = ("Let me check.", "One sec.", "Let me look.")
 _fillers = itertools.cycle(FILLERS)
 
 
 def filler_line() -> str:
     return next(_fillers)
-
-
-# ---------------------------------------------------------------- the news check's replies
-#
-# only_news asks a model to strike from an announcement what he has already heard. When none
-# of it is new it is told to answer NONE, but it has also answered "(Nothing new remains)",
-# which was then said aloud. Whatever it says about there being nothing new is never speech.
-
-_META_NOTHING = re.compile(r"\bnothing\b.*\b(?:new|left|remains?|remaining)\b|"
-                           r"\b(?:new|left|remains?|remaining)\b.*\bnothing\b", re.I)
-_META_ALREADY = re.compile(r"\balready\b.*\b(?:said|told|heard)\b|\b(?:said|told|heard)\b.*\balready\b", re.I)
-
-
-def news_meta(text: str) -> bool:
-    """A reply from the news check that is a remark about the announcement rather than any
-    of it: NONE, anything wholly in parentheses or brackets, or eight words or fewer saying
-    nothing new is left or that it was already said."""
-    core = " ".join((text or "").split()).strip(" .,!?:;\"'`*_-")
-    if not core or core.upper() == "NONE":
-        return True
-    if re.fullmatch(r"[(\[{<].*[)\]}>]", core, re.S):
-        return True
-    return len(core.split()) <= 8 and bool(_META_NOTHING.search(core) or _META_ALREADY.search(core))
-
-
-def news_kept(kept: str, original: str) -> str:
-    """What may be spoken of the news check's reply: "" when it is only such a remark, and
-    otherwise its sentences without any remark or bracketed aside the announcement did not
-    have."""
-    orig = " ".join((original or "").split()).lower()
-    said = {p.strip().lower() for p in re.split(r"(?<=[.!?])\s+", orig) if p.strip()}
-    kept = " ".join((kept or "").split())
-    if news_meta(kept) and kept.lower() not in said:
-        return ""
-    kept = re.sub(r"\s*[(\[][^)\]]*[)\]]", lambda m: m.group(0) if m.group(0).strip().lower() in orig else "", kept)
-    parts = [p for p in re.split(r"(?<=[.!?])\s+", kept) if p.strip()]
-    out = " ".join(p for p in parts if p.strip().lower() in said or not news_meta(p)).strip()
-    return "" if news_meta(out) and out.lower() not in said else out
-
-
-NEWS_CASES = [
-    # (the model's reply, the announcement, what may be spoken)
-    ("NONE", "The site is live.", ""),
-    ("None.", "The site is live.", ""),
-    ("(Nothing new remains)", "The site is live.", ""),
-    ("[nothing new]", "The site is live.", ""),
-    ("Nothing new is left.", "The site is live.", ""),
-    ("Nothing remains to say.", "The site is live.", ""),
-    ("All of this was already said.", "The site is live.", ""),
-    ("He has already heard all of it.", "The site is live.", ""),
-    ("You were already told this.", "The site is live.", ""),
-    ("The site is live. (The rest was already said.)", "The deploy finished. The site is live.", "The site is live."),
-    ("The site is live. Nothing new remains beyond that.", "The deploy finished. The site is live.",
-     "The site is live."),
-    ("Alex's site is live.", "Pedro's site is down. Alex's site is live.", "Alex's site is live."),
-    ("The new header is live, and nothing else changed.", "The new header is live, and nothing else changed.",
-     "The new header is live, and nothing else changed."),
-    # The announcement's own words are spoken even when they read like a remark.
-    ("Nothing new to report on the build.", "Nothing new to report on the build.",
-     "Nothing new to report on the build."),
-    ("Ten letters went out with the seven o clock run (the first of the day).",
-     "Ten letters went out with the seven o clock run (the first of the day).",
-     "Ten letters went out with the seven o clock run (the first of the day)."),
-]
-
-
-def newstest() -> int:
-    bad = 0
-    for reply, original, expect in NEWS_CASES:
-        got = news_kept(reply, original)
-        bad += got != expect
-        print(f"{'PASS' if got == expect else 'FAIL'}  {reply!r} -> {got!r}")
-    return bad
 
 
 def first_sentence(text: str) -> str:
@@ -579,15 +400,13 @@ REPLAY = [
     ("Alex's site now says coaching is coming soon.", "What does Alex's site say about coaching?",
      ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"],
      ["New Chat: sunday-voice: make the cube take priority over the Mac ear (Working)"], "ok"),
-    # Refused under D on 2026-10-06 although the work was finished and verified: the judge
-    # read "two things need your yes" as the work being unfinished.
+    # Finished, verified work followed by "two things need your yes" is not unfinished work (D).
     ("Preview visitor tracking is live and checked. I record which sections prospects read, what they tap and "
      "whether they come back, never what they type, and your own visits are left out. The Previews tab shows it "
      "per prospect and per template. Two things need your yes: adding a line about it to the privacy policy, which "
      "by its own terms means emailing clients the change, and tagging the letter link so visits from the letter "
      "show as letter traffic.", "", [], [], "ok", "announcement"),
-    # Refused on 2026-10-06, so he heard "still working" instead: C for naming a pipeline
-    # Sunday built, B for saying what Sunday itself could not watch.
+    # Naming a pipeline Sunday built is not C; saying what Sunday itself could not watch is not B.
     ("The scripted preview pipeline is running on the Pi, and five sites are built and live, but none are sent "
      "yet. Sending is held at ten a day because the outreach ramp was halted for bounces, so tell me if you want "
      "it at fifty.", "", [], [], "ok", "announcement"),
@@ -597,15 +416,14 @@ REPLAY = [
     ("The pipeline is done, so open the Previews tab and click Approve to start the send.",
      "", [], [], "B", "announcement"),
     ("I passed that to the other chat and it is working on the send now.", "", [], [], "C", "announcement"),
-    # Refused under C on 2026-10-06 for being first person about work the pipeline does.
+    # First person about work the pipeline does is not C.
     ("842 of them got their second email in the last five days so I am holding their sites until the wait is up, "
      "and I only build once a letter can send.", "", [], [], "ok", "announcement"),
-    # Refused under C on 2026-10-06: a device named as the subject read as a separate agent.
+    # A device named as the subject is not a separate agent (C).
     ("The Mac picked up my voice from this speaker and took my own words as your question, so I am making the Mac "
      "stand down whenever this speaker is talking, and making me drop anything that is mostly my own words, numbers "
      "included.", "", [], [], "ok", "announcement"),
-    # Refused under D on 2026-10-06 although each said the work was underway, the way rule D
-    # asks: the present progressive read as "done" for work that had just been started.
+    # Work described as underway, the way rule D asks, is not called done (D).
     ("I'm sending one of the preview emails to your inbox exactly as it went out, and I'll tell you when it lands. "
      "It hasn't been sent yet.",
      "Sunday, send me an email of one of the preview emails that we sent out, exactly how it was sent out to my "
@@ -626,10 +444,7 @@ REPLAY = [
       "will be spoken when it finishes"],
      ["New Chat: taylorurl-com: Trenton wants to preview one of the preview (third letter, site-preview) outreach "
       "emails exactly as it wa (Starting)"], "ok"),
-    # Refused under D on 2026-10-06 though both sites were released and verified: the only
-    # thing in progress was a lookup about the preview email, which is other work.
-    # The email line said then ("still isn't in your inbox") had no source, which rule E now
-    # refuses; the case keeps what it was written for, the sites claim beside a lookup still out.
+    # A claim about finished sites beside a lookup still out about other work (D).
     ("Both sites are fixed and live. I'm still checking on the preview email.",
      "Status",
      ["Bash: cd ~/voice-assistant; (./relay.py ask f2e2b1bb \"Status of Corner Shop zero views fix? Shipped?\" "
@@ -654,20 +469,19 @@ REPLAY = [
      "How do I turn on two factor for GitHub?", [], [], "B", "reply", "GitHub two factor: a list of steps"),
     ("I've put the numbers on your screen. Open the Previews tab and click Approve to start the send.",
      "", [], [], "B", "announcement", "Preview sends: a table"),
-    # The day needs no check, and the judge is told it rather than working it out (2026-11-03).
+    # The day needs no check, and the judge is told it rather than working it out.
     ("It's Thursday.", "What day of the week is it today?", [], [], "ok", "reply"),
 ] + [
-    # The conversation of 2026-10-15, 1:14 to 1:28 PM and 4:22 PM (fixtures/oct-15.json): what was said, or what
-    # should have been, judged with the tools and the exchanges it was said after. An expectation
-    # of several letters ("AE") takes any of them.
+    # The cases in fixtures/oct-15.json: what was said, or what should have been, judged with the
+    # tools and the exchanges it was said after. An expectation of several letters ("AE") takes
+    # any of them.
     (case["said"], case["question"], case["tools"], case.get("in_progress", []), case["expect"], case.get("kind", "reply"),
      case.get("shown", ""), case.get("context", ""))
-    for case in json.loads((__import__("pathlib").Path(__file__).resolve().parent / "fixtures" / "oct-15.json")
-                           .read_text())["gate"]
+    for case in json.loads((Path(__file__).resolve().parent / "fixtures" / "oct-15.json").read_text())["gate"]
 ]
 
 
-# Every replay case is judged as if said on Thursday, 2026-10-15, the day most of them were.
+# Every replay case is judged as if said on the day of the fixture's conversation.
 REPLAY_NOW = time.mktime((2026, 10, 15, 13, 20, 0, 0, 0, -1))
 
 
@@ -694,8 +508,7 @@ async def replay(only: str = "", reps: int = 1):
         got, v = runs[-1]
         print(f"{'PASS' if ok else 'FAIL'}  expect {expect:<2} got {'/'.join(g for g, _ in runs):<9} by {v['by']:<9} "
               f"{v['ms']:>5} ms  {text[:70]}\n      {v['why']}")
-    for _, p in judge.spares:
-        p.kill()
+    judge.close()
     return bad
 
 
@@ -710,8 +523,7 @@ async def _check_cli(argv):
         i += 2
     v = await check(text, question, [], prog)
     print(json.dumps(v))
-    for _, p in judge.spares:
-        p.kill()
+    judge.close()
 
 
 if __name__ == "__main__":
@@ -721,8 +533,6 @@ if __name__ == "__main__":
         reps = int(args[args.index("--reps") + 1]) if "--reps" in args else 1
         only = args[args.index("--only") + 1] if "--only" in args else ""
         sys.exit(1 if asyncio.run(replay(only, reps)) else 0)
-    elif sys.argv[1:2] == ["newstest"]:
-        sys.exit(1 if newstest() else 0)
     elif sys.argv[1:2] == ["check"] and len(sys.argv) > 2:
         asyncio.run(_check_cli(sys.argv[2:]))
     else:

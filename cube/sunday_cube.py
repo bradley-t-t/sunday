@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""The cube side of Sunday.
+"""The cube side of Sunday, deployed to /data/sunday on the cube by deploy/deploy-cube.sh.
 
-Reads both mics and the speaker reference from one ALSA loopback stream
-(hw:0,4: mic 1, mic 2, reference L, reference R), cancels the speaker's own
-sound with SpeexDSP, runs the "sunday" wake word locally, streams the cleaned
-mic audio to the brain on the Pi while listening, and plays what comes back
-through hw:0,1. The wake word stays live while it talks: saying "sunday" over it
-ducks it while he talks, and the brain decides from his words whether it stops.
-"stop" and the top button silence it at once.
+Reads both mics and the speaker reference from one ALSA loopback stream (hw:0,4: mic 1, mic 2,
+reference L, reference R), cancels the speaker's own sound with SpeexDSP, runs the "sunday" wake
+word locally, streams the cleaned 16 kHz mic audio to the brain over a websocket while listening,
+and plays the 48 kHz speech that comes back through hw:0,1. The wake word stays live while it
+talks: "sunday" over it ducks it, and the brain decides from his words whether it stops. "stop"
+and the top button silence it at once.
 
-While it talks it is already awake: the cleaned mic goes to the brain the whole time,
-with no wake word, no chime and no change to the ring, bracketed by {"type":"ear"}
-on and off. The brain hears him over it and stops it only when he plainly wants it to.
-When the brain says {"type":"always","on":true}, the same open ear stays on while it is
-quiet too: the brain listens all the time and answers what was said to it.
+While it talks it is already awake: the cleaned mic goes to the brain the whole time, with no
+wake word, chime or ring, bracketed by {"type":"ear","on":true/false}. After {"type":"always",
+"on":true} from the brain, that open ear stays on while it is quiet too.
 """
 
 import asyncio
@@ -24,7 +21,6 @@ import os
 import re
 import struct
 import subprocess
-import sys
 import threading
 import time
 from collections import deque
@@ -35,7 +31,6 @@ from pymicro_wakeword import MicroWakeWord, MicroWakeWordFeatures
 
 HOME = Path(os.environ.get("SUNDAY_HOME", "/data/sunday"))
 CONFIG = HOME / "config.json"
-WAKEWORDS = Path("/usr/lib/python3.11/site-packages/wakewords")
 TFLITE = Path("/usr/lib/python3.11/site-packages/pymicro_wakeword/lib/libtensorflowlite_c.so")
 LED_DIR = "/usr/share/thirdreality/animation/"
 KEY_FIFO = "/tmp/sunday-keys"
@@ -91,9 +86,8 @@ WAKE_FRAMES = 100           # the wake word's own second
 # Its speaker is heard in the room from the first 10 ms its loopback carries sound until the
 # room has gone back to its own level after the last: the echo tail, timed at the end of every
 # stretch of playback as how long the mic takes to fall to within ROOM_DB of the room's quiet
-# level. The tail used is the 90th percentile of the last 20 measured, ROOM_TAIL_S until there
-# are 3 of them: the 90th percentile of 17 timed after it played on 2026-10-07 (20 to 191 ms,
-# median 51 ms).
+# level. The tail used is the 90th percentile of the last 20 measured, or ROOM_TAIL_S (that
+# percentile on this cube) until there are 3 of them.
 ROOM_TAIL_S = 0.16
 ROOM_DB = 3.0
 REARM = 0.5                 # under this the wake word is not near "sunday" (the near-miss log's own bar)
@@ -543,9 +537,9 @@ class Cube:
         self.speaker.volume = self.cfg["volume"] / 100
         self.aec = EchoCanceller(self.cfg["echo_tail_ms"])
         # One wake model per feed, each fed its own feed all the time, so the one for the quiet
-        # room is ready the moment its own voice stops. Switching a single model's feed from the
-        # raw cancelled audio to the denoised one left its features adapted to its own voice and
-        # deaf to "sunday" right after it spoke. self.wake is the one in use now.
+        # room is ready the moment its own voice stops: a single model switched between feeds
+        # keeps features adapted to its own voice and is deaf to "sunday" right after it speaks.
+        # self.wake is the one in use now.
         self.wake_loud = MicroWakeWord.from_config(HOME / "wake" / f"{self.cfg['wake_word']}.json", TFLITE)
         self.wake_quiet = MicroWakeWord.from_config(HOME / "wake" / f"{self.cfg['wake_word']}.json", TFLITE)
         self.wake_loud.probability_cutoff = self.cfg["speaking_wake_cutoff"]
@@ -572,7 +566,6 @@ class Cube:
         self.ws = None
         self.listening = False
         self.speaking = False
-        self.awaiting = False
         self.muted = False
         self.computer_playing = False   # one of his computers is playing sound
         self.voice_muted = False        # muted by voice: the brain ignores everything but "unmute"
@@ -589,8 +582,10 @@ class Cube:
         self.echo_stats = [0, 0.0, 0.0, 0.0]
         self.levels = deque(maxlen=100)   # dBFS of the last second of what the wake word hears
         self.wake_level = -90.0
+        self.wake_prob = 0.0
         self.injected = deque()          # 10 ms frames sent in place of the mic, for a test
         self.mixin = deque()             # 10 ms frames mixed into the mic, for a test
+        self.inject_ended = 0.0
         self.probe = None                # what the wake word made of a test's sound
         self.watch_until = 0.0           # for a test: log the feeds' levels and the gain this long
         self.rec = None                  # for a test: the raw four channels being kept, and until when
@@ -664,9 +659,9 @@ class Cube:
                 self.sound.measured = None
             if self.muted:
                 continue
-            # The wake word hears the echo-cancelled mic with a fixed gain: the
-            # preprocessor's echo suppression and AGC pump its own residual voice up
-            # and push his down, which is what made "sunday" miss while it talked.
+            # While it talks, the wake word hears the echo-cancelled mic with a fixed gain: the
+            # preprocessor's echo suppression and AGC pump its own residual voice up and push his
+            # down, so "sunday" would be missed.
             loud = np.frombuffer(cancelled, "<i2").astype(np.float32) * self.gain
             # A dry probe is for the wake word alone: the brain is sent the room without it.
             sent = np.clip(loud - inj, -32768, 32767).astype("<i2").tobytes() \
@@ -686,10 +681,9 @@ class Cube:
                         f"{dbfs(processed):.0f} dBFS, ref {'on' if r > 1e4 else 'off'}, sounding {self.sound.on}")
             # The raw cancelled feed decides while it has speech queued, the gaps between words
             # included. The last of it, still in the speaker's buffer, and its echo are left to
-            # the denoised feed, whose echo suppression keeps them from waking it: deciding on
-            # the raw feed until the room was quiet woke it on its own last word in 3 of 11
-            # lines (1 in 102 before). The quiet-room model has heard its own feed all along,
-            # and is re-armed only once it no longer scores its own voice (REARM).
+            # the denoised feed, whose echo suppression keeps them from waking it on its own last
+            # word. The quiet-room model has heard its own feed all along, and is re-armed only
+            # once it no longer scores its own voice (REARM).
             voiced = self.speaker.busy()
             self.wake_loud.probability_cutoff = self.cfg["speaking_wake_cutoff"]
             self.wake_quiet.probability_cutoff = (self.cfg["playing_wake_cutoff"] if self.computer_playing
@@ -779,7 +773,7 @@ class Cube:
                         log("wake word heard by the fresh model, after its own voice")
                     self.loop.call_soon_threadsafe(self.on_wake_word)
                 # Its own cooldown: "Sunday, stop" said in one breath while it talks must
-                # still stop it at once, and a wake no longer silences it by itself.
+                # still stop it at once; a wake alone doesn't silence it.
                 if talking and self.stop_word.process_streaming(feats) \
                         and now > self.stop_cooldown_until:
                     self.stop_cooldown_until = now + 1.0
@@ -856,7 +850,7 @@ class Cube:
         """For a test: how long after injected speech ended something happened."""
         if self.mixin:
             return f", {len(self.mixin) * 10} ms before the injected speech ended"
-        ago = time.monotonic() - getattr(self, "inject_ended", 0.0)
+        ago = time.monotonic() - self.inject_ended
         return f", {ago * 1000:.0f} ms after the injected speech ended" if ago < 10 else ""
 
     async def _safe(self, coro):
@@ -937,7 +931,7 @@ class Cube:
         pcm, self.wake_pcm = (self.wake_pcm if by_word else b""), b""
         asyncio.ensure_future(self._safe(self.ws.send_json(
             type="wake", word=chime_up, sure=chime_up and chime_now,
-            prob=round(getattr(self, "wake_prob", 0.0), 3) if chime_up else None,
+            prob=round(self.wake_prob, 3) if chime_up else None,
             level=round(self.wake_level, 1) if chime_up else None,
             by="word" if by_word else "button" if chime_up else None,
             echo=self.wake_echo if by_word else None,

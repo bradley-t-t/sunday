@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build step: puts the Pi's phone key in the app bundle as PhoneKey, so a fresh install
 # already has it (the app copies it into the Keychain on first run). Only the built app
-# carries it; nothing is written into the repo. Set SUNDAY_PHONE_KEY to skip the Pi.
-# A build that can't reach the Pi still succeeds; the key must come from a build that can reach the Pi.
+# carries it, never the repo. Set SUNDAY_PHONE_KEY to skip the Pi. A build that can't
+# reach the Pi still succeeds and keeps the last build's key, if there is one.
 set -e
 [ -n "$TARGET_BUILD_DIR" ] || { echo "run this from the Xcode build"; exit 0; }
 DIR="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"

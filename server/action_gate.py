@@ -31,14 +31,16 @@ import sys
 import time
 from pathlib import Path
 
+from util import env_int, env_str, read_json
+
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
 TURNS = DATA / "turns"
 DECISIONS = DATA / "decisions.jsonl"
 LEARNED = DATA / "preferences.md"          # what Sunday has learned he prefers, its own living file
 RULES = Path.home() / ".claude" / "CLAUDE.md"
-REVIEW_MODEL = os.environ.get("SUNDAY_REVIEW_MODEL", "claude-sonnet-5-5")
-REVIEW_TIMEOUT = int(os.environ.get("SUNDAY_REVIEW_TIMEOUT", "75"))
+REVIEW_MODEL = env_str("SUNDAY_REVIEW_MODEL", "claude-sonnet-5-5")
+REVIEW_TIMEOUT = env_int("SUNDAY_REVIEW_TIMEOUT", 75)
 TURN_FRESH = 1800          # a turn file older than this belongs to no question still being answered
 PREFS_MAX = 8000           # characters of his preferences the reviewer reads
 
@@ -52,7 +54,7 @@ _CONSEQUENCE = r"(messages|mail|send|delete|keystroke|empty\s+the\s+trash|pay|po
 ACTIONS = [
     (_START + r"(?:\S*/)?relay\.py\s+new\b", "start work on his accounts or projects"),
     (_START + r"(?:\S*/)?relay\.py\s+send\b", "change the course of work already running"),
-    # A job is how a spoken turn starts work now (jobs.py), so it is held to the same check.
+    # A spoken turn starts and steers work through jobs.py, so that is held to the same check.
     (_START + r"(?:(?:\S*/)?python3?\s+)?(?:\S*/)?jobs\.py\s+start\b", "start work on his accounts or projects"),
     (_START + r"(?:(?:\S*/)?python3?\s+)?(?:\S*/)?jobs\.py\s+change\b", "change the course of work already running"),
     (_START + r"ssh\b[^\n]*[\s'\";&|](rm|trash|rmdir)\s", "delete something on his Mac"),
@@ -80,11 +82,8 @@ def classify(command: str):
 def read_turn(thread: str) -> dict | None:
     if not thread:
         return None
-    try:
-        turn = json.loads((TURNS / f"{thread}.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return turn if time.time() - float(turn.get("at") or 0) <= TURN_FRESH else None
+    turn = read_json(TURNS / f"{thread}.json")
+    return turn if turn and time.time() - float(turn.get("at") or 0) <= TURN_FRESH else None
 
 
 def voice_step(turn: dict | None) -> tuple:
@@ -158,23 +157,25 @@ def review(heard: str, how: str, context: str, what: str, command: str) -> dict:
     if os.environ.get("SUNDAY_GATE_JUDGE") in ("go", "stop"):      # the offline selftest
         v = os.environ["SUNDAY_GATE_JUDGE"]
         return {"verdict": v, "why": f"test reviewer said {v}", "ms": 0}
+    # Imported here: the hook runs before every Bash call, and most never reach the reviewer.
+    from claude_cli import ask, first_json
     prompt = PROMPT.format(prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
                            context=context.strip() or "(nothing before it)", what=what, command=command.strip())
     t = time.monotonic()
     try:
-        out = subprocess.run(["claude", "-p", "--model", REVIEW_MODEL, "--tools", "", "--setting-sources", "",
-                              "--strict-mcp-config"], input=prompt, capture_output=True, text=True,
-                             timeout=REVIEW_TIMEOUT, cwd="/tmp", env={**os.environ, "MAX_THINKING_TOKENS": "0"})
-        ms = int((time.monotonic() - t) * 1000)
-        m = re.search(r"\{.*\}", out.stdout, re.S)
-        v = json.loads(m.group(0)) if m else {}
-        if v.get("verdict") in ("go", "stop"):
-            return {"verdict": v["verdict"], "why": str(v.get("why") or "").strip(), "ms": ms}
-        return {"verdict": "stop", "why": "the check that it makes sense gave no clear answer", "ms": ms,
-                "error": (out.stdout or out.stderr)[-300:]}
-    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        out = ask(prompt, REVIEW_MODEL, timeout=REVIEW_TIMEOUT)
+    except (subprocess.SubprocessError, OSError, RuntimeError) as e:
         return {"verdict": "stop", "why": "the check that it makes sense couldn't run", "ms":
                 int((time.monotonic() - t) * 1000), "error": f"{type(e).__name__}: {e}"[:300]}
+    ms = int((time.monotonic() - t) * 1000)
+    try:
+        v = first_json(out)
+    except ValueError:
+        v = {}
+    if v.get("verdict") in ("go", "stop"):
+        return {"verdict": v["verdict"], "why": str(v.get("why") or "").strip(), "ms": ms}
+    return {"verdict": "stop", "why": "the check that it makes sense gave no clear answer", "ms": ms,
+            "error": out[-300:]}
 
 
 def record(**fields):

@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Any computer's microphone and speaker as one of Sunday's ears.
-
-The cube and the Mac app are the ears built for the house. This is the one for any
-other machine with a microphone and something to play sound through: Linux, Windows,
-a Mac without the app, a Raspberry Pi with a USB speakerphone. It is the Mac ear
-(popup/ear/mac_ear.py) with its audio done by PortAudio through sounddevice instead of
-the Mac's helper, so it hears the same wake word, defers to a cube the same way and
-speaks the same protocol to the voice server.
+"""Any computer's microphone and speaker as one of Sunday's ears: Linux, Windows, a Mac without
+the app, a Raspberry Pi with a USB speakerphone. It is the Mac ear (popup/ear/mac_ear.py) with its
+audio done by PortAudio through sounddevice instead of the Mac's helper, so it hears the same wake
+word, defers to a cube the same way and speaks the same protocol to the voice server.
 
 There is no echo cancellation here, so by default it stops listening while it talks:
 what it plays is never heard back as a question, and a reply cannot be talked over. A
@@ -25,7 +21,6 @@ speakerphone that cancels its own echo can listen throughout with SUNDAY_EAR_DUP
 
 Everything else the Mac ear reads from its environment applies here too.
 """
-import json
 import os
 import sys
 import threading
@@ -34,23 +29,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EAR_DIR = HERE.parent / "popup" / "ear"
-
-
-def _profile_host() -> dict:
-    """The `host` block of the owner's profile, read the way tools/mtoa_config.py reads it."""
-    home = Path.home()
-    explicit = os.environ.get("MTOA_CONFIG")
-    for p in ([Path(explicit)] if explicit else
-              [home / ".claude" / "profile" / "mtoa.json", home / ".config" / "mtoa" / "mtoa.json"]):
-        try:
-            return json.loads(p.read_text()).get("host") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-    return {}
+sys.path.insert(0, str(EAR_DIR))
+from mac_presence import PROFILE  # noqa: E402
 
 
 def _default_server() -> str:
-    host = _profile_host()
+    host = PROFILE.get("host") or {}
     name = host.get("lan_ip") or host.get("lan_name") or "localhost"
     return "ws://%s:%s" % (name, host.get("voice_port") or 8794)
 
@@ -60,7 +44,6 @@ os.environ.setdefault("SUNDAY_EAR_DEVICE", "mic")
 os.environ.setdefault("SUNDAY_EAR_PLAIN_GAIN_DB", "0")
 # mac_ear reads its helper and wake model from argv; the helper is not used here.
 sys.argv = [sys.argv[0], "", str(EAR_DIR / "wake")]
-sys.path.insert(0, str(EAR_DIR))
 
 import numpy as np          # noqa: E402
 import sounddevice as sd    # noqa: E402

@@ -32,12 +32,11 @@ run_loop() {
 }
 
 wifi_watch() {
-    # Wi-Fi drops: the router deauths it, or the link stays associated while traffic stops
-    # (2026-10-06, 10:34 to 10:37: two minutes of nothing with the radio up). Checked every
-    # 5 s against the gateway and the brain, either answering counts. Reassociating did not
-    # bring that one back and bouncing the link did, so the bounce comes early. DHCP is
-    # renewed through the running udhcpc (SIGUSR1): starting a second udhcpc first clears the
-    # address, which is what turned that drop into a full outage. Reboot after about 2.5 min.
+    # Wi-Fi drops two ways: the router deauths it, or the link stays associated while traffic
+    # stops. Checked every 5 s against the gateway and the brain; either answering counts. A
+    # bounce of the link brings back the second kind where reassociating doesn't, so it comes
+    # early. DHCP is renewed through the running udhcpc (SIGUSR1), since starting a second one
+    # first clears the address. Reboots after about 2.5 minutes of misses.
     misses=0
     brain=$(sed -n 's|.*"server": *"ws://\([0-9.]*\).*|\1|p' $HOME_DIR/config.json 2>/dev/null)
     while true; do

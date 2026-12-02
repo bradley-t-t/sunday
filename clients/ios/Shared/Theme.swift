@@ -6,19 +6,16 @@ import UIKit
 /// that failed) is told by its symbol and its words, never by a color. Light and dark follow the
 /// phone.
 enum Theme {
-    /// The ink: his bubble, the main buttons, the active voice state, links, toggles. Black in
-    /// light, white in dark. The app's asset catalog has the same as AccentColor.
+    /// The ink: his bubble, the main buttons, the active voice state, links. Black in light,
+    /// white in dark. The app's asset catalog has the same as AccentColor.
     static let accent = Color(light: 0x000000, dark: 0xFFFFFF)
     /// What sits on the ink: white in light, black in dark.
     static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
-    /// A switch that's on: the ink in light, a mid gray in dark, where the switch's white knob
-    /// would vanish into white.
-    static let switchOn = Color(light: 0x000000, dark: 0x9A9A9A)
     /// The app icon's gradient, top to bottom: near black to black, with the white sun on it.
     static let iconTop = Color(hex: 0x1C1C1E)
     static let iconBottom = Color(hex: 0x000000)
 
-    /// A truck button, a glass card of rows, and a chat bubble.
+    /// A glass card (a truck button, a Home pane, the Ask field), a panel of rows, and a chat bubble.
     static let cardRadius: CGFloat = 22
     static let panelRadius: CGFloat = 26
     static let bubbleRadius: CGFloat = 20
@@ -31,12 +28,11 @@ enum Theme {
 }
 
 extension Color {
-    init(hex: UInt32, opacity: Double = 1) {
+    init(hex: UInt32) {
         self.init(.sRGB,
                   red: Double((hex >> 16) & 0xFF) / 255,
                   green: Double((hex >> 8) & 0xFF) / 255,
-                  blue: Double(hex & 0xFF) / 255,
-                  opacity: opacity)
+                  blue: Double(hex & 0xFF) / 255)
     }
 
     /// A color with a light and a dark value, resolved wherever it's drawn (app or widget).
@@ -49,9 +45,9 @@ extension Color {
     }
 }
 
-/// What Sunday's voice is doing, with the same words and colors on every platform.
+/// What Sunday's voice is doing, in the words the other Sunday apps use.
 enum Mood: String, Codable, Hashable {
-    case off, idle, listening, thinking, speaking, trouble
+    case off, idle, listening, thinking, speaking
 
     var label: String {
         switch self {
@@ -60,31 +56,26 @@ enum Mood: String, Codable, Hashable {
         case .listening: return "Listening"
         case .thinking: return "Thinking"
         case .speaking: return "Speaking"
-        case .trouble: return "Something went wrong"
         }
     }
 
-    /// The ink while it's hearing, speaking or in trouble (with the triangle), gray otherwise.
+    /// The ink while it's hearing or speaking, gray otherwise.
     var color: Color {
         switch self {
-        case .listening, .speaking, .trouble: return Theme.accent
+        case .listening, .speaking: return Theme.accent
         default: return .secondary
         }
     }
 
     /// Something is happening: hearing a question, working on it, or saying the answer.
     var active: Bool { self == .listening || self == .thinking || self == .speaking }
-    /// The level bars move with the mic or the voice.
-    var moves: Bool { self == .listening || self == .speaking }
 }
 
-/// Four level bars that follow the mic or the voice. `phase` (seconds) keeps them from moving in
-/// lockstep; without it they sit still, as in a widget.
+/// Four level bars, for the mic or the voice.
 struct LevelBars: View {
     var level: Double
     var color: Color = Theme.accent
     var height: CGFloat = 16
-    var phase: Double?
 
     private static let shape: [Double] = [0.55, 1.0, 0.78, 0.42]
 
@@ -103,9 +94,7 @@ struct LevelBars: View {
 
     private func bar(_ i: Int) -> CGFloat {
         let floor = 0.22
-        var s = Self.shape[i]
-        if let phase { s *= 0.72 + 0.28 * sin(phase * 7 + Double(i) * 1.7) }
-        let v = floor + (1 - floor) * min(1, max(0, level)) * s
+        let v = floor + (1 - floor) * min(1, max(0, level)) * Self.shape[i]
         return height * v
     }
 }
@@ -129,37 +118,61 @@ struct StatusDot: View {
     }
 }
 
-/// The voice state's mark: a gray dot when ready, `mic.slash` when the mic is off, bars while
-/// listening or speaking, a spinner while thinking, a triangle for trouble. `still` draws no
-/// spinner, for a widget or Live Activity.
+/// The voice state's mark as a widget or Live Activity draws it, standing still: a gray dot when
+/// ready or off, bars while listening or speaking, an ellipsis while thinking.
 struct VoiceMark: View {
     var mood: Mood
-    var level: Double = 0.5
-    var phase: Double?
-    var still = false
     var size: CGFloat = 16
 
     var body: some View {
         Group {
             switch mood {
-            case .off:
-                Image(systemName: "mic.slash").font(.system(size: size * 0.85, weight: .semibold))
-            case .idle:
+            case .off, .idle:
                 Circle().frame(width: size * 0.5, height: size * 0.5)
             case .listening, .speaking:
-                LevelBars(level: level, color: mood.color, height: size, phase: phase)
+                LevelBars(level: 0.7, color: mood.color, height: size)
             case .thinking:
-                if still {
-                    Image(systemName: "ellipsis").font(.system(size: size * 0.85, weight: .bold))
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            case .trouble:
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: size * 0.85, weight: .semibold))
+                Image(systemName: "ellipsis").font(.system(size: size * 0.85, weight: .bold))
             }
         }
         .foregroundStyle(mood.color)
         .frame(minWidth: size, minHeight: size)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: Times in words
+
+extension Date {
+    /// "4:55 PM".
+    var shortTime: String { formatted(date: .omitted, time: .shortened) }
+
+    /// "Today", "Yesterday", or "Wednesday, November 19".
+    var dayName: String {
+        let cal = Calendar.current
+        if cal.isDateInToday(self) { return "Today" }
+        if cal.isDateInYesterday(self) { return "Yesterday" }
+        if cal.isDate(self, equalTo: Date(), toGranularity: .year) {
+            return formatted(.dateTime.weekday(.wide).month(.wide).day())
+        }
+        return formatted(date: .complete, time: .omitted)
+    }
+
+    /// "Today 4:55 PM", "Tomorrow 6:25 AM", or "Mon 6:25 AM".
+    var nextName: String {
+        let cal = Calendar.current
+        if cal.isDateInToday(self) { return "Today " + shortTime }
+        if cal.isDateInTomorrow(self) { return "Tomorrow " + shortTime }
+        if abs(timeIntervalSinceNow) < 6 * 86400 { return formatted(.dateTime.weekday(.abbreviated)) + " " + shortTime }
+        return formatted(.dateTime.month(.abbreviated).day()) + " " + shortTime
+    }
+
+    /// "5 minutes ago", "yesterday".
+    var relativeName: String {
+        if abs(timeIntervalSinceNow) < 45 { return "just now" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        f.dateTimeStyle = .named
+        return f.localizedString(for: self, relativeTo: Date())
     }
 }

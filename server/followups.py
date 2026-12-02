@@ -10,10 +10,10 @@ by a personal team, and Apple gives personal teams no push.
 
 followups.json, in the voice server's data folder, is {"items": [{"n", "at", "asked",
 "text", "from", "brief"}]}, the last KEEP of them. "brief" is what the app's notification says:
-the answer summed up in two sentences at most (voice_server.phone_note). n only grows (milliseconds since 1970 at the
-least), so a phone that has seen n has seen everything before it. "from" is "phone" for an
-answer to a question asked on the phone, which the app says aloud when it is listening,
-since he is talking to the phone.
+the answer summed up in two sentences at most (voice_server.phone_note). n only grows
+(milliseconds since 1970 at the least), so a phone that has seen n has seen everything before
+it. "from" is "phone" for an answer to a question asked on the phone, which the app says aloud
+when it is listening, since he is talking to the phone.
 
     followups.py add "<question>" "<answer>" [phone]   keep one, as the server does
     followups.py list [after]                          what the phone would be sent
@@ -25,6 +25,8 @@ import threading
 import time
 from pathlib import Path
 
+from util import read_json, write_json
+
 KEEP = 200
 _lock = threading.Lock()
 
@@ -34,11 +36,7 @@ def _file(data=None) -> Path:
 
 
 def items(data=None) -> list:
-    try:
-        got = json.loads(_file(data).read_text())
-    except (OSError, ValueError):
-        return []
-    return got.get("items", []) if isinstance(got, dict) else []
+    return read_json(_file(data)).get("items", [])
 
 
 def since(after: int = 0, data=None) -> list:
@@ -50,16 +48,13 @@ def add(asked: str, text: str, source: str = "", at: float | None = None, data=N
     text = " ".join((text or "").split())
     if not text:
         return {}
-    path = _file(data)
     with _lock:
         got = items(data)
         n = max(int(got[-1]["n"]) + 1 if got else 0, int(time.time() * 1000))
         item = {"n": n, "at": at or time.time(), "asked": " ".join((asked or "").split())[:300],
                 "text": text[:3000], "from": source, "brief": " ".join((brief or "").split())[:400]}
         got.append(item)
-        tmp = path.with_name("." + path.name + ".tmp")
-        tmp.write_text(json.dumps({"items": got[-KEEP:]}))
-        tmp.replace(path)
+        write_json(_file(data), {"items": got[-KEEP:]})
     return item
 
 

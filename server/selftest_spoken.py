@@ -16,6 +16,7 @@ word (default 2.5).
 import argparse
 import asyncio
 import base64
+import contextlib
 import json
 import pathlib
 import sys
@@ -120,7 +121,7 @@ async def replay(name: str, prob: float, level: float) -> dict:
             break
     await asyncio.sleep(0.5)
     ws.inbox.put_nowait(None)
-    with __import__("contextlib").suppress(Exception):
+    with contextlib.suppress(Exception):
         await asyncio.wait_for(run, 20)
     V.cubes.discard(session)
     # His last word: the end of the loudest stretch of the clip as it was streamed, or where the

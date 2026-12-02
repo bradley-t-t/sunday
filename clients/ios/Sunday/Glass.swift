@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The app's Liquid Glass pieces: the monochrome backdrop every screen sits on, a scrolling page of
-// glass panels, the panel itself (a section of rows with dividers), and the row styles that go in it.
+// glass panels, the panel itself (a section of rows with dividers), the row styles that go in it,
+// and the small pieces several screens share.
 
 /// Behind every screen: a soft white-to-gray wash in light, black-to-gray in dark, with gentle
 /// pools of light and shade so the glass over it has something to bend. Pure grays, no hue.
@@ -192,6 +193,41 @@ struct RowLabelStyle: LabelStyle {
             configuration.icon
                 .frame(width: 24)
             configuration.title
+        }
+    }
+}
+
+extension View {
+    /// A pane of glass behind this: a card by default, or a bubble with `Theme.bubbleRadius`.
+    /// `interactive` makes it give under the finger.
+    func glassPane(_ radius: CGFloat = Theme.cardRadius, interactive: Bool = false) -> some View {
+        glassEffect(.regular.interactive(interactive), in: .rect(cornerRadius: radius, style: .continuous))
+    }
+}
+
+/// The send button at the end of a message field: an arrow in an ink disc.
+struct SendButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: 30))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Theme.onAccent, Theme.accent)
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 7)
+        .accessibilityLabel("Send")
+    }
+}
+
+/// A row that waits on the Pi: a spinner and "Loading".
+struct LoadingRow: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text("Loading").foregroundStyle(.secondary)
         }
     }
 }
