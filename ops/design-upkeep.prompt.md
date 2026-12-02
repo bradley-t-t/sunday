@@ -14,7 +14,7 @@ properly beats five things touched.
   `tokens.json`, `components/` (each with a README and a `preview.html` drawn with
   `components/bundle.css`). It describes the code; where the two disagree, the code is usually
   right and the system is brought up to it, unless the code is plainly the mistake.
-- `popup/app.css`, `popup/app.html`, `popup/app.js`, `popup/ui.js` (shared icons, the voice-state pill and DOM helpers): the popup on the Mac and Windows, the same
+- `popup/app.css`, `popup/app.html`, `popup/app.js` and the `popup/app-*.js` files loaded after it (one per page), `popup/ui.js` (shared icons, the voice-state pill and DOM helpers): the popup on the Mac and Windows, the same
   files on both. It opens from Sunday's mark in the Mac's menu bar and the Windows notification
   area, 400 wide and at most 640 tall (680 wide for the details of an answer); there is no other
   window. A header names the page; under it a row of tabs: Now, Conversations, Routines,

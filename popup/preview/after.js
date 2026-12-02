@@ -1,4 +1,4 @@
-// Runs after app.js in the preview: puts the sample data in place and opens the page the
+// Runs after app-start.js in the preview: puts the sample data in place and opens the page the
 // query names (tab=home|conversations|routines|activity|truck|dialogue|settings|details,
 // theme=light|dark, plus each page's own: filter (routines), q, pick, rpick, web=1, chats=0,
 // mind=0, thread=0, live=1, task=1, doing=1).

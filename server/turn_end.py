@@ -567,20 +567,17 @@ def _clip(name: str):
     return nonspeech._read_wav(path) if path.exists() else None
 
 
-def selftest(models_dir=None) -> int:
-    failed = []
-
-    def check(ok, what):
-        if not ok:
-            failed.append(what)
-            print("FAIL", what)
-
+def _check_words(check):
+    """The words alone, finished or not."""
     for text, want in TEXT_CASES:
         got, why = explain(text)
         check(got == want, f"words {text!r}: {got} ({why}), want {want}")
     print(f"words: {len(TEXT_CASES)} cases, {sum(w for _, w in TEXT_CASES)} finished and "
           f"{sum(not w for _, w in TEXT_CASES)} not")
 
+
+def _check_features(check):
+    """The features, against Whisper's."""
     f = features(_test_sound())
     check(f.shape == (1, 80, 800) and f.dtype == np.float32, f"features shape {f.shape} {f.dtype}")
     check(abs(float(f.mean()) - GOLDEN_STATS[0]) < 1e-4 and abs(float(f.std()) - GOLDEN_STATS[1]) < 1e-4,
@@ -591,10 +588,11 @@ def selftest(models_dir=None) -> int:
     check(long.shape == (1, 80, 800), "features of 12 s")
     print("features: Whisper's log-mel to within", f"{worst:.1e}")
 
-    # The rules alone: no model asked for.
+
+def _check_rules(check, quiet, done_text):
+    """The rules alone: no model asked for."""
     words = TurnEnd()
-    done_text, open_text = "Set a timer for ten minutes.", "Set a timer for."
-    quiet = np.zeros(RATE * 2, dtype=np.float32)
+    open_text = "Set a timer for."
     for s, text, want in [(0.3, done_text, False), (0.3, open_text, False), (0.5, done_text, True),
                           (0.5, open_text, False), (1.0, done_text, True), (1.0, open_text, False),
                           (1.8, done_text, True), (1.8, open_text, True), (1.8, "", True), (2.5, open_text, True)]:
@@ -608,7 +606,66 @@ def selftest(models_dir=None) -> int:
     check(not missing.has_model and v["done"] and "no model file" in v["why"], f"a missing model file: {v}")
     print("decide(), words alone: 0.3 / 0.5 / 1.0 / 1.8 s as expected")
 
-    # The model, where its file is.
+
+def _check_silences(check, te, whole, cut_src, room):
+    """Whole and cut sentences, at each length of silence."""
+    for s in (0.3, 0.5, 1.0, 1.8):
+        done = whole[: int((6.12 + s) * RATE)]
+        cut = np.concatenate([cut_src[: int(2.62 * RATE)], np.resize(room, int(s * RATE))])
+        a = te.decide(done, "Sunday. What time is it?", s)
+        # The words are made to read finished so that only the voice can hold it open.
+        b = te.decide(cut, "Sunday. You're activating.", s)
+        if s < EARLIEST_S:
+            check(not a["done"] and not b["done"] and a["p"] is None, f"model at {s} s: {a} {b}")
+        elif s >= CEILING_S:
+            check(a["done"] and b["done"] and b["p"] is None, f"model at {s} s: {a} {b}")
+        else:
+            check(a["done"] and a["p"] >= te.threshold, f"whole sentence at {s} s: {a}")
+            check(not b["done"] and b["p"] < te.threshold, f"cut sentence at {s} s: {b}")
+            c = te.decide(cut, "Sunday. You're activating", s)
+            check(not c["done"] and c["p"] is None, f"unfinished words skip the model: {c}")
+
+
+def _check_early(check, te, whole, cut_src, room):
+    """An early call remembered, and a snapshot decided late."""
+    # Asked early (0.25 s in, beside the transcription), the answer is remembered for 0.5 s.
+    end = int(6.12 * RATE)
+    te._cache.clear()
+    t0 = time.perf_counter()
+    p_early = te.probability(whole[: end + RATE // 4], 0.25)
+    fresh_ms = (time.perf_counter() - t0) * 1000
+    v = te.decide(whole[: end + RATE // 2], "Sunday. What time is it?", 0.5)
+    check(v["done"] and v["p"] == round(p_early, 3) and v["ms"] < 20,
+          f"an early probability() is reused by decide(): {p_early:.3f} then {v}")
+    # A snapshot taken at the start of the pause, decided once he has been quiet longer:
+    # the model sees the same clip, and the clock's silence never trims his last word.
+    snap = whole[: end + RATE // 2]
+    late = te.decide(snap, "Sunday. What time is it?", 0.9, quiet_s=0.5)
+    check(late["done"] and late["p"] == v["p"], f"decide() with quiet_s: {late}, want p {v['p']}")
+    p_cut = te.probability(np.concatenate([cut_src[: int(2.62 * RATE)], np.resize(room, RATE // 2)]), 0.5)
+    print(f"model: loaded in {te.load_ms} ms; whole p {p_early:.2f}, cut p {p_cut:.2f}; "
+          f"one call {fresh_ms:.0f} ms, decide() after an early call {v['ms']} ms")
+
+
+def _check_loaded(check, path):
+    """The model itself, on his own voice."""
+    te = TurnEnd(path=path)
+    check(te.has_model, f"the model did not load: {te.model_why}")
+    # His own voice from the Mac's microphone (fixtures/): "Sunday. What time is it?" whole,
+    # its speech ending 6.12 s in, and "Sunday. You're activating" cut off 2.62 s in, before
+    # "if I cough", with the room's own sound after it.
+    whole = _clip("mac-wakes/yeah-sunday-what-time.wav")
+    cut_src = _clip("nonspeech/wake-222704-mac.wav")
+    if te.has_model and whole is not None and cut_src is not None:
+        room = cut_src[int(0.05 * RATE):int(0.45 * RATE)]
+        _check_silences(check, te, whole, cut_src, room)
+        _check_early(check, te, whole, cut_src, room)
+    elif te.has_model:
+        print("model: loaded, but the fixture clips are missing; inference not checked")
+
+
+def _check_model(check, models_dir, quiet, done_text):
+    """The model, where its file is."""
     path = model_path(models_dir if models_dir else Path(__file__).resolve().parent / "models")
     if not path.exists():
         print(f"model: skipped, no file at {path}")
@@ -624,50 +681,23 @@ def selftest(models_dir=None) -> int:
             check(v["done"] and "onnxruntime" in v["why"], f"without onnxruntime: {v}")
             print("model: skipped, onnxruntime is not installed; the words decide alone, as they should")
         else:
-            te = TurnEnd(path=path)
-            check(te.has_model, f"the model did not load: {te.model_why}")
-            # His own voice from the Mac's microphone (fixtures/): "Sunday. What time is it?" whole,
-            # its speech ending 6.12 s in, and "Sunday. You're activating" cut off 2.62 s in, before
-            # "if I cough", with the room's own sound after it.
-            whole = _clip("mac-wakes/yeah-sunday-what-time.wav")
-            cut_src = _clip("nonspeech/wake-222704-mac.wav")
-            if te.has_model and whole is not None and cut_src is not None:
-                room = cut_src[int(0.05 * RATE):int(0.45 * RATE)]
-                for s in (0.3, 0.5, 1.0, 1.8):
-                    done = whole[: int((6.12 + s) * RATE)]
-                    cut = np.concatenate([cut_src[: int(2.62 * RATE)], np.resize(room, int(s * RATE))])
-                    a = te.decide(done, "Sunday. What time is it?", s)
-                    # The words are made to read finished so that only the voice can hold it open.
-                    b = te.decide(cut, "Sunday. You're activating.", s)
-                    if s < EARLIEST_S:
-                        check(not a["done"] and not b["done"] and a["p"] is None, f"model at {s} s: {a} {b}")
-                    elif s >= CEILING_S:
-                        check(a["done"] and b["done"] and b["p"] is None, f"model at {s} s: {a} {b}")
-                    else:
-                        check(a["done"] and a["p"] >= te.threshold, f"whole sentence at {s} s: {a}")
-                        check(not b["done"] and b["p"] < te.threshold, f"cut sentence at {s} s: {b}")
-                        c = te.decide(cut, "Sunday. You're activating", s)
-                        check(not c["done"] and c["p"] is None, f"unfinished words skip the model: {c}")
-                # Asked early (0.25 s in, beside the transcription), the answer is remembered for 0.5 s.
-                end = int(6.12 * RATE)
-                te._cache.clear()
-                t0 = time.perf_counter()
-                p_early = te.probability(whole[: end + RATE // 4], 0.25)
-                fresh_ms = (time.perf_counter() - t0) * 1000
-                v = te.decide(whole[: end + RATE // 2], "Sunday. What time is it?", 0.5)
-                check(v["done"] and v["p"] == round(p_early, 3) and v["ms"] < 20,
-                      f"an early probability() is reused by decide(): {p_early:.3f} then {v}")
-                # A snapshot taken at the start of the pause, decided once he has been quiet longer:
-                # the model sees the same clip, and the clock's silence never trims his last word.
-                snap = whole[: end + RATE // 2]
-                late = te.decide(snap, "Sunday. What time is it?", 0.9, quiet_s=0.5)
-                check(late["done"] and late["p"] == v["p"], f"decide() with quiet_s: {late}, want p {v['p']}")
-                p_cut = te.probability(np.concatenate([cut_src[: int(2.62 * RATE)], np.resize(room, RATE // 2)]), 0.5)
-                print(f"model: loaded in {te.load_ms} ms; whole p {p_early:.2f}, cut p {p_cut:.2f}; "
-                      f"one call {fresh_ms:.0f} ms, decide() after an early call {v['ms']} ms")
-            elif te.has_model:
-                print("model: loaded, but the fixture clips are missing; inference not checked")
+            _check_loaded(check, path)
 
+
+def selftest(models_dir=None) -> int:
+    failed = []
+
+    def check(ok, what):
+        if not ok:
+            failed.append(what)
+            print("FAIL", what)
+
+    _check_words(check)
+    _check_features(check)
+    done_text = "Set a timer for ten minutes."
+    quiet = np.zeros(RATE * 2, dtype=np.float32)
+    _check_rules(check, quiet, done_text)
+    _check_model(check, models_dir, quiet, done_text)
     print("selftest:", "FAILED " + str(len(failed)) if failed else "all passed")
     return 1 if failed else 0
 

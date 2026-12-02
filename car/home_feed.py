@@ -193,96 +193,22 @@ class Feed:
         turns = sorted(s["turns"].values(), key=lambda t: t["at"], reverse=True)
         live_turn = next((t for t in turns if t["state"] not in ("Done", "Answered") and now - t["at"] < 180), None)
         tasks = sorted(s["tasks"].values(), key=lambda t: t.get("started") or 0, reverse=True)
-
-        # jobs
-        jobs = s["jobs"]
-        running = [j for j in jobs if j.get("status") == "running"]
-        queued = [j for j in jobs if j.get("status") == "queued"]
-        ended = sorted([j for j in jobs if j.get("status") in ("done", "failed", "stopped") and j.get("ended")],
-                       key=lambda j: j["ended"], reverse=True)
-        working = [{"id": str(j.get("id")), "title": _title(j), "detail": _activity(j.get("progress")),
-                    "at": j.get("started") or j.get("created"), "state": "running"} for j in running]
-        working += [{"id": str(j.get("id")), "title": _title(j), "detail": "Waiting its turn", "at": j.get("created"), "state": "queued"}
-                    for j in queued]
-        finished = [{"id": str(j.get("id")), "title": _title(j), "state": j.get("status"), "at": j["ended"],
-                     "detail": _clip(_plain(j.get("error") if j.get("status") == "failed" else j.get("result")), 150)}
-                    for j in ended[:8]]
+        running, working, ended, finished = _job_lists(s["jobs"])
 
         # mind
         mind = s["mind"] or {}
-        # a thought is one short sentence, the newest of each kind, what's notable first, three at most
-        thinking, kinds = [], set()
-        for l in sorted(mind.get("lately") or [], key=lambda l: (not l.get("notable"), -(l.get("at") or 0))):
-            said = _sentence(l.get("said"))
-            kind = l.get("kind") or said
-            if said and kind not in kinds:
-                kinds.add(kind)
-                thinking.append({"id": str(l.get("id") or len(thinking)), "text": said, "at": (l.get("at") or 0) / 1000,
-                                 "notable": bool(l.get("notable"))})
-        thinking = sorted(thinking[:3], key=lambda t: -t["at"])
+        thinking = _thoughts(mind)
         doing = _clip(mind.get("doing"), 140)
 
         # the headline: the most live thing there is
-        task_line = _activity(tasks[0].get("status") or tasks[0].get("label")) if tasks else ""
-        if live_turn:
-            state, headline = "live", live_turn["state"] if live_turn["state"] != "heard" else "Heard you"
-            detail = _clip(live_turn["heard"] or task_line, 140)
-        elif working:
-            n = len(running) or len(working)
-            state = "busy"
-            headline = "Working on %s" % ("one thing" if n == 1 else "%d things" % n)
-            detail = (working[0]["title"] + (" · " + working[0]["detail"] if working[0]["detail"] else "")) if n == 1 else task_line or working[0]["title"]
-        elif tasks:
-            state, headline, detail = "busy", "Working", task_line
-        else:
-            state = "calm"
-            headline = mind.get("mood") or "Keeping watch"
-            detail = doing or (thinking[0]["text"] if thinking else "Nothing needs me right now.")
+        state, headline, detail = _headline(live_turn, tasks, running, working, thinking, doing, mind)
 
         # what needs him
-        attention = []
-        for j in ended:
-            if j.get("status") == "failed" and now - j["ended"] < 6 * 3600:
-                attention.append({"id": "job-" + str(j.get("id")), "symbol": "exclamationmark.triangle.fill", "level": "high",
-                                  "title": "Job failed: " + _title(j), "detail": _clip(_plain(j.get("error")), 150), "at": j["ended"]})
-        up = s["uptime"] or {}
-        down = up.get("down") or []
-        if down:
-            attention.append({"id": "sites", "symbol": "network.slash", "level": "high",
-                              "title": ("%d sites aren't answering" % len(down)) if len(down) > 1 else "A site isn't answering",
-                              "detail": ", ".join(down[:3]) + (" and %d more" % (len(down) - 3) if len(down) > 3 else ""), "at": None})
-        low = ((s["truck"] or {}).get("truck") or {}).get("low_tires") or []
-        if low:
-            attention.append({"id": "tires", "symbol": "gauge.with.dots.needle.33percent", "level": "normal",
-                              "title": "The truck has low tires", "detail": ", ".join(map(str, low)), "at": None})
-        for r in (s["routine"] or [])[:4]:
-            if r.get("outcome") in ("failed", "unconfirmed") and r.get("finished") and now - r["finished"] < 12 * 3600:
-                attention.append({"id": "routine-%d" % int(r["finished"]), "symbol": "truck.pickup.side", "level": "normal",
-                                  "title": r.get("title") or "The truck routine hit a snag", "detail": _clip(r.get("body"), 150), "at": r["finished"]})
-                break
         events = _events(s["calendar"], now)
-        soon = next((e for e in events if not e["allday"] and e["start"] - now < 45 * 60), None)
-        if soon:
-            attention.append({"id": "event", "symbol": "calendar", "level": "normal", "title": _clip(soon["title"], 70),
-                              "detail": "Starts soon", "at": soon["start"]})
-        mail = s["mail"] or []
-        if mail:
-            m = mail[0]
-            attention.append({"id": "mail", "symbol": "envelope.fill", "level": "normal",
-                              "title": ("%d emails to look at" % len(mail)) if len(mail) > 1 else "An email to look at",
-                              "detail": _clip("%s: %s" % (m.get("name") or m.get("email") or "Someone", m.get("subject") or ""), 110), "at": None})
-        attention.sort(key=lambda a: a["level"] != "high")
+        attention = _attention(s, ended, events, now)
 
         # the day, in a glance
-        today = []
-        w = s["live"].get("weather") or {}
-        wn, wt = w.get("now") or {}, w.get("today") or {}
-        if wn.get("temp_f") is not None:
-            today.append({"id": "weather", "symbol": _weather_symbol(wn.get("desc")), "title": "%d° and %s" % (wn["temp_f"], wn.get("desc") or "clear"),
-                          "detail": "High %s, low %s, %s%% chance of rain" % (wt.get("high_f"), wt.get("low_f"), wt.get("rain_chance", 0))})
-        for e in [e for e in events if not e["allday"]][:3]:
-            today.append({"id": "e%d" % e["start"], "symbol": "calendar", "title": _clip(e["title"], 60),
-                          "detail": "%s · %s" % (clock(e["start"]), _day(e["start"], now)), "at": e["start"]})
+        today = _today(s["live"].get("weather") or {}, events, now)
         return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
                                      "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}
 
@@ -338,6 +264,105 @@ class Feed:
                 q.put_nowait(snap)
             except queue.Full:
                 pass
+
+
+def _job_lists(jobs):
+    """The jobs (running, what's being worked on, those ended newest first, the finished ones to show)."""
+    running = [j for j in jobs if j.get("status") == "running"]
+    queued = [j for j in jobs if j.get("status") == "queued"]
+    ended = sorted([j for j in jobs if j.get("status") in ("done", "failed", "stopped") and j.get("ended")],
+                   key=lambda j: j["ended"], reverse=True)
+    working = [{"id": str(j.get("id")), "title": _title(j), "detail": _activity(j.get("progress")),
+                "at": j.get("started") or j.get("created"), "state": "running"} for j in running]
+    working += [{"id": str(j.get("id")), "title": _title(j), "detail": "Waiting its turn", "at": j.get("created"), "state": "queued"}
+                for j in queued]
+    finished = [{"id": str(j.get("id")), "title": _title(j), "state": j.get("status"), "at": j["ended"],
+                 "detail": _clip(_plain(j.get("error") if j.get("status") == "failed" else j.get("result")), 150)}
+                for j in ended[:8]]
+    return running, working, ended, finished
+
+
+def _thoughts(mind):
+    """What's on its mind lately."""
+    # a thought is one short sentence, the newest of each kind, what's notable first, three at most
+    thinking, kinds = [], set()
+    for l in sorted(mind.get("lately") or [], key=lambda l: (not l.get("notable"), -(l.get("at") or 0))):
+        said = _sentence(l.get("said"))
+        kind = l.get("kind") or said
+        if said and kind not in kinds:
+            kinds.add(kind)
+            thinking.append({"id": str(l.get("id") or len(thinking)), "text": said, "at": (l.get("at") or 0) / 1000,
+                             "notable": bool(l.get("notable"))})
+    return sorted(thinking[:3], key=lambda t: -t["at"])
+
+
+def _headline(live_turn, tasks, running, working, thinking, doing, mind):
+    """The most live thing there is: (state, headline, detail)."""
+    task_line = _activity(tasks[0].get("status") or tasks[0].get("label")) if tasks else ""
+    if live_turn:
+        state, headline = "live", live_turn["state"] if live_turn["state"] != "heard" else "Heard you"
+        detail = _clip(live_turn["heard"] or task_line, 140)
+    elif working:
+        n = len(running) or len(working)
+        state = "busy"
+        headline = "Working on %s" % ("one thing" if n == 1 else "%d things" % n)
+        detail = (working[0]["title"] + (" · " + working[0]["detail"] if working[0]["detail"] else "")) if n == 1 else task_line or working[0]["title"]
+    elif tasks:
+        state, headline, detail = "busy", "Working", task_line
+    else:
+        state = "calm"
+        headline = mind.get("mood") or "Keeping watch"
+        detail = doing or (thinking[0]["text"] if thinking else "Nothing needs me right now.")
+    return state, headline, detail
+
+
+def _attention(s, ended, events, now):
+    """What needs him, the pressing first."""
+    attention = []
+    for j in ended:
+        if j.get("status") == "failed" and now - j["ended"] < 6 * 3600:
+            attention.append({"id": "job-" + str(j.get("id")), "symbol": "exclamationmark.triangle.fill", "level": "high",
+                              "title": "Job failed: " + _title(j), "detail": _clip(_plain(j.get("error")), 150), "at": j["ended"]})
+    up = s["uptime"] or {}
+    down = up.get("down") or []
+    if down:
+        attention.append({"id": "sites", "symbol": "network.slash", "level": "high",
+                          "title": ("%d sites aren't answering" % len(down)) if len(down) > 1 else "A site isn't answering",
+                          "detail": ", ".join(down[:3]) + (" and %d more" % (len(down) - 3) if len(down) > 3 else ""), "at": None})
+    low = ((s["truck"] or {}).get("truck") or {}).get("low_tires") or []
+    if low:
+        attention.append({"id": "tires", "symbol": "gauge.with.dots.needle.33percent", "level": "normal",
+                          "title": "The truck has low tires", "detail": ", ".join(map(str, low)), "at": None})
+    for r in (s["routine"] or [])[:4]:
+        if r.get("outcome") in ("failed", "unconfirmed") and r.get("finished") and now - r["finished"] < 12 * 3600:
+            attention.append({"id": "routine-%d" % int(r["finished"]), "symbol": "truck.pickup.side", "level": "normal",
+                              "title": r.get("title") or "The truck routine hit a snag", "detail": _clip(r.get("body"), 150), "at": r["finished"]})
+            break
+    soon = next((e for e in events if not e["allday"] and e["start"] - now < 45 * 60), None)
+    if soon:
+        attention.append({"id": "event", "symbol": "calendar", "level": "normal", "title": _clip(soon["title"], 70),
+                          "detail": "Starts soon", "at": soon["start"]})
+    mail = s["mail"] or []
+    if mail:
+        m = mail[0]
+        attention.append({"id": "mail", "symbol": "envelope.fill", "level": "normal",
+                          "title": ("%d emails to look at" % len(mail)) if len(mail) > 1 else "An email to look at",
+                          "detail": _clip("%s: %s" % (m.get("name") or m.get("email") or "Someone", m.get("subject") or ""), 110), "at": None})
+    attention.sort(key=lambda a: a["level"] != "high")
+    return attention
+
+
+def _today(w, events, now):
+    """The weather and the next few events."""
+    today = []
+    wn, wt = w.get("now") or {}, w.get("today") or {}
+    if wn.get("temp_f") is not None:
+        today.append({"id": "weather", "symbol": _weather_symbol(wn.get("desc")), "title": "%d° and %s" % (wn["temp_f"], wn.get("desc") or "clear"),
+                      "detail": "High %s, low %s, %s%% chance of rain" % (wt.get("high_f"), wt.get("low_f"), wt.get("rain_chance", 0))})
+    for e in [e for e in events if not e["allday"]][:3]:
+        today.append({"id": "e%d" % e["start"], "symbol": "calendar", "title": _clip(e["title"], 60),
+                      "detail": "%s · %s" % (clock(e["start"]), _day(e["start"], now)), "at": e["start"]})
+    return today
 
 
 def _title(job):

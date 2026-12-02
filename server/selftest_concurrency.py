@@ -141,7 +141,7 @@ def short(s, n=70) -> str:
     return s if len(s) <= n else s[:n - 1] + "~"
 
 
-def main(argv=None) -> int:
+def _args(argv):
     ap = argparse.ArgumentParser(description="Three jobs and two questions at once against /ask.",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--port", type=int, required=True)
@@ -154,7 +154,151 @@ def main(argv=None) -> int:
                     help="seconds between sending one request and the next, never waiting for a reply (0.05)")
     ap.add_argument("--poll", type=float, default=3, help="seconds between GET /jobs polls (3)")
     ap.add_argument("--out", help="also write the details as JSON here")
-    a = ap.parse_args(argv)
+    return ap.parse_args(argv)
+
+
+def _send(a):
+    """Every request at once: (what was sent, with room for what comes back; the threads; when it began)."""
+    sends = [("job", n, JOB_TEXT.format(n=n)) for n in JOBS] + [("question", i, q) for i, q in enumerate(QUESTIONS, 1)]
+    asks = [{"kind": k, "n": n, "text": t} for k, n, t in sends]
+    t0 = time.monotonic()
+    threads = []
+    for i, rec in enumerate(asks):
+        th = threading.Thread(target=ask, args=(a.host, a.port, rec["text"], a.ask_timeout, rec), daemon=True)
+        th.start()
+        threads.append(th)
+        if a.stagger and i < len(asks) - 1:
+            time.sleep(a.stagger)
+    print(f"sent {len(asks)} requests in {time.monotonic() - t0:.2f} s; watching /jobs for up to {a.jobs_timeout:g} s")
+    return asks, threads, t0
+
+
+class _Watch:
+    """What has been seen of the jobs so far."""
+
+    def __init__(self, old):
+        self.old = old                          # ids of the jobs from before this run
+        self.ours: dict[int, dict] = {}         # n -> the job as last seen
+        self.done_at: dict[int, float] = {}     # n -> seconds from the first request
+        self.failed: dict[int, str] = {}
+        self.reports: dict[int, dict] = {}
+        self.jobs_err = self.reports_err = None
+
+
+def _see_jobs(a, w, t0, now):
+    """One look at /jobs."""
+    value, w.jobs_err = get_json(a.host, a.port, "/jobs")
+    if value is not None:
+        fresh = [j for j in entries(value) if job_id(j) not in w.old]
+        for n in JOBS:
+            mine = [j for j in fresh if mentions(j, n)]
+            if mine:
+                w.ours[n] = mine[-1]
+                state = job_state(mine[-1])
+                if state == "done" and n not in w.done_at:
+                    w.done_at[n] = round(now - t0, 1)
+                    print(f"  job {n} done at {w.done_at[n]:.1f} s (id {job_id(mine[-1])})")
+                elif state == "failed" and n not in w.failed:
+                    w.failed[n] = str(mine[-1].get("state") or mine[-1].get("status") or "failed")
+                    print(f"  job {n} {w.failed[n]} at {now - t0:.1f} s (id {job_id(mine[-1])})")
+
+
+def _see_reports(a, w):
+    """One look at /jobs/reports."""
+    if any(n in w.ours for n in JOBS):
+        value, w.reports_err = get_json(a.host, a.port, "/jobs/reports")
+        if value is not None:
+            for rep in entries(value):
+                for n in JOBS:
+                    if n in w.reports:
+                        continue
+                    jid = job_id(w.ours[n]) if n in w.ours else None
+                    named = jid is not None and any(
+                        str(rep.get(k)) == jid for k in ("_key", "job", "job_id", "jid", "id"))
+                    if named or mentions(rep, n):
+                        w.reports[n] = rep
+
+
+def _watch(a, w, t0):
+    """Polls until every job is settled and reported, or the time is up."""
+    deadline = t0 + a.jobs_timeout
+    while True:
+        now = time.monotonic()
+        _see_jobs(a, w, t0, now)
+        _see_reports(a, w)
+        settled = all(n in w.done_at or n in w.failed for n in JOBS)
+        if (settled and all(n in w.reports for n in JOBS)) or now >= deadline:
+            break
+        if settled and now >= min(deadline, t0 + max(w.done_at.values(), default=0) + 30):
+            break  # every job is settled; a report that has not come 30 s after the last is not coming
+        time.sleep(a.poll)
+
+
+def _ask_rows(a, asks) -> list:
+    """A row for each request: how soon its first line came."""
+    rows = []
+    for rec in asks:
+        label = f"ask {'job ' + str(rec['n']) if rec['kind'] == 'job' else short(rec['text'], 34)}"
+        if rec.get("wall_s") is None:
+            rows.append((label, False, "-", f"{a.max_first_line:g} s", "no reply"))
+            continue
+        ok = not rec["error"] and rec["first_line_s"] <= a.max_first_line
+        detail = f"ERROR {rec['error']}" if rec["error"] else \
+            f"{rec['timed_by']}; {short(rec.get('first_line') or rec.get('said'), 60)!r}"
+        rows.append((label + " first line", ok, f"{rec['first_line_s']:.2f} s", f"{a.max_first_line:g} s", detail))
+    return rows
+
+
+def _job_rows(a, w) -> list:
+    """A row for each job: whether it was done in time."""
+    rows = []
+    for n in JOBS:
+        if n in w.done_at:
+            rows.append((f"job {n} done", True, f"{w.done_at[n]:.1f} s", f"{a.jobs_timeout:g} s", f"id {job_id(w.ours[n])}"))
+        elif n in w.failed:
+            rows.append((f"job {n} done", False, w.failed[n], f"{a.jobs_timeout:g} s", f"id {job_id(w.ours[n])}"))
+        elif n in w.ours:
+            rows.append((f"job {n} done", False, job_state(w.ours[n]), f"{a.jobs_timeout:g} s",
+                         f"id {job_id(w.ours[n])}, not done in time"))
+        else:
+            rows.append((f"job {n} done", False, "-", f"{a.jobs_timeout:g} s",
+                         f"no new job in /jobs mentions {folder(n)}" + (f" ({w.jobs_err})" if w.jobs_err else "")))
+    return rows
+
+
+def _result_rows(w) -> list:
+    """Rows for the file each job left and the report it gave."""
+    rows = []
+    for n in JOBS:
+        f = folder(n) / "done.txt"
+        try:
+            text = f.read_text().strip()
+            rows.append((f"file {f}", "ready" in text.lower(), repr(short(text, 20)), "'ready'", ""))
+        except OSError as e:
+            rows.append((f"file {f}", False, "-", "'ready'", type(e).__name__))
+    for n in JOBS:
+        rep = w.reports.get(n)
+        text = next((rep.get(k) for k in ("text", "report", "said", "message", "summary") if rep and rep.get(k)), "") if rep else ""
+        rows.append((f"report from job {n}", rep is not None, "yes" if rep else "-", "",
+                     repr(short(text or (json.dumps(rep) if rep else ""), 60)) if rep else
+                     ("GET /jobs/reports: " + w.reports_err if w.reports_err else "none names it")))
+    return rows
+
+
+def _print_rows(a, rows, passed, t0):
+    """The table, and how many passed."""
+    widths = [max(len(str(r[i])) for r in rows + [("check", "", "value", "limit", "")]) for i in (0, 2, 3)]
+    print()
+    print(f"{'check'.ljust(widths[0])}  result  {'value'.rjust(widths[1])}  {'limit'.rjust(widths[2])}  detail")
+    for check, ok, value, limit, detail in rows:
+        print(f"{check.ljust(widths[0])}  {'PASS' if ok else 'FAIL':<6}  {str(value).rjust(widths[1])}  "
+              f"{str(limit).rjust(widths[2])}  {detail}")
+    print(f"\n{'PASS' if passed else 'FAIL'}: {sum(r[1] for r in rows)}/{len(rows)} checks passed "
+          f"against {a.host}:{a.port} in {time.monotonic() - t0:.0f} s")
+
+
+def main(argv=None) -> int:
+    a = _args(argv)
 
     if a.port == LIVE_PORT and not a.live:
         print(f"refusing to run against port {LIVE_PORT}, the live server: the jobs are real work there. "
@@ -180,110 +324,21 @@ def main(argv=None) -> int:
     print(f"warm /ask sessions: {warm.get('warm') if isinstance(warm, dict) else err}")
     time.sleep(6)   # a session just started takes a few seconds to be ready, as his always are
 
-    sends = [("job", n, JOB_TEXT.format(n=n)) for n in JOBS] + [("question", i, q) for i, q in enumerate(QUESTIONS, 1)]
-    asks = [{"kind": k, "n": n, "text": t} for k, n, t in sends]
-    t0 = time.monotonic()
-    threads = []
-    for i, rec in enumerate(asks):
-        th = threading.Thread(target=ask, args=(a.host, a.port, rec["text"], a.ask_timeout, rec), daemon=True)
-        th.start()
-        threads.append(th)
-        if a.stagger and i < len(asks) - 1:
-            time.sleep(a.stagger)
-    print(f"sent {len(asks)} requests in {time.monotonic() - t0:.2f} s; watching /jobs for up to {a.jobs_timeout:g} s")
-
-    ours: dict[int, dict] = {}       # n -> the job as last seen
-    done_at: dict[int, float] = {}   # n -> seconds from the first request
-    failed: dict[int, str] = {}
-    reports: dict[int, dict] = {}
-    jobs_err = reports_err = None
-    deadline = t0 + a.jobs_timeout
-    while True:
-        now = time.monotonic()
-        value, jobs_err = get_json(a.host, a.port, "/jobs")
-        if value is not None:
-            fresh = [j for j in entries(value) if job_id(j) not in old]
-            for n in JOBS:
-                mine = [j for j in fresh if mentions(j, n)]
-                if mine:
-                    ours[n] = mine[-1]
-                    state = job_state(mine[-1])
-                    if state == "done" and n not in done_at:
-                        done_at[n] = round(now - t0, 1)
-                        print(f"  job {n} done at {done_at[n]:.1f} s (id {job_id(mine[-1])})")
-                    elif state == "failed" and n not in failed:
-                        failed[n] = str(mine[-1].get("state") or mine[-1].get("status") or "failed")
-                        print(f"  job {n} {failed[n]} at {now - t0:.1f} s (id {job_id(mine[-1])})")
-        if any(n in ours for n in JOBS):
-            value, reports_err = get_json(a.host, a.port, "/jobs/reports")
-            if value is not None:
-                for rep in entries(value):
-                    for n in JOBS:
-                        if n in reports:
-                            continue
-                        jid = job_id(ours[n]) if n in ours else None
-                        named = jid is not None and any(
-                            str(rep.get(k)) == jid for k in ("_key", "job", "job_id", "jid", "id"))
-                        if named or mentions(rep, n):
-                            reports[n] = rep
-        settled = all(n in done_at or n in failed for n in JOBS)
-        if (settled and all(n in reports for n in JOBS)) or now >= deadline:
-            break
-        if settled and now >= min(deadline, t0 + max(done_at.values(), default=0) + 30):
-            break  # every job is settled; a report that has not come 30 s after the last is not coming
-        time.sleep(a.poll)
+    asks, threads, t0 = _send(a)
+    w = _Watch(old)
+    _watch(a, w, t0)
 
     for th in threads:
         th.join(timeout=max(0.0, t0 + a.ask_timeout + 5 - time.monotonic()))
 
-    rows = []  # (check, ok, value, limit, detail)
-    for rec in asks:
-        label = f"ask {'job ' + str(rec['n']) if rec['kind'] == 'job' else short(rec['text'], 34)}"
-        if rec.get("wall_s") is None:
-            rows.append((label, False, "-", f"{a.max_first_line:g} s", "no reply"))
-            continue
-        ok = not rec["error"] and rec["first_line_s"] <= a.max_first_line
-        detail = f"ERROR {rec['error']}" if rec["error"] else \
-            f"{rec['timed_by']}; {short(rec.get('first_line') or rec.get('said'), 60)!r}"
-        rows.append((label + " first line", ok, f"{rec['first_line_s']:.2f} s", f"{a.max_first_line:g} s", detail))
-    for n in JOBS:
-        if n in done_at:
-            rows.append((f"job {n} done", True, f"{done_at[n]:.1f} s", f"{a.jobs_timeout:g} s", f"id {job_id(ours[n])}"))
-        elif n in failed:
-            rows.append((f"job {n} done", False, failed[n], f"{a.jobs_timeout:g} s", f"id {job_id(ours[n])}"))
-        elif n in ours:
-            rows.append((f"job {n} done", False, job_state(ours[n]), f"{a.jobs_timeout:g} s",
-                         f"id {job_id(ours[n])}, not done in time"))
-        else:
-            rows.append((f"job {n} done", False, "-", f"{a.jobs_timeout:g} s",
-                         f"no new job in /jobs mentions {folder(n)}" + (f" ({jobs_err})" if jobs_err else "")))
-    for n in JOBS:
-        f = folder(n) / "done.txt"
-        try:
-            text = f.read_text().strip()
-            rows.append((f"file {f}", "ready" in text.lower(), repr(short(text, 20)), "'ready'", ""))
-        except OSError as e:
-            rows.append((f"file {f}", False, "-", "'ready'", type(e).__name__))
-    for n in JOBS:
-        rep = reports.get(n)
-        text = next((rep.get(k) for k in ("text", "report", "said", "message", "summary") if rep and rep.get(k)), "") if rep else ""
-        rows.append((f"report from job {n}", rep is not None, "yes" if rep else "-", "",
-                     repr(short(text or (json.dumps(rep) if rep else ""), 60)) if rep else
-                     ("GET /jobs/reports: " + reports_err if reports_err else "none names it")))
-
+    # (check, ok, value, limit, detail)
+    rows = _ask_rows(a, asks) + _job_rows(a, w) + _result_rows(w)
     passed = all(r[1] for r in rows)
-    widths = [max(len(str(r[i])) for r in rows + [("check", "", "value", "limit", "")]) for i in (0, 2, 3)]
-    print()
-    print(f"{'check'.ljust(widths[0])}  result  {'value'.rjust(widths[1])}  {'limit'.rjust(widths[2])}  detail")
-    for check, ok, value, limit, detail in rows:
-        print(f"{check.ljust(widths[0])}  {'PASS' if ok else 'FAIL':<6}  {str(value).rjust(widths[1])}  "
-              f"{str(limit).rjust(widths[2])}  {detail}")
-    print(f"\n{'PASS' if passed else 'FAIL'}: {sum(r[1] for r in rows)}/{len(rows)} checks passed "
-          f"against {a.host}:{a.port} in {time.monotonic() - t0:.0f} s")
+    _print_rows(a, rows, passed, t0)
     if a.out:
         pathlib.Path(a.out).expanduser().write_text(json.dumps(
-            {"pass": passed, "port": a.port, "asks": asks, "jobs": ours, "done_at": done_at, "failed": failed,
-             "reports": reports, "checks": [dict(zip(("check", "ok", "value", "limit", "detail"), r)) for r in rows]},
+            {"pass": passed, "port": a.port, "asks": asks, "jobs": w.ours, "done_at": w.done_at, "failed": w.failed,
+             "reports": w.reports, "checks": [dict(zip(("check", "ok", "value", "limit", "detail"), r)) for r in rows]},
             indent=1, default=str) + "\n")
     return 0 if passed else 1
 

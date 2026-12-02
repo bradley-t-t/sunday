@@ -4,6 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 ssh cube 'mkdir -p /data/sunday/lib'
 cat cube/sunday_cube.py | ssh cube 'cat > /data/sunday/sunday_cube.py'
+cat cube/cube_audio.py | ssh cube 'cat > /data/sunday/cube_audio.py'
 # The settings are only installed when missing: the volume buttons write to them. The
 # server is the host's LAN address and voice port from the owner's profile.
 HOST=$(python3 server/mtoa_config.py get host.lan_ip "$(python3 server/mtoa_config.py get host.lan_name localhost)")
