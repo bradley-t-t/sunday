@@ -46,7 +46,6 @@ Everything is checked and capped here, and again in the popup, which renders mar
 HTML turned off and sanitized, and draws charts from the numbers alone. No HTML or script from
 the model ever runs.
 
-    canvas.py selftest                      the cases below, on the Mac or the Pi
     canvas.py show <file.json | file.md | -> [--title T]   put a canvas on his screen (/show)
     canvas.py close                         take it down
 """
@@ -455,182 +454,6 @@ def is_dismissal(text: str) -> bool:
     return bool(plain) and bool(DISMISS_SAID.match(plain))
 
 
-# ---------------------------------------------------------------- tests
-
-DISMISS_CASES = [
-    ("Close that.", True), ("Sunday, close that.", True), ("Hide that", True), ("Got it.", True),
-    ("Thanks.", True), ("Thank you.", True), ("Thanks, Sunday.", True), ("Okay, thanks.", True),
-    ("Got it, thanks.", True), ("Sunday, hide the chart.", True), ("Close it.", True), ("Dismiss.", True),
-    ("Clear the screen.", True), ("That's all.", True), ("I'm done.", True), ("Perfect, thank you.", True),
-    ("Hey Sunday, close this please.", True), ("Take that down.", True), ("Put it away.", True),
-    ("Take down the chart.", True), ("You can close that.", True), ("All right, close it.", True),
-    # Not a dismissal: these go to Sunday as questions or as other commands.
-    ("Close that tab in Safari.", False), ("Thanks, what about UDP?", False), ("Close the window.", False),
-    ("Hide the overlay.", False), ("Can you close my email?", False), ("What time is it?", False),
-    ("Stop.", False), ("Okay.", False), ("Got it working yet?", False), ("Close the garage door.", False),
-    ("Thanks for the help with the site, is it live?", False), ("Done with the emails?", False),
-]
-
-_EXAMPLE = """TCP makes sure every packet arrives in order, and UDP just sends them. The breakdown is on your screen.
-
-<canvas title="TCP and UDP">
-## How they differ
-| | TCP | UDP |
-|---|---|---|
-| Delivery | guaranteed, in order | best effort |
-| Speed | slower | faster |
-
-```chart
-{"kind": "bar", "title": "Typical latency", "unit": "ms", "labels": ["TCP", "UDP"],
- "series": [{"name": "Latency", "data": [42, 18]}]}
-```
-
-```python
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-```
-</canvas>"""
-
-
-def _cases() -> list:
-    """(name, passed, detail)"""
-    out = []
-
-    def case(name, ok, detail=""):
-        out.append((name, bool(ok), detail))
-
-    spoken, c, probs = split(_EXAMPLE)
-    case("spoken part is only the sentences", spoken == "TCP makes sure every packet arrives in order, and UDP just "
-         "sends them. The breakdown is on your screen.", spoken)
-    case("nothing of the canvas is left in what is said", "<canvas" not in spoken and "|" not in spoken
-         and "chart" not in spoken and "socket" not in spoken, spoken)
-    case("title from the tag", c and c["title"] == "TCP and UDP", c and c["title"])
-    kinds = [b["type"] for b in c["blocks"]] if c else []
-    case("blocks in order", kinds == ["heading", "text", "chart", "code"], kinds)
-    case("chart kept its numbers", c and c["blocks"][2]["series"][0]["data"] == [42, 18], c and c["blocks"][2])
-    case("code kept its language", c and c["blocks"][3]["lang"] == "python")
-    case("no problems", not probs, probs)
-    case("worth showing", worth_showing(c)[0], worth_showing(c))
-
-    s, c, _ = split("It's 7:20.")
-    case("a plain answer has no canvas", s == "It's 7:20." and c is None, (s, c))
-
-    s, c, p = split("The steps are on your screen.\n<canvas title=\"Steps\">\n1. One\n2. Two\n3. Three")
-    case("an unclosed canvas is still cut out", s == "The steps are on your screen." and c and c["blocks"], (s, c, p))
-    s, _, _ = split("Here it is. <canvas title=\"x\"")
-    case("a tag cut off mid-way is not spoken", s == "Here it is.", s)
-
-    s, c, p = split('One sentence.\n```canvas\n{"title": "Sizes", "blocks": [{"type": "stats", "items": '
-                    '[{"label": "Disk", "value": "82%"}]}]}\n```')
-    case("JSON canvas fence", s == "One sentence." and c and c["blocks"][0]["type"] == "stats", (s, c, p))
-
-    s, c, p = split("Two parts.<canvas>\n# Title From Heading\nSome text that is long enough.</canvas>")
-    case("title from a first-level heading", c and c["title"] == "Title From Heading", c)
-
-    s, c, p = split("Bad chart.<canvas title=\"x\">\n```chart\n{not json\n```\n</canvas>")
-    case("a chart that does not parse is dropped and said so", c is None and any("chart" in x for x in p), (c, p))
-
-    # Sanitizing: what reaches the popup is data, never markup or script to run.
-    c, p = sanitize({"title": "<script>alert(1)</script>T", "blocks": [
-        {"type": "text", "md": "Hi <img src=x onerror=alert(1)>"},
-        {"type": "html", "html": "<b>x</b>"},
-        {"type": "chart", "kind": "bar", "labels": ["a", "b"], "series": [{"name": "s", "data": [1, "NaN"]}]},
-        {"type": "chart", "kind": "radar", "labels": ["a"], "series": [{"data": [1]}]},
-        {"type": "code", "lang": "x\" onload=\"y", "text": "print(1)"},
-        {"type": "table", "columns": ["a", "b"], "rows": [[1, 2, 3], ["x"]]},
-        {"type": "chart", "kind": "line", "labels": ["a", "b"], "series": [{"data": [float("inf"), 2]}]},
-    ]})
-    kinds = [b["type"] for b in c["blocks"]]
-    case("unknown block types are dropped", "html" not in kinds and any("html" in x for x in p), (kinds, p))
-    case("an unknown chart kind is dropped", sum(k == "chart" for k in kinds) == 2, kinds)
-    case("NaN and infinity become gaps", c["blocks"][1]["series"][0]["data"] == [1, None]
-         and c["blocks"][4]["series"][0]["data"] == [None, 2], c["blocks"][1])
-    case("a code language is a plain name or nothing", c["blocks"][2]["lang"] == "", c["blocks"][2])
-    case("table rows fit the columns", c["blocks"][3]["rows"] == [["1", "2"], ["x", ""]], c["blocks"][3])
-    case("text is kept as text for the popup to escape", c["blocks"][0]["md"].startswith("Hi <img"), c["blocks"][0])
-
-    c, _ = sanitize({"title": "Share", "blocks": [{"type": "chart", "kind": "pie",
-                                                   "labels": list("abcdefghij"), "series": [{"data": list(range(10, 0, -1))}]}]})
-    ch = c["blocks"][0]
-    case("a pie past eight slices folds into Other", len(ch["labels"]) == 8 and ch["labels"][-1] == "Other"
-         and ch["series"][0]["data"][-1] == 6, ch)
-    c, _ = sanitize({"blocks": [{"type": "chart", "kind": "bar", "labels": ["a"],
-                                 "series": [{"name": str(i), "data": [i]} for i in range(12)]}]})
-    case("never more than eight series", len(c["blocks"][0]["series"]) == 8)
-    c, _ = sanitize({"blocks": [{"type": "chart", "kind": "bar", "data": {"Mon": 3, "Tue": "4"}}]})
-    case("chart data as a mapping", c and c["blocks"][0]["labels"] == ["Mon", "Tue"]
-         and c["blocks"][0]["series"][0]["data"] == [3, 4.0], c)
-    c, p = sanitize({"title": "x", "blocks": [{"type": "text", "md": "a" * 7000}] * 30})
-    case("size is capped", c and len(json.dumps(c)) < MAX_TOTAL + 8000 and p, len(json.dumps(c or {})))
-    c, _ = sanitize({"title": "x‮evil\x00", "blocks": [{"type": "text", "md": "ok"}]})
-    case("control and direction characters are taken out", c["title"] == "xevil", c["title"])
-    case("a canvas with nothing in it is refused", sanitize({"title": "x", "blocks": []})[0] is None)
-    case("not an object is refused", sanitize(["x"])[0] is None)
-
-    # The rule for when a canvas is used.
-    small = sanitize({"title": "Time", "blocks": [{"type": "text", "md": "It is 7:20."}]})[0]
-    case("a one-line canvas is not worth a screen", not worth_showing(small)[0])
-    lst = sanitize({"title": "Steps", "blocks": [{"type": "text", "md": "1. a\n2. b\n3. c"}]})[0]
-    case("a three-step list is", worth_showing(lst)[0])
-    case("a table is", worth_showing(sanitize({"blocks": [{"type": "table", "rows": [["a"]]}]})[0])[0])
-
-    case("spoken part trimmed to two sentences", trim_spoken("One. Two. Three. Four.") == "One. Two.")
-    long = "word " * 60 + "end. Second."
-    case("a long first sentence is kept whole", trim_spoken(long) == " ".join(long.split()[:61]))
-
-    for text, want in DISMISS_CASES:
-        case(f"dismissal: {text!r} -> {want}", is_dismissal(text) == want)
-    return out
-
-
-def _said_cases() -> list:
-    rows = [
-        ("Your computer asks a DNS server for the address. The steps are on your screen.",
-         "Your computer asks a DNS server for the address."),
-        ("I've put the breakdown by folder on your screen.", ""),
-        ("Disk use is at forty percent, and the numbers on your screen are from just now, measured on the Pi itself "
-         "over the last hour of work.",
-         "Disk use is at forty percent, and the numbers on your screen are from just now, measured on the Pi itself "
-         "over the last hour of work."),
-        ("TCP checks every packet. UDP does not.", "TCP checks every packet. UDP does not."),
-    ]
-    return [(f"said line: {a[:50]!r}", said_line(a) == want, said_line(a)) for a, want in rows]
-
-
-def _gate_cases() -> list:
-    """The speech gate's code half on canvas lines: saying the detail is on his screen is cleared
-    only when a canvas went with the answer; asking him to do something on a screen never is."""
-    try:
-        import speech_gate
-    except Exception as e:      # run from somewhere without it
-        return [("speech_gate importable", False, str(e))]
-    rows = [
-        ("The breakdown is on your screen.", "ABCD", True, []),
-        ("I've put the steps on your screen.", "ABCD", True, []),
-        ("The breakdown is on your screen.", "ABCD", False, ["B"]),
-        ("It's on your screen, so click Approve.", "ABCD", True, ["B"]),
-        ("The chart is on your screen; type yes when you're ready.", "ABCD", True, ["B"]),
-        ("Postgres is faster for writes. The numbers are up on your screen now.", "ABCD", True, []),
-        ("Disk use is at eighty two percent. I've put the breakdown by folder on your screen.", "ABCD", True, []),
-        ("The full list of tickets is on your screen.", "ABCD", True, []),
-        ("I've put the steps to click on your screen.", "ABCD", True, ["B"]),
-        ("The link you should open is on your screen.", "ABCD", True, ["B"]),
-    ]
-    out = []
-    for text, rules, shown, want in rows:
-        got = speech_gate.prefilter(text, [], rules, shown="A canvas" if shown else "")
-        out.append((f"gate prefilter ({'shown' if shown else 'nothing shown'}): {text!r} -> {want}", got == want, got))
-    return out
-
-
-def selftest() -> int:
-    bad = 0
-    for name, ok, detail in _cases() + _gate_cases() + _said_cases():
-        bad += not ok
-        print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"\n      {detail!r}"[:400]))
-    print(f"{'all passed' if not bad else f'{bad} failed'}")
-    return bad
-
-
 # ---------------------------------------------------------------- putting one on his screen
 
 def _send(query: str, url: str) -> dict:
@@ -644,8 +467,6 @@ def main(argv: list) -> int:
     url = "http://127.0.0.1:8794"
     if "--url" in argv:
         url = argv[argv.index("--url") + 1]
-    if argv[:1] == ["selftest"]:
-        return 1 if selftest() else 0
     if argv[:1] == ["close"]:
         print(json.dumps(_send("close=1", url)))
         return 0

@@ -22,7 +22,7 @@ properly beats five things touched.
   way back, and a conversation or a routine picked in its list opens over that list. The window
   is the platform's glass (Liquid Glass, Windows acrylic), so the page draws on a clear background.
 - `clients/ios/Sunday`, `clients/ios/Shared`, `clients/ios/SundayWidgets`: the iPhone app in
-  SwiftUI (iOS 26, `.glassEffect`), its widgets, and the tokens in `Shared/Theme.swift`.
+  SwiftUI (iOS 26, `.glassEffect`), its widgets, and the tokens in `Shared/constants/themes/themeConstants.swift`.
 
 Nothing else. Not `server/`, `car/`, `ops/`, `deploy/`, `popup/menubar.js` or any other file the
 app's behaviour lives in; this script puts back anything outside the folders above before it

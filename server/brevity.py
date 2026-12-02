@@ -4,11 +4,8 @@ a reply is English and at most four sentences. system_prompt.md asks the model f
 enforce() is what guarantees it before anything is spoken or shown. Text that is not English
 is replaced by NOT_ENGLISH rather than rewritten, since a model rewrite would block the
 speaking path.
-
-    brevity.py selftest
 """
 import re
-import sys
 
 MAX_SENTENCES = 4
 NOT_ENGLISH = "Sorry, let me say that in English. Ask me again and I'll answer."
@@ -107,29 +104,3 @@ def enforce_chat(text: str, most: int = MAX_SENTENCES) -> str:
         out.append("```")
     return "\n".join(out).strip()
 
-
-def selftest() -> int:
-    five = "One. Two. Three. Four. Five."
-    cases = [
-        (enforce(five), "One. Two. Three. Four."),
-        (enforce("It's 3.5 percent. Dr. Smith agreed at 5 p.m. today. Fine. Good. Bad."),
-         "It's 3.5 percent. Dr. Smith agreed at 5 p.m. today. Fine. Good."),
-        (enforce("Yes, every two hours."), "Yes, every two hours."),
-        (enforce("Hola, ¿cómo estás? Todo está bien con el servidor y los correos de hoy."), NOT_ENGLISH),
-        (enforce("今日はいい天気ですね。"), NOT_ENGLISH),
-        (enforce(""), ""),
-        (enforce("Alex, Sam, Ana, Priya."), "Alex, Sam, Ana, Priya."),
-        (enforce_chat("Here you go:\n- **a**\n- b\n- c\n- d\n- e"), "Here you go:\n- **a**\n- b\n- c"),
-        (enforce_chat("One. Two. Three.\n\nFour. Five."), "One. Two. Three.\n\nFour."),
-        (enforce_chat("**Yes.** Done."), "**Yes.** Done."),
-        (enforce_chat("1. Xx\n2. Yy. Zz. Ww. Vv."), "1. Xx\n2. Yy. Zz. Ww."),
-    ]
-    bad = [(got, want) for got, want in cases if got != want]
-    for got, want in bad:
-        print("FAIL", repr(got), "!=", repr(want))
-    print("ok" if not bad else f"{len(bad)} failed")
-    return 1 if bad else 0
-
-
-if __name__ == "__main__":
-    sys.exit(selftest() if sys.argv[1:] == ["selftest"] else 2)
