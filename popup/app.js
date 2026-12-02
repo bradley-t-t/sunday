@@ -451,7 +451,12 @@ async function connect() {
       reportOverlay();
       dirty();
     };
-    ws.onmessage = (m) => { heardAt = Date.now(); try { handle(JSON.parse(m.data)); } catch (_) {} };
+    ws.onmessage = (m) => {
+      heardAt = Date.now();
+      let e;
+      try { e = JSON.parse(m.data); } catch (err) { console.warn("an event that isn't JSON was dropped", err); return; }
+      try { handle(e); } catch (err) { console.error("handling an event failed", e?.type, err); }
+    };
     ws.onclose = () => {
       if (socket === ws) socket = null;
       connected = false;
@@ -634,7 +639,8 @@ for (const [key, label, ic] of TABS) {
 $("aStop").addEventListener("click", () => stopTalking());
 
 async function stopTalking() {
-  await pi("stop");
+  const r = await pi("stop");
+  if (!r.ok) console.warn("stop failed", r.error);
 }
 
 // ---------------------------------------------------------------- asking in words
@@ -862,7 +868,10 @@ function armed(b) {
 function stopJob(b, id) {
   if (!armed(b)) return;
   b.disabled = true;
-  pi("jobStop", { id }).then(() => loadJobs());
+  pi("jobStop", { id }).then((r) => {
+    if (!r.ok || r.data?.ok === false) console.warn("stopping an operation failed", r.data?.reason || r.error);
+    return loadJobs();
+  }).catch((e) => console.error("stopping an operation failed", e));
 }
 
 function liveRow(it) {
@@ -981,7 +990,11 @@ function signInFoot(foot, title, text, waiting, then) {
   b.addEventListener("click", async () => {
     b.disabled = true;
     setText(b, "Waiting…");
-    await api.webChatsSignIn();
+    try { await api.webChatsSignIn(); } catch (e) {
+      console.error("the claude.ai sign-in failed", e);
+      b.disabled = false;
+      setText(b, "Sign in");
+    }
     then();
   });
   foot.replaceChildren(words, b);
@@ -1070,9 +1083,9 @@ async function loadConvos(force) {
   if (convoLoading) return;
   convoLoading = true;
   const [past, web] = await Promise.all([
-    !force && convoPast && Date.now() - convoPastAt < 60000 ? null : api.pi("history"),
-    api.webChats ? api.webChats() : null,
-  ]);
+    !force && convoPast && Date.now() - convoPastAt < 60000 ? null : pi("history"),
+    api.webChats ? api.webChats().catch((e) => { console.error("reading the claude.ai chats failed", e); return null; }) : null,
+  ]).finally(() => { convoLoading = false; });
   if (past) {
     if (past.ok && Array.isArray(past.data?.past)) { convoPast = past.data.past; convoPastError = ""; convoPastAt = Date.now(); }
     else convoPastError = past.error || "The past conversations didn’t answer.";
@@ -1081,7 +1094,6 @@ async function loadConvos(force) {
     if (web.ok) { webChats = web.chats || []; webState = "connected"; webError = ""; }
     else { webState = web.signin ? "signin" : "error"; webError = web.error || ""; if (web.signin) webChats = null; }
   }
-  convoLoading = false;
   renderConvos(true);
   if (tab === "conversations" && !page && shown.visible) convoTimer = setTimeout(() => loadConvos(), 60000);
 }
@@ -1235,7 +1247,7 @@ function renderConvoDetail(c) {
         const log = r?.ok && Array.isArray(r.data?.log) ? r.data.log : had?.log;
         convoLogs.set(c.id, { log, at, read: Date.now(), failed: !log });
         if (convoPick === c.id) renderConvos(true);
-      });
+      }).catch((e) => console.error("showing a conversation failed", e));
     }
   }
   const logOf = convoLogs.get(c?.id);
@@ -1250,7 +1262,10 @@ function renderConvoDetail(c) {
   // A web chat is read when it's first picked.
   if (c.on === "web" && !extra && c.org && c.uuid && api.webChat) {
     convoExtra.set(c.id, { loading: true });
-    api.webChat(c.org, c.uuid).then((r) => { convoExtra.set(c.id, r?.ok ? r : { failed: true }); renderConvoDetail(c); });
+    api.webChat(c.org, c.uuid)
+      .catch((e) => { console.error("reading a claude.ai chat failed", e); return null; })
+      .then((r) => { convoExtra.set(c.id, r?.ok ? r : { failed: true }); renderConvoDetail(c); })
+      .catch((e) => console.error("showing a claude.ai chat failed", e));
   }
   const asked = c.asked || extra?.asked || "", said = c.said || extra?.said || "";
   const turns = c.turns || extra?.turns || 0;
@@ -1333,18 +1348,16 @@ async function loadRoutines(force) {
   clearTimeout(routinesTimer);
   if (routinesLoading) return;
   routinesLoading = true;
-  const first = await api.pi("routines");
-  takeRoutines(first);
-  routinesLoading = false;
+  try { takeRoutines(await pi("routines")); } finally { routinesLoading = false; }
   renderRoutines(true);
   // The routines in Claude are read now and then (every five minutes at most), and the list is
   // read again from the Core once they have been passed on.
   if (api.claudeRoutines) {
     api.claudeRoutines(force).then(async (r) => {
       cloudState = r?.ok ? "connected" : r?.signin ? "signin" : r?.connected === false ? "error" : cloudState;
-      if (r?.ok && r.fresh !== false) takeRoutines(await api.pi("routines"));
+      if (r?.ok && r.fresh !== false) takeRoutines(await pi("routines"));
       renderRoutines(true);
-    });
+    }).catch((e) => console.error("reading the routines in Claude failed", e));
   }
   if (tab === "routines" && !page && shown.visible) routinesTimer = setTimeout(() => loadRoutines(), 60000);
 }
@@ -1492,10 +1505,10 @@ function renderRoutineDetail(r) {
   // A Core routine's log is read when it's first picked, and again after a minute.
   if (r.on === "core" && (!logged || (!logged.loading && Date.now() - (logged.at || 0) > 60000))) {
     routineLogs.set(r.id, { ...(logged || {}), loading: !logged?.lines });
-    api.pi("routineLog", { id: r.id }).then((x) => {
+    pi("routineLog", { id: r.id }).then((x) => {
       routineLogs.set(r.id, x.ok && x.data?.ok ? { lines: x.data.lines || [], at: Date.now() } : { failed: true, at: Date.now() });
       if (routinePick === r.id) renderRoutineDetail(r);
-    });
+    }).catch((e) => console.error("showing a routine's log failed", e));
   }
 
   const inner = el("div", "cd-inner");
@@ -1907,7 +1920,7 @@ function renderRoutine() {
 let health = null;
 
 async function loadSettings(withHealth) {
-  try { settings = { ...settings, ...(await api.settings()) }; } catch (_) {}
+  try { settings = { ...settings, ...(await api.settings()) }; } catch (e) { console.error("reading the settings failed", e); }
   if (withHealth) {
     const r = await pi("health");
     health = r.ok ? r.data : null;
@@ -1917,7 +1930,7 @@ async function loadSettings(withHealth) {
 }
 
 async function setSetting(key, value) {
-  try { settings = { ...settings, ...(await api.set(key, value)) }; } catch (_) {}
+  try { settings = { ...settings, ...(await api.set(key, value)) }; } catch (e) { console.error("saving a setting failed", key, e); }
   renderSettings();
   dirty();
 }
@@ -2063,6 +2076,6 @@ document.addEventListener("keydown", (e) => {
   renderTruck();
   renderJobs();
   render();
-  connect();
+  connect().catch((e) => console.error("connecting failed", e));
   setTimeout(() => loadJobs(), 3000);
-})();
+})().catch((e) => console.error("starting the popup failed", e));
