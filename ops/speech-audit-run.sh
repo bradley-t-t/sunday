@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hourly check of Sunday's speech log for repeats and stale answers (server/speech_audit.py, no
-# model). Installed by deploy/deploy-server.sh at ~/bin/speech-audit-run.sh and fired by cron:
+# model). Installed by deploy/deploy-server.sh from ops/speech-audit-run.sh at
+# ~/bin/speech-audit-run.sh, refreshed there by ops/voice-autodeploy.sh, and fired by cron:
 #
 #   17 * * * *  flock -n ~/routine-logs/speech-audit.lock ~/bin/speech-audit-run.sh
 #
