@@ -28,9 +28,8 @@ rsync -a deploy/voice-start.sh $SERVER "$TETHER/tether.py" server/fixtures "$HOS
 # What this deploy copied, so `facts.py voice` compares what runs here against the latest commit.
 for f in $SERVER tether.py; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
 ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/action_gate.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/tether.py ~/voice-assistant/jobs.py ~/voice-assistant/live.py ~/voice-assistant/instant.py ~/voice-assistant/turn_end.py"
-# Tether also checks the host's own Claude Code sessions and project threads: its hooks in the
-# host's user settings, pointing at that copy.
-ssh "$HOST" 'sh -s -- "$HOME/voice-assistant/tether.py"' < "$TETHER/install.sh"
+# Tether's hooks are no longer put in the host's own Claude settings: he turned Tether off on
+# every device on 2026-12-01. Its install.sh puts them back by hand if it's wanted again.
 # Voice work needs a desk to go to, and the probes a database to read: neither missing is
 # found out by a question. Checked before the restart, so a failure leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && ./relay.py doctor && ./facts.py mailbox >/dev/null' \
