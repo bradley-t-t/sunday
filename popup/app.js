@@ -164,6 +164,19 @@ function finish(card, state) {
   dirty();
 }
 
+// A card he never said to Sunday (no final words, no reply) leaves instead of finishing.
+// Ids dropped that way, so a late partial can't bring the words back (kept small).
+const dropped = new Set();
+function dropUnheard(card) {
+  if (!card || card.heard || card.reply) return false;
+  cards.delete(card.id);
+  dropped.add(card.id);
+  if (dropped.size > 50) dropped.delete(dropped.values().next().value);
+  if (current === card) current = null;
+  dirty();
+  return true;
+}
+
 let flushQueued = false;
 function dirty() {
   if (flushQueued) return;
@@ -295,8 +308,9 @@ function reconcile(e) {
   if (Array.isArray(e.live)) {
     const alive = new Set(e.live), playing = new Set(e.playing || []);
     const now = Date.now();
-    for (const card of cards.values()) {
+    for (const card of [...cards.values()]) {
       if (now - card.touched < SETTLE_MS || alive.has(card.id)) continue;
+      if (!card.finished && dropUnheard(card)) continue;
       if (!card.finished) finish(card, card.endState === "idle" ? null : card.endState);
       if (card.audible && !playing.has(card.id)) { card.audible = false; setState(card, card.endState); }
     }
@@ -306,7 +320,8 @@ function reconcile(e) {
 
 function letGoOfEverything() {
   for (const id of [...tasks.keys()]) endTask(id);
-  for (const card of cards.values()) {
+  for (const card of [...cards.values()]) {
+    if (!card.finished && dropUnheard(card)) continue;
     if (!card.finished) finish(card, card.endState === "idle" ? null : card.endState);
     if (card.audible) { card.audible = false; setState(card, card.endState); }
   }
@@ -339,6 +354,7 @@ const EVENTS = {
 // The events about one card, by type: what Sunday heard, is doing and said.
 const CARD_EVENTS = {
   listening(e, id) {
+    dropped.delete(id);
     const card = cardFor(id, true);
     card.ear = !!e.ear;
     setState(card, "listening");
@@ -346,11 +362,13 @@ const CARD_EVENTS = {
     follow(card);
   },
   partial(e, id) {
+    if (dropped.has(id)) return;
     const card = cardFor(id, true);
     if (!card.heard) setYou(card, e.text, true);
     follow(card);
   },
   heard(e, id) {
+    dropped.delete(id);
     const card = cardFor(id, true);
     setYou(card, e.text, false);
     follow(card);
@@ -412,8 +430,8 @@ const CARD_EVENTS = {
     } else finish(card);
   },
   idle(e) {
-    if (e.id != null) finish(cardFor(e.id, false));
-    else for (const c of cards.values()) if (!c.finished) finish(c);
+    if (e.id != null) { const c = cardFor(e.id, false); if (!dropUnheard(c)) finish(c); }
+    else for (const c of [...cards.values()]) if (!c.finished && !dropUnheard(c)) finish(c);
   },
 };
 
