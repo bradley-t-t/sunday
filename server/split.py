@@ -3,7 +3,7 @@
 
 Every request he makes is judged, as it starts being answered, for whether it is really
 several separate things ("What's the weather in Denver, is my site up, and start a job to fix
-the footer"). One thing goes on as before. Several go to parts of their own, each answered on
+the footer"). One thing is answered whole. Several go to parts of their own, each answered on
 its own session side by side, so the slowest part sets the wait instead of the sum of them.
 
 The judge comes in two steps, so a plain request costs nothing:
@@ -32,6 +32,7 @@ import re
 import sys
 import time
 
+import claude_cli
 import fast
 
 MAX_PARTS = 4
@@ -154,16 +155,8 @@ class Splitter:
     """The model half of the judge: a small model with no tools on a warm, reusable spare."""
 
     def __init__(self, model: str, count: int = 1, reuse: int = 4):
-        self.model = model
-        self.spares = fast.Spares(self._argv, lambda: {**os.environ, "MAX_THINKING_TOKENS": "0"}, count=count,
-                                  max_age=900, reuse=reuse, warm="HE SAID:\nTurn the kitchen lights off.")
-
-    def _argv(self) -> list:
-        return ["claude", "-p", "--model", self.model,
-                "--input-format", "stream-json", "--output-format", "stream-json",
-                "--include-partial-messages", "--verbose",
-                "--setting-sources", "", "--strict-mcp-config", "--tools", "",
-                "--system-prompt", SPLIT_PROMPT]
+        self.spares = claude_cli.Spares.judge(model, SPLIT_PROMPT, count=count, max_age=900, reuse=reuse,
+                                              warm="HE SAID:\nTurn the kitchen lights off.")
 
     async def judge(self, heard: str, timeout: float = JUDGE_TIMEOUT) -> dict:
         """{"parts": [...] or [], "by": "code"|"model", "ms", "why"}. Never raises: a judge that

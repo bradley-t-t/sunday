@@ -1,9 +1,7 @@
 #!/bin/sh
-# Start the brain with the ElevenLabs key from the credential store in its environment,
-# the way the routines get theirs. The key goes from the vault into this one process
-# and is written nowhere. Without it Sunday speaks in Kokoro's voice, not its own, until
-# the next start, so the vault is tried four times over about two minutes first. Only if it
-# still can't be opened does it start without: another voice is better than not starting.
+# Start the voice server with the ElevenLabs key from the credential store in its environment
+# only. Without the key it speaks in Kokoro's voice until the next start, so the vault is tried
+# four times over about two minutes before it starts without.
 APP="$HOME/voice-assistant"
 CRED="$HOME/bin/with-credential.py"
 for try in 1 2 3 4; do

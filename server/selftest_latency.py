@@ -8,8 +8,8 @@ shows nothing and writes nothing into the conversation, and none of the question
 deletes, changes or starts anything.
 
 A server that times itself returns a "timing" object ({"first_line_s", "answer_s", "steps",
-"first_line"}); it is kept as reported. One that does not (the server before the latency work)
-is timed from outside, and then the first line and the whole answer are both the wall time.
+"first_line"}); it is kept as reported. One that does not is timed from outside, and then the
+first line and the whole answer are both the wall time.
 
 Run it on the Pi, beside the server:
 
@@ -39,7 +39,6 @@ the slowest list, at the time they took to fail.
 """
 import argparse
 import json
-import os
 import pathlib
 import re
 import socket
@@ -51,8 +50,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
+from util import write_json
+
 HERE = pathlib.Path(__file__).resolve().parent
-QUESTION_FILES = (HERE / "fixtures" / "latency_questions.txt", HERE / "latency_questions.txt")
+QUESTIONS = HERE / "fixtures" / "latency_questions.txt"
 VOICE_LOG = pathlib.Path.home() / "voice-assistant" / "voice.log"
 STT_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*?heard \((-?\d+) ms to text\)")
 CLIENT_TIMEOUT_S = 90
@@ -63,10 +64,9 @@ CLIENT_TIMEOUT_S = 90
 def find_questions(given: str | None) -> pathlib.Path:
     if given:
         return pathlib.Path(given).expanduser()
-    for p in QUESTION_FILES:
-        if p.exists():
-            return p
-    sys.exit(f"no questions file: looked for {', '.join(map(str, QUESTION_FILES))} (pass --questions)")
+    if QUESTIONS.exists():
+        return QUESTIONS
+    sys.exit(f"no questions file at {QUESTIONS} (pass --questions)")
 
 
 def load_questions(path: pathlib.Path) -> list[tuple[str, str]]:
@@ -89,9 +89,7 @@ def now_iso() -> str:
 def save(path: pathlib.Path, doc: dict):
     """Written whole to a temporary file and moved over, so a stop mid-write loses nothing."""
     doc["updated"] = now_iso()
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
+    write_json(path, doc, indent=1, ensure_ascii=False)
 
 
 def load(path: pathlib.Path) -> dict:

@@ -39,7 +39,6 @@ leaves out whatever is too old to say as current. No model is asked anything her
 """
 
 import asyncio
-import importlib.util
 import inspect
 import json
 import logging
@@ -52,17 +51,12 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-HERE = Path(__file__).resolve().parent
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    _spec = importlib.util.spec_from_file_location("mtoa_config", str(HERE / "mtoa_config.py"))
-    mtoa_config = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+from util import machine_env, read_json
 
 log = logging.getLogger("voice")
 
@@ -71,7 +65,6 @@ DATA = Path(os.environ.get("VOICE_DATA", HOME / "voice-assistant" / "data"))
 CAR_STATE = Path(os.environ.get("SUNDAY_CAR_STATE", HOME / "sunday-car" / "state"))
 UPTIME = Path(os.environ.get("SUNDAY_UPTIME_DIR", HOME / "uptime-monitor"))
 REPORTER = Path(os.environ.get("SUNDAY_ERROR_REPORTER", HOME / "error-reporter" / "config.json"))
-MACHINE_ENV = HOME / ".claude" / "machine.env"
 CT = ZoneInfo("America/Chicago")
 USER_AGENT = "sunday-live/1.0"
 
@@ -126,14 +119,6 @@ def _num(v):
 def _int(v):
     n = _num(v)
     return None if n is None else int(round(n))
-
-
-def _read_json(path) -> dict:
-    try:
-        data = json.loads(Path(path).read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def _get_json(url, headers=None, timeout=8):
@@ -196,7 +181,7 @@ def _cut(s, n) -> str:
 
 def read(data_dir=None) -> dict:
     """live.json as it stands, or {} where there is none yet."""
-    return _read_json(Path(data_dir or DATA) / "live.json")
+    return read_json(Path(data_dir or DATA) / "live.json")
 
 
 def write_atomic(path, doc):
@@ -319,9 +304,9 @@ def truck_section(now, state_dir=None) -> dict:
     uses, and getting in the truck after a lock makes that lock old news. "at" is the newest
     thing the truck itself reported: a status report or a confirmed command."""
     d = Path(state_dir or CAR_STATE)
-    st = _read_json(d / "truck-status.json")
-    events = _read_json(d / "truck-events.json").get("events") or []
-    brief = _read_json(d / "briefing.json")
+    st = read_json(d / "truck-status.json")
+    events = read_json(d / "truck-events.json").get("events") or []
+    brief = read_json(d / "briefing.json")
     if not st and not events:
         raise LookupError("no truck state in %s" % d)
     read_at = _num(st.get("at"))
@@ -389,28 +374,13 @@ def fetch_truck(now, old=None) -> dict:
 
 # ---- sites ---------------------------------------------------------------------------------
 
-def _machine_env(name):
-    """One value from ~/.claude/machine.env (KEY=value lines, as the routines source it)."""
-    try:
-        for line in MACHINE_ENV.read_text().splitlines():
-            line = line.strip()
-            if line.startswith("export "):
-                line = line[7:].strip()
-            key, sep, value = line.partition("=")
-            if sep and key.strip() == name:
-                return value.strip().strip("'\"")
-    except OSError:
-        pass
-    return ""
-
-
 def github_token(reporter=None) -> str:
     """The token the routines use: the environment, ~/.claude/machine.env, then the error
     reporter's own, then gh's. It goes in one request header to GitHub and nowhere else."""
     for name in ("GITHUB_PERSONAL_ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         if os.environ.get(name):
             return os.environ[name]
-    token = _machine_env("GITHUB_PERSONAL_ACCESS_TOKEN") or (reporter or {}).get("github_token") or ""
+    token = machine_env("GITHUB_PERSONAL_ACCESS_TOKEN") or (reporter or {}).get("github_token") or ""
     if token:
         return token
     try:
@@ -420,7 +390,7 @@ def github_token(reporter=None) -> str:
 
 
 def known_sites(reporter) -> set:
-    names = {s.get("name") for s in _read_json(UPTIME / "config.json").get("sites") or [] if isinstance(s, dict)}
+    names = {s.get("name") for s in read_json(UPTIME / "config.json").get("sites") or [] if isinstance(s, dict)}
     names.update((reporter or {}).get("repo_map") or {})
     names.update((reporter or {}).get("status_exclude") or [])
     return {n for n in names if n}
@@ -449,7 +419,7 @@ def parse_issues(issues, known, infrastructure, now) -> dict:
 
 
 def fetch_sites(now, old=None) -> dict:
-    reporter = _read_json(REPORTER)
+    reporter = read_json(REPORTER)
     repo = reporter.get("errors_repo") or mtoa_config.get("github.tickets")
     if not repo:
         raise LookupError("no errors repository is set")
@@ -467,7 +437,7 @@ def uptime_section(now, monitor_dir=None) -> dict:
     the site it belongs to going down). A site paused on purpose is not down. "at" is when the
     monitor last wrote its state, so a monitor that stopped never reads as every site being up."""
     d = Path(monitor_dir or UPTIME)
-    state, config = _read_json(d / "state.json"), _read_json(d / "config.json")
+    state, config = read_json(d / "state.json"), read_json(d / "config.json")
     if not state:
         raise LookupError("no uptime monitor state in %s" % d)
     names = {s.get("url"): s.get("alias_of") or s.get("name") for s in config.get("sites") or [] if isinstance(s, dict)}
@@ -617,7 +587,7 @@ class Live:
     def merge_mac(self, now) -> dict:
         """Take the calendar and mail from the Mac's push where they are newer than what is here,
         and hand back its presence report. A malformed section is refused and the old one kept."""
-        push = _read_json(self.mac_path)
+        push = read_json(self.mac_path)
         if not push:
             raise LookupError("no push from the Mac at %s" % self.mac_path)
         took = []
@@ -674,8 +644,8 @@ class Live:
                 self.failed("presence", e)
         mac_presence = (mac or {}).get("presence")
         if mac_presence is None:
-            # A push too old to merge can still say nothing useful about presence.
-            mac_presence = _read_json(self.mac_path).get("presence")
+            # A push too old to merge still carries a presence report, which build_presence dates.
+            mac_presence = read_json(self.mac_path).get("presence")
         self.doc["presence"] = build_presence(told, mac_presence, now)
         report["presence"] = {"ok": True, "took": time.monotonic() - began,
                               "summary": summary("presence", self.doc["presence"], now)}

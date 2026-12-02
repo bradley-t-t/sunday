@@ -22,6 +22,7 @@ fi
 [ -n "${CHROME:-}" ] || { echo "no Chrome or Chromium here: set CHROME" >&2; exit 1; }
 sed -e '/Content-Security-Policy/d' \
     -e "s#href=\"app.css\"#href=\"file://$P/app.css\"#" \
+    -e "s#<script src=\"ui.js\"></script>#<script src=\"file://$P/ui.js\"></script>#" \
     -e "s#<script src=\"app.js\"></script>#<script src=\"file://$H/mock.js\"></script><script src=\"file://$P/app.js\"></script><script src=\"file://$H/after.js\"></script>#" \
     "$P/app.html" > "$OUT/harness.html"
 THEME=${5:-dark}

@@ -1,25 +1,20 @@
 "use strict";
-// The details sheet. Everything in it came from a model, so nothing in it is ever run: markdown
-// is rendered with raw HTML off and then sanitized to a short list of tags, code is highlighted
-// from its text, and charts are drawn from numbers alone.
+// The details sheet, laid over the popup's Details page by menubar.js. Everything in it came from
+// a model, so nothing in it is ever run: markdown is rendered with raw HTML off and then sanitized
+// to a short list of tags, code is highlighted from its text, and charts are drawn from numbers
+// alone.
 
 const host = window.canvasHost;
-const $ = (id) => document.getElementById(id);
 const scrollEl = $("scroll");
 const innerEl = $("inner");
 const topEl = $("top");
 const blocksEl = $("blocks");
 const writingEl = $("writing");
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-
 const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
-if (!host.isMac) document.body.classList.add("win");
-// In the Mac app the sheet is a pane of the app window rather than a window of its own.
-if (new URLSearchParams(location.search).has("embedded")) document.body.classList.add("embedded");
 
 // The chart colours, from canvas.css for the light or dark look the system is in: ink first, then
-// greys stepping away from it, in a fixed order. A series never gets a colour
-// outside them.
+// greys stepping away from it, in a fixed order. A series never gets a colour outside them.
 function chartTheme() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name) => cs.getPropertyValue(name).trim();
@@ -112,13 +107,6 @@ function inlineInto(el, src) {
 
 // ---------------------------------------------------------------- blocks
 
-const el = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-};
-
 const LANG_NAMES = {
   py: "Python", python: "Python", js: "JavaScript", javascript: "JavaScript", mjs: "JavaScript", ts: "TypeScript",
   typescript: "TypeScript", tsx: "TSX", jsx: "JSX", sh: "Shell", bash: "Shell", zsh: "Shell", shell: "Shell",
@@ -128,7 +116,7 @@ const LANG_NAMES = {
   ruby: "Ruby", rb: "Ruby", php: "PHP", diff: "Diff", ini: "INI", toml: "TOML", dockerfile: "Dockerfile", lua: "Lua",
 };
 
-const ICONS = {
+const TONE_ICONS = {
   info: '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 8.2v4.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="5.6" r="1" fill="currentColor"/></svg>',
   good: '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.8 9.2l2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   warn: '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M9 2.3l7 12.6H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 7.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="12.8" r="0.95" fill="currentColor"/></svg>',
@@ -175,7 +163,7 @@ function renderBlock(b) {
     case "callout": {
       const tone = ["info", "good", "warn", "bad"].includes(b.tone) ? b.tone : "info";
       const wrap = el("div", "b-callout " + tone);
-      wrap.innerHTML = ICONS[tone];    // a fixed icon of ours, never model text
+      wrap.innerHTML = TONE_ICONS[tone];    // a fixed icon of ours, never model text
       wrap.append(prose(b.md));
       return wrap;
     }
@@ -485,15 +473,6 @@ host.onState((st) => {
 
 $("close").addEventListener("click", () => closeSheet("button", true));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet("esc", true); });
-
-// The sheet is as tall as what is on it, its toolbar and the column under it, up to the room the
-// deck gives it.
-const fit = new ResizeObserver(() => {
-  const cs = getComputedStyle(scrollEl);
-  host.height(topEl.offsetHeight + innerEl.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
-});
-fit.observe(innerEl);
-fit.observe(topEl);
 
 // A hairline under the toolbar once the column has scrolled under it.
 scrollEl.addEventListener("scroll", () => topEl.classList.toggle("scrolled", scrollEl.scrollTop > 2), { passive: true });

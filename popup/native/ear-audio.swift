@@ -1,15 +1,15 @@
 // The Mac ear's audio. Captures the built-in microphone twice: through macOS voice
 // processing, which cancels whatever this process plays, so Sunday's own replies
 // played here never reach the wake word or the transcript, and plain, as the
-// microphone hears the room. Voice processing also strips a voice from across the
-// room down to a few unintelligible scraps (2026-10-13: three "Sunday, what time is
-// it?" from his usual spot never woke it, and the plain microphone heard every word),
-// so mac_ear.py listens to the plain one except while sound plays here. Plays the replies.
+// microphone hears the room. Voice processing also reduces a voice from across the
+// room to unintelligible scraps, so mac_ear.py listens to the plain one except while
+// sound plays here. Plays the replies.
 //
 // Framing on both pipes: one type byte, a little-endian UInt32 length, the payload.
 //   stdout  'A'  16 kHz mono s16le microphone audio, echo cancelled
 //           'R'  16 kHz mono s16le microphone audio, plain: the built-in mic as a recording app gets it
-//           'E'  one JSON event: {"event":"started"|"drained"|"restarted"|"error",...}
+//           'E'  one JSON event: {"event": "started" | "plain started" | "asking" | "drained" |
+//                "recovering" | "restarted" | "error", ...}
 //   stdin   'P'  48 kHz mono s16le audio to play
 //           'F'  the end of what is to be played; "drained" follows once it has
 //           'S'  stop playing now and drop what is queued
@@ -35,10 +35,6 @@ func emit(_ type: UInt8, _ payload: Data) {
 
 func event(_ fields: [String: Any]) {
     if let d = try? JSONSerialization.data(withJSONObject: fields) { emit(UInt8(ascii: "E"), d) }
-}
-
-func log(_ s: String) {
-    FileHandle.standardError.write("ear-audio: \(s)\n".data(using: .utf8)!)
 }
 
 func builtInMicrophone() -> AudioDeviceID? {
@@ -159,20 +155,7 @@ final class Ear {
         // the voice-processing unit fails to initialize (-10875).
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-        // The built-in microphone, whatever the default input is: an iPhone or a
-        // headset as the default would move the ear away from the room.
-        if ProcessInfo.processInfo.environment["EAR_PICK_DEVICE"] == "1", let mic = builtInMicrophone(), let unit = input.audioUnit {
-            var dev = mic
-            let err = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 1,
-                                           &dev, UInt32(MemoryLayout<AudioDeviceID>.size))
-            if err != noErr { log("could not select the built-in microphone (\(err)); using the default input") }
-        }
         try input.setVoiceProcessingEnabled(true)
-        // For testing with a recording played on this Mac, which voice processing would cancel.
-        if ProcessInfo.processInfo.environment["EAR_BYPASS_VOICE_PROCESSING"] == "1" {
-            input.isVoiceProcessingBypassed = true
-            log("voice processing bypassed for a test")
-        }
         // Voice processing ducks every other app's sound while it runs; the ear runs
         // all the time, so ask for the least ducking there is.
         if #available(macOS 14.0, *) {
@@ -290,8 +273,8 @@ final class Ear {
         return ""
     }
 
-    // Built again only when broken(): building it changes the configuration itself, and restarting
-    // on every change ran in loops of a dozen restarts (2026-12-01 21:31).
+    // Built again only when broken(): building it changes the configuration itself, so restarting
+    // on every change notification would loop.
     func recover(_ why: String) {
         let what = broken()
         guard !what.isEmpty else { return }
@@ -333,10 +316,9 @@ default:
 }
 
 // A new default output, a device that went away, or the voice-processing unit resetting itself
-// stops the engine; build it again. Watched before anything starts: the plain microphone starting
-// changes the voice-processing unit's configuration, and on 2026-12-01 at 21:48 that change came
-// while startPlain() ran, before the watch was set, so the engine stayed stopped and no reply
-// played on the Mac all evening while every one was sent to it.
+// stops the engine; build it again. Watched before anything starts: starting the plain microphone
+// changes the voice-processing unit's configuration, and a change before the watch is set would
+// leave the engine stopped.
 NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ear.recover("configuration changed") }
 }

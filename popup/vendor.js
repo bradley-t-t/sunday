@@ -1,5 +1,5 @@
-// Copies the canvas's libraries out of node_modules into vendor/, which ships with the app,
-// so the overlay draws everything offline and loads nothing from the network.
+// Copies the pages' libraries out of node_modules into vendor/, which ships with the app,
+// so the popup and the details sheet draw everything offline and load nothing from the network.
 //   node vendor.js
 const fs = require("fs");
 const path = require("path");

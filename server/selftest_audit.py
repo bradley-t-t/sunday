@@ -2,10 +2,6 @@
 """The speech audit's repeat and double-heard rules, over the pairs they must raise and the
 pairs they must not.
 
-The rule has been lost once already - the mirror copy of 2026-10-06 09:20 was overwritten
-by an older file from the Pi four hours later - and nothing noticed until the hourly run
-mailed two false problems that night. This is what notices.
-
     selftest_audit.py
 """
 import json
@@ -56,8 +52,7 @@ CASES = [
         heard(300, "q2", "What time does the roofer get here?"), said(301, "q2", NEWS),
     ]),
     # The mic writes the same ask down differently every time he makes it, and the clock
-    # answer is the same inside one minute. Three asks of the time at 10:16 PM on
-    # 2026-10-08 were mailed out as two repeats.
+    # answer is the same inside one minute.
     ("the same question three times, the mic hearing it differently each time", 0, [
         heard(0, "q1", "Sunday. What time is it? Sunday. I don't think you answered me."),
         said(1, "q1", TIME),
@@ -69,8 +64,7 @@ CASES = [
         heard(0, "q1", "Sunday, yes. What are my Mac's speakers doing?"), said(1, "q1", NEWS),
         heard(300, "q2", "Sunday, yes. What time does the roofer get here?"), said(301, "q2", NEWS),
     ]),
-    # Asking what was said is asking for it again, and the answer is the line itself. The
-    # 1:24:28 PM answer of 2026-10-15 to "Sunday, what did you say?" went out as a repeat.
+    # Asking what was said is asking for it again, and the answer is the line itself.
     ("asked what was said, and heard the last line again", 0, [
         heard(0, "q1", "Sunday, how many previews have we sent today?"), said(1, "q1", NEWS),
         heard(60, "q2", "Sunday, what did you say?"), said(61, "q2", NEWS),
@@ -95,8 +89,7 @@ CASES = [
 # What the mic hands over twice, and what only looks like it. The rule reads the quiet after the
 # first copy as the fault, so what the drop reason says about the line decides it: words the
 # server had and held back are still him going unanswered, while a line it found nothing in is
-# the room repeating itself and owed nothing. The 5:52 PM pair of 2026-10-15 was the second
-# kind and went out as a fault at the hour.
+# the room repeating itself and owed nothing.
 HELP = "Sunday, put the overlay back up."
 EAR_CASES = [
     ("heard twice with nothing said back", 1, [
@@ -143,9 +136,7 @@ EAR_CASES = [
 ]
 
 
-# The stand-in names that have reached the log, and the real ones that must not be
-# mistaken for them. A harness replaying one line twice is the double-heard rule's exact
-# shape, so a name slipping through the filter is a false problem mailed at the hour.
+# Stand-in device names, and real ones that must not be mistaken for them.
 TEST_NAMES = ["fake-cube", "test-ear", "test-cube", "overlay-test", "e2e-test", "close-test"]
 REAL_NAMES = ["sunday-cube", "mac", "wake-guard", "", None]
 

@@ -6,10 +6,8 @@ contextBridge.exposeInMainWorld("sunday", {
   servers: () => ipcRenderer.invoke("servers"),
   machine: () => ipcRenderer.invoke("machine"),
   connection: (ok) => ipcRenderer.send("connection", ok),
-  voice: (on) => ipcRenderer.send("voice", on),
   light: (on) => ipcRenderer.send("light", on),
   onComputerAudio: on("computer-audio"),
-  onToggleVoice: on("toggle-voice"),
   overlay: (on) => ipcRenderer.send("mb:overlay", on),
   // the popup
   wide: (on) => ipcRenderer.send("mb:wide", !!on),

@@ -3,9 +3,9 @@
 
 A spoken turn has to start answering within a couple of seconds, so real work - a change to
 one of his sites, a fix, research, a pile of checks - is never done inside the turn. The turn
-starts a job, says in one sentence what started, and is over. The job runs on its own, every
-job at once from the moment it is asked for, and what it found is said as a late answer
-when it lands. He can ask what is running, change a job's course, or stop it, by voice.
+starts a job, says in one sentence what started, and is over. Every job runs at once from the
+moment it is asked for, and what it found is said as a late answer when it lands. He can ask
+what is running, change a job's course, or stop it, by voice.
 
     jobs.py start [--where pi|mac] [--folder <path>] [--label "<a few words>"] "<task>"
     jobs.py list                              what is running, waiting and finished lately
@@ -16,7 +16,7 @@ when it lands. He can ask what is running, change a job's course, or stop it, by
     jobs.py news <id> "<one sentence>"        a job's one word to him before it is done
     jobs.py done <id> ["<what it says>"]      a Mac job reporting its end (text on stdin if absent)
     jobs.py failed <id> ["<why>"]
-    jobs.py hook                              the voice sessions' PreToolUse hook (below)
+    jobs.py hook                              the PreToolUse hook (below)
     jobs.py selftest                          all of it offline, with a fake Claude
 
 The commands talk to the voice server at 127.0.0.1:$VOICE_PORT (8794), which holds the one
@@ -26,20 +26,19 @@ Where the work runs
   pi   A headless Claude Code session on this Pi, in the job's folder, in stream-json mode so a
        change of course can be written into it while it works: Claude Code queues a message
        sent mid-turn and hands it to the model at the next tool boundary, inside the same turn
-       (checked on 2.1.322; --replay-user-messages echoes each message as it is taken in, which
-       is how the runner knows a change has been seen before it calls the job finished). It
-       runs behind action_gate.py, which judges whatever it sends, pays or deletes by the
-       question that started the job: that question's turn file is copied to the job's own
+       (--replay-user-messages echoes each message as it is taken in, which is how the runner
+       knows a change has been seen before it calls the job finished). It runs behind
+       action_gate.py, which judges whatever it sends, pays or deletes by the question that
+       started the job: that question's turn file is copied to the job's own
        (turns/job-<id>.json) when the job is asked for, and kept fresh while it runs, because a
        job an hour in is still answering that question.
   mac  relay.py's `new` path, driven piece by piece from a helper process (relay.py is never
        imported into the server: it takes over SIGTERM on import). The folder is mapped to the
        Mac's and checked, then the brief goes into the live desk chat, which runs it in a
        background agent; with the desk not open, a headless session runs it on the Mac,
-       streamed back over ssh like a Pi job. Only the read-back differs from relay.py new: the
-       desk posts its answer to this list (`jobs.py done <id>` over ssh, the same way it posts
-       to /say today) instead of reading it aloud, and the headless run's answer comes back in
-       its own stream. So a Mac job's result has one owner, this list's report, and is said once.
+       streamed back over ssh like a Pi job. Unlike relay.py new, the desk posts its answer to
+       this list (`jobs.py done <id>` over ssh) instead of reading it aloud, and the headless
+       run's answer comes back in its own stream, so a Mac job's result is said once, from here.
 
 Everything is kept in data/jobs.sqlite3. Work cut off partway is picked back up, not dropped: a
 job left running when the server stopped (a restart, a deploy, a job restarting the server to
@@ -48,11 +47,10 @@ it was cut off and to check what is done before it goes on; so does one whose se
 with an error. Nothing is said about the pickup: he hears the job's end. A job is said to have
 failed only once it has been cut off RESUMES times (3). One the usage limit stopped waits for
 it to reset and carries on, tried every half hour for twelve hours from when it was asked. One
-left waiting by an older server starts; one the desk on the Mac has is still the desk's, and
+left waiting starts when the server does; one the desk on the Mac has is still the desk's, and
 its answer is taken whenever it comes. Every five minutes the work pickup (ops/work-pickup.py
 calling /jobs/sweep) picks up a job whose work went missing without a word, starts what is
-due, and says again a job's end that never reached him. He can ask for one that failed or was
-stopped to be picked back up (jobs.py resume).
+due, and says again a job's end that never reached him.
 
 What he hears goes through `report(items)`, the server's own coroutine, which says the items
 as late answers. Items that come within 15 seconds of each other arrive in one call, so two
@@ -62,25 +60,22 @@ words, or a plain line for a failure). A job gets one piece of news at most, and
 has finished. A stop he asked for is answered by the turn that stopped it, so it is not
 reported again unless the caller asks (tell=1).
 
-The hook keeps spoken turns short. It runs before each tool call of the voice sessions (never
-the job sessions) and refuses, with a reason the model reads, anything that is real work:
-editing files, git commits, pushes, merges, rebases and new branches, opening or merging pull
-requests, installing packages, deploys and releases, restarting services, `relay.py new` (now
-`jobs.py start --where mac`), in-place edits, writes, moves and deletions outside /tmp and the
-scratch folder, and any of those run on another machine over ssh. Once the turn is
-VOICE_TURN_BUDGET seconds old (12) it refuses every tool but jobs.py. The refusal is Claude
-Code's PreToolUse JSON deny (hookSpecificOutput.permissionDecision "deny" with a
+The hook keeps spoken turns short. It runs before each tool call of the voice sessions and
+refuses, with a reason the model reads, anything that is real work: editing files, git commits,
+pushes, merges, rebases and new branches, opening or merging pull requests, installing
+packages, deploys and releases, restarting services, `relay.py new` (that is `jobs.py start
+--where mac`), in-place edits, writes, moves and deletions outside /tmp and the scratch folder,
+and any of those run on another machine over ssh. A spoken turn has no time limit unless
+VOICE_TURN_BUDGET sets one (seconds); past it, every tool but jobs.py is refused. The refusal
+is Claude Code's PreToolUse JSON deny (hookSpecificOutput.permissionDecision "deny" with a
 permissionDecisionReason, exit 0), which holds under bypassPermissions and reaches the model
-as the tool's result. The hook uses nothing but the standard library, touches no network, and
-lets the call through on any error of its own. A spoken turn has no time limit unless
-VOICE_TURN_BUDGET sets one (then, past it, every tool but jobs.py is refused).
+as the tool's result. The hook imports only the standard library and util.py, touches no
+network, and lets the call through on any error of its own.
 
-The same hook stands in front of the job sessions' edits and commands for one thing only: a job
-never changes the running copy on this Pi (~/voice-assistant, ~/sunday-car) or the autodeploy's
-checkout (~/voice-src), because the next release overwrites both and the change is lost. Until
-2026-12-01 jobs did exactly that, said the work was done, and the next deploy wiped it (the 6:25
-truck start, the end of the turn time limit, the varied waiting lines). A job works in a clone
-of the project, lands it, releases it and checks it live.
+In the job sessions the same hook refuses one thing only: a change to the running copy on this
+Pi (~/voice-assistant, ~/sunday-car) or the autodeploy's checkout (~/voice-src), which the next
+release overwrites. A job works in a clone of the project, lands it, releases it and checks it
+live.
 """
 
 import json
@@ -91,13 +86,13 @@ import sys
 import time
 from pathlib import Path
 
+from util import env_float, env_int, env_str, machine_env, read_json, write_json
+
 HERE = Path(__file__).resolve().parent
 JOBS_FILE = Path(__file__).resolve()
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
-PORT = int(os.environ.get("VOICE_PORT", "8794"))
-# A spoken turn has no time limit (he asked for none on 2026-11-30): a limit made turns stop
-# short and say "I ran out of time, ask me again" with nothing started. VOICE_TURN_BUDGET sets one.
-TURN_BUDGET = float(os.environ.get("VOICE_TURN_BUDGET", "0"))
+PORT = env_int("VOICE_PORT", 8794)
+TURN_BUDGET = env_float("VOICE_TURN_BUDGET", 0)    # seconds a spoken turn may look things up; 0 is no limit
 TURN_FRESH = 1800      # as action_gate: a turn file older than this answers no question still open
 
 
@@ -465,10 +460,9 @@ def _live_path(path: str, cwd: str, home: str) -> str:
 
 def _deny_live(path: str) -> str:
     return (f"Stopped before it ran: {path} is the running copy on this Pi (or the autodeploy's checkout of main), "
-            f"and the next release overwrites it, so a change made there is lost; that is how the 6:25 truck start "
-            f"and other fixes vanished. Make the change in a clone of the project's repository instead (for Sunday: "
-            f"`git clone https://github.com/bradley-t-t/Sunday ~/work/<branch> && cd ~/work/<branch> && git checkout "
-            f"-b <branch> origin/develop`), land it through a pull request into develop, release develop into main, "
+            f"and the next release overwrites it, so a change made there is lost. Make the change in a clone of the "
+            f"project's repository instead (for Sunday: `git clone https://github.com/bradley-t-t/Sunday "
+            f"~/work/<branch> && cd ~/work/<branch> && git checkout -b <branch> origin/develop`), land it through a pull request into develop, release develop into main, "
             f"then wait in the foreground for the Pi's autodeploy to put it live (~/routine-logs/voice-autodeploy.log "
             f"says 'deployed <sha>') and check it there.")
 
@@ -549,9 +543,8 @@ def hook_decision(call: dict, thread: str = "", data: Path | None = None, now: f
     if jobs_only or not thread:
         return True, ""
     try:
-        turn = json.loads(((data or DATA) / "turns" / f"{thread}.json").read_text())
-        at = float(turn.get("at") or 0)
-    except (OSError, ValueError, TypeError, AttributeError):
+        at = float(read_json((data or DATA) / "turns" / f"{thread}.json").get("at") or 0)
+    except (ValueError, TypeError):
         return True, ""
     now = time.time() if now is None else now
     budget = TURN_BUDGET if budget is None else budget
@@ -601,16 +594,17 @@ import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 from collections import deque  # noqa: E402
 
+from claude_cli import first_json, once_argv  # noqa: E402
+
 log = logging.getLogger("jobs")
 
-JOB_MODEL = os.environ.get("VOICE_JOB_MODEL", "claude-sonnet-5-5")
-JOB_HOURS = float(os.environ.get("VOICE_JOB_HOURS", "4"))          # a Pi or headless job is stopped after this
-MAC_HOURS = float(os.environ.get("VOICE_JOB_MAC_HOURS", "4"))      # how long the desk's answer is waited on
+JOB_MODEL = env_str("VOICE_JOB_MODEL", "claude-sonnet-5-5")
+JOB_HOURS = env_float("VOICE_JOB_HOURS", 4)          # a Pi or headless job is stopped after this
+MAC_HOURS = env_float("VOICE_JOB_MAC_HOURS", 4)      # how long the desk's answer is waited on
 # A Mac job whose Mac doesn't answer (asleep, off the network) waits for it and starts the
-# moment it does, trying every MAC_RETRY_S for MAC_WAIT_HOURS. On 2026-11-17 a Mac job failed
-# in the second it was asked for, while the turn promised to do it "once the Mac is back".
-MAC_WAIT_HOURS = float(os.environ.get("VOICE_JOB_MAC_WAIT_HOURS", "12"))
-MAC_RETRY_S = float(os.environ.get("VOICE_JOB_MAC_RETRY_S", "60"))
+# moment it does, trying every MAC_RETRY_S for MAC_WAIT_HOURS.
+MAC_WAIT_HOURS = env_float("VOICE_JOB_MAC_WAIT_HOURS", 12)
+MAC_RETRY_S = env_float("VOICE_JOB_MAC_RETRY_S", 60)
 MAC_WAITING = "waiting for your Mac to answer"
 RECENT = 2 * 3600          # finished jobs status() and describe() still mention
 REUSE_AFTER = 24 * 3600    # a job's id is free to be used again this long after it ended
@@ -618,12 +612,11 @@ TURN_REFRESH = 300         # how often a running job's turn file is made fresh a
 CHANGE_GRACE = 30.0        # after a result, how long a change not yet taken in is waited for
 # A job cut off partway (the server restarted under it, its session died, or it was lost) is
 # picked back up where it stopped, on its own Claude session, as many times as this before it
-# is said to have failed. On 2026-12-01 two jobs that restarted the server to load their own
-# fix were cut off by that restart and only said "I was restarted while it was running".
-RESUMES = int(os.environ.get("VOICE_JOB_RESUMES", "3"))
-RESUME_DELAY = float(os.environ.get("VOICE_JOB_RESUME_DELAY", "20"))   # before a session that died is tried again
-LIMIT_RETRY_S = float(os.environ.get("VOICE_JOB_LIMIT_RETRY_S", "1800"))  # a job the usage limit stopped is tried again this often
-LIMIT_HOURS = float(os.environ.get("VOICE_JOB_LIMIT_HOURS", "12"))      # ... for this long after it was asked
+# is said to have failed.
+RESUMES = env_int("VOICE_JOB_RESUMES", 3)
+RESUME_DELAY = env_float("VOICE_JOB_RESUME_DELAY", 20)   # before a session that died is tried again
+LIMIT_RETRY_S = env_float("VOICE_JOB_LIMIT_RETRY_S", 1800)  # a job the usage limit stopped is tried again this often
+LIMIT_HOURS = env_float("VOICE_JOB_LIMIT_HOURS", 12)      # ... for this long after it was asked
 LIMIT_WAITING = "waiting for the usage limit to reset"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "failed", "stopped")
@@ -631,8 +624,7 @@ FINAL = ("done", "failed", "stopped")
 # waiting for the autodeploy to put the change live", "I'll check it once the deploy is done"),
 # not on something left for him to decide, like a release that waits on his word. Nothing comes
 # back to a session once it ends, so that wait would never be followed up; the session is told
-# to finish instead, up to NUDGES times. On 2026-12-01 a job merged its fix, started a wait for
-# the deploy in the background and ended on "I'm waiting for the autodeploy"; nothing followed.
+# to finish instead, up to NUDGES times.
 UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
                         r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
                         r"\b(?:once|when|after|as soon as)\b", re.I)
@@ -640,8 +632,8 @@ NUDGES = 2
 # Every job's end is checked against what he asked before it is said: a quick model reads his
 # words and the job's own report, and when the report shows part of it undone (saved but not
 # released, fixed in one place of several, not checked), the same session is told what is left,
-# up to CHECKS times. Until 2026-12-01 jobs said they were done after doing part of the work.
-JUDGE_MODEL = os.environ.get("VOICE_JOB_JUDGE_MODEL", "claude-haiku-4-5-20251001")
+# up to CHECKS times.
+JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", "claude-haiku-4-5-20251001")
 CHECKS = 2
 JUDGE_PROMPT = """You check whether a background job finished everything he asked, going by the job's own final report.
 
@@ -668,13 +660,7 @@ CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reache
 
 def _config():
     """mtoa_config, the owner's names, from beside this file."""
-    try:
-        import mtoa_config
-    except ImportError:
-        import importlib.util as ilu
-        spec = ilu.spec_from_file_location("mtoa_config", str(HERE / "mtoa_config.py"))
-        mtoa_config = ilu.module_from_spec(spec)
-        spec.loader.exec_module(mtoa_config)
+    import mtoa_config
     return mtoa_config
 
 
@@ -847,15 +833,20 @@ def failure_line(label: str, error: str) -> str:
     }.get(code, f"{lab} stopped before it finished.")
 
 
-def _machine_token() -> str:
-    """The Pi's own login, for a session started from somewhere it wasn't passed down to."""
-    try:
-        for line in (Path.home() / ".claude" / "machine.env").read_text().splitlines():
-            if line.startswith("CLAUDE_CODE_OAUTH_TOKEN="):
-                return line.split("=", 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    return ""
+def _token() -> str:
+    """The Claude login: this process's, else the Pi's own, for a session started from
+    somewhere it wasn't passed down to."""
+    return os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
+
+
+def _claude_env(**extra) -> dict:
+    """This process's environment and `extra`, with the Pi's own login when it has none."""
+    env = {**os.environ, **extra}
+    if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
+        token = machine_env("CLAUDE_CODE_OAUTH_TOKEN")
+        if token:
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+    return env
 
 
 class NoJob(LookupError):
@@ -910,7 +901,7 @@ create table if not exists jobs (
 create index if not exists jobs_id on jobs (id);
 create index if not exists jobs_status on jobs (status);
 """
-# Added since the table was first made, so an older jobs.sqlite3 gets them on open:
+# Columns an older jobs.sqlite3 lacks, added when it is opened:
 # resumes   how many times it has been picked back up
 # cut       why it was cut off, while it waits to be picked back up ("" otherwise)
 # retry_at  a waiting job isn't started before this (the usage limit, a session that just died)
@@ -1048,11 +1039,8 @@ class JobRunner:
     def _turn_of(self, thread: str) -> dict:
         if not thread:
             return {}
-        try:
-            t = json.loads((self.turns / f"{thread}.json").read_text())
-        except (OSError, ValueError):
-            return {}
-        return t if isinstance(t, dict) and time.time() - float(t.get("at") or 0) <= TURN_FRESH else {}
+        t = read_json(self.turns / f"{thread}.json")
+        return t if time.time() - float(t.get("at") or 0) <= TURN_FRESH else {}
 
     def start(self, task: str, where: str = "pi", folder: str = "", asked: str = "", qid: str = "",
               thread: str = "", label: str = "", source: str = "") -> dict:
@@ -1157,21 +1145,14 @@ class JobRunner:
         except ValueError:
             t = {}
         t.update(at=time.time(), job=row["id"])
-        path = self.turns / f"{self._job_thread(row)}.json"
-        tmp = self.turns / f".{self._job_thread(row)}.tmp"
-        tmp.write_text(json.dumps(t))
-        tmp.replace(path)
+        write_json(self.turns / f"{self._job_thread(row)}.json", t)
 
     async def _run(self, n: int, live: _Live):
         row = self._row(n)
         try:
             if row["where"] == "pi":
-                env = {**os.environ, "SUNDAY_THREAD": self._job_thread(row), "VOICE_DATA": str(self.data),
-                       "VOICE_PORT": str(self.port)}
-                if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
-                    token = _machine_token()
-                    if token:
-                        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+                env = _claude_env(SUNDAY_THREAD=self._job_thread(row), VOICE_DATA=str(self.data),
+                                  VOICE_PORT=str(self.port))
                 # Cut off partway with a session to go back to: that session carries on, so it
                 # knows everything it did and found. With none (it died before it began), it
                 # starts again from the task, told to check what the first try did.
@@ -1253,27 +1234,20 @@ class JobRunner:
             "plain sentences on what's done, read aloud to {him}.")
 
     def _judge_argv(self, prompt: str) -> list:
-        return ["claude", "-p", "--model", JUDGE_MODEL, "--setting-sources", "", "--strict-mcp-config", "--tools", "",
-                "--output-format", "text", prompt]
+        return once_argv(JUDGE_MODEL, extra=["--output-format", "text", prompt])
 
     async def _left_undone(self, row, said: str) -> str:
         """What the job's own report shows is still undone of what he asked; "" when it is all
         done, and "" when the check can't be had, so it never holds a job up."""
         prompt = JUDGE_PROMPT.format(asked=(row["asked"] or row["task"])[:1500], task=row["task"][:3000],
                                      result=" ".join(said.split())[:3000])
-        env = {**os.environ}
-        if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
-            token = _machine_token()
-            if token:
-                env["CLAUDE_CODE_OAUTH_TOKEN"] = token
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 *self.commands["judge"](prompt), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
+                stderr=asyncio.subprocess.PIPE, env=_claude_env(), start_new_session=True)
             out, _ = await asyncio.wait_for(proc.communicate(), 120)
-            m = re.search(r"\{.*\}", out.decode(errors="replace"), re.S)
-            verdict = json.loads(m.group(0)) if m else {}
+            verdict = first_json(out.decode(errors="replace"))
         except Exception as e:
             log.warning("job %s: its end couldn't be checked (%s); taken as it is", row["id"], e)
             if proc and proc.returncode is None:
@@ -1566,9 +1540,8 @@ class JobRunner:
             row = self._row(n)
             if live.stopping or row["status"] != "running":
                 return
-            token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or _machine_token()
             got = await self._session(n, live, self.commands["mac_session"](self._rec(row), {"folder": row["folder"]}),
-                                      None, {**os.environ}, self._resume_prompt(row), (token + "\n").encode(),
+                                      None, {**os.environ}, self._resume_prompt(row), (_token() + "\n").encode(),
                                       unreachable_ok=True)
             if got != "unreachable":
                 return
@@ -1629,9 +1602,8 @@ class JobRunner:
                     self._update(n, how="headless", progress="running on its own on the Mac")
                     if live.stopping:
                         return
-                    token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or _machine_token()
                     await self._session(n, live, self.commands["mac_session"](self._rec(self._row(n)), ev), None,
-                                        {**os.environ}, ev.get("prompt") or row["task"], (token + "\n").encode())
+                                        {**os.environ}, ev.get("prompt") or row["task"], (_token() + "\n").encode())
                     return
             await proc.wait()
             if self._row(n)["status"] == "running" and not live.stopping:
@@ -2024,7 +1996,7 @@ class JobRunner:
 
     async def _await_folder(self, rec: dict, wait: float) -> dict:
         """For a Mac job, wait (briefly) for the Mac to say the folder is there, so a wrong one comes
-        back to the turn that asked and it can try again, as relay.py new did."""
+        back to the turn that asked and it can try again, as with relay.py new."""
         n = self.db.execute("select n from jobs where id = ? order by n desc limit 1", (rec["id"],)).fetchone()[0]
         live = self.live.get(n)
         if not live:

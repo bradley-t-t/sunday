@@ -11,8 +11,6 @@ enum FollowUpFeed {
         let n: Int
         let asked: String
         let text: String
-        let at: Double?
-        let from: String?
         /// The answer summed up for the notification, two sentences at most (from the Pi).
         let brief: String?
     }
@@ -24,8 +22,8 @@ enum FollowUpFeed {
 
     /// The ones newer than what this phone has seen, oldest first. The first time, none: it
     /// starts from now, not from everything the Pi has kept. Nothing is marked seen here, only
-    /// once it is in the thread or a notification (markSeen): on 2026-11-18 one was marked seen
-    /// as it arrived, the app was stopped before it was filed, and it never showed anywhere.
+    /// once it is in the thread or a notification (markSeen), so one that lands as the app stops
+    /// is read again next time.
     static func fetchNew(wait: Int) async throws -> [Item] {
         let defaults = UserDefaults.standard
         let seen = defaults.object(forKey: seenKey) as? Int
@@ -66,14 +64,12 @@ enum FollowUpFeed {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
 
-    /// A follow-up's notification says what came back in two sentences at most, with no copy
-    /// of his question: on 2026-11-30 he asked for that, after notifications that repeated
-    /// what he had typed above the whole answer. The thread has the rest.
+    /// A follow-up's notification says what came back in two sentences at most, without his
+    /// question. The thread has the rest.
     static func notify(_ item: Item) async {
         let content = UNMutableNotificationContent()
         content.title = "Sunday"
         content.body = brief(item.brief?.isEmpty == false ? item.brief! : item.text)
-        content.userInfo = ["asked": item.asked, "said": item.text]
         content.sound = .default
         content.threadIdentifier = thread
         content.interruptionLevel = .active
@@ -129,8 +125,8 @@ enum FollowUpFeed {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// A follow-up's notification was tapped: (the question, the answer).
-    @MainActor static var onOpen: (@MainActor (String, String) -> Void)?
+    /// A notification was tapped.
+    @MainActor static var onOpen: (@MainActor () -> Void)?
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -143,21 +139,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         FollowUpFeed.scheduleRefresh()
     }
 
-    /// With the app in front, a follow-up is in the thread he's looking at and nothing more:
-    /// he asked for no notifications while it's open (2026-11-30). The truck routine's is shown
-    /// with its sound: it is the only word of what the truck did.
+    /// With the app in front, a follow-up is in the thread he's looking at and shows nothing
+    /// more. The truck routine's is shown with its sound: it is the only word of what the truck did.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        switch notification.request.content.threadIdentifier {
-        case TruckRoutine.thread: [.banner, .list, .sound]
-        case FollowUpFeed.thread: []
-        default: []
-        }
+        notification.request.content.threadIdentifier == TruckRoutine.thread ? [.banner, .list, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let asked = info["asked"] as? String ?? "", said = info["said"] as? String ?? ""
-        await MainActor.run { AppDelegate.onOpen?(asked, said) }
+        await MainActor.run { AppDelegate.onOpen?() }
     }
 }

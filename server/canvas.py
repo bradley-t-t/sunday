@@ -412,12 +412,15 @@ def plain_text(payload: dict) -> str:
     return " ".join(" ".join(out).split())
 
 
+def _sentences(text: str) -> list:
+    return [s for s in re.split(r"(?<=[.!?])\s+", " ".join((text or "").split())) if s]
+
+
 def trim_spoken(spoken: str, words: int = 45) -> str:
     """With the detail on his screen, what is said stays short: two sentences at most, and no
     more than about forty-five words, cut at a sentence."""
-    sents = [s for s in re.split(r"(?<=[.!?])\s+", " ".join((spoken or "").split())) if s]
     kept: list = []
-    for s in sents[:2]:
+    for s in _sentences(spoken)[:2]:
         if kept and len(" ".join(kept + [s]).split()) > words:
             break
         kept.append(s)
@@ -430,15 +433,14 @@ _ABOUT_SCREEN = re.compile(r"\bon (?:your|the|his) screens?\b", re.I)
 def said_line(spoken: str) -> str:
     """What was said, as the canvas shows it under its title: a sentence that only points at the
     screen ("The steps are on your screen.") is left out, since he is already looking at it."""
-    sents = [s for s in re.split(r"(?<=[.!?])\s+", " ".join((spoken or "").split())) if s]
-    kept = [s for s in sents if not (_ABOUT_SCREEN.search(s) and len(s.split()) <= 14)]
+    kept = [s for s in _sentences(spoken) if not (_ABOUT_SCREEN.search(s) and len(s.split()) <= 14)]
     return " ".join(kept)
 
 
 # ---------------------------------------------------------------- closing it by voice
 
 # Said while a canvas is up, these close it without a model turn, the way "stop" and "mute"
-# act. Only then: with nothing on his screen, "close that" or "thanks" go to Sunday as before.
+# act. Only then: with nothing on his screen, "close that" or "thanks" go to Sunday.
 _LEAD = r"^(?:(?:hey|okay|ok|alright|all right|oh|um|uh)[,.!]?\s+)?(?:sunday[,.!]?\s+)?(?:(?:okay|ok|alright|all right|great|perfect|cool|nice)[,.!]?\s+)?(?:(?:please|you can|go ahead and|can you|could you)\s+)?"
 _TARGET = r"(?:that|this|it|the (?:screen|canvas|details?|chart|charts|graph|table|list|card|breakdown|steps|code|page|panel))"
 _CLOSE = (r"(?:(?:close|hide|dismiss|clear|remove|take down|put away|get rid of|lose|drop)(?: " + _TARGET + r")?"

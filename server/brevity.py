@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The hard rule, enforced in code on every path (voice on any device, the app's chats):
 a reply is English and at most four sentences. system_prompt.md asks the model for this;
-enforce() is what guarantees it before anything is spoken or shown.
+enforce() is what guarantees it before anything is spoken or shown. Text that is not English
+is replaced by NOT_ENGLISH rather than rewritten, since a model rewrite would block the
+speaking path.
 
-  enforce(text)  -> at most MAX_SENTENCES sentences; text that is not English is replaced by
-                    NOT_ENGLISH (a model rewrite would block the speaking path).
     brevity.py selftest
 """
 import re

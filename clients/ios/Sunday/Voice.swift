@@ -17,7 +17,6 @@ final class Voice: ObservableObject {
 
     @Published private(set) var phase: Phase = .off
     @Published private(set) var heard = ""
-    @Published private(set) var level: Double = 0
     @Published var problem: String?
 
     /// Called with the question once he stops talking.
@@ -33,7 +32,6 @@ final class Voice: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest? {
         didSet { sink.set(request) }
     }
-    /// Hands the mic's buffers to the current request straight from the audio thread.
     private nonisolated let sink = Sink()
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
@@ -50,8 +48,7 @@ final class Voice: ObservableObject {
                                                        options: [.caseInsensitive])
     /// "Sunday" said to it opens what was said: the start of what the mic took down, the start
     /// of a sentence in it, or right after a pause. "See you Sunday at the game" in the middle
-    /// of talk in the room isn't for it; on 2026-11-18 the app was answering out loud when
-    /// nobody was talking to it.
+    /// of talk in the room isn't for it.
     private static let opening = try! NSRegularExpression(pattern: "(?:^|[.!?]\\s+)((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
                                                           options: [.caseInsensitive])
     private static let afterPause = try! NSRegularExpression(pattern: "[\\s,.!?]*((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
@@ -170,8 +167,8 @@ final class Voice: ObservableObject {
             return false
         }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.feed(buffer)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [sink] buffer, _ in
+            sink.append(buffer)
         }
         engine.prepare()
         do { try engine.start() } catch {
@@ -198,7 +195,6 @@ final class Voice: ObservableObject {
         ticker?.cancel()
         ticker = nil
         phase = .off
-        level = 0
         heard = ""
     }
 
@@ -215,21 +211,6 @@ final class Voice: ObservableObject {
         }
     }
 
-    private nonisolated func feed(_ buffer: AVAudioPCMBuffer) {
-        // A rough level for the orb.
-        var power: Float = 0
-        if let data = buffer.floatChannelData?[0] {
-            let n = Int(buffer.frameLength)
-            var sum: Float = 0
-            for i in stride(from: 0, to: n, by: 4) { sum += data[i] * data[i] }
-            power = sqrt(sum / Float(max(n / 4, 1)))
-        }
-        sink.append(buffer)
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.level = self.level * 0.6 + Double(min(power * 12, 1)) * 0.4
-        }
-    }
 
     // MARK: Recognition
 
@@ -368,14 +349,14 @@ final class Voice: ObservableObject {
 
     #if DEBUG
     /// For the design screenshots (launched with -demo): shows a state without the mic.
-    func demo(_ phase: Phase, heard: String, level: Double = 0.5) {
+    func demo(_ phase: Phase, heard: String) {
         self.phase = phase
         self.heard = heard
-        self.level = level
     }
     #endif
 }
 
+/// Hands the mic's buffers to the current recognition request from the audio thread.
 final class Sink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?

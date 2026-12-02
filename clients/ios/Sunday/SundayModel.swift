@@ -63,8 +63,6 @@ final class SundayModel: ObservableObject {
     private var started = false
     private var activity: Activity<ListeningAttributes>?
     var demo = false
-    /// The voice level the demo shows while "speaking", with no audio playing.
-    var demoLevel: Double?
 
     private static var saved: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("history.json")
@@ -115,8 +113,7 @@ final class SundayModel: ObservableObject {
     /// Anything that took longer than its question could wait, from wherever it was asked (the
     /// Pi's followups.py): it goes in the thread, and it's a notification only while the app
     /// isn't open in front of him. It's said aloud only when he asked by voice and is still
-    /// talking to the app (`stillTalking`), never on its own. The Pi holds each request open
-    /// until one lands.
+    /// talking to the app (`stillTalking`). The Pi holds each request open until one lands.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -164,7 +161,7 @@ final class SundayModel: ObservableObject {
             id = e.id
         }
         save()
-        SharedStore.rememberAnswer(asked: item.asked, said: item.text)
+        SharedStore.rememberAnswer(said: item.text)
         WidgetCenter.shared.reloadAllTimelines()
         return id
     }
@@ -177,9 +174,8 @@ final class SundayModel: ObservableObject {
     private var lastAsked: (id: UUID, at: Date, spoken: Bool)?
 
     /// He is talking to the app: it's open in front of him, nothing else is being said or heard,
-    /// and `id` is the question he said to it a moment ago, still the last thing in the thread. On
-    /// 2026-11-18 the app read out follow-ups nobody had just asked it for, only for being open,
-    /// and until 2026-12-01 it read out the late answers to questions he had typed.
+    /// and `id` is the question he said (not typed) to it a moment ago, still the last thing in
+    /// the thread. Only then is a late answer said aloud.
     private func stillTalking(_ id: UUID) -> Bool {
         guard UIApplication.shared.applicationState == .active, !busy, !speaking,
               voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id,
@@ -189,15 +185,11 @@ final class SundayModel: ObservableObject {
 
     private func followUp(_ item: FollowUpFeed.Item) async {
         guard let id = file(item) else { return }
+        // Open in front of him, it's in the thread he's looking at: no notification on top.
         let inFront = UIApplication.shared.applicationState == .active
-        // Open in front of him, it's in the thread he's looking at: no notification on top
-        // (he asked for none while the app is open, 2026-11-30).
         if !inFront { await FollowUpFeed.notify(item) }
         FollowUpFeed.markSeen(item.n)
-        guard inFront, !busy, !speaking, voice.phase != .hearing else { return }
-        // Said aloud only when it answers the last question he asked this phone, while he's
-        // still talking to it; anything else waits in the thread.
-        guard stillTalking(id), let wav = try? await SundayClient().followUpAudio(item.n),
+        guard inFront, stillTalking(id), let wav = try? await SundayClient().followUpAudio(item.n),
               stillTalking(id) else { return }
         replays[id] = [wav]
         voice.hold()
@@ -206,11 +198,6 @@ final class SundayModel: ObservableObject {
             await player.drain()
             if !Task.isCancelled { finished() }
         }
-    }
-
-    /// A follow-up's notification was tapped: it's in the conversation, so show that.
-    func showFollowUp(asked: String, said: String) {
-        tab = .chat
     }
 
     /// Plays an answer again: the sound kept from when it was said, or for a follow-up, its
@@ -223,7 +210,7 @@ final class SundayModel: ObservableObject {
             replays[e.id] = [wav]
             replay(e.id)
         } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            self.error = error.localizedDescription
         }
     }
 
@@ -307,7 +294,7 @@ final class SundayModel: ObservableObject {
                 let (first, said) = try await client.start(sid, text: text, chat: !spoken)
                 pieces.append(first)
                 update(id) { $0.status = spoken ? .speaking : .waiting; $0.said = said }
-                if let said { SharedStore.rememberAnswer(asked: text, said: said) }
+                if let said { SharedStore.rememberAnswer(said: said) }
                 busy = false
                 if spoken { player.enqueue(first) }
                 while !Task.isCancelled, let wav = try await client.next(sid) {
@@ -321,7 +308,7 @@ final class SundayModel: ObservableObject {
                 update(id) { $0.status = .done }
             } catch {
                 if spoken, !pieces.isEmpty { replays[id] = pieces }
-                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let message = error.localizedDescription
                 update(id) { $0.status = Task.isCancelled ? .done : .failed; $0.note = Task.isCancelled ? ($0.said == nil ? "Stopped" : nil) : message }
                 if !Task.isCancelled { self.error = message }
             }
@@ -357,8 +344,6 @@ final class SundayModel: ObservableObject {
         busy = false
         if resume { voice.resume(); updateActivity() }
     }
-
-    var speakingLevel: Double { demoLevel ?? player.level }
 
     /// Why the last thing didn't work, while nothing else is going on.
     var trouble: String? { mood.active ? nil : (error ?? voice.problem) }
@@ -412,67 +397,4 @@ final class SundayModel: ObservableObject {
             Task { await a.end(content, dismissalPolicy: .immediate) }
         }
     }
-
-    #if DEBUG
-    /// Launch with `-demo <state>` (see Demo.swift) to see a screen with sample data, no mic and
-    /// nothing sent anywhere.
-    func setUpDemo(_ name: String, pi: PiStore) {
-        demo = true
-        status = .sample
-        pi.demo = true
-        pi.routine = .sample
-        pi.routines = .sample
-        let cal = Calendar.current
-        func at(_ days: Int, _ h: Int, _ m: Int) -> Date {
-            cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: days, to: Date())!)!
-        }
-        var followUp = Exchange(asked: "Why does Garden Club keep timing out?", when: at(-1, 16, 12), status: .done,
-                                said: "Found it: the Garden Club server's firewall drops ssh after the nightly backup starts. "
-                                    + "I moved the backup to 2 AM, and ssh answers again.")
-        followUp.followUp = 41
-        var calendarFollowUp = Exchange(asked: "When's the James Scott follow-up?", when: at(0, 7, 58), status: .done,
-                                        said: "It's tomorrow at 10 AM. I put it on your Work calendar with his number in the notes.")
-        calendarFollowUp.followUp = 42
-        history = [
-            Exchange(asked: "Text Cody I’m running late", when: at(-1, 15, 40), status: .done, said: "Sent to Cody South."),
-            followUp,
-            calendarFollowUp,
-            Exchange(asked: "What’s the weather tomorrow?", when: at(0, 12, 30), status: .done, note: "Stopped"),
-            Exchange(asked: "Is the truck locked?", when: Date().addingTimeInterval(-600), status: .done,
-                     said: "Locked at 7:40 PM, from your last command."),
-        ]
-        voice.demo(.waiting, heard: "")
-        if name == "chat" || name.hasPrefix("chat-") { tab = .chat }
-        switch name {
-        case "chat-empty":
-            history = []
-        case "chat-listening":
-            voice.demo(.hearing, heard: "What’s on my calendar tomorrow", level: 0.62)
-        case "chat-thinking":
-            history.append(Exchange(asked: "What’s on my calendar tomorrow?", when: Date(), status: .waiting))
-            voice.demo(.busy, heard: "")
-            busy = true
-        case "chat-speaking":
-            history.append(Exchange(asked: "What’s on my calendar tomorrow?", when: Date(), status: .speaking,
-                                    said: "Tomorrow you have a 10 AM call with Cody South, then the James Scott follow-up at 2. "
-                                        + "Nothing after 4, and it should stay dry until evening."))
-            voice.demo(.busy, heard: "")
-            speaking = true
-            demoLevel = 0.7
-        case "chat-trouble":
-            error = "The Core refused the key."
-        case "truck", "truck-running", "routine-runs":
-            tab = .truck
-        case "truck-done":
-            tab = .truck
-            pi.truckResult = (true, "The truck is locked.")
-        case "followup":
-            tab = .chat
-        case "routines", "routine-detail":
-            tab = .routines
-        default:
-            break
-        }
-    }
-    #endif
 }

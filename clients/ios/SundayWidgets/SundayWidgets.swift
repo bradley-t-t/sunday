@@ -45,6 +45,11 @@ private extension View {
     func sundayBackground() -> some View {
         containerBackground(for: .widget) { Theme.widgetBackground }
     }
+
+    /// No pane, for the Lock Screen.
+    func clearBackground() -> some View {
+        containerBackground(for: .widget) { Color.clear }
+    }
 }
 
 // MARK: Talk to Sunday (home small, lock-screen circle)
@@ -65,8 +70,7 @@ struct TalkFace: View {
     var body: some View {
         switch family {
         case .accessoryCircular:
-            WidgetFaceView(face: .circularTalk, status: StatusSnapshot())
-                .containerBackground(for: .widget) { Color.clear }
+            WidgetFaceView(face: .circularTalk, status: StatusSnapshot()).clearBackground()
         default:
             WidgetFaceView(face: .talkSmall, status: StatusSnapshot()).sundayBackground()
         }
@@ -92,9 +96,9 @@ struct StatusFace: View {
     var body: some View {
         switch family {
         case .systemMedium: WidgetFaceView(face: .medium, status: status).sundayBackground()
-        case .accessoryCircular: WidgetFaceView(face: .circularStatus, status: status).containerBackground(for: .widget) { Color.clear }
-        case .accessoryRectangular: WidgetFaceView(face: .rectangular, status: status).containerBackground(for: .widget) { Color.clear }
-        case .accessoryInline: WidgetFaceView(face: .inline, status: status).containerBackground(for: .widget) { Color.clear }
+        case .accessoryCircular: WidgetFaceView(face: .circularStatus, status: status).clearBackground()
+        case .accessoryRectangular: WidgetFaceView(face: .rectangular, status: status).clearBackground()
+        case .accessoryInline: WidgetFaceView(face: .inline, status: status).clearBackground()
         default: WidgetFaceView(face: .statusSmall, status: status).sundayBackground()
         }
     }
@@ -128,7 +132,7 @@ struct ListeningLiveActivity: Widget {
             let mood = context.state.mood
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
-                    Island.Expanded(mood: mood, line: context.state.line)
+                    LiveActivityFace(mood: mood, line: context.state.line, discSize: 40, markSize: 18)
                         .padding(.horizontal, 4)
                 }
             } compactLeading: {

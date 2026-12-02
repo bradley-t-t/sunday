@@ -76,8 +76,6 @@ DEFAULTS = {
     },
     # Outreach tables the attention board watches, where there are any.
     "outreach": {"supabase_url": ""},
-    # Where routine mail goes out from, and the credential name its key is kept
-    # under. It only ever goes to user.email.
     # The owner's own computer as the host reaches it (an ssh alias), and its home
     # directory, for the assistant's errands on it; and the session id of the standing
     # chat there that takes voice work, found by that id whatever it is titled.
@@ -85,6 +83,8 @@ DEFAULTS = {
     # The owner's other computer, when there is one (an ssh alias and the Python it
     # runs), whose Claude chats join the list the voice server keeps (chats.py).
     "pc": {"ssh": "", "python": "python"},
+    # Where routine mail goes out from, and the credential name its key is kept
+    # under. It only ever goes to user.email.
     "notify": {"slack_channel": "", "mail_from": "", "mail_credential": "resend-api-key"},
     "secrets": {"backend": "env"},
     # The studio or agency the owner builds sites under, when there is one: its
@@ -180,9 +180,10 @@ def render(text, extra=None):
     The placeholders are `{user}`, `{assistant}`, `{he}`, `{him}` and `{his}`;
     `{git_name}` and `{git_email}`, the identity commits are made under;
     `{tickets}` and `{mirror}`, the two repositories; `{host_ssh}`, `{host_lan}`,
-    `{host_url}` and `{host_home}`; `{desk_ssh}` and `{pc_ssh}`; `{agency}` and `{agency_domain}`; plus any key
-    `extra` adds. Only those exact tokens are replaced, so braces that belong to
-    code or JSON in the same text are left alone. Where the owner has no name
+    `{host_url}` and `{host_home}`; `{desk_ssh}` and `{pc_ssh}`; `{agency}` and
+    `{agency_domain}`; plus any key `extra` adds. Each also fills in capitalized
+    (`{He}`, `{His}`). Only those exact tokens are replaced, so braces that belong
+    to code or JSON in the same text are left alone. Where the owner has no name
     set, `{user}` reads "the owner".
     """
     pron = get("user.pronouns") or {}

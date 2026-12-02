@@ -1,7 +1,7 @@
 // Sunday's desktop app: one popup from its mark, in the menu bar on the Mac and in the notification
 // area on Windows, with everything Sunday in it (menubar.js, app.html), and a live caption beside
-// the mark while he talks to Sunday with the popup closed. This process keeps the link to the
-// brain, the audio meter, the screen frame, the SSH tunnel on the Mac, and on the Mac the ear.
+// the mark while he talks to Sunday with the popup closed. This process keeps the audio meter, the
+// screen frame and, on the Mac, the SSH tunnel to the Core and the ear.
 
 const { spawn } = require("child_process");
 const { app, BrowserWindow, screen, ipcMain, nativeImage, nativeTheme } = require("electron");
@@ -46,7 +46,6 @@ const isWindows = process.platform === "win32";
 let menubar = null;       // the popup and its mark (menubar.js)
 let connected = false;
 let audioPlaying = false;
-let elevenlabs = null;   // unknown until the server says
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -60,20 +59,12 @@ const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 // frame: the line round the screen while the speaker listens.
 let settings = { ear: true, live: true, frame: true };
 
-// What the old Windows overlay kept is dropped the first time this version saves.
-const GONE = ["mode", "pass", "layouts", "gameHide", "gameHideSet"];
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (_) {}
-  if (GONE.some((k) => k in settings)) { for (const k of GONE) delete settings[k]; saveSettings(); }
 }
 
 function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (_) {}
-}
-
-// What the popup, which owns the connection, is told.
-function sendPage(channel, ...data) {
-  if (menubar) menubar.send(channel, ...data);
 }
 
 // ---------------------------------------------------------------- Sunday's mark
@@ -168,11 +159,6 @@ ipcMain.on("connection", (_e, ok) => {
 
 ipcMain.on("light", (_e, on) => setLight(!!on));
 
-ipcMain.on("voice", (_e, on) => {
-  elevenlabs = !!on;
-  updateTray();
-});
-
 ipcMain.handle("servers", () => SERVERS);
 ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
@@ -219,8 +205,8 @@ function makeFrames() {
       enableLargerThanScreen: true,
       ...(isMac ? { type: "panel" } : {}),
     });
-    // Windows shrinks a new window to the work area, which put the bottom line at
-    // the top of the taskbar. Set the whole screen again so it runs along the edge.
+    // Windows shrinks a new window to the work area, which would leave the bottom line along
+    // the top of the taskbar: set the whole screen again so it runs along the edge.
     if (isWindows) f.setBounds(d.bounds);
     f.setIgnoreMouseEvents(true);
     f.setAlwaysOnTop(true, "screen-saver");
@@ -275,7 +261,7 @@ function rebuildFrames() {
 // for him. Mac: the level of a system audio process tap. Windows: the output
 // endpoint's peak meter.
 function sendAudio() {
-  sendPage("computer-audio", audioPlaying);
+  menubar?.send("computer-audio", audioPlaying);
 }
 
 let meter = null;
@@ -457,6 +443,8 @@ app.whenReady().then(() => {
     connected: () => connected,
     audioPlaying: () => audioPlaying,
     sunImage,
+    moving: MOVING,
+    allSpaces,
     glass: isMac ? loadGlass() : null,
     host: HOST,
     ssh: isWindows ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "OpenSSH", "ssh.exe") : "/usr/bin/ssh",

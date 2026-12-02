@@ -1,7 +1,7 @@
 // Puts macOS's own Liquid Glass (NSGlassEffectView, macOS 26) behind a transparent Electron window,
-// so the menu bar panel, the app window and the live caption are real glass rather than a picture
-// of it. The web page draws on top with a clear background. main.js loads this as a Node-API addon
-// and falls back to the older vibrancy material when it isn't there.
+// so the popup and the live caption are real glass rather than a picture of it. The web page draws
+// on top with a clear background. main.js loads this as a Node-API addon and menubar.js falls back
+// to the older vibrancy material when it isn't there.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <node_api.h>
@@ -57,20 +57,9 @@ static napi_value Attach(napi_env env, napi_callback_info info) {
   return Bool(env, true);
 }
 
-// shadow(handle): the window works its shadow out again from what is drawn, after a resize.
-static napi_value Shadow(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value argv[1] = {NULL};
-  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
-  NSWindow *window = argc ? ViewFrom(env, argv[0]).window : nil;
-  [window invalidateShadow];
-  return Bool(env, window != nil);
-}
-
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor props[] = {
       {"attach", NULL, Attach, NULL, NULL, NULL, napi_default, NULL},
-      {"shadow", NULL, Shadow, NULL, NULL, NULL, napi_default, NULL},
   };
   napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props);
   return exports;

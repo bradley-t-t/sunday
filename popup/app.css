@@ -23,8 +23,7 @@
   --sheen-top: rgba(255, 255, 255, 0.5);
   --sheen-bottom: rgba(255, 255, 255, 0.18);
   --switch-knob: #fff;
-  --backdrop-1: #ffffff; --backdrop-2: #f2f2f2; --backdrop-3: #dedede;
-  --backdrop-5: #fafafa; --backdrop-7: #d6d6d6; --backdrop-8: #eaeaea; --backdrop-9: #f5f5f5;
+  --backdrop-2: #f2f2f2;
   /* the chat status dots */
   --status-working: #28a745;
   --status-waiting: #e08600;
@@ -40,9 +39,8 @@
   /* type */
   --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
-  /* space and radius */
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 14px; --space-5: 16px; --space-6: 18px; --space-7: 26px;
-  --radius-xs: 6px; --radius-sm: 10px; --radius-md: 12px; --radius-lg: 16px; --radius-xl: 18px; --radius-2xl: 22px;
+  /* radius */
+  --radius-xs: 6px; --radius-lg: 16px; --radius-xl: 18px; --radius-2xl: 22px;
   --radius-full: 9999px;
   --opacity-disabled: 0.4;
   /* motion */
@@ -65,8 +63,7 @@
     --sheen-top: rgba(255, 255, 255, 0.1);
     --sheen-bottom: rgba(255, 255, 255, 0.03);
     --switch-knob: #000;
-    --backdrop-1: #2b2b2b; --backdrop-2: #131313; --backdrop-3: #000000;
-    --backdrop-5: #1f1f1f; --backdrop-7: #000000; --backdrop-8: #111111; --backdrop-9: #262626;
+    --backdrop-2: #131313;
     --status-working: #30d158;
     --status-waiting: #ff9f0a;
     --status-error: #ff453a;
@@ -88,17 +85,12 @@ body {
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
-.drag { -webkit-app-region: drag; }
-.drag button, .drag input { -webkit-app-region: no-drag; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ask input:focus-visible { outline: 0; }
 
 svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
-svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
 .sun { width: 18px; height: 18px; flex: none; color: currentColor; }
-
-.glass-card { border-radius: var(--radius-2xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); }
 
 /* ---- Sunday's mark: the sun on a disc of ink */
 
@@ -173,8 +165,8 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
 .meta { margin-left: auto; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .now .asked { margin-top: 9px; font-size: 12.5px; line-height: 17px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .now .asked:empty, .now .said:empty, .now .steps:empty { display: none; }
-.now .asked:not(.plain)::before { content: "\201c"; }
-.now .asked:not(.plain)::after { content: "\201d"; }
+.now .asked::before { content: "\201c"; }
+.now .asked::after { content: "\201d"; }
 .now .said {
   margin-top: 6px; font-size: 14.5px; line-height: 20px; color: var(--text); text-wrap: pretty;
   display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; user-select: text;
@@ -211,7 +203,6 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
   margin-left: 4px; color: var(--text); background: var(--fill-2);
   transition: background 0.15s ease, color 0.15s ease;
 }
-.talk[hidden] { display: none; }
 .talk.on { color: var(--on-ink); background: var(--ink); }
 
 /* ---- the popup: a header that names the page, the tabs, the page, and the field to ask in */
@@ -253,7 +244,7 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
 .p-foot { flex: none; padding: 10px 12px 12px; border-top: 0.5px solid var(--hair); }
 .p-foot .ask-note { margin: 0 6px 8px; }
 
-/* ---- tiles: the switches, three to a row */
+/* ---- tiles: the truck's controls, three to a row */
 
 .tile {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
@@ -264,11 +255,8 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
 .tile:hover { background: var(--sheen), var(--film-2); }
 .tile:active { transform: scale(0.95); }
 .tile .glyphs { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: var(--fill-2); transition: background 0.2s ease, color 0.2s ease; }
-.tile.on .glyphs { color: var(--on-ink); background: var(--ink); }
 .tile .t1 { font-size: 12.5px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.tile .words { min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 1px; }
-.tile .t2 { font-size: 11.5px; line-height: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.tile[disabled] .glyphs, .tile[disabled] .t1, .tile[disabled] .t2 { opacity: 0.42; }
+.tile[disabled] .glyphs, .tile[disabled] .t1 { opacity: 0.42; }
 .tile[disabled]:active { transform: none; }
 
 /* ---- groups of rows */
@@ -278,7 +266,6 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin: 0 4px 8px; font-size: 12.5px; font-weight: 650; color: var(--text-2);
 }
-.group-label { font-size: 12.5px; font-weight: 650; color: var(--text-2); }
 .card { border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); overflow: hidden; }
 .card:empty { display: none; }
 
@@ -288,24 +275,13 @@ svg.i.lg { width: 22px; height: 22px; stroke-width: 1.5; }
 .rows-card > * + * { border-top: 0.5px solid var(--hair); }
 button.row { width: 100%; text-align: left; transition: background 0.15s ease; }
 button.row:hover { background: var(--fill); }
-.row .glyph-sm { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--text); background: var(--fill-2); }
-.row .glyph-sm svg.i { width: 15px; height: 15px; }
-.row .glyph-sm.ink { color: var(--on-ink); background: var(--ink); }
-.row .when { flex: none; width: 52px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .row .what { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .what b { font-weight: 600; }
 .row .sub2 { flex: none; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.row .chev { flex: none; color: var(--text-3); }
-.row .chev svg.i { width: 13px; height: 13px; stroke-width: 2; }
-.row .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); flex: none; }
-.row .dot.hollow { background: none; box-shadow: inset 0 0 0 1.2px var(--text-2); }
-.task-row { display: block; padding: 8px 12px 9px; }
-.task-row .row { padding: 0; min-height: 20px; }
 .track { position: relative; height: 2px; border-radius: 1px; background: var(--fill-2); overflow: hidden; margin-top: 6px; }
 .track::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: 1px; background: var(--ink); animation: sweep 1.6s ease-in-out infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
-/* ---- the Claude chats: one list, a dot for each one's state */
+/* ---- the status dot beside a conversation or a routine */
 
 .cdot { position: relative; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--status-idle); }
 .cdot.working { background: var(--status-working); }
@@ -316,12 +292,7 @@ button.row:hover { background: var(--fill); }
 @keyframes ping { from { transform: scale(0.6); opacity: 0.45; } to { transform: scale(1.6); opacity: 0; } }
 .cdot.waiting { background: var(--status-waiting); }
 .cdot.error { background: var(--status-error); }
-.chat-row .what { font-weight: 500; }
-.chat-row .state { flex: none; font-size: 11.5px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chat-row .state.waiting { color: var(--text); font-weight: 600; }
-.rows-card .none { padding: 11px 12px; font-size: 12.5px; color: var(--text-2); }
-
-/* ---- what Sunday is looking into on its own, and what it came away with */
+.cdot.closed { background: none; box-shadow: inset 0 0 0 1.2px var(--status-idle); }
 
 /* ---- the pages */
 
@@ -407,7 +378,7 @@ button.row:hover { background: var(--fill); }
 .seg button:hover { color: var(--text); }
 .seg button.on { color: var(--text); background: var(--sheen), var(--film-2); box-shadow: var(--edge), var(--lift); }
 .seg .n { font-size: 11px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.seg .n.hot, .seg .n.bad { color: var(--text); }
+.seg .n.bad { color: var(--text); }
 .cl-body { flex: 1; min-height: 0; padding: 0 6px 10px; outline: 0; }
 .cl-group { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 10px 5px; font-size: 11.5px; font-weight: 650; color: var(--text-2); }
 .cl-group .n { font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -420,13 +391,12 @@ button.row:hover { background: var(--fill); }
 .c-row .cdot { grid-row: 1; }
 .c-title { min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-time { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.c-time.waiting, .c-time.failed { font-weight: 650; color: var(--text); }
+.c-time.failed { font-weight: 650; color: var(--text); }
 .c-sub { grid-column: 2 / 4; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .c-sub b { font-weight: 600; color: var(--text); }
 .c-row.sel { color: var(--on-ink); background: var(--ink); box-shadow: var(--ink-edge), var(--lift); }
 .c-row.sel .c-sub, .c-row.sel .c-sub b, .c-row.sel .c-time { color: color-mix(in srgb, var(--on-ink) 72%, transparent); }
-.cdot.closed { background: none; box-shadow: inset 0 0 0 1.2px var(--status-idle); }
-.c-row.sel .cdot.idle, .c-row.sel .cdot:not([class*=" "]) { background: color-mix(in srgb, var(--on-ink) 55%, transparent); }
+.c-row.sel .cdot.idle { background: color-mix(in srgb, var(--on-ink) 55%, transparent); }
 .c-row.sel .cdot.closed { box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--on-ink) 60%, transparent); }
 .cl-empty { padding: 34px 18px; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
 .cl-more { display: block; width: calc(100% - 4px); margin: 8px 2px 0; padding: 9px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-2); }
@@ -457,10 +427,9 @@ button.row:hover { background: var(--fill); }
 .cd-exchange .bubble { max-width: 88%; }
 .bubble.whole { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cd-loading { font-size: 12.5px; color: var(--text-3); padding: 4px 2px; }
-.cd-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .cd-about { margin: 0 2px; font-size: 13.5px; line-height: 20px; color: var(--text); user-select: text; overflow-wrap: anywhere; text-wrap: pretty; }
 .cd-about.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
-.cd-more { margin: 6px 2px 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.cd-more { margin: 6px 2px 0; font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .cd-more:hover { color: var(--text); }
 .cd-log {
   margin: 0; max-height: 300px; overflow: auto; padding: 14px 16px; border-radius: var(--radius-lg);
@@ -507,7 +476,7 @@ body.arriving .pop { animation: arrive 0.28s var(--ease); }
 @keyframes arrive { from { opacity: 0; transform: translateY(-4px) scale(0.99); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .bars i, .spinner, .track::after, .mark.live, .cdot.working::after, .pulse::before, .pulse::after { animation: none; }
+  .bars i, .spinner, .track::after, .mark.live, .cdot.working::after { animation: none; }
   .bars i { transform: scaleY(0.6); }
   .view.on, .stack.detail > .cd, .tab.on .label, body.arriving .pop { animation: none; }
 }
@@ -518,7 +487,6 @@ body.caption-page { height: auto; }
 .cap { padding: 11px 14px 12px; }
 .cap .now-top { gap: 9px; min-width: 0; }
 .cap .asked { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cap .asked:empty { display: block; }
 .cap .asked:not(.plain):not(:empty)::before { content: "\201c"; }
 .cap .asked:not(.plain):not(:empty)::after { content: "\201d"; }
 .cap .meta { margin-left: 0; }
@@ -537,11 +505,10 @@ body.caption-page { height: auto; }
 .live-ask { margin: 6px 0 0 17px; font-size: 13px; line-height: 18px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .live-step b, .live-ask b { font-weight: 600; color: var(--text); }
 .live-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0 0 17px; }
-.pillbtn.small { height: 26px; padding: 0 11px; font-size: 12px; gap: 5px; display: inline-flex; align-items: center; }
+.pillbtn.small { height: 26px; padding: 0 11px; font-size: 12px; gap: 5px; }
 .glyph-xs { display: inline-grid; place-items: center; }
 .glyph-xs svg.i { width: 11px; height: 11px; }
 .quiet-home { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 34px 18px 18px; }
-.quiet-home[hidden] { display: none; }
 .quiet-mark { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: var(--sheen), var(--film-2); box-shadow: var(--edge), 0 0 0 10px var(--fill); margin-bottom: 8px; }
 .quiet-mark .sun { width: 30px; height: 30px; }
 .quiet-title { font-size: 15px; font-weight: 600; }

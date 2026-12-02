@@ -44,6 +44,8 @@ from pathlib import Path
 
 import numpy as np
 
+from util import read_json, write_json
+
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
 DIR = DATA / "voiceprint"
@@ -62,13 +64,13 @@ CANDIDATES_MAX = 60          # turns kept as possibly his before there is a voic
 BOOTSTRAP_MIN = 8            # a voiceprint is started from this many mutually alike candidates
 ANCHOR_ALIKE = 0.25          # ...and, with a thin voiceprint already there, this much like it on average
 BOOTSTRAP_ALIKE = 0.5       # how alike two candidates must be to count as one voice
-# Until there are enough samples to set a line, a new one must still be this like the ones
-# there are: every test voice and every real wake that was not him scored under it.
-# One enrollment is one sitting, one room, one mood: cut into ~3 s stretches it was 11 of 20
-# samples on 2026-11-04, every stretch alike, which put the line at 0.68 and refused his own
-# "what time is it" from 0.49 to 0.61. Once real wakes are in, it keeps only this many.
+# One enrollment is one sitting, one room, one mood: cut into ~3 s stretches, its samples are all
+# alike and would set the line too high for his everyday voice. Once real wakes are in, only
+# this many of them are kept.
 ENROLL_KEPT = 3
 NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never him
+# Until there are enough samples to set a line, a new one must still be this like the ones
+# there are: every test voice and every real wake that was not him scored under it.
 PROVISIONAL = float(os.environ.get("VOICE_SPEAKER_PROVISIONAL", "0.35"))
 
 
@@ -116,21 +118,14 @@ class SpeakerCheck:
 
     def load(self):
         for name, attr in (("samples.json", "samples"), ("candidates.json", "candidates")):
-            p = self.dir / name
-            if p.exists():
-                try:
-                    rows = json.loads(p.read_text())
-                    for r in rows:
-                        r["emb"] = np.asarray(r["emb"], dtype=np.float32)
-                    setattr(self, attr, rows)
-                except (ValueError, KeyError, OSError):
-                    pass
-        p = self.dir / "state.json"
-        if p.exists():
+            rows = read_json(self.dir / name, [])
             try:
-                self.state.update(json.loads(p.read_text()))
-            except (ValueError, OSError):
-                pass
+                for r in rows:
+                    r["emb"] = np.asarray(r["emb"], dtype=np.float32)
+            except (KeyError, TypeError, ValueError):
+                continue
+            setattr(self, attr, rows)
+        self.state.update(read_json(self.dir / "state.json"))
         p = self.dir / "impostors.npz"
         if p.exists():
             z = np.load(p, allow_pickle=False)
@@ -138,17 +133,12 @@ class SpeakerCheck:
         self._recentre()
 
     def _save(self, name: str, rows: list):
-        out = [{**r, "emb": [round(float(x), 6) for x in r["emb"]]} for r in rows]
-        tmp = self.dir / (name + ".tmp")
-        tmp.write_text(json.dumps(out))
-        tmp.replace(self.dir / name)
+        write_json(self.dir / name, [{**r, "emb": [round(float(x), 6) for x in r["emb"]]} for r in rows])
 
     def save(self):
         self._save("samples.json", self.samples)
         self._save("candidates.json", self.candidates)
-        tmp = self.dir / "state.json.tmp"
-        tmp.write_text(json.dumps(self.state, indent=1))
-        tmp.replace(self.dir / "state.json")
+        write_json(self.dir / "state.json", self.state, indent=1)
 
     def _recentre(self):
         self.centroid = _norm(np.mean([s["emb"] for s in self.samples], axis=0)) if self.samples else None
@@ -297,10 +287,7 @@ class SpeakerCheck:
         have = {s.get("qid") for s in self.samples if s.get("qid")}
         added = 0
         for j in sorted((self.dir / "wakes").glob("*.json")):
-            try:
-                meta = json.loads(j.read_text())
-            except (OSError, ValueError):
-                continue
+            meta = read_json(j)
             w = j.with_suffix(".wav")
             dev = meta.get("device") or ""
             if meta.get("done") != "answered" or not w.exists() or meta.get("qid") in have \
@@ -379,7 +366,7 @@ class SpeakerCheck:
             import soundfile
             stem = self.dir / "wakes" / f"{time.strftime('%Y%m%d-%H%M%S')}-{meta.get('qid', '')}"
             soundfile.write(stem.with_suffix(".wav"), np.asarray(audio, dtype=np.float32), RATE)
-            stem.with_suffix(".json").write_text(json.dumps(meta, default=str))
+            write_json(stem.with_suffix(".json"), meta, default=str)
             old = sorted((self.dir / "wakes").glob("*.wav"))[:-WAKES_KEPT]
             for p in old:
                 p.unlink(missing_ok=True)
@@ -387,15 +374,6 @@ class SpeakerCheck:
             return stem.name
         except Exception:
             return ""
-
-    def update_wake(self, name: str, **fields):
-        p = self.dir / "wakes" / (name + ".json")
-        try:
-            meta = json.loads(p.read_text())
-            meta.update(fields)
-            p.write_text(json.dumps(meta, default=str))
-        except (OSError, ValueError):
-            pass
 
     def status(self) -> dict:
         st = self.state

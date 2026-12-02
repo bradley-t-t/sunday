@@ -47,6 +47,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from util import clock, read_json, write_json  # noqa: E402
+
 try:
     import live as live_mod
 except Exception:          # the rhythm still runs on the conversations and itself
@@ -91,7 +93,11 @@ def _plural(n, one, many) -> str:
 
 
 def _clock(t) -> str:
-    return datetime.fromtimestamp(t).strftime("%-I:%M %p").replace(":00 ", " ")
+    return clock(t).replace(":00 ", " ")
+
+
+def _night(hour: int) -> bool:
+    return hour >= 23 or hour < 6
 
 
 def _fresh(doc, kind, now) -> bool:
@@ -323,7 +329,7 @@ LOOKS = {"conversations": look_conversations, "sky": look_sky, "day": look_day, 
 
 def hour_weights(hour: int) -> dict:
     w = dict(BASE)
-    if hour >= 23 or hour < 6:
+    if _night(hour):
         for k in w:
             w[k] *= 0.3
         w.update(rest=3.0, self=w["self"] * 5, sites=w["sites"] * 2)
@@ -357,10 +363,7 @@ class Rhythm:
     # -------------------------------------------------------------- state
 
     def _load(self):
-        try:
-            doc = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
+        doc = read_json(self.path)
         for k, v in (doc.get("pulls") or {}).items():
             if k in self.pulls and isinstance(v, (int, float)):
                 self.pulls[k] = min(max(float(v), PULL_RANGE[0]), PULL_RANGE[1])
@@ -369,9 +372,7 @@ class Rhythm:
 
     def _save(self):
         try:
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"pulls": self.pulls, "lately": self.lately}), encoding="utf-8")
-            os.replace(tmp, self.path)
+            write_json(self.path, {"pulls": self.pulls, "lately": self.lately})
         except OSError:
             if self.log:
                 self.log.warning("rhythm: could not keep its state in %s", self.path)
@@ -402,7 +403,7 @@ class Rhythm:
         presence = ctx["live"].get("presence") if isinstance(ctx["live"].get("presence"), dict) else {}
         if presence.get("home") is False:
             return "Keeping watch"
-        if hour >= 23 or hour < 6:
+        if _night(hour):
             return "Resting"
         busy = sum(1 for r in ctx["chats"] if isinstance(r, dict) and r.get("status") == "working")
         busy += sum(1 for j in ctx["jobs"] if isinstance(j, dict) and j.get("status") == "running")
@@ -430,7 +431,7 @@ class Rhythm:
     def choose(self, ctx, now, prefer=None):
         found = {}
         for kind, look in LOOKS.items():
-            if kind == "rest" and not (datetime.fromtimestamp(now).hour >= 23 or datetime.fromtimestamp(now).hour < 6):
+            if kind == "rest" and not _night(datetime.fromtimestamp(now).hour):
                 continue
             try:
                 got = look(ctx, now)
@@ -535,8 +536,7 @@ class Rhythm:
                 if self.log:
                     self.log.exception("rhythm: a pursuit failed")
                 self.doing = ""
-            hour = datetime.now().hour
-            gap = random.uniform(*(NIGHT_GAP if hour >= 23 or hour < 6 else DAY_GAP))
+            gap = random.uniform(*(NIGHT_GAP if _night(datetime.now().hour) else DAY_GAP))
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), gap)

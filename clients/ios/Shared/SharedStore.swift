@@ -5,19 +5,18 @@ import Security
 /// and a "start listening" request from a control or widget.
 enum SharedStore {
     static let appGroup = "group.com.trentontaylor.sunday"
-    static let defaultEndpoint = "https://sunday.tail1f78d7.ts.net"
+    private static let defaultEndpoint = "https://sunday.tail1f78d7.ts.net"
     static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
 
     static var endpoint: String {
-        get { defaults.string(forKey: "endpoint") ?? UserDefaults.standard.string(forKey: "endpoint") ?? defaultEndpoint }
-        set { defaults.set(newValue, forKey: "endpoint") }
+        defaults.string(forKey: "endpoint") ?? UserDefaults.standard.string(forKey: "endpoint") ?? defaultEndpoint
     }
 
     /// The phone key, in the Keychain group the widgets can read too.
     static var key: String {
         get {
             if let shared = Keychain.read("phone-key", group: Keychain.sharedGroup), !shared.isEmpty { return shared }
-            // Older builds kept it in the app's own Keychain item.
+            // A key in the app's own item (written when the shared group isn't available) moves over.
             if let own = Keychain.read("phone-key", group: nil), !own.isEmpty {
                 Keychain.write("phone-key", own, group: Keychain.sharedGroup)
                 return own
@@ -25,6 +24,20 @@ enum SharedStore {
             return ""
         }
         set { Keychain.write("phone-key", newValue, group: Keychain.sharedGroup) }
+    }
+
+    /// A request to the Pi's car gateway (car/car_gateway.py) carrying the phone key, or nil when
+    /// the address isn't a URL.
+    static func request(_ path: String, _ items: [URLQueryItem] = [], key: String = SharedStore.key,
+                        timeout: TimeInterval? = nil) -> URLRequest? {
+        guard var parts = URLComponents(string: endpoint.trimmingCharacters(in: .whitespaces)) else { return nil }
+        parts.path = path
+        parts.queryItems = items.isEmpty ? nil : items
+        guard let url = parts.url else { return nil }
+        var request = URLRequest(url: url)
+        if let timeout { request.timeoutInterval = timeout }
+        request.setValue(key, forHTTPHeaderField: "X-Sunday-Key")
+        return request
     }
 
     // MARK: Status the widgets show
@@ -40,9 +53,8 @@ enum SharedStore {
     }
 
     /// Keeps the app's own last answer, which can be newer than the Pi's copy.
-    static func rememberAnswer(asked: String, said: String) {
+    static func rememberAnswer(said: String) {
         var s = snapshot ?? StatusSnapshot()
-        s.lastAsked = asked
         s.lastAnswer = said
         s.lastAnswerAt = Date()
         snapshot = s
@@ -61,17 +73,14 @@ enum SharedStore {
 }
 
 /// Last-known status. Nothing here ever comes from asking the truck: the Pi's /car/status
-/// reads only what it already has on file. Fields added later are optional, so a snapshot saved
-/// by an older build still decodes.
+/// reads only what it already has on file. It's saved as JSON, so a new field must be optional
+/// for a saved snapshot to still decode.
 struct StatusSnapshot: Codable, Equatable {
-    var fetchedAt: Date?
     var piOnline = false
-    var claudeOut: Bool?
     var truckState: String?        // "Locked", "Unlocked", "Running", "Off"
     var truckAt: Date?
     var truckFromCommand = false
     var rangeMiles: Int?
-    var lastAsked: String?
     var lastAnswer: String?
     var lastAnswerAt: Date?
     /// The truck's last report as one sentence (truck.say).
@@ -79,9 +88,9 @@ struct StatusSnapshot: Codable, Equatable {
     /// Tires reading low in that report ("front left"), empty when all are fine.
     var lowTires: [String]?
 
-    static let sample = StatusSnapshot(fetchedAt: Date(), piOnline: true, claudeOut: false, truckState: "Locked",
+    static let sample = StatusSnapshot(piOnline: true, truckState: "Locked",
                                        truckAt: Date().addingTimeInterval(-3600 * 2), truckFromCommand: true,
-                                       rangeMiles: 290, lastAsked: "Is the truck locked?",
+                                       rangeMiles: 290,
                                        lastAnswer: "The truck was locked at 7:40 PM, from your last command.",
                                        lastAnswerAt: Date().addingTimeInterval(-600),
                                        truckSay: "The truck is locked and off, with about 290 miles of range.",
@@ -95,10 +104,8 @@ struct StatusSnapshot: Codable, Equatable {
     /// Reads the same JSON already decoded (it also comes inside /car/truck's answer).
     static func parse(json: [String: Any]?, keeping old: StatusSnapshot?) -> StatusSnapshot {
         var s = old ?? StatusSnapshot()
-        s.fetchedAt = Date()
         guard let json else { return s }
         s.piOnline = Loose.bool(json["ok"]) ?? false
-        s.claudeOut = Loose.bool(json["claude_out"])
         let truck = json["truck"] as? [String: Any]
         let readAt = Loose.date(truck?["at"])
         var state: String?
@@ -125,7 +132,6 @@ struct StatusSnapshot: Codable, Equatable {
            let when = Loose.date(last["at"]) {
             if s.lastAnswerAt == nil || when > s.lastAnswerAt! {
                 s.lastAnswer = said
-                s.lastAsked = Loose.string(last["heard"])
                 s.lastAnswerAt = when
             }
         }
@@ -134,8 +140,7 @@ struct StatusSnapshot: Codable, Equatable {
 }
 
 /// Forgiving reads of the gateway's JSON: a field that's missing, null or of another type than
-/// expected comes back nil instead of failing the whole answer. The newer endpoints are brand
-/// new, so nothing about them is taken for granted.
+/// expected comes back nil instead of failing the whole answer.
 enum Loose {
     static func object(_ data: Data) -> [String: Any]? {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -202,13 +207,7 @@ enum Loose {
 enum StatusFetch {
     static func fetch(timeout: TimeInterval = 10) async -> StatusSnapshot {
         let old = SharedStore.snapshot
-        guard var parts = URLComponents(string: SharedStore.endpoint.trimmingCharacters(in: .whitespaces)) else {
-            return offline(old)
-        }
-        parts.path = "/car/status"
-        guard let url = parts.url else { return offline(old) }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue(SharedStore.key, forHTTPHeaderField: "X-Sunday-Key")
+        guard let request = SharedStore.request("/car/status", timeout: timeout) else { return offline(old) }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return offline(old) }
@@ -223,7 +222,6 @@ enum StatusFetch {
     private static func offline(_ old: StatusSnapshot?) -> StatusSnapshot {
         var s = old ?? StatusSnapshot()
         s.piOnline = false
-        s.fetchedAt = Date()
         SharedStore.snapshot = s
         return s
     }
