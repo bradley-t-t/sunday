@@ -33,8 +33,10 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # when imported from another directory
-from constants.profiles import mtoaConfig as mtoa_config  # noqa: E402  the owner's names and hosts; see mtoaConfig.py
-from utils.common.commonHelpers import VOICE_PORT_DEFAULT, env_int, ssh_argv  # noqa: E402
+from constants.profiles import MTOAConfig as mtoa_config  # noqa: E402  the owner's names and hosts; see MTOAConfig.py
+from constants.servers.ServerConstants import VOICE_PORT_DEFAULT  # noqa: E402
+from utils.commands.CommandUtility import ssh_argv  # noqa: E402
+from utils.environments.EnvironmentUtility import env_int  # noqa: E402
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] / "data" / "transcripts.sqlite3"))
 MAC = mtoa_config.get("desk.ssh", "")

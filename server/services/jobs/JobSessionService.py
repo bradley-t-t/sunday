@@ -10,12 +10,12 @@ import signal
 import time
 from collections import deque
 
-from services.claude_sessions.ClaudeCliService import first_json, once_argv
+from services.claude_sessions.ClaudeCLIService import first_json, once_argv
 from services.jobs.JobHookService import JOBS_FILE
-from services.jobs.jobHelpers import (CHANGE_GRACE, CHECKS, JOB_HOURS, JUDGE_MODEL, JUDGE_PROMPT, MAC_HOURS, MAC_RETRY_S, MAC_WAITING,
+from utils.jobs.JobUtility import (CHANGE_GRACE, CHECKS, JOB_HOURS, JUDGE_MODEL, JUDGE_PROMPT, MAC_HOURS, MAC_RETRY_S, MAC_WAITING,
                        MAC_WAIT_HOURS, NO_SESSION, NUDGES, RESUME_DELAY, TURN_REFRESH, UNFINISHED, _Live, _claude_env,
                        _config, _end_group, _error_code, _read_errs, _succeeded, _token, log, render)
-from utils.common.commonHelpers import ssh_argv
+from utils.commands.CommandUtility import ssh_argv
 
 
 class JobSession:

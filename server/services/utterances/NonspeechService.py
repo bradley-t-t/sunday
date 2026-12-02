@@ -160,7 +160,7 @@ def recognize(asr, samples) -> tuple:
 
 def _read_wav(path: Path):
     import wave
-    from services.talk_modes.TalkModeService import pcm_float
+    from services.modes.TalkModeService import pcm_float
     with wave.open(str(path)) as w:
         assert w.getframerate() == RATE and w.getnchannels() == 1 and w.getsampwidth() == 2, path
         return pcm_float(w.readframes(w.getnframes()))

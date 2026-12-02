@@ -57,7 +57,7 @@ import sys
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from utils.common.commonHelpers import sentences
+from utils.texts.TextUtility import sentences
 
 MAX_TITLE = 120
 MAX_SUBTITLE = 240

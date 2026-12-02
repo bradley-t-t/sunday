@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from services.barge_ins import BargeInService as bargein
 from services.utterances import NonspeechService as nonspeech
-from constants.voices.voiceConfig import AT_IT_NOW, CUBE_EAR_TAIL, EAR_CUBE_LISTENING, EAR_FIRE_LAG, log, RATE, spawn
+from constants.voices.VoiceConfig import AT_IT_NOW, CUBE_EAR_TAIL, EAR_CUBE_LISTENING, EAR_FIRE_LAG, log, RATE, spawn
 
 
 def at_it_now(c) -> bool:

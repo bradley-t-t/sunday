@@ -30,7 +30,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from services.cars.carHelpers import (BRIEFING_FILE, CT, DRIVE_RECENT_S, HERE, HOME, REMOTE_START_S, TRUCK_EVENTS, TRUCK_STATUS,
+from utils.cars.CarUtility import (BRIEFING_FILE, CT, DRIVE_RECENT_S, HERE, HOME, REMOTE_START_S, TRUCK_EVENTS, TRUCK_STATUS,
                     clock, read_json, write_json)
 
 VENV_PYTHON = HERE / "venv" / "bin" / "python"
@@ -39,7 +39,7 @@ CREDENTIALS = {"uconnect-email": "UCONNECT_EMAIL", "uconnect-password": "UCONNEC
                "uconnect-pin": "UCONNECT_PIN"}
 WRAPPED = "SUNDAY_TRUCK_WRAPPED"
 # The truck usually confirms in 10 to 40 seconds and the phone gives up after about a minute, so
-# past this a command is reported as sent rather than waited on. routine.py sets it per command.
+# past this a command is reported as sent rather than waited on. CarRoutine.py sets it per command.
 CONFIRM_S = float(os.environ.get("SUNDAY_TRUCK_CONFIRM_S", "35"))
 FRESH_HOURS = 2             # a Uconnect reading older than this is not spoken as current
 COMMAND_FRESH_S = 15 * 60   # a confirmed lock, unlock or stop stays current this long, unless he got in since

@@ -49,10 +49,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 sys.path.insert(0, str(HERE))
 from utils.spoken_forms.SpokenFormUtility import cap  # noqa: E402
-from utils.common.commonHelpers import clock, read_json, write_json  # noqa: E402
+from utils.files.FileUtility import read_json, write_json  # noqa: E402
+from utils.texts.TextUtility import clock  # noqa: E402
 
 try:
-    from services.live_pictures import LivePictureService as live_mod
+    from services.pictures import LivePictureService as live_mod
 except ImportError:        # the rhythm still runs on the conversations and itself
     live_mod = None
 except Exception:          # a bug in LivePictureService.py: the same, but said (there is no logger yet)

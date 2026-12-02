@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What lets Sunday make its first useful sound quickly without dropping a check.
 
-Kept out of voice_server.py so each piece can be tested on its own:
+Kept out of VoiceServer.py so each piece can be tested on its own:
 
 - Responder: a quick voice that answers what needs no lookup (settled knowledge, the
   conversation, the live picture of now) while the full agent starts on the same question
@@ -24,8 +24,9 @@ import time
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from services.claude_sessions import ClaudeCliService as claude_cli
-from utils.common.commonHelpers import env_float, prompt_text
+from services.claude_sessions import ClaudeCLIService as claude_cli
+from utils.files.FileUtility import prompt_text
+from utils.environments.EnvironmentUtility import env_float
 
 log = logging.getLogger("voice")
 
@@ -226,7 +227,7 @@ def asks_job(heard: str) -> bool:
 
 def waiting_line(entry: str) -> str | None:
     """The line to say while this tool runs, or None when nothing true and useful can be said.
-    entry is how voice_server lists a tool: "<tool name>: <what it was asked>"."""
+    entry is how VoiceServer lists a tool: "<tool name>: <what it was asked>"."""
     name, _, what = (entry or "").partition(": ")
     what = _plain(what)
     low = what.lower()

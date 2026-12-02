@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The repeat guard: Sunday never says aloud again what he has already heard since he last
 asked for it. It is enforced here, in code, at the one place every line goes to a speaker
-(CubeSession.speak in voice_server.py), whatever produced the line: an answer, a follow-up,
+(CubeSession.speak in VoiceServer.py), whatever produced the line: an answer, a follow-up,
 the filler said while an answer is worked out, a /say announcement or relayed reply, a /late
 answer. Nothing about it rests on the prompt.
 
@@ -59,9 +59,11 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from services.barge_ins import BargeInService as barge
-from services.claude_sessions import ClaudeCliService as claude_cli
-from constants.profiles import mtoaConfig as mtoa_config
-from utils.common.commonHelpers import cli_pairs, clock, prompt_text
+from services.claude_sessions import ClaudeCLIService as claude_cli
+from constants.profiles import MTOAConfig as mtoa_config
+from utils.files.FileUtility import prompt_text
+from utils.texts.TextUtility import clock
+from utils.commands.CommandUtility import cli_pairs
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")

@@ -18,7 +18,7 @@ properly beats five things touched.
   and the page scripts loaded after it (one per page: `popup/views/home/HomeView.js`,
   `popup/views/conversations/ConversationsView.js`, `popup/views/routines/RoutinesView.js`,
   `popup/views/operations/OperationsView.js`, `popup/views/settings/SettingsView.js`, plus
-  `popup/views/popups/parts/popupStartHelpers.js`), `popup/components/drawings/DrawingParts.js`
+  `popup/views/popups/parts/PopupStart.js`), `popup/components/drawings/DrawingParts.js`
   (shared icons, the voice-state pill and DOM helpers): the popup on the Mac and Windows, the same
   files on both. It opens from Sunday's mark in the Mac's menu bar and the Windows notification
   area, 400 wide and at most 640 tall (680 wide for the details of an answer); there is no other
@@ -26,10 +26,10 @@ properly beats five things touched.
   Operations, Truck. The dialogue, Settings and the details of an answer open over the tabs with a
   way back, and a conversation or a routine picked in its list opens over that list. The window
   is the platform's glass (Liquid Glass, Windows acrylic), so the page draws on a clear background.
-- `clients/ios/Sunday`, `clients/ios/Shared`, `clients/ios/SundayWidgets`: the iPhone app in
-  SwiftUI (iOS 26, `.glassEffect`), its widgets, and the tokens in `Shared/constants/themes/themeConstants.swift`.
+- `clients/ios/app`, `clients/ios/app-group`, `clients/ios/widgets`: the iPhone app in
+  SwiftUI (iOS 26, `.glassEffect`), its widgets, and the tokens in `clients/ios/app-group/constants/themes/ThemeConstants.swift`.
 
-Nothing else. Not `server/`, `car/`, `ops/`, `deploy/`, `popup/services/menu-bars/MenuBarService.js` or any other file the
+Nothing else. Not `server/`, `car/`, `ops/`, `deploy/`, `popup/services/menus/MenuBarService.js` or any other file the
 app's behaviour lives in; this script puts back anything outside the folders above before it
 commits. The preview's own files (`ops/popup-preview/mock.js`, `after.js`) may change when the sample
 data needs it.

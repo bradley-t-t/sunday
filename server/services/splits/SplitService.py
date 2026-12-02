@@ -33,10 +33,12 @@ import time
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from services.claude_sessions import ClaudeCliService as claude_cli
+from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.answers import FastAnswerService as fast
 from utils.spoken_forms.SpokenFormUtility import cap
-from utils.common.commonHelpers import HAIKU_DATED, env_float, env_str, prompt_text
+from constants.servers.ServerConstants import HAIKU_DATED
+from utils.files.FileUtility import prompt_text
+from utils.environments.EnvironmentUtility import env_float, env_str
 
 log = logging.getLogger("voice")
 
