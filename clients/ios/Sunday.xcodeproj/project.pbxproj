@@ -14,6 +14,7 @@
 		350903177D035796416BB452 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A70070B31C376AD67073 /* Intents.swift */; };
 		3617963992A5A5F68C7BA744 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CCF298CC7E826D1281C7AB07 /* Assets.xcassets */; };
 		38EA82FCE0D05842BA183D13 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48C0AE8E1733E20F13388B65 /* Player.swift */; };
+		3E3695BF49992BF3F48EC304 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40822E477E529860A2B7A16 /* Log.swift */; };
 		4CA266B53B24D092E8C43CB7 /* SundayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB0773506F5270C40666E03 /* SundayClient.swift */; };
 		51A17F8D149FB89E79D5446C /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980B501E3388B8199E9A843F /* ChatView.swift */; };
 		57F02B85B7DBA2AD11370650 /* SundayWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A9F64D4C6DE71616FB4320D /* SundayWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -30,6 +31,7 @@
 		A6C1016778D58195AA6A8431 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A2A765041C0D2A2888A382 /* Theme.swift */; };
 		AF3B60314DBE376E153B824A /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */; };
 		B41598B145A8A82AF7D0D8EF /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A2A765041C0D2A2888A382 /* Theme.swift */; };
+		B51C692367145FC2869F5220 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40822E477E529860A2B7A16 /* Log.swift */; };
 		DA7FD9B0160A6F75EBC3735A /* SundayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6DE4A344C984C6E1196469E /* SundayModel.swift */; };
 		E0CC26D7CD39D3B31D244CD3 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6820C087C5A5BC245B321A61 /* SharedStore.swift */; };
 		EB7E57FD27575C93673874EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE518365605351BCD812B818 /* ContentView.swift */; };
@@ -86,6 +88,7 @@
 		B6EB030A37E0D6ECA18D1FDC /* Sunday.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sunday.entitlements; sourceTree = "<group>"; };
 		BCF1ACA52CA85CBB5868FC2F /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		C29CFD2E51BEDA052AAE9F16 /* TruckRoutine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TruckRoutine.swift; sourceTree = "<group>"; };
+		C40822E477E529860A2B7A16 /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		C5903FCE89450260DDFDE881 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		C609551D4F657E7080E4F72B /* SundayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SundayApp.swift; sourceTree = "<group>"; };
 		CCF298CC7E826D1281C7AB07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -153,6 +156,7 @@
 		D7DA3A57D4EE538B7F805658 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				C40822E477E529860A2B7A16 /* Log.swift */,
 				6820C087C5A5BC245B321A61 /* SharedStore.swift */,
 				6DA1A7C78E7DD8B1B0D1317E /* TalkIntent.swift */,
 				D0A2A765041C0D2A2888A382 /* Theme.swift */,
@@ -287,6 +291,7 @@
 				6D5D7466E6295026DE62ABBC /* Glass.swift in Sources */,
 				1FCE2AC53AAC46A6332FBE96 /* HomeView.swift in Sources */,
 				350903177D035796416BB452 /* Intents.swift in Sources */,
+				B51C692367145FC2869F5220 /* Log.swift in Sources */,
 				6AEEBB3DC241D051CDD9AB23 /* PiStore.swift in Sources */,
 				38EA82FCE0D05842BA183D13 /* Player.swift in Sources */,
 				094C802E2D262594A94DEC63 /* RoutinesView.swift in Sources */,
@@ -308,6 +313,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3E3695BF49992BF3F48EC304 /* Log.swift in Sources */,
 				F264553C22D26FF1C6F2266E /* SharedStore.swift in Sources */,
 				5FB88316B1066163492FD225 /* SundayWidgets.swift in Sources */,
 				AF3B60314DBE376E153B824A /* TalkIntent.swift in Sources */,

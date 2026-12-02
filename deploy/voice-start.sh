@@ -5,7 +5,7 @@
 APP="$HOME/voice-assistant"
 CRED="$HOME/bin/with-credential.py"
 for try in 1 2 3 4; do
-  if timeout 30 "$CRED" elevenlabs-api-key=ELEVENLABS_API_KEY -- true 2>/dev/null; then
+  if timeout 30 "$CRED" elevenlabs-api-key=ELEVENLABS_API_KEY -- true; then
     exec "$CRED" elevenlabs-api-key=ELEVENLABS_API_KEY -- "$APP/venv/bin/python" -u "$APP/voice_server.py"
   fi
   [ "$try" = 4 ] || sleep 10

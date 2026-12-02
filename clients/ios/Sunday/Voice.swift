@@ -169,6 +169,7 @@ final class Voice: ObservableObject {
         }
         engine.prepare()
         do { try engine.start() } catch {
+            Log.failed("starting the microphone", error)
             if report { problem = "The microphone wouldn't start." }
             return false
         }
@@ -211,6 +212,19 @@ final class Voice: ObservableObject {
 
     // MARK: Recognition
 
+    /// When a recognition failure was last logged: a task that fails starts another at once.
+    private var failureLoggedAt = Date.distantPast
+
+    /// A recognition error worth logging, in words; nil for a cancel or for nothing said, which
+    /// end most tasks.
+    nonisolated private static func unexpected(_ error: Error) -> String? {
+        let e = error as NSError
+        switch (e.domain, e.code) {
+        case ("kAFAssistantErrorDomain", 216), ("kAFAssistantErrorDomain", 1110), ("kLSRErrorDomain", 301): return nil
+        default: return "\(e.domain) \(e.code): \(e.localizedDescription)"
+        }
+    }
+
     private func restartTask(needingWake: Bool) {
         generation += 1
         let mine = generation
@@ -230,8 +244,13 @@ final class Voice: ObservableObject {
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let words = result?.bestTranscription.formattedString
             let ended = error != nil || (result?.isFinal ?? false)
+            let failure = error.flatMap(Self.unexpected)
             Task { @MainActor in
                 guard let self, self.generation == mine else { return }
+                if let failure, Date().timeIntervalSince(self.failureLoggedAt) > 60 {
+                    self.failureLoggedAt = Date()
+                    Log.failed("recognizing speech", failure)
+                }
                 if let words { self.got(words) }
                 if ended { self.taskEnded() }
             }

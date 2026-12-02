@@ -28,7 +28,7 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
      || ! git -C "$SRC/Sunday" diff --quiet "$IOS_HAD" "$IOS_NEW" -- clients/ios; }; then
   ( flock -n 9 || exit 0
     git -C "$SRC/Sunday" show "$IOS_NEW:clients/ios/scripts/mac-install-main.sh" > "$HOME/routine-logs/ios-install.sh"
-    [ -s "$HOME/routine-logs/ios-install.sh" ] || exit 0
+    [ -s "$HOME/routine-logs/ios-install.sh" ] || { echo "$(date -Is) iPhone app: no mac-install-main.sh at $IOS_NEW"; exit 0; }
     if ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac 'zsh -s' < "$HOME/routine-logs/ios-install.sh" \
          > "$HOME/routine-logs/ios-install.log" 2>&1; then
       echo "$IOS_NEW" > "$IOS_STATE"
@@ -41,8 +41,9 @@ elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
 fi
 [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ] && exit 0
 echo "$(date -Is) deploying $WANT"
-git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main
-cd "$SRC/Sunday"
+git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main \
+  || { echo "$(date -Is) checkout of $WANT failed; tried again next run"; exit 1; }
+cd "$SRC/Sunday" || { echo "$(date -Is) no checkout at $SRC/Sunday; tried again next run"; exit 1; }
 # The deploy below overwrites the running copies, so a live file changed outside a release (one
 # that differs from the release last deployed) is first kept as a diff in
 # ~/voice-assistant/data/drift/<time>/ and named in this log.
@@ -77,6 +78,8 @@ if [ -n "$server" ]; then
   # The deploy gates on the replay's code checks; the model-judged replay runs after it and only
   # reports, since its judge flips a case now and then.
   sed 's/selftest_replay.py ||/selftest_replay.py --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
+  grep -q 'selftest_replay.py --offline ||' deploy/.autodeploy.sh \
+    || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
   if sh deploy/.autodeploy.sh; then
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deployed $WANT"
@@ -100,7 +103,7 @@ if [ -d car ]; then
   for f in $(cd car && ls *.py) requirements.txt README.md; do
     [ -f "car/$f" ] || continue
     cmp -s "car/$f" "$HOME/sunday-car/$f" && continue
-    cp "car/$f" "$HOME/sunday-car/$f"
+    cp "car/$f" "$HOME/sunday-car/$f" || { echo "$(date -Is) car: copy of $f failed"; continue; }
     echo "$(date -Is) car: updated $f"
     case $f in *.py) restart=1 ;; esac
   done
@@ -114,6 +117,6 @@ fi
 for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py; do
   [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
   cmp -s "ops/$f" "$HOME/bin/$f" && continue
-  cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f"
-  echo "$(date -Is) updated ~/bin/$f"
+  cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f" \
+    && echo "$(date -Is) updated ~/bin/$f" || echo "$(date -Is) update of ~/bin/$f failed"
 done

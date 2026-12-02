@@ -18,5 +18,6 @@ rm -rf $SP/linux_voice_assistant* $SP/thirdreality $SP/aioesphomeapi* $SP/zeroco
        /etc/pulse /data/conf/sound.json
 # Password logins off: the key in authorized_keys is the only way in.
 sed -i 's|^DROPBEAR_ARGS=.*||' /etc/default/dropbear 2>/dev/null
-echo 'DROPBEAR_ARGS="-s -g"' > /etc/default/dropbear
+echo 'DROPBEAR_ARGS="-s -g"' > /etc/default/dropbear \
+    || { echo "could not turn off password logins" >&2; sync; exit 1; }
 sync

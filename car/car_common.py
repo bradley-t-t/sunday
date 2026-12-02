@@ -64,6 +64,8 @@ def ask_truck(action, timeout, env=None):
     """truck.py's JSON answer to one action, or None when it gave none in time."""
     try:
         p = subprocess.run(TRUCK + [action], capture_output=True, text=True, timeout=timeout, env=env)
+        if p.stderr.strip():
+            log("truck.py %s: %s" % (action, p.stderr.strip()))
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
         return None

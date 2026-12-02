@@ -150,7 +150,7 @@ module.exports = function startMenuBar(ctx) {
       if (win.isVisible() && !autoDetails) { blurHidAt = Date.now(); hide(); }
     });
     win.on("close", (e) => { if (!app.isQuitting) { e.preventDefault(); hide(); } });
-    win.loadFile("app.html");
+    win.loadFile("app.html").catch((e) => console.error("loading the popup failed", e));
   }
 
   function fadeIn(w, ms = 140) {
@@ -213,7 +213,7 @@ module.exports = function startMenuBar(ctx) {
   function createCaption() {
     cap = glassWindow(byMark(CAPTION_W, capH), RADIUS.caption, { focusable: false });
     cap.webContents.on("did-finish-load", () => { if (caption) cap.webContents.send("mb:caption", caption); });
-    cap.loadFile("live.html");
+    cap.loadFile("live.html").catch((e) => console.error("loading the caption failed", e));
   }
 
   function placeCaption() {
@@ -240,7 +240,7 @@ module.exports = function startMenuBar(ctx) {
     view.setBackgroundColor("#00000000");
     view.setVisible(false);
     stayPut(view.webContents);
-    view.webContents.loadFile(path.join(__dirname, "canvas.html"));
+    view.webContents.loadFile(path.join(__dirname, "canvas.html")).catch((e) => console.error("loading the details failed", e));
     view.webContents.on("focus", () => { autoDetails = false; });
     win.contentView.addChildView(view);
   }
@@ -340,6 +340,7 @@ module.exports = function startMenuBar(ctx) {
     keyAsk = new Promise((resolve) => {
       if (!host.ssh) { resolve(null); return; }
       askCore("cat ~/voice-assistant/data/phone_key", 20000, (err, out) => {
+        if (err) console.warn("reading the phone key failed", err.message);
         phoneKey = err ? null : String(out).trim() || null;
         resolve(phoneKey);
       });
@@ -374,6 +375,7 @@ module.exports = function startMenuBar(ctx) {
     try {
       r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
     } catch (e) {
+      if (e?.name !== "TimeoutError") console.warn("reaching the Core failed", url.split("?")[0], e);
       return { ok: false, error: e?.name === "TimeoutError" ? "The Core didn’t answer in time." : "Can’t reach the Core." };
     }
     if (r.status === 403 && keyed && !again) { await readKey(true); return fetchPi(url, keyed, timeout, true); }
@@ -381,7 +383,10 @@ module.exports = function startMenuBar(ctx) {
     if (r.status === 404) return { ok: false, error: "The Core doesn’t know this yet." };
     if (r.status === 429) return { ok: false, error: "Too many wrong keys. The Core will let Sunday back in shortly." };
     if (!r.ok) return { ok: false, error: `Sunday failed (HTTP ${r.status}).` };
-    try { return { ok: true, data: await r.json() }; } catch (_) { return { ok: false, error: "The Core’s answer wasn’t readable." }; }
+    try { return { ok: true, data: await r.json() }; } catch (e) {
+      console.warn("reading the Core's answer failed", url.split("?")[0], e);
+      return { ok: false, error: "The Core’s answer wasn’t readable." };
+    }
   }
 
   ipcMain.handle("mb:pi", async (_e, kind, args) => {
@@ -446,6 +451,7 @@ module.exports = function startMenuBar(ctx) {
       }
       return { ok: true, connected: true, chats: out };
     } catch (e) {
+      if (!(e instanceof SignIn)) console.error("reading the claude.ai chats failed", e);
       return { ok: false, connected: false, signin: e instanceof SignIn, error: e instanceof SignIn ? "" : "Chats didn’t answer." };
     }
   });
@@ -471,7 +477,8 @@ module.exports = function startMenuBar(ctx) {
       const last = (who) => textOf([...msgs].reverse().find((m) => m?.sender === who && textOf(m)));
       const log = msgs.map((m) => ({ who: m?.sender === "human" ? "you" : "them", text: linesOf(m).slice(0, 8000) })).filter((m) => m.text).slice(-300);
       return { ok: true, asked: last("human").slice(0, 280), said: last("assistant").slice(0, 600), turns: msgs.filter((m) => m?.sender === "human").length, log };
-    } catch (_) {
+    } catch (e) {
+      if (!(e instanceof SignIn)) console.error("reading a claude.ai chat failed", e);
       return { ok: false };
     }
   });
@@ -493,14 +500,22 @@ module.exports = function startMenuBar(ctx) {
         const got = await r.json();
         if (Array.isArray(got?.data)) return got.data;
       }
-    } catch (e) { if (e instanceof SignIn) throw e; }
+    } catch (e) {
+      if (e instanceof SignIn) throw e;
+      console.warn("reading the list of triggers failed", e);
+    }
     const got = await claudeJSON(`/api/organizations/${org}/cowork/scheduled_tasks`);
     return Array.isArray(got) ? got : got?.data || got?.scheduled_tasks || got?.tasks || [];
   }
   function passOn(rows) {
     return new Promise((resolve) => {
       if (!host.ssh) { resolve(false); return; }
-      const p = askCore("python3 ~/voice-assistant/routines.py keep", 30000, (err) => resolve(!err));
+      const p = askCore("python3 ~/voice-assistant/routines.py keep", 30000, (err, _out, stderr) => {
+        if (err) console.error("passing the routines to the Core failed", err, stderr);
+        resolve(!err);
+      });
+      // Where ssh ends before this is written, the callback above has the reason.
+      p.stdin.on("error", () => {});
       p.stdin.end(JSON.stringify({ routines: rows }));
     });
   }
@@ -530,6 +545,7 @@ module.exports = function startMenuBar(ctx) {
       if (passed) routinesRead = Date.now();
       return { ok: passed, connected: true, count: rows.length };
     } catch (e) {
+      if (!(e instanceof SignIn)) console.error("reading the routines in Claude failed", e);
       return { ok: false, connected: false, signin: e instanceof SignIn };
     }
   });
@@ -550,16 +566,16 @@ module.exports = function startMenuBar(ctx) {
     signInWin.webContents.on("did-navigate", went);
     signInWin.webContents.on("did-navigate-in-page", went);
     signInWin.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https:\/\//.test(url)) shell.openExternal(url);
+      if (/^https:\/\//.test(url)) shell.openExternal(url).catch((e) => console.warn("opening a sign-in link failed", e));
       return { action: "deny" };
     });
     signInWin.on("closed", async () => {
       signInWin = null;
       let ok = false;
-      try { await chatOrgs(); ok = true; } catch (_) {}
+      try { await chatOrgs(); ok = true; } catch (e) { if (!(e instanceof SignIn)) console.warn("checking the claude.ai sign-in failed", e); }
       resolve(ok);
     });
-    signInWin.loadURL(`${CLAUDE}/login`);
+    signInWin.loadURL(`${CLAUDE}/login`).catch((e) => console.warn("loading the claude.ai sign-in failed", e));
     app.focus({ steal: true });
   }));
 
@@ -567,7 +583,7 @@ module.exports = function startMenuBar(ctx) {
   ipcMain.on("mb:open-link", (_e, url) => {
     url = String(url || "");
     if (/^claude:\/\/claude\.ai\/(epitaxy\/local_|chat\/)[0-9a-zA-Z_-]+$/.test(url) || /^https:\/\/claude\.ai\/chat\/[0-9a-f-]{36}$/.test(url)) {
-      shell.openExternal(url);
+      shell.openExternal(url).catch((e) => console.warn("opening a conversation's link failed", e));
     }
   });
 
