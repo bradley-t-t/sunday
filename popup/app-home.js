@@ -1,8 +1,6 @@
 "use strict";
 // The popup's Home: what Sunday is doing now.
 
-// ---------------------------------------------------------------- Home: what Sunday is doing now
-
 // Everything Sunday has going this second, across every computer, the Core, the routines and the
 // truck: what waits on him first, then the rest newest first. Each shows the step it's on, from
 // the Core's live list, with the controls that act on it. With nothing going, Home is all but

@@ -1,8 +1,6 @@
 "use strict";
 // The popup's settings page.
 
-// ---------------------------------------------------------------- Settings
-
 let health = null;
 
 async function loadSettings(withHealth) {

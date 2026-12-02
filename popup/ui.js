@@ -1,5 +1,5 @@
 "use strict";
-// What the popup (app.js), the live caption (live.js) and the details sheet (canvas.js) draw
+// What the popup (app.js, app-*.js), the live caption (live.js) and the details sheet (canvas.js) draw
 // with. Each page loads this before its own script, which uses these names as globals.
 
 const $ = (id) => document.getElementById(id);

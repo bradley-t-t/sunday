@@ -26,7 +26,7 @@ def _home_path(p: Path) -> str:
         return str(p)
 
 
-JOBS = _home_path(JOBS_FILE)     # how the deny reasons name this script
+JOBS = _home_path(JOBS_FILE)     # how the deny reasons name jobs.py
 
 
 # ---------------------------------------------------------------- the voice sessions' hook
@@ -577,7 +577,7 @@ def hook() -> int:
 
 def voice_hook(python: str = sys.executable) -> dict:
     """The PreToolUse entry the voice sessions' settings add beside action_gate's. It runs the
-    hook as an import, so Python keeps this file compiled in __pycache__ rather than compiling
+    hook as an import, so Python keeps jobs.py compiled in __pycache__ rather than compiling
     all of it on every tool call (about 50 ms on the Pi)."""
     code = f"import sys; sys.path.insert(0, {str(HERE)!r}); import jobs"
     return {"matcher": "*", "hooks": [{"type": "command", "timeout": 10,

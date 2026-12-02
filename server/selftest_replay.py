@@ -122,8 +122,7 @@ def _offline_desk(tmp):
 
 
 def _offline_gate():
-    """The speech gate's code rules."""
-    # The speech gate's code rules: machine text (F) and a fact with nothing behind it goes to the judge (E).
+    """The speech gate's code rules: machine text (F) and a fact with nothing behind it goes to the judge (E)."""
     import speech_gate
     for case in DAY["gate"]:
         if case["expect"] == "F":

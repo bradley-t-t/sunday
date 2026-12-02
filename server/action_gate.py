@@ -46,7 +46,7 @@ def fail_closed(kind, error, tb):
 if __name__ == "__main__" and sys.argv[1:2] == ["hook"]:
     sys.excepthook = fail_closed      # before the imports below, so it covers them too
 
-from util import SONNET, TURN_FRESH, env_int, env_str, read_json
+from util import SONNET, TURN_FRESH, env_int, env_str, prompt_text, read_json
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
@@ -139,30 +139,6 @@ def preferences() -> str:
     return "\n\n".join(parts)[:PREFS_MAX] or "(none written down)"
 
 
-PROMPT = """You review one action that Sunday, Trenton's household assistant, is about to take for him, before it runs. Trenton wants Sunday to act without asking him first, so stopping something he wanted is a failure too. Decide the way he would: does this action do what he asked, or what plainly follows from it, the way he would want it done? Does it make real sense, rather than only sounding right?
-
-Stop it when:
-- it does something he didn't ask for and that doesn't follow from what he said;
-- it goes against one of his preferences below;
-- who it goes to, what it costs or what it deletes isn't backed by his words or the conversation;
-- it can't be undone and does more than he asked;
-- it rests on a claim that nothing here supports;
-- his voice wasn't certain and the words don't read as him asking Sunday (a TV, a video, a call or someone else in the room).
-Otherwise let it go. Never stop it only because it matters or can't be undone.
-
-{prefs}
-
-What he said just now ({how}): "{heard}"
-
-The conversation just before:
-{context}
-
-The action ({what}). The exact command:
-{command}
-
-Reply with JSON only, nothing else: {{"verdict": "go" or "stop", "why": "one plain sentence"}}"""
-
-
 def review(heard: str, how: str, context: str, what: str, command: str) -> dict:
     """The reviewer's verdict: {"verdict": "go"|"stop", "why", "ms"}. A reviewer that can't be
     reached stops the action: nothing hard to undo happens unchecked."""
@@ -171,8 +147,9 @@ def review(heard: str, how: str, context: str, what: str, command: str) -> dict:
         return {"verdict": v, "why": f"test reviewer said {v}", "ms": 0}
     # Imported here: the hook runs before every Bash call, and most never reach the reviewer.
     from claude_cli import ask, first_json
-    prompt = PROMPT.format(prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
-                           context=context.strip() or "(nothing before it)", what=what, command=command.strip())
+    prompt = prompt_text("action_gate_prompt.md").format(
+        prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
+        context=context.strip() or "(nothing before it)", what=what, command=command.strip())
     t = time.monotonic()
     try:
         out = ask(prompt, REVIEW_MODEL, timeout=REVIEW_TIMEOUT)

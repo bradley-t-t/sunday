@@ -10,7 +10,7 @@ what is running, change a job's course, or stop it, by voice.
     jobs.py start [--where pi|mac] [--folder <path>] [--label "<a few words>"] "<task>"
     jobs.py list                              what is running, waiting and finished lately
     jobs.py resume [<id|latest>] ["<his words>"]  pick a job that failed or was stopped back up
-    jobs.py pickup                            the work pickup: what ops/work-pickup.py runs every 5 minutes
+    jobs.py pickup                            the work pickup: what ops/work-pickup.py runs every 2 minutes
     jobs.py stop <id|latest>
     jobs.py change <id|latest> "<his words>"  passed into the running work, which adapts
     jobs.py news <id> "<one sentence>"        a job's one word to him before it is done
@@ -48,7 +48,7 @@ with an error. Nothing is said about the pickup: he hears the job's end. A job i
 failed only once it has been cut off RESUMES times (3). One the usage limit stopped waits for
 it to reset and carries on, tried every half hour for twelve hours from when it was asked. One
 left waiting starts when the server does; one the desk on the Mac has is still the desk's, and
-its answer is taken whenever it comes. Every five minutes the work pickup (ops/work-pickup.py
+its answer is taken whenever it comes. Every two minutes the work pickup (ops/work-pickup.py
 calling /jobs/sweep) picks up a job whose work went missing without a word, starts what is
 due, and says again a job's end that never reached him.
 
@@ -69,7 +69,7 @@ and any of those run on another machine over ssh. A spoken turn has no time limi
 VOICE_TURN_BUDGET sets one (seconds); past it, every tool but jobs.py is refused. The refusal
 is Claude Code's PreToolUse JSON deny (hookSpecificOutput.permissionDecision "deny" with a
 permissionDecisionReason, exit 0), which holds under bypassPermissions and reaches the model
-as the tool's result. The hook imports only the standard library and util.py, touches no
+as the tool's result. The hook imports only the standard library, job_hook.py and util.py, touches no
 network, and lets the call through on any error of its own.
 
 In the job sessions the same hook refuses one thing only: a change to the running copy on this
@@ -650,7 +650,7 @@ class JobRunner(JobSession):
             log.info("job %s was running when the server stopped, again: marked failed", row["id"])
 
     def sweep(self) -> dict:
-        """The work pickup, every five minutes (ops/work-pickup.py) and whenever it is asked:
+        """The work pickup, every two minutes (ops/work-pickup.py) and whenever it is asked:
         a job still marked running whose work has gone is picked back up, a waiting one whose
         time has come starts, and a finished one whose end never reached him is said again."""
         self._ensure_boot()
