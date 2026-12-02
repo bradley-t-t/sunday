@@ -6446,6 +6446,341 @@ def phone_keyed(request) -> bool:
     return hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode())
 
 
+async def route_say(q: dict) -> Response:
+    """/say: an announcement from another service on this machine, said aloud."""
+    # Announcements from other services on this machine. Said whole: an announcement answers
+    # no question, so nothing cuts it to a yes or no.
+    text = voice_rules(q.get("text", "").strip(), True)
+    # Said where he is (late_targets): the cubes, unless he is at a computer or away from
+    # home. A cube whose link has just dropped still gets it once it is back.
+    targets = late_targets() or [c for c in speakers() if not c.ear or c.away]
+    # answer=1: it answers a question he has just asked. Him asking again is never a reason to
+    # say less, so only what was said aloud since that question counts against it: since his
+    # latest request, or since asked=<epoch seconds> when the caller knows.
+    try:
+        asked = float(q.get("asked") or 0) or None
+    except ValueError:
+        asked = None
+    said, reason = "", "empty" if not text else ""
+    if text:
+        # One announcement is one card, spoken once on each speaker however many connections
+        # a cube has open while it reconnects, and only the part he has not already heard. The
+        # caller waits for the verdict, so a refusal, a repeat or a drop comes back to it.
+        try:
+            said, reason = await asyncio.wait_for(announce_news(
+                text, targets, q.get("checked") == "1", q.get("answer") == "1", asked), 60)
+        except asyncio.TimeoutError:
+            reason = "timed out deciding whether to say it"
+    return respond(200, {"ok": bool(said), "spoken": said, "reason": reason, "cubes": len(targets),
+                         "repeat": reason.startswith("repeat"), "trimmed": bool(said) and said != text})
+
+
+async def route_jobs(path: str, q: dict) -> Response:
+    """/jobs and everything under it: the background jobs."""
+    # The background jobs (jobs.py): /jobs, /jobs/start, /jobs/stop, /jobs/change, /jobs/news,
+    # and /jobs/reports, what they last said.
+    if path == "/jobs/reports":
+        status, body = 200, {"reports": list(job_reports)}
+    elif job_runner is None:
+        status, body = 503, {"ok": False, "reason": "the job runner is not running"}
+    else:
+        try:
+            got = await job_runner.handle(path, q)
+        except Exception as e:
+            log.exception("a jobs request failed: %s", path)
+            got = (500, {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]})
+        status, body = got if got is not None else (404, {"ok": False, "reason": "no such route"})
+    return respond(status, body)
+
+
+async def route_ask(q: dict) -> Response:
+    """/ask: the answer path end to end, as text."""
+    # The answer path end to end, as text and with no sound (ask_text): GET /ask?text=<his
+    # question>. timing=1: answered on /ask's own warm session, with when the first useful line
+    # and the whole answer would have been ready (selftest_latency.py). warm=N and no text: N
+    # warm sessions ready for timed questions asked at once (selftest_concurrency.py).
+    text = q.get("text", "").strip()
+    if not text and q.get("warm", "").isdigit():
+        return respond(200, {"warm": await warm_asks(int(q["warm"]))})
+    try:
+        out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1", chat=q.get("chat") == "1"),
+                                     85) if text else {"error": "no text"}
+    except Exception as e:
+        out = {"error": f"{type(e).__name__}: {e}"[:300]}
+    return respond(200, out)
+
+
+async def route_show(q: dict) -> Response:
+    """/show: a canvas on his screen."""
+    # A canvas on his screen from any of his sessions, the way /say speaks: ?spec=<canvas JSON>
+    # (canvas.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
+    # so a caller only says "it's on your screen" when a screen actually shows it.
+    if q.get("close"):
+        return respond(200, {"ok": True, "closed": close_canvas(q.get("by") or "endpoint")})
+    if not q.get("spec") and not q.get("md"):
+        return respond(200, {"ok": True, "showing": showing})
+    try:
+        payload = json.loads(q["spec"]) if q.get("spec") else \
+            canvases.from_markdown(q["md"], q.get("title") or "", q.get("subtitle") or "")
+    except ValueError as e:
+        return respond(400, {"ok": False, "reason": f"spec is not JSON: {e}"})
+    if isinstance(payload, dict) and q.get("title") and q.get("spec"):
+        payload["title"] = q["title"]
+    clean, problems = canvases.sanitize(payload)
+    if not clean:
+        return respond(400, {"ok": False, "reason": "; ".join(problems)})
+    qid = new_qid()
+    show_canvas(clean, qid, "show")
+    want = len(viewers)
+    for _ in range(25):
+        if len(canvas_screens.get(qid, {})) >= want:
+            break
+        await asyncio.sleep(0.1)
+    screens = dict(canvas_screens.get(qid, {}))
+    return respond(200, {"ok": True, "id": qid, "shown": any(v == "shown" for v in screens.values()),
+                         "screens": screens, "problems": problems})
+
+
+def route_late(q: dict) -> Response:
+    """/late: a lookup that answered after its question was answered."""
+    # A lookup that answered after its question was answered: relay.py, once it lands.
+    ok = bool(q.get("text", "").strip())
+    if ok:
+        try:
+            asked = float(q.get("asked") or 0) or time.time()
+        except ValueError:
+            asked = time.time()
+        spawn(tell_late(q.get("about", ""), q["text"].strip(), asked,
+                        source="phone" if q.get("from") == "phone" else ""))
+    return respond(200 if ok else 400, {"ok": ok})
+
+
+def route_enroll(q: dict) -> Response:
+    """/enroll: ask him for a few sentences of his voice."""
+    # Ask him, aloud and once, for a few sentences of his voice. ?force=1 asks again.
+    asked = DATA / "voiceprint" / "asked.json"
+    reason, dev = "", None
+    cubes_here = home_cubes()
+    if asked.exists() and q.get("force") != "1":
+        reason = "already asked: " + asked.read_text()[:200]
+    elif muted:
+        reason = "muted"
+    elif computer_playing():
+        reason = "a computer is playing sound, which his answer would be mixed with"
+    elif not cubes_here:
+        reason = "no cube listening"
+    elif any(d.is_talking() or d.vad is not None for d in speakers()):
+        reason = "busy: talking or listening"
+    else:
+        dev = cubes_here[0]
+        write_json(asked, {"at": time.time(), "device": dev.device})
+        log.info("voiceprint: asking for his voice on %s", dev.device)
+        spawn(dev.ask_for_voice())
+    return respond(200, {"ok": dev is not None, "reason": reason, "device": dev.device if dev else None})
+
+
+async def route_stop() -> Response:
+    """/stop: the same as saying "stop"."""
+    # The same as saying "stop": every speaker goes quiet and nothing pending is said.
+    devs = list(cubes)
+    if devs:
+        await devs[0].stop_everything("stop by endpoint")
+    return respond(200, {"ok": bool(devs), "devices": [d.device for d in devs]})
+
+
+def route_mute(path: str) -> Response:
+    """/mute and /unmute."""
+    set_muted(path == "/mute", "endpoint")
+    return respond(200, {"ok": True, "muted": muted})
+
+
+async def route_talk(path: str) -> Response:
+    """/talk and /talk/<mode>."""
+    # Who holds the conversation (talk.py): /talk reads it, /talk/<mode> switches it.
+    mode = path.removeprefix("/talk").strip("/")
+    if mode and mode not in talk.MODES:
+        return respond(404, {"ok": False, "reason": f"no talk mode {mode}", "modes": talk.MODES})
+    body = await switch_talk(mode, "endpoint") if mode else talk_status()
+    return respond(200, {"ok": True, **body})
+
+
+def route_always(path: str) -> Response:
+    """/always, /always/on and /always/off."""
+    # Always listening: /always reads it, /always/on and /always/off switch it.
+    if path != "/always":
+        set_always(path == "/always/on", "endpoint")
+    return respond(200, {"ok": True, **always_status()})
+
+
+def route_voice(path: str) -> Response:
+    """/voice, /voice/elevenlabs and /voice/local."""
+    # The voice mode: /voice reads it, /voice/elevenlabs and /voice/local switch it.
+    if path != "/voice" and eleven.set(path == "/voice/elevenlabs", "endpoint") and eleven.on:
+        spawn(eleven.warm())
+    return respond(200, {"ok": True, **eleven.status()})
+
+
+def route_activity(q: dict) -> Response:
+    """/activity: work reported by relay.py and transcripts.py."""
+    # Work reported by relay.py and transcripts.py: GET /activity?state=start&id=...
+    ok = bool(q.get("id")) and q.get("state") in ("start", "update", "end")
+    if ok:
+        pid = int(q["pid"]) if q.get("pid", "").isdigit() else 0
+        task(q["state"], q["id"], q.get("kind", ""), q.get("label", ""), q.get("status", ""), pid)
+    return respond(200 if ok else 400, {"ok": ok})
+
+
+async def route_phone(q: dict) -> Response:
+    """/phone: the iPhone's shortcut, answered as a WAV."""
+    # The iPhone's shortcut (phone_answer): GET only, since websockets reads no request body.
+    # A shortcut set off by accident hears nothing (or only a dot): it ends in silence.
+    heard = q.get("text", "").strip()
+    heard = heard if re.search(r"\w", heard) else ""
+    said = await phone_answer(heard) if heard else ""
+    wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
+    return respond(200, wav, "audio/wav", length=True)
+
+
+async def route_phone_text(q: dict) -> Response:
+    """/phone/text: /phone's answer as text."""
+    # /phone's answer as text, for the truck gateway's streaming shortcut, which speaks it a
+    # sentence at a time through /speak: the same answer path, gate and conversation as /phone.
+    heard = q.get("text", "").strip()
+    heard = heard if re.search(r"\w", heard) else ""
+    said = await phone_answer(heard, chat=q.get("chat") == "1") if heard else ""
+    return respond(200, {"said": said or (PHONE_NO_ANSWER if heard else "")}, length=True)
+
+
+def route_phone_note(q: dict) -> Response:
+    """/phone/note: a phone exchange the truck gateway answered itself."""
+    # A phone exchange the truck gateway answered itself (the truck), kept in the
+    # conversation like one answered here (phone_noted).
+    ok = phone_noted(q.get("heard", ""), q.get("said", ""))
+    return respond(200 if ok else 400, {"ok": ok})
+
+
+async def route_speak(q: dict, qs: dict) -> Response:
+    """/speak: the WAV the phone plays, for a service answering the phone itself."""
+    # Another service on this machine answering the phone itself (the truck gateway): the WAV
+    # the phone plays, in the voice /phone answers in (rate=24000 for a smaller file). Nothing
+    # is said here.
+    wav = await phone_voice(voice_rules(q.get("text", "").strip(), True), phone_rate(qs))
+    return respond(200, wav, "audio/wav", length=True)
+
+
+def route_chats() -> Response:
+    """/chats: every Claude chat running on his machines."""
+    # Every Claude chat running on his machines, as one list (chats.py).
+    return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []})
+
+
+async def route_chats_history() -> Response:
+    """/chats/history: every conversation of the last month that is not live."""
+    # Every conversation of the last month that is not live, on every machine (chats.py).
+    past = []
+    if chat_list is not None:
+        try:
+            past = await chat_list.history()
+        except Exception:
+            log.exception("chats: the history could not be read")
+    return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else [], "past": past})
+
+
+async def route_chats_log(q: dict) -> Response:
+    """/chats/log: the whole of one conversation."""
+    # The whole of one conversation, read off the machine it is on (chats.py).
+    msgs = []
+    if chat_list is not None:
+        try:
+            msgs = await chat_list.conversation(q.get("id", ""), q.get("on", ""))
+        except Exception:
+            log.exception("chats: a conversation could not be read")
+    return respond(200, {"ok": chat_list is not None, "log": msgs})
+
+
+async def route_routines() -> Response:
+    """/routines: every routine, on the Core and in Claude."""
+    # Every routine: the Core's crontab and timers, and the ones in Claude (routines.py).
+    try:
+        body = await asyncio.to_thread(routines.view) if routines else {"ok": False, "core": [], "cloud": []}
+    except Exception:
+        log.exception("routines: the list could not be read")
+        body = {"ok": False, "core": [], "cloud": []}
+    return respond(200, body)
+
+
+async def route_routines_log(q: dict) -> Response:
+    """/routines/log: the end of one routine's latest log."""
+    # The end of one routine's latest log: GET /routines/log?id=core:<id>
+    lines = await asyncio.to_thread(routines.log_tail, q.get("id", "")[:80]) if routines else None
+    return respond(200, {"ok": lines is not None, "lines": lines or []})
+
+
+async def route_routines_change(path: str, q: dict) -> Response:
+    """/routines/chat and /routines/delete: the app changing a routine."""
+    # The app changing a routine (routines.py), from this machine only: the car gateway, with
+    # the phone's key, is the way in. GET /routines/chat?id=core:<id>|new[&text=..][&reset=1]
+    # answers one chat message about a routine, making the change once he has agreed to it,
+    # or with no text gives the conversation so far. GET /routines/delete?id=core:<id> removes
+    # a crontab routine.
+    rid, text = q.get("id", "")[:80], q.get("text", "")
+    if routines is None or not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
+        return respond(200, {"ok": False, "reason": "That routine can't be changed from the app."})
+    try:
+        if path == "/routines/delete":
+            if rid != "new":
+                await asyncio.to_thread(routines.delete_routine, rid[5:])
+            routines.chat_reset(rid)
+            return respond(200, {"ok": True})
+        if q.get("reset") == "1":
+            routines.chat_reset(rid)
+        if not text.strip():
+            return respond(200, {"ok": True, "thread": routines.chat_thread(rid)})
+        return respond(200, {"ok": True, **await asyncio.to_thread(routines.chat, rid, text)})
+    except routines.Refused as e:
+        return respond(200, {"ok": False, "reason": str(e)})
+    except Exception:
+        log.exception("routines: %s failed", path)
+        return respond(200, {"ok": False, "reason": "That didn't work. Try again in a moment."})
+
+
+def route_mind() -> Response:
+    """/mind: what Sunday has been looking into on its own."""
+    # What Sunday has been looking into on its own (rhythm.py).
+    return respond(200, {"ok": mind is not None, "mind": mind.view() if mind else None})
+
+
+def route_health() -> Response:
+    """/health: how the server is doing."""
+    return respond(200, {
+        "ok": True,
+        "cubes": sorted(c.device for c in cubes if not c.ear),
+        "ears": {c.device: {"away": c.away} for c in cubes if c.ear},
+        "hw_muted": sorted(c.device for c in cubes if c.hw_muted),
+        "uptime_s": int(time.time() - started_at),
+        "model": MODEL,
+        "voice": VOICE,
+        "tts": eleven.status(),
+        "talk": talk_status(),
+        "always": always_status(),
+        "last_turn": last_turn,
+        "muted": muted,
+        "computer_audio": {m: p for m, p in computers.values()},
+        "overlay": {o["machine"]: {k: v for k, v in o.items() if k != "machine"} for o in overlays.values()},
+        "active": [{"kind": e["kind"], "label": e["label"], "status": e["status"]} for e in active.values()],
+        "late": [{"id": x.qid, "state": x.state, "tries": x.tries, "came": x.came, "text": x.text[:120]}
+                 for x in late_items if x.state in ("waiting", "playing")],
+        "speaker": {**voiceprint.status(), "on": SPEAKER,
+                    "last": {k: v for k, v in speaker_last.items() if k not in ("echo",)}},
+        "desk": desk_status(),
+    })
+
+
+def route_wrong_key() -> Response:
+    """A phone address asked for without the phone's key."""
+    return respond(403, b"wrong key\n", "text/plain")
+
+
 async def health(connection, request):
     """The HTTP routes, answered before any websocket handshake; None lets the handshake go on."""
     path, _, query = request.path.partition("?")
@@ -6454,266 +6789,56 @@ async def health(connection, request):
     peer = (connection.remote_address or ("",))[0]
     local, home = peer in ("127.0.0.1", "::1"), is_home(peer)
     if path == "/say" and local:
-        # Announcements from other services on this machine. Said whole: an announcement answers
-        # no question, so nothing cuts it to a yes or no.
-        text = voice_rules(q.get("text", "").strip(), True)
-        # Said where he is (late_targets): the cubes, unless he is at a computer or away from
-        # home. A cube whose link has just dropped still gets it once it is back.
-        targets = late_targets() or [c for c in speakers() if not c.ear or c.away]
-        # answer=1: it answers a question he has just asked. Him asking again is never a reason to
-        # say less, so only what was said aloud since that question counts against it: since his
-        # latest request, or since asked=<epoch seconds> when the caller knows.
-        try:
-            asked = float(q.get("asked") or 0) or None
-        except ValueError:
-            asked = None
-        said, reason = "", "empty" if not text else ""
-        if text:
-            # One announcement is one card, spoken once on each speaker however many connections
-            # a cube has open while it reconnects, and only the part he has not already heard. The
-            # caller waits for the verdict, so a refusal, a repeat or a drop comes back to it.
-            try:
-                said, reason = await asyncio.wait_for(announce_news(
-                    text, targets, q.get("checked") == "1", q.get("answer") == "1", asked), 60)
-            except asyncio.TimeoutError:
-                reason = "timed out deciding whether to say it"
-        return respond(200, {"ok": bool(said), "spoken": said, "reason": reason, "cubes": len(targets),
-                             "repeat": reason.startswith("repeat"), "trimmed": bool(said) and said != text})
+        return await route_say(q)
     if path.startswith("/jobs") and local:
-        # The background jobs (jobs.py): /jobs, /jobs/start, /jobs/stop, /jobs/change, /jobs/news,
-        # and /jobs/reports, what they last said.
-        if path == "/jobs/reports":
-            status, body = 200, {"reports": list(job_reports)}
-        elif job_runner is None:
-            status, body = 503, {"ok": False, "reason": "the job runner is not running"}
-        else:
-            try:
-                got = await job_runner.handle(path, q)
-            except Exception as e:
-                log.exception("a jobs request failed: %s", path)
-                got = (500, {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]})
-            status, body = got if got is not None else (404, {"ok": False, "reason": "no such route"})
-        return respond(status, body)
+        return await route_jobs(path, q)
     if path == "/ask" and local:
-        # The answer path end to end, as text and with no sound (ask_text): GET /ask?text=<his
-        # question>. timing=1: answered on /ask's own warm session, with when the first useful line
-        # and the whole answer would have been ready (selftest_latency.py). warm=N and no text: N
-        # warm sessions ready for timed questions asked at once (selftest_concurrency.py).
-        text = q.get("text", "").strip()
-        if not text and q.get("warm", "").isdigit():
-            return respond(200, {"warm": await warm_asks(int(q["warm"]))})
-        try:
-            out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1", chat=q.get("chat") == "1"),
-                                         85) if text else {"error": "no text"}
-        except Exception as e:
-            out = {"error": f"{type(e).__name__}: {e}"[:300]}
-        return respond(200, out)
+        return await route_ask(q)
     if path == "/show" and local:
-        # A canvas on his screen from any of his sessions, the way /say speaks: ?spec=<canvas JSON>
-        # (canvas.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
-        # so a caller only says "it's on your screen" when a screen actually shows it.
-        if q.get("close"):
-            return respond(200, {"ok": True, "closed": close_canvas(q.get("by") or "endpoint")})
-        if not q.get("spec") and not q.get("md"):
-            return respond(200, {"ok": True, "showing": showing})
-        try:
-            payload = json.loads(q["spec"]) if q.get("spec") else \
-                canvases.from_markdown(q["md"], q.get("title") or "", q.get("subtitle") or "")
-        except ValueError as e:
-            return respond(400, {"ok": False, "reason": f"spec is not JSON: {e}"})
-        if isinstance(payload, dict) and q.get("title") and q.get("spec"):
-            payload["title"] = q["title"]
-        clean, problems = canvases.sanitize(payload)
-        if not clean:
-            return respond(400, {"ok": False, "reason": "; ".join(problems)})
-        qid = new_qid()
-        show_canvas(clean, qid, "show")
-        want = len(viewers)
-        for _ in range(25):
-            if len(canvas_screens.get(qid, {})) >= want:
-                break
-            await asyncio.sleep(0.1)
-        screens = dict(canvas_screens.get(qid, {}))
-        return respond(200, {"ok": True, "id": qid, "shown": any(v == "shown" for v in screens.values()),
-                             "screens": screens, "problems": problems})
+        return await route_show(q)
     if path == "/late" and local:
-        # A lookup that answered after its question was answered: relay.py, once it lands.
-        ok = bool(q.get("text", "").strip())
-        if ok:
-            try:
-                asked = float(q.get("asked") or 0) or time.time()
-            except ValueError:
-                asked = time.time()
-            spawn(tell_late(q.get("about", ""), q["text"].strip(), asked,
-                            source="phone" if q.get("from") == "phone" else ""))
-        return respond(200 if ok else 400, {"ok": ok})
+        return route_late(q)
     if path == "/enroll" and local:
-        # Ask him, aloud and once, for a few sentences of his voice. ?force=1 asks again.
-        asked = DATA / "voiceprint" / "asked.json"
-        reason, dev = "", None
-        cubes_here = home_cubes()
-        if asked.exists() and q.get("force") != "1":
-            reason = "already asked: " + asked.read_text()[:200]
-        elif muted:
-            reason = "muted"
-        elif computer_playing():
-            reason = "a computer is playing sound, which his answer would be mixed with"
-        elif not cubes_here:
-            reason = "no cube listening"
-        elif any(d.is_talking() or d.vad is not None for d in speakers()):
-            reason = "busy: talking or listening"
-        else:
-            dev = cubes_here[0]
-            write_json(asked, {"at": time.time(), "device": dev.device})
-            log.info("voiceprint: asking for his voice on %s", dev.device)
-            spawn(dev.ask_for_voice())
-        return respond(200, {"ok": dev is not None, "reason": reason, "device": dev.device if dev else None})
+        return route_enroll(q)
     if path == "/stop" and home:
-        # The same as saying "stop": every speaker goes quiet and nothing pending is said.
-        devs = list(cubes)
-        if devs:
-            await devs[0].stop_everything("stop by endpoint")
-        return respond(200, {"ok": bool(devs), "devices": [d.device for d in devs]})
+        return await route_stop()
     if path in ("/mute", "/unmute") and home:
-        set_muted(path == "/mute", "endpoint")
-        return respond(200, {"ok": True, "muted": muted})
+        return route_mute(path)
     if (path == "/talk" or path.startswith("/talk/")) and home:
-        # Who holds the conversation (talk.py): /talk reads it, /talk/<mode> switches it.
-        mode = path.removeprefix("/talk").strip("/")
-        if mode and mode not in talk.MODES:
-            return respond(404, {"ok": False, "reason": f"no talk mode {mode}", "modes": talk.MODES})
-        body = await switch_talk(mode, "endpoint") if mode else talk_status()
-        return respond(200, {"ok": True, **body})
+        return await route_talk(path)
     if path in ("/always", "/always/on", "/always/off") and home:
-        # Always listening: /always reads it, /always/on and /always/off switch it.
-        if path != "/always":
-            set_always(path == "/always/on", "endpoint")
-        return respond(200, {"ok": True, **always_status()})
+        return route_always(path)
     if path in ("/voice", "/voice/elevenlabs", "/voice/local") and home:
-        # The voice mode: /voice reads it, /voice/elevenlabs and /voice/local switch it.
-        if path != "/voice" and eleven.set(path == "/voice/elevenlabs", "endpoint") and eleven.on:
-            spawn(eleven.warm())
-        return respond(200, {"ok": True, **eleven.status()})
+        return route_voice(path)
     if path == "/activity" and local:
-        # Work reported by relay.py and transcripts.py: GET /activity?state=start&id=...
-        ok = bool(q.get("id")) and q.get("state") in ("start", "update", "end")
-        if ok:
-            pid = int(q["pid"]) if q.get("pid", "").isdigit() else 0
-            task(q["state"], q["id"], q.get("kind", ""), q.get("label", ""), q.get("status", ""), pid)
-        return respond(200 if ok else 400, {"ok": ok})
+        return route_activity(q)
     if path in ("/phone", "/phone/text", "/phone/note", "/speak") and (home if path == "/phone" else local) \
             and not phone_keyed(request):
-        return respond(403, b"wrong key\n", "text/plain")
+        return route_wrong_key()
     if path == "/phone" and home:
-        # The iPhone's shortcut (phone_answer): GET only, since websockets reads no request body.
-        # A shortcut set off by accident hears nothing (or only a dot): it ends in silence.
-        heard = q.get("text", "").strip()
-        heard = heard if re.search(r"\w", heard) else ""
-        said = await phone_answer(heard) if heard else ""
-        wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
-        return respond(200, wav, "audio/wav", length=True)
+        return await route_phone(q)
     if path == "/phone/text" and local:
-        # /phone's answer as text, for the truck gateway's streaming shortcut, which speaks it a
-        # sentence at a time through /speak: the same answer path, gate and conversation as /phone.
-        heard = q.get("text", "").strip()
-        heard = heard if re.search(r"\w", heard) else ""
-        said = await phone_answer(heard, chat=q.get("chat") == "1") if heard else ""
-        return respond(200, {"said": said or (PHONE_NO_ANSWER if heard else "")}, length=True)
+        return await route_phone_text(q)
     if path == "/phone/note" and local:
-        # A phone exchange the truck gateway answered itself (the truck), kept in the
-        # conversation like one answered here (phone_noted).
-        ok = phone_noted(q.get("heard", ""), q.get("said", ""))
-        return respond(200 if ok else 400, {"ok": ok})
+        return route_phone_note(q)
     if path == "/speak" and local:
-        # Another service on this machine answering the phone itself (the truck gateway): the WAV
-        # the phone plays, in the voice /phone answers in (rate=24000 for a smaller file). Nothing
-        # is said here.
-        wav = await phone_voice(voice_rules(q.get("text", "").strip(), True), phone_rate(qs))
-        return respond(200, wav, "audio/wav", length=True)
+        return await route_speak(q, qs)
     if path == "/chats" and home:
-        # Every Claude chat running on his machines, as one list (chats.py).
-        return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []})
+        return route_chats()
     if path == "/chats/history" and home:
-        # Every conversation of the last month that is not live, on every machine (chats.py).
-        past = []
-        if chat_list is not None:
-            try:
-                past = await chat_list.history()
-            except Exception:
-                log.exception("chats: the history could not be read")
-        return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else [], "past": past})
+        return await route_chats_history()
     if path == "/chats/log" and home:
-        # The whole of one conversation, read off the machine it is on (chats.py).
-        msgs = []
-        if chat_list is not None:
-            try:
-                msgs = await chat_list.conversation(q.get("id", ""), q.get("on", ""))
-            except Exception:
-                log.exception("chats: a conversation could not be read")
-        return respond(200, {"ok": chat_list is not None, "log": msgs})
+        return await route_chats_log(q)
     if path == "/routines" and home:
-        # Every routine: the Core's crontab and timers, and the ones in Claude (routines.py).
-        try:
-            body = await asyncio.to_thread(routines.view) if routines else {"ok": False, "core": [], "cloud": []}
-        except Exception:
-            log.exception("routines: the list could not be read")
-            body = {"ok": False, "core": [], "cloud": []}
-        return respond(200, body)
+        return await route_routines()
     if path == "/routines/log" and home:
-        # The end of one routine's latest log: GET /routines/log?id=core:<id>
-        lines = await asyncio.to_thread(routines.log_tail, q.get("id", "")[:80]) if routines else None
-        return respond(200, {"ok": lines is not None, "lines": lines or []})
+        return await route_routines_log(q)
     if path in ("/routines/chat", "/routines/delete") and local:
-        # The app changing a routine (routines.py), from this machine only: the car gateway, with
-        # the phone's key, is the way in. GET /routines/chat?id=core:<id>|new[&text=..][&reset=1]
-        # answers one chat message about a routine, making the change once he has agreed to it,
-        # or with no text gives the conversation so far. GET /routines/delete?id=core:<id> removes
-        # a crontab routine.
-        rid, text = q.get("id", "")[:80], q.get("text", "")
-        if routines is None or not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
-            return respond(200, {"ok": False, "reason": "That routine can't be changed from the app."})
-        try:
-            if path == "/routines/delete":
-                if rid != "new":
-                    await asyncio.to_thread(routines.delete_routine, rid[5:])
-                routines.chat_reset(rid)
-                return respond(200, {"ok": True})
-            if q.get("reset") == "1":
-                routines.chat_reset(rid)
-            if not text.strip():
-                return respond(200, {"ok": True, "thread": routines.chat_thread(rid)})
-            return respond(200, {"ok": True, **await asyncio.to_thread(routines.chat, rid, text)})
-        except routines.Refused as e:
-            return respond(200, {"ok": False, "reason": str(e)})
-        except Exception:
-            log.exception("routines: %s failed", path)
-            return respond(200, {"ok": False, "reason": "That didn't work. Try again in a moment."})
+        return await route_routines_change(path, q)
     if path == "/mind" and home:
-        # What Sunday has been looking into on its own (rhythm.py).
-        return respond(200, {"ok": mind is not None, "mind": mind.view() if mind else None})
+        return route_mind()
     if path == "/health":
-        return respond(200, {
-            "ok": True,
-            "cubes": sorted(c.device for c in cubes if not c.ear),
-            "ears": {c.device: {"away": c.away} for c in cubes if c.ear},
-            "hw_muted": sorted(c.device for c in cubes if c.hw_muted),
-            "uptime_s": int(time.time() - started_at),
-            "model": MODEL,
-            "voice": VOICE,
-            "tts": eleven.status(),
-            "talk": talk_status(),
-            "always": always_status(),
-            "last_turn": last_turn,
-            "muted": muted,
-            "computer_audio": {m: p for m, p in computers.values()},
-            "overlay": {o["machine"]: {k: v for k, v in o.items() if k != "machine"} for o in overlays.values()},
-            "active": [{"kind": e["kind"], "label": e["label"], "status": e["status"]} for e in active.values()],
-            "late": [{"id": x.qid, "state": x.state, "tries": x.tries, "came": x.came, "text": x.text[:120]}
-                     for x in late_items if x.state in ("waiting", "playing")],
-            "speaker": {**voiceprint.status(), "on": SPEAKER,
-                        "last": {k: v for k, v in speaker_last.items() if k not in ("echo",)}},
-            "desk": desk_status(),
-        })
+        return route_health()
     return None
 
 
