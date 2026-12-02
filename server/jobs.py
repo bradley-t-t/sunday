@@ -1533,8 +1533,8 @@ class JobRunner:
         script = (f"cd {shlex.quote(ev.get('folder') or rec['folder'])} && claude -p{resume} --input-format stream-json "
                   "--output-format stream-json --verbose --replay-user-messages --permission-mode bypassPermissions")
         # As relay.py's on(): the Pi's token goes over stdin, never on a command line.
-        remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; TETHER_OAUTH_TOKEN=$CLAUDE_CODE_OAUTH_TOKEN; "
-                  "export CLAUDE_CODE_OAUTH_TOKEN TETHER_OAUTH_TOKEN; exec zsh -lc " + shlex.quote(script))
+        remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
+                  + shlex.quote(script))
         return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30", mac, remote]
 
     def _relay_send_argv(self, rec: dict, message: str) -> list:

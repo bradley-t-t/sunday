@@ -19,17 +19,11 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/baton_bridge.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/brevity.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/selftest_baton_wait.py server/fast.py server/split.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/followups.py server/talk.py server/chats.py server/rhythm.py server/routines.py server/system_prompt.md server/requirements.txt"
-# Tether is its own repo (github.com/bradley-t-t/tether), checked out beside this one; Sunday
-# imports the copy this puts next to it.
-TETHER=${TETHER_DIR:-../tether}
-[ -f "$TETHER/tether.py" ] || { echo "no Tether checkout at $TETHER: clone bradley-t-t/tether there or set TETHER_DIR" >&2; exit 1; }
-rsync -a deploy/voice-start.sh $SERVER "$TETHER/tether.py" server/fixtures "$HOST":voice-assistant/
+SERVER="server/voice_server.py server/transcripts.py server/relay.py server/action_gate.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/brevity.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/selftest_fallback.py server/fast.py server/split.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/followups.py server/talk.py server/chats.py server/rhythm.py server/routines.py server/system_prompt.md server/requirements.txt"
+rsync -a deploy/voice-start.sh $SERVER server/fixtures "$HOST":voice-assistant/
 # What this deploy copied, so `facts.py voice` compares what runs here against the latest commit.
-for f in $SERVER tether.py; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
-ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/action_gate.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/tether.py ~/voice-assistant/jobs.py ~/voice-assistant/live.py ~/voice-assistant/instant.py ~/voice-assistant/turn_end.py"
-# Tether's hooks are no longer put in the host's own Claude settings: he turned Tether off on
-# every device on 2026-12-01. Its install.sh puts them back by hand if it's wanted again.
+for f in $SERVER; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
+ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.py ~/voice-assistant/action_gate.py ~/voice-assistant/transcripts.py ~/voice-assistant/facts.py ~/voice-assistant/voice_server.py ~/voice-assistant/jobs.py ~/voice-assistant/live.py ~/voice-assistant/instant.py ~/voice-assistant/turn_end.py"
 # Voice work needs a desk to go to, and the probes a database to read: neither missing is
 # found out by a question. Checked before the restart, so a failure leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && ./relay.py doctor && ./facts.py mailbox >/dev/null' \
@@ -64,8 +58,8 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/py
 # truck command never needs a model (server/selftest_fallback.py). Before the restart.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_fallback.py; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fallback check failed on the host, so the server was not restarted" >&2; exit 1; }
-# The fast path, each part on its own fixtures before the restart: the quick voice, Tether's
-# judge and the waiting lines (fast.py), the split judge's code half (split.py), what code answers alone (instant.py), the live picture
+# The fast path, each part on its own fixtures before the restart: the quick voice and the
+# waiting lines (fast.py), the split judge's code half (split.py), what code answers alone (instant.py), the live picture
 # (live.py), the background jobs and the hook that keeps spoken turns short (jobs.py), and the
 # end-of-turn check (turn_end.py).
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for m in fast split instant live jobs; do venv/bin/python $m.py selftest >/dev/null || { echo "$m.py selftest failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python turn_end.py selftest models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
@@ -75,17 +69,6 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && f
 # so a failure leaves the running server alone.
 ssh "$HOST" 'cd ~/voice-assistant && python3 action_gate.py selftest' \
   || { echo "the action check failed on the host, so the server was not restarted" >&2; exit 1; }
-# What Sunday turns down, Baton does (server/baton_bridge.py): its rules checked before the
-# restart, and whether Baton has a provider here said either way. Its config and key are the
-# host's own (~/.config/baton), never in this repo.
-ssh "$HOST" 'cd ~/voice-assistant && python3 baton_bridge.py selftest >/dev/null' \
-  || { echo "the Baton handoff rules failed on the host, so the server was not restarted" >&2; exit 1; }
-# Baton has no time limit: a slow handoff is waited for, and one whose turn moved on runs to the
-# end (server/selftest_baton_wait.py). Before the restart, so a failure leaves the running server alone.
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_baton_wait.py; r=$?; rm -rf "$d"; exit $r' \
-  || { echo "the Baton wait check failed on the host, so the server was not restarted" >&2; exit 1; }
-ssh "$HOST" 'cd ~/voice-assistant && venv/bin/python baton_bridge.py doctor' \
-  || echo "Baton can't take over refusals on the host yet: give it a provider and a key there" >&2
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
 ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sync.service /tmp/transcripts-sync.timer /etc/systemd/system/ && sudo install -D -m644 /tmp/voice.conf /etc/systemd/system/voice-assistant.service.d/voice.conf && sudo systemctl daemon-reload && sudo systemctl enable -q voice-assistant && sudo systemctl enable -q --now transcripts-sync.timer && sudo systemctl restart voice-assistant'
 # The models take about half a minute to load before the server answers.

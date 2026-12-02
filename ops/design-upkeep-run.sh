@@ -115,8 +115,6 @@ fi
 
 START_EPOCH=$(date +%s)
 export ROUTINE_LIMIT="$LIMIT" ROUTINE_START_EPOCH="$START_EPOCH" ROUTINE_DEADLINE_EPOCH=$(( START_EPOCH + LIMIT ))
-# What this turn prints is a log a script reads, not a reply on a screen (repo-upkeep-run.sh says why).
-export TETHER=0
 # The preview finds Chromium on its own; the turn's screenshots stay in the clone, which is
 # reset next run.
 say "turn starting ($MODEL, limit ${LIMIT}s)"
