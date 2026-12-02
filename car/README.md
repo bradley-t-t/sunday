@@ -109,9 +109,6 @@ change.
     sunday-car.service     runs car_gateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
 
-    python3 car_gateway.py --selftest    offline checks, the briefing's included
-    python3 briefing.py --selftest       the briefing's words, with no network
-    python3 truck.py --selftest          the status reasoning, with no network
     ./truck.py status                    one live read of the truck
     python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
