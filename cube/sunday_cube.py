@@ -23,7 +23,6 @@ import struct
 import subprocess
 import threading
 import time
-import traceback
 from collections import deque
 from pathlib import Path
 
@@ -99,34 +98,12 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-_tasks = set()
-
-
-def spawn(coro):
-    """A background task, kept until it ends, whose error is logged."""
-    task = asyncio.ensure_future(coro)
-    _tasks.add(task)
-    task.add_done_callback(_task_ended)
-    return task
-
-
-def _task_ended(task):
-    _tasks.discard(task)
-    if task.cancelled():
-        return
-    e = task.exception()
-    if e is not None:
-        log("background task failed:\n" + "".join(traceback.format_exception(type(e), e, e.__traceback__)))
-
-
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
         cfg.update(json.loads(CONFIG.read_text()))
-    except FileNotFoundError:
+    except (OSError, ValueError):
         pass
-    except (OSError, ValueError) as e:
-        log("config not read, defaults used:", repr(e))
     return cfg
 
 
@@ -963,7 +940,7 @@ class Cube:
             by="word" if by_word else "button" if chime_up else None,
             echo=self.wake_echo if by_word else None,
             preroll=base64.b64encode(pcm).decode() if pcm else None)))
-        spawn(self.listen_watchdog(self.listen_since))
+        asyncio.ensure_future(self.listen_watchdog(self.listen_since))
 
     def hold_wake(self, chime_up=True):
         """No brain to talk to: answer him anyway, keep what he says, and hand it
@@ -979,7 +956,7 @@ class Cube:
         led("listening")
         if self.reconnect:
             self.reconnect.set()
-        spawn(self.held_watchdog(since))
+        asyncio.ensure_future(self.held_watchdog(since))
 
     async def held_watchdog(self, since):
         await asyncio.sleep(HOLD_WAKE_S)
@@ -1001,7 +978,7 @@ class Cube:
         await self.ws.send_json(type="wake")
         for data in audio:
             await self.ws.send_bytes(data)
-        spawn(self.listen_watchdog(self.listen_since))
+        asyncio.ensure_future(self.listen_watchdog(self.listen_since))
 
     def duck(self, why: str):
         if not self.speaker.ducked():
@@ -1133,7 +1110,7 @@ class Cube:
             self.injected.clear()
             if not self.held_wake:
                 led("speaking" if (self.speaking or self.speaker.busy()) else "thinking")
-                spawn(self.thinking_watchdog())
+                asyncio.ensure_future(self.thinking_watchdog())
         elif t == "idle":
             self.held_wake = False
             self.duck_pending = False
@@ -1156,7 +1133,7 @@ class Cube:
             led("speaking")
         elif t == "speak_end":
             self.speaker.flush()
-            spawn(self.finish_speaking())
+            asyncio.ensure_future(self.finish_speaking())
         elif t == "stop_audio":
             self.followup_gen += 1
             self.speaker.stop("server" + self.since_injection())
@@ -1176,7 +1153,7 @@ class Cube:
                 log("computer audio", "playing" if m.get("playing") else "quiet")
             self.computer_playing = bool(m.get("playing"))
         elif t == "listen":
-            spawn(self.listen_after_reply())
+            asyncio.ensure_future(self.listen_after_reply())
         elif t == "error":
             log("server error:", m.get("text"))
             self.rest_led()
@@ -1277,7 +1254,7 @@ class Cube:
         while True:
             try:
                 self.ws = await WebSocket.connect(self.cfg["server"])
-                watch = spawn(self.link_watch(self.ws))
+                watch = asyncio.ensure_future(self.link_watch(self.ws))
                 resume = {"boot": self.speaker.boot, "have": self.speaker.have} if self.speaker.boot else None
                 await self.ws.send_json(type="hello", device=os.uname().nodename, hw_muted=self.muted, resume=resume)
                 await self.ws.send_json(type="light", on=_led_state in LIT)

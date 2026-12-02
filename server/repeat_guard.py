@@ -399,8 +399,7 @@ async def restated(new: list, earlier: list) -> dict:
     except Exception as e:
         ms = int((time.monotonic() - t0) * 1000)
         log.error("REPEAT JUDGE FAILED OPEN after %d ms (%s: %s); saying unchecked for restatement: %s",
-                  ms, type(e).__name__, e, " | ".join(x.text for x in new)[:200],
-                  exc_info=not isinstance(e, (asyncio.TimeoutError, RuntimeError)))
+                  ms, type(e).__name__, e, " | ".join(x.text for x in new)[:200])
         return {"repeats": {}, "by": "error", "ms": ms, "why": f"{type(e).__name__}: {e}"[:300]}
 
 

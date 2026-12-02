@@ -12,7 +12,6 @@ ID=speech-audit
 LOGS="$HOME/routine-logs"
 # The routine mail key's name in the credential store, from the profile.
 MAIL_CRED=$(python3 "$HOME/bin/mtoa_config.py" get notify.mail_credential resend-api-key)
-[ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG="$LOGS/$ID-$STAMP.log"
 mkdir -p "$LOGS"
@@ -30,7 +29,7 @@ else
   rm -f "$LOGS/$ID.deliver.json"
 fi
 
-python3 - "$ID" "$STATUS" "$LOG" <<PY 2>> "$LOG" || echo "status write failed" >> "$LOG"
+python3 - "$ID" "$STATUS" "$LOG" <<PY
 import json, os, sys, time
 routine, status, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 path = os.path.join(os.path.dirname(log), routine + ".status.json")

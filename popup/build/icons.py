@@ -112,27 +112,18 @@ def icon_composer(out: Path):
     (out / "icon.json").write_text(json.dumps(doc, indent=2) + "\n")
 
 
-def run(cmd: list):
-    """The command run quietly, with what it said on stderr shown when it fails."""
-    try:
-        subprocess.run(cmd, check=True, capture_output=True)
-    except subprocess.CalledProcessError as e:
-        sys.stderr.write(e.stderr.decode(errors="replace"))
-        raise
-
-
 def render(source: str, png: Path, size: int, work: Path):
     """source rendered at 1024 by Chrome, then brought to size by sips."""
     page = work / (png.stem + ".svg")
     page.write_text(source)
     shot = work / (png.stem + "-1024.png")
-    run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={work / 'chrome'}",
-         "--default-background-color=00000000", "--window-size=1024,1024", f"--screenshot={shot}",
-         page.as_uri()])
+    subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={work / 'chrome'}",
+                    "--default-background-color=00000000", "--window-size=1024,1024", f"--screenshot={shot}",
+                    page.as_uri()], check=True, capture_output=True)
     if size == 1024:
         shot.replace(png)
     else:
-        run(["sips", "-z", str(size), str(size), str(shot), "--out", str(png)])
+        subprocess.run(["sips", "-z", str(size), str(size), str(shot), "--out", str(png)], check=True, capture_output=True)
 
 
 def ico(pngs: list[Path], out: Path):
@@ -182,8 +173,9 @@ with tempfile.TemporaryDirectory() as d:
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
             px = size * scale
-            run(["sips", "-z", str(px), str(px), str(HERE / "icon.png"), "--out",
-                 str(iconset / f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png")])
+            subprocess.run(["sips", "-z", str(px), str(px), str(HERE / "icon.png"), "--out",
+                            str(iconset / f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png")],
+                           check=True, capture_output=True)
     subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(HERE / "icon.icns")], check=True)
 
     # Windows draws an icon as it is: the tile nearly edge to edge, with gentler corners.

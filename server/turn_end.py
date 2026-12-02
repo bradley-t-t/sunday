@@ -29,7 +29,6 @@ with zeros in front of shorter audio, the waveform first scaled to zero mean and
 """
 
 import hashlib
-import logging
 import os
 import re
 import sys
@@ -41,8 +40,6 @@ from pathlib import Path
 import numpy as np
 
 import nonspeech
-
-log = logging.getLogger("voice")
 
 RATE = 16000
 
@@ -322,8 +319,6 @@ class TurnEnd:
         try:
             import onnxruntime as ort
         except Exception as e:
-            if not isinstance(e, ImportError):
-                log.exception("onnxruntime is here but could not be imported; the words decide alone")
             return f"onnxruntime is not installed ({type(e).__name__})"
         t0 = time.perf_counter()
         if self.path.name == MODEL_NAME and sha256(self.path) != MODEL_SHA256:
