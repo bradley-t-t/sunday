@@ -42,6 +42,7 @@ import random
 import shutil
 import sys
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -52,7 +53,10 @@ from util import clock, read_json, write_json  # noqa: E402
 
 try:
     import live as live_mod
-except Exception:          # the rhythm still runs on the conversations and itself
+except ImportError:        # the rhythm still runs on the conversations and itself
+    live_mod = None
+except Exception:          # a bug in live.py: the same, but said (there is no logger yet)
+    traceback.print_exc()
     live_mod = None
 
 KEEP = 12                  # thoughts kept
@@ -116,7 +120,7 @@ def _fresh(doc, kind, now) -> bool:
         return False
     try:
         return live_mod._fresh(sec, kind, now)
-    except Exception:
+    except (KeyError, TypeError, ValueError):      # a malformed section
         return False
 
 
@@ -391,16 +395,24 @@ class Rhythm:
         try:
             chats = list(self.chats() or [])
         except Exception:
+            if self.log:
+                self.log.exception("rhythm: the conversations could not be read")
             chats = []
         try:
             jobs = list(self.jobs() or [])
         except Exception:
+            if self.log:
+                self.log.exception("rhythm: the jobs could not be read")
             jobs = []
         doc = {}
         if live_mod is not None:
             try:
                 doc = live_mod.read(self.data) or {}
+            except (OSError, ValueError):
+                doc = {}
             except Exception:
+                if self.log:
+                    self.log.exception("rhythm: live.json could not be read")
                 doc = {}
         return {"chats": chats, "jobs": jobs, "live": doc}
 
@@ -485,6 +497,8 @@ class Rhythm:
         try:
             again = LOOKS[kind](ctx, time.time())
         except Exception:
+            if self.log:
+                self.log.exception("rhythm: %s could not look again", kind)
             again = None
         said, notable, _ = again or got
         thought = {"id": f"{int(now * 1000):x}{random.randrange(4096):03x}", "kind": kind, "said": said,

@@ -27,6 +27,7 @@ and nothing has been done.
 
 import asyncio
 import json
+import logging
 import re
 import sys
 import time
@@ -35,6 +36,8 @@ import claude_cli
 import fast
 from spoken import cap
 from util import HAIKU_DATED, env_float, env_str
+
+log = logging.getLogger("voice")
 
 MAX_PARTS = 4
 JUDGE_TIMEOUT = env_float("VOICE_SPLIT_TIMEOUT", 4)
@@ -172,6 +175,8 @@ class Splitter:
         try:
             out = await asyncio.wait_for(self.spares.run(f"HE SAID:\n{words}", early), timeout)
         except Exception as e:
+            if not isinstance(e, (asyncio.TimeoutError, RuntimeError)):
+                log.exception("the split judge failed; the request stays whole")
             return {"parts": [], "by": "model", "ms": int((time.monotonic() - t0) * 1000),
                     "why": f"no verdict: {type(e).__name__}: {e}"[:200]}
         raw = out["text"].strip()

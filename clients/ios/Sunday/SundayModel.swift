@@ -69,10 +69,14 @@ final class SundayModel: ObservableObject {
     }
 
     init() {
-        if let data = try? Data(contentsOf: Self.saved),
-           let old = try? JSONDecoder().decode([Exchange].self, from: data) {
+        do {
+            let old = try JSONDecoder().decode([Exchange].self, from: Data(contentsOf: Self.saved))
             history = old.map { var e = $0; if e.live { e.status = .failed; e.note = "Interrupted" }; return e }
             if tidy() { save() }
+        } catch CocoaError.fileReadNoSuchFile {
+            // None saved yet.
+        } catch {
+            Log.failed("reading the saved history", error)
         }
         player.onChange = { [weak self] playing in self?.speaking = playing }
         voice.onHeard = { [weak self] question in self?.submit(question, spoken: true) }
@@ -128,6 +132,8 @@ final class SundayModel: ObservableObject {
                         FollowUpFeed.markSeen(item.n)
                     }
                 } catch {
+                    // Once for each run of failures.
+                    if misses == 0 { Log.failed("reading the follow-ups", error) }
                     misses += 1
                     try? await Task.sleep(for: .seconds(min(60, 5 * misses)))
                 }
@@ -189,8 +195,13 @@ final class SundayModel: ObservableObject {
         let inFront = UIApplication.shared.applicationState == .active
         if !inFront { await FollowUpFeed.notify(item) }
         FollowUpFeed.markSeen(item.n)
-        guard inFront, stillTalking(id), let wav = try? await SundayClient().followUpAudio(item.n),
-              stillTalking(id) else { return }
+        guard inFront, stillTalking(id) else { return }
+        let wav: Data
+        do { wav = try await SundayClient().followUpAudio(item.n) } catch {
+            Log.failed("reading a follow-up's audio", error)
+            return
+        }
+        guard stillTalking(id) else { return }
         replays[id] = [wav]
         voice.hold()
         player.enqueue(wav)
@@ -368,7 +379,7 @@ final class SundayModel: ObservableObject {
     private func save() {
         tidy()
         let keep = Array(history.suffix(200))
-        if let data = try? JSONEncoder().encode(keep) { try? data.write(to: Self.saved, options: .atomic) }
+        do { try JSONEncoder().encode(keep).write(to: Self.saved, options: .atomic) } catch { Log.failed("saving the history", error) }
     }
 
     private func update(_ id: UUID, _ change: (inout Exchange) -> Void) {
@@ -391,7 +402,11 @@ final class SundayModel: ObservableObject {
             } else {
                 activity = Activity<ListeningAttributes>.activities.first
                 if let activity { Task { await activity.update(content) } }
-                else { activity = try? Activity.request(attributes: ListeningAttributes(), content: content) }
+                else {
+                    do { activity = try Activity.request(attributes: ListeningAttributes(), content: content) } catch {
+                        Log.failed("starting the live activity", error)
+                    }
+                }
             }
         } else if let a = activity ?? Activity<ListeningAttributes>.activities.first {
             activity = nil

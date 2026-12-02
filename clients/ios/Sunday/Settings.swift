@@ -14,9 +14,11 @@ enum Settings {
 
     /// The phone key the build put in the app, or "".
     private static var bundledKey: String {
-        guard let url = Bundle.main.url(forResource: "PhoneKey", withExtension: nil),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = Bundle.main.url(forResource: "PhoneKey", withExtension: nil) else { return "" }
+        do { return try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) } catch {
+            Log.failed("reading the phone key in the app", error)
+            return ""
+        }
     }
 
     /// Keep the mic open for "Sunday" (on by default).

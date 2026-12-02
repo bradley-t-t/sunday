@@ -11,7 +11,9 @@ python3 server/selftest_replay.py || { echo "the replay failed, so nothing was d
 HOST=${VOICE_HOST:-$(profile host.ssh)}
 [ -n "$HOST" ] || { echo "no host: set host.ssh in the profile or VOICE_HOST" >&2; exit 1; }
 RUSER=$(profile host.user "$(ssh "$HOST" 'id -un')")
+[ -n "$RUSER" ] || { echo "no remote user: set host.user in the profile, or check that $HOST answers" >&2; exit 1; }
 RHOME=$(profile host.home "$(ssh "$HOST" 'printf %s "$HOME"')")
+[ -n "$RHOME" ] || { echo "no remote home: set host.home in the profile, or check that $HOST answers" >&2; exit 1; }
 UNITS=$(mktemp -d)
 trap 'rm -rf "$UNITS"' EXIT
 for unit in voice-assistant.service transcripts-sync.service transcripts-sync.timer voice.conf; do
@@ -26,17 +28,25 @@ ssh "$HOST" "chmod +x ~/voice-assistant/voice-start.sh ~/voice-assistant/relay.p
 # The desk the relay hands work to, and the database the probes read.
 ssh "$HOST" 'cd ~/voice-assistant && ./relay.py doctor && ./facts.py mailbox >/dev/null' \
   || { echo "the desk or the database can't be reached from the host, so the server was not restarted" >&2; exit 1; }
-ssh "$HOST" 'cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt
-cd models
+ssh "$HOST" 'fail() { echo "$1" >&2; exit 1; }
+cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt \
+  || fail "the python packages could not be installed"
+cd models || fail "no models folder"
 R=https://github.com/k2-fsa/sherpa-onnx/releases/download
-[ -e silero_vad.onnx ] || curl -sfLO $R/asr-models/silero_vad.onnx
+[ -e silero_vad.onnx ] || { curl -sfL -o silero_vad.onnx.part $R/asr-models/silero_vad.onnx && mv silero_vad.onnx.part silero_vad.onnx; } \
+  || fail "silero_vad could not be downloaded"
 for m in asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 tts-models/vits-piper-en_US-hfc_female-medium tts-models/kokoro-multi-lang-v1_0; do
-  [ -d "$(basename $m)" ] || { curl -sfL $R/$m.tar.bz2 | tar xj; }
+  n=$(basename $m)
+  [ -d "$n" ] || { rm -rf "$n.part" && mkdir "$n.part" && curl -sfL $R/$m.tar.bz2 | tar xj -C "$n.part" && mv "$n.part/$n" "$n" && rm -rf "$n.part"; } \
+    || fail "$n could not be downloaded"
 done
 # The speaker check (speaker_id.py): NeMo TitaNet-small. The release tag is misspelled upstream.
-mkdir -p speaker && [ -e speaker/nemo_en_titanet_small.onnx ] || curl -sfL -o speaker/nemo_en_titanet_small.onnx $R/speaker-recongition-models/nemo_en_titanet_small.onnx
+S=speaker/nemo_en_titanet_small.onnx
+mkdir -p speaker && { [ -e $S ] || { curl -sfL -o $S.part $R/speaker-recongition-models/nemo_en_titanet_small.onnx && mv $S.part $S; }; } \
+  || fail "the speaker model could not be downloaded"
 # The end-of-turn model (turn_end.py): Smart Turn v3, pinned by hash.
-cd .. && venv/bin/python turn_end.py fetch models'
+cd .. && venv/bin/python turn_end.py fetch models || fail "the end-of-turn model could not be fetched"' \
+  || { echo "the setup on the host failed, so the server was not restarted" >&2; exit 1; }
 # One selftest on the host, with a data folder of its own: its file's name, and what to say when it fails.
 host_selftest() {
   ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_'"$1"'.py; r=$?; rm -rf "$d"; exit $r' \
@@ -57,8 +67,10 @@ ssh "$HOST" 'cd ~/voice-assistant && python3 action_gate.py selftest' \
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
 ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sync.service /tmp/transcripts-sync.timer /etc/systemd/system/ && sudo install -D -m644 /tmp/voice.conf /etc/systemd/system/voice-assistant.service.d/voice.conf && sudo systemctl daemon-reload && sudo systemctl enable -q voice-assistant && sudo systemctl enable -q --now transcripts-sync.timer && sudo systemctl restart voice-assistant'
 # The models take about half a minute to load.
-ssh "$HOST" 'for i in $(seq 1 45); do curl -sf -m 3 -o /dev/null localhost:8794/health && break; sleep 2; done
-curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log'
+ssh "$HOST" 'up=; for i in $(seq 1 45); do curl -sf -m 3 -o /dev/null localhost:8794/health && { up=1; break; }; sleep 2; done
+curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log
+[ -n "$up" ]' \
+  || { echo "the server did not come up after the restart" >&2; exit 1; }
 # /phone refuses a question without the phone key.
 ssh "$HOST" 'test "$(curl -s -o /dev/null -w %{http_code} "localhost:8794/phone?text=hello")" = 403' \
   || { echo "the phone endpoint did not refuse a question without its key" >&2; exit 1; }
