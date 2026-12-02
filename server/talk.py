@@ -47,6 +47,7 @@ TALK_IDLE.
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -386,7 +387,8 @@ class Grok:
             proc.kill()
             raise Unavailable("the xAI token took over a minute") from None
         if proc.returncode != 0:
-            raise Unavailable("no xAI token: " + (err.decode(errors="replace").strip().splitlines() or ["?"])[-1][:160])
+            # Whole enough to carry the reason (xAI puts "credits" past the first 160 characters).
+            raise Unavailable("no xAI token: " + (err.decode(errors="replace").strip().splitlines() or ["?"])[-1][:400])
         got = json.loads(out)
         self.token, self.token_until = got["value"], float(got["expires_at"])
         return self.token
@@ -733,20 +735,27 @@ class Eleven:
                                           f"/v1/convai/conversation/get-signed-url?agent_id={agent}"))["signed_url"]
         try:
             self.ws = await websockets.connect(signed, max_size=None, open_timeout=10, ping_interval=20)
+            await self.ws.send(json.dumps({"type": "conversation_initiation_client_data",
+                                           "conversation_config_override": {"agent": {"prompt": {"prompt": prompt},
+                                                                                      "first_message": ""}}}))
+            async with asyncio.timeout(10):
+                while True:
+                    meta = json.loads(await self.ws.recv())
+                    if meta.get("type") == "conversation_initiation_metadata":
+                        fmt = (meta.get("conversation_initiation_metadata_event") or {}).get("agent_output_audio_format", "")
+                        if fmt.startswith("pcm_") and fmt[4:].isdigit():
+                            self.rate = int(fmt[4:])
+                        break
         except Exception as e:
-            raise Unavailable(f"couldn't connect: {type(e).__name__}: {e}"[:200]) from None
+            # Refused at the door ("The AI agent you are trying to reach is not available." while
+            # the plan is unpaid, 2026-12-01): no conversation, and it is held off like any refusal.
+            ws, self.ws = self.ws, None
+            if ws is not None:
+                with contextlib.suppress(Exception):
+                    await ws.close()
+            reason = getattr(getattr(e, "rcvd", None), "reason", "") or str(e)
+            raise Unavailable(f"refused the conversation: {reason}"[:300]) from None
         self.events = asyncio.Queue()
-        await self.ws.send(json.dumps({"type": "conversation_initiation_client_data",
-                                       "conversation_config_override": {"agent": {"prompt": {"prompt": prompt},
-                                                                                  "first_message": ""}}}))
-        async with asyncio.timeout(10):
-            while True:
-                meta = json.loads(await self.ws.recv())
-                if meta.get("type") == "conversation_initiation_metadata":
-                    fmt = (meta.get("conversation_initiation_metadata_event") or {}).get("agent_output_audio_format", "")
-                    if fmt.startswith("pcm_") and fmt[4:].isdigit():
-                        self.rate = int(fmt[4:])
-                    break
         self.reader = asyncio.get_running_loop().create_task(self._read(self.ws, self.events))
         self.log.info("elevenlabs agent: connected (audio at %d Hz)", self.rate)
 
