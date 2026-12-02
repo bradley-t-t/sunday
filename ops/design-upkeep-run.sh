@@ -31,8 +31,8 @@ CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 # The popup's page scripts, checked with node --check below.
-PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/popupStartHelpers.js popup/components/drawings/DrawingParts.js"
-OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
+PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js popup/components/drawings/DrawingParts.js"
+OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design clients/ios/app clients/ios/app-group clients/ios/widgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -104,7 +104,7 @@ fi
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
   printf '```\n\n## Design changes on develop, the last three weeks\n\n```\n'
-  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/popupStartHelpers.js design clients/ios | head -40
+  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design clients/ios | head -40
   printf '```\n\nToday is %s. You are in %s, on the branch %s, at develop.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
 } > "$LOGS/$ID.prompt"
 

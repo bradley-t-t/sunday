@@ -2,7 +2,7 @@
 
 Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the status dot beside a conversation or a routine, in its list and on Now, which says whether it's in progress or running (green), waiting on him (orange), stopped or failed (red), or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
 
-Values here are copied from the code: `popup/styles/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/constants/themes/themeConstants.swift` and `clients/ios/Sunday/components/glass/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark.
+Values here are copied from the code: `popup/styles/app.css` for the popup on the Mac and Windows, `clients/ios/app-group/constants/themes/ThemeConstants.swift` and `clients/ios/app/components/glass/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark.
 
 ## Principles
 

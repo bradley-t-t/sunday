@@ -11,8 +11,8 @@ stands in front of each of those as it runs, in place of a spoken yes:
      exact action, and decides as he would: go, or stop with one plain reason. He wants it to
      act, so stopping what he asked for is a failure too.
 
-It runs as a PreToolUse hook on Sunday's own sessions only (voice_server.py starts them with
---settings pointing here and SUNDAY_THREAD naming the session). voice_server writes the
+It runs as a PreToolUse hook on Sunday's own sessions only (VoiceServer.py starts them with
+--settings pointing here and SUNDAY_THREAD naming the session). VoiceServer writes the
 question each session is answering to data/turns/<thread>.json the moment the turn starts,
 and every decision goes to data/decisions.jsonl, which `why` reads back in plain words.
 
@@ -46,7 +46,9 @@ if __name__ == "__main__" and sys.argv[1:2] == ["hook"]:
     sys.excepthook = fail_closed      # before the imports below, so it covers them too
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from utils.common.commonHelpers import SONNET, TURN_FRESH, env_int, env_str, prompt_text, read_json
+from constants.servers.ServerConstants import SONNET, TURN_FRESH
+from utils.files.FileUtility import prompt_text, read_json
+from utils.environments.EnvironmentUtility import env_int, env_str
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
@@ -146,7 +148,7 @@ def review(heard: str, how: str, context: str, what: str, command: str) -> dict:
         v = os.environ["SUNDAY_GATE_JUDGE"]
         return {"verdict": v, "why": f"test reviewer said {v}", "ms": 0}
     # Imported here: the hook runs before every Bash call, and most never reach the reviewer.
-    from services.claude_sessions.ClaudeCliService import ask, first_json
+    from services.claude_sessions.ClaudeCLIService import ask, first_json
     prompt = prompt_text("action_gate_prompt.md").format(
         prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
         context=context.strip() or "(nothing before it)", what=what, command=command.strip())

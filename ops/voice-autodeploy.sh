@@ -84,13 +84,13 @@ fi
 if [ -n "$server" ]; then
   # The deploy gates on the conversation replay's code checks; the model-judged replay runs after it and only
   # reports, since its judge flips a case now and then.
-  sed 's/voice_server.test.py replay ||/voice_server.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
-  grep -q 'voice_server.test.py replay --offline ||' deploy/.autodeploy.sh \
+  sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
+  grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
   if sh deploy/.autodeploy.sh; then
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deployed $WANT"
-    ( python3 server/__tests__/voice_server.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+    ( python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
         && echo "$(date -Is) judged replay passed for ${WANT%% *}" \
         || echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
   else

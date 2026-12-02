@@ -24,7 +24,7 @@ hw_up() {
 
 run_loop() {
     while true; do
-        python3 -u $HOME_DIR/sunday_cube.py >> $LOG 2>&1
+        python3 -u $HOME_DIR/SundayCube.py >> $LOG 2>&1
         echo "$(date) agent exited ($?), restarting" >> $LOG
         [ $(wc -c < $LOG) -gt 2000000 ] && tail -c 500000 $LOG > $LOG.1 && mv $LOG.1 $LOG
         sleep 2
@@ -86,7 +86,7 @@ case "$1" in
     stop)
         [ -f $PIDFILE ] && kill $(cat $PIDFILE) 2>/dev/null
         killall -q arecord aplay 2>/dev/null
-        for p in $(ps w | awk '/sunday_cube.py/ && !/awk/ {print $1}'); do kill $p; done
+        for p in $(ps w | awk '/sunday_cube.py|SundayCube.py/ && !/awk/ {print $1}'); do kill $p; done
         rm -f $PIDFILE
         ;;
     restart) "$0" stop; sleep 1; "$0" start ;;

@@ -17,8 +17,8 @@ targets:
     platform: iOS
     scheme: {}
     sources:
-      - path: Sunday
-      - path: Shared
+      - path: app
+      - path: app-group
     dependencies:
       - target: SundayWidgets
     preBuildScripts:
@@ -28,7 +28,7 @@ targets:
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PhoneKey
     entitlements:
-      path: Sunday/Sunday.entitlements
+      path: app/Sunday.entitlements
       properties: &shared
         com.apple.security.application-groups: [group.com.trentontaylor.sunday]
         keychain-access-groups: ["$(AppIdentifierPrefix)com.trentontaylor.sunday.shared"]
@@ -45,7 +45,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SUNDAY_APP"
     info:
-      path: Sunday/Info.plist
+      path: app/Info.plist
       properties:
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.trentontaylor.sunday.followups]
@@ -61,10 +61,10 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      - path: SundayWidgets
-      - path: Shared
+      - path: widgets
+      - path: app-group
     entitlements:
-      path: SundayWidgets/SundayWidgets.entitlements
+      path: widgets/SundayWidgets.entitlements
       properties: *shared
     settings:
       base:
@@ -74,7 +74,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Sunday
         SKIP_INSTALL: YES
     info:
-      path: SundayWidgets/Info.plist
+      path: widgets/Info.plist
       properties:
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         NSExtension:

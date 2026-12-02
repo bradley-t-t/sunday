@@ -68,7 +68,8 @@ and any of those run on another machine over ssh. A spoken turn has no time limi
 VOICE_TURN_BUDGET sets one (seconds); past it, every tool but JobService.py is refused. The refusal
 is Claude Code's PreToolUse JSON deny (hookSpecificOutput.permissionDecision "deny" with a
 permissionDecisionReason, exit 0), which holds under bypassPermissions and reaches the model
-as the tool's result. The hook imports only the standard library, JobHookService.py and commonHelpers.py, touches no
+as the tool's result. The hook imports only the standard library, JobHookService.py, ServerConstants.py,
+FileUtility.py and EnvironmentUtility.py, touches no
 network, and lets the call through on any error of its own.
 
 In the job sessions the same hook refuses one thing only: a change to the running copy on this
@@ -94,8 +95,10 @@ from services.jobs.JobHookService import (  # noqa: F401
     _git_work, _home, _home_path, _hook_failed, _live_path, _move_work, _outside, _package_work, _perl_work,
     _plain, _remote_path, _roots, _sed_work, _segments, _service_work, _shell_work, _ssh_work, _tokens, _unwrap,
     _vercel_work, _work, _write_work, classify, hook, hook_decision, live_write, only_jobs, voice_hook)
-from utils.common.commonHelpers import (HAIKU_DATED, SONNET, TURN_FRESH, VOICE_PORT_DEFAULT, env_float, env_int, env_str, machine_env,
-                  read_json, ssh_argv, write_json)
+from constants.servers.ServerConstants import HAIKU_DATED, SONNET, TURN_FRESH, VOICE_PORT_DEFAULT
+from utils.files.FileUtility import read_json, write_json
+from utils.commands.CommandUtility import ssh_argv
+from utils.environments.EnvironmentUtility import env_float, env_int, env_str, machine_env
 
 # The hook runs before every tool call of every voice turn, so it returns here, before the rest
 # of this file (asyncio, sqlite3 and the job runner) is even imported: about 80 ms on the Pi.
@@ -115,9 +118,9 @@ import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 from collections import deque  # noqa: E402
 
-from services.claude_sessions.ClaudeCliService import first_json, once_argv  # noqa: E402
+from services.claude_sessions.ClaudeCLIService import first_json, once_argv  # noqa: E402
 from services.jobs.JobSessionService import JobSession  # noqa: E402
-from services.jobs.jobHelpers import (  # noqa: E402, F401
+from utils.jobs.JobUtility import (  # noqa: E402, F401
                        PORT,
                        ACTIVE, CHANGE_GRACE, CHECKS, CLAUDE_LIMIT, FINAL, JOB_HOURS, JOB_MODEL, JUDGE_MODEL,
                        JUDGE_PROMPT, LIMIT_HOURS, LIMIT_RETRY_S, LIMIT_WAITING, MAC_HOURS, MAC_RETRY_S,
@@ -126,7 +129,7 @@ from services.jobs.jobHelpers import (  # noqa: E402, F401
                        _NOT_VERB, _TRAIL, _claude_env, _config, _end_group, _error_code, _name, _read_errs,
                        _render_logged, _signal_group, _succeeded, _token, ago_phrase, describe_jobs,
                        failure_line, gerund, label_for, log, render, since_phrase, words)
-from services.jobs.JobCliService import (  # noqa: E402, F401
+from services.jobs.JobCLIService import (  # noqa: E402, F401
     _CLI, _call, _cli_change, _cli_done, _cli_list, _cli_news, _cli_not_done, _cli_pickup, _cli_resume,
     _cli_start, _cli_stop, _cli_text, _emit, _line, _relay, cli, mac_helper, mac_tell)
 from utils.spoken_forms.SpokenFormUtility import ONES, TENS, cap  # noqa: E402
