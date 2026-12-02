@@ -98,8 +98,20 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    /// The last page couldn't be read.
+    private static var unreadable = false
+
     private static func decode(_ data: Data) -> HomePage? {
-        (try? JSONDecoder().decode(HomeSnapshot.self, from: data))?.data?.home
+        do {
+            let home = try JSONDecoder().decode(HomeSnapshot.self, from: data).data?.home
+            unreadable = false
+            return home
+        } catch {
+            // Once for each run of failures.
+            if !unreadable { Log.failed("reading the home page", error) }
+            unreadable = true
+            return nil
+        }
     }
 
     private func request(_ path: String, timeout: TimeInterval) -> URLRequest? {
@@ -110,7 +122,9 @@ final class HomeStore: ObservableObject {
     func run() async {
         async let first: Void = snapshot()
         while !Task.isCancelled {
-            do { try await stream() } catch is CancellationError { break } catch {}
+            do { try await stream() } catch is CancellationError { break } catch {
+                Log.failed("the home page's stream", error)
+            }
             live = false
             try? await Task.sleep(for: .seconds(3))
         }
@@ -120,10 +134,14 @@ final class HomeStore: ObservableObject {
 
     /// Pull to refresh, and the first look: one request, no waiting for the stream to connect.
     func snapshot() async {
-        guard let request = request("/car/home", timeout: 10),
-              let (data, response) = try? await Self.session.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return }
-        receive(data)
+        guard let request = request("/car/home", timeout: 10) else { return }
+        do {
+            let (data, response) = try await Self.session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            receive(data)
+        } catch {
+            Log.failed("fetching the home page", error)
+        }
     }
 
     private func stream() async throws {
@@ -146,7 +164,7 @@ final class HomeStore: ObservableObject {
             }
         }
         savedAt = .now
-        try? data.write(to: Self.file, options: .atomic)
+        do { try data.write(to: Self.file, options: .atomic) } catch { Log.failed("keeping the home page", error) }
     }
 }
 

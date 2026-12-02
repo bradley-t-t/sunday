@@ -27,6 +27,7 @@ import os
 import sys
 import threading
 import time
+import traceback
 import uuid
 
 from car_common import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
@@ -298,7 +299,7 @@ def _work(job):
             _cond.notify_all()
         _finish(job, *start_then_unlock())
     except Exception as e:  # a run always ends with something to tell him
-        log("%s failed: %s: %s" % (job["slot"], type(e).__name__, e))
+        log("%s failed: %s: %s\n%s" % (job["slot"], type(e).__name__, e, traceback.format_exc()))
         _finish(job, "error", "Truck routine failed", "Something went wrong before the truck was asked anything.")
 
 
