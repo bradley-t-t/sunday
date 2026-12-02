@@ -1,5 +1,5 @@
 // Sunday's desktop app: one popup from its mark, in the menu bar on the Mac and in the notification
-// area on Windows, with everything Sunday in it (services/menu-bars/MenuBarService.js, views/popups/PopupView.html), and a live caption beside
+// area on Windows, with everything Sunday in it (services/menus/MenuBarService.js, views/popups/PopupView.html), and a live caption beside
 // the mark while he talks to Sunday with the popup closed. This process keeps the audio meter, the
 // screen frame and, on the Mac, the SSH tunnel to the Core and the ear.
 
@@ -15,7 +15,7 @@ const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
-// Where the voice server is: `host` in the owner's profile (server/constants/profiles/mtoaConfig.py), read
+// Where the voice server is: `host` in the owner's profile (server/constants/profiles/MTOAConfig.py), read
 // from this machine's profile or, for a copy built elsewhere, the host.json `npm run host`
 // bakes in beside this file.
 function hostSettings() {
@@ -45,7 +45,7 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
 
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
-let menubar = null;       // the popup and its mark (services/menu-bars/MenuBarService.js)
+let menubar = null;       // the popup and its mark (services/menus/MenuBarService.js)
 let connected = false;
 let audioPlaying = false;
 
@@ -461,7 +461,7 @@ app.whenReady().then(() => {
   // The Mac reaches the Core through the tunnel; Windows over the tailnet, the phone gateway
   // through the Core's own address.
   const direct = HOST.tailnet_ip || HOST.lan_ip;
-  menubar = require("./services/menu-bars/MenuBarService.js")({
+  menubar = require("./services/menus/MenuBarService.js")({
     settings: () => settings,
     save: saveSettings,
     setEar,

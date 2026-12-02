@@ -25,7 +25,7 @@
       "styles/*.css",
       "components/drawings/DrawingParts.js",
       "services/bridges/*.js",
-      "services/menu-bars/MenuBarService.js",
+      "services/menus/MenuBarService.js",
       "vendor/**"
     ],
     "mac": {

@@ -1,6 +1,6 @@
 """Whether he is at this Mac and whether the Mac is at home, for the Mac ear (services/ears/MacEarService.py, shipped beside
-this file in Sunday.app) and the Mac's live push (clients/mac_live.py, from the repo). Standard
-library only, and kept parseable by macOS's own python (3.9), which runs mac_live.py.
+this file in Sunday.app) and the Mac's live push (clients/MacLive.py, from the repo). Standard
+library only, and kept parseable by macOS's own python (3.9), which runs MacLive.py.
 
 Home is the network the owner's profile names (voice.home_ssid, voice.home_gateways), or
 SUNDAY_HOME_SSID and SUNDAY_HOME_GATEWAYS (comma-separated) when set.
@@ -18,7 +18,7 @@ IPCONFIG, ARP = "/usr/sbin/ipconfig", "/usr/sbin/arp"   # the app's PATH may not
 
 
 def _profile() -> dict:
-    """The owner's profile (server/constants/profiles/mtoaConfig.py's file), read directly: neither user ships
+    """The owner's profile (server/constants/profiles/MTOAConfig.py's file), read directly: neither user ships
     with that reader."""
     home = Path.home()
     explicit = os.environ.get("MTOA_CONFIG")

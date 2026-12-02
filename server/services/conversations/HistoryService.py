@@ -20,7 +20,7 @@ import time
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from utils.common.commonHelpers import clock
+from utils.texts.TextUtility import clock
 
 KEEP = 6            # exchanges carried in front of a question
 DROPPED_FOR = 600   # how long a line set aside stays in front of him

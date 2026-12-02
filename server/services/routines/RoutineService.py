@@ -44,9 +44,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from services.claude_sessions.ClaudeCliService import ask, once_argv
+from services.claude_sessions.ClaudeCLIService import ask, once_argv
 from utils.spoken_forms.SpokenFormUtility import cap
-from utils.common.commonHelpers import SONNET, env_str, prompt_text, read_json, ssh_argv, write_json, write_text_atomic
+from constants.servers.ServerConstants import SONNET
+from utils.files.FileUtility import prompt_text, read_json, write_json, write_text_atomic
+from utils.commands.CommandUtility import ssh_argv
+from utils.environments.EnvironmentUtility import env_str
 
 log = logging.getLogger("voice")
 

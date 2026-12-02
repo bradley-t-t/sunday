@@ -4,10 +4,10 @@
 # restart leaves the running server alone when it fails.
 set -e
 cd "$(dirname "$0")/.."
-profile() { python3 server/constants/profiles/mtoaConfig.py get "$@"; }
-# Nothing is copied until the replay passes here (server/__tests__/voice_server.test.py replay).
+profile() { python3 server/constants/profiles/MTOAConfig.py get "$@"; }
+# Nothing is copied until the replay passes here (server/__tests__/VoiceServer.test.py replay).
 # ops/voice-autodeploy.sh runs this file with the next line edited to the replay's --offline form.
-python3 server/__tests__/voice_server.test.py replay || { echo "the replay failed, so nothing was deployed" >&2; exit 1; }
+python3 server/__tests__/VoiceServer.test.py replay || { echo "the replay failed, so nothing was deployed" >&2; exit 1; }
 HOST=${VOICE_HOST:-$(profile host.ssh)}
 [ -n "$HOST" ] || { echo "no host: set host.ssh in the profile or VOICE_HOST" >&2; exit 1; }
 RUSER=$(profile host.user "$(ssh "$HOST" 'id -un')")
@@ -27,7 +27,7 @@ rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant
 # What this deploy copied, as paths under server/: FactService.py compares it with the latest commit,
 # the autodeploy checks it for drift, and the old-layout cleanup below keeps only these.
 git ls-files server | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
-ssh "$HOST" "cd ~/voice-assistant && chmod +x voice-start.sh voice_server.py services/relays/RelayService.py services/actions/ActionGateService.py services/transcripts/TranscriptService.py services/facts/FactService.py services/jobs/JobService.py services/live_pictures/LivePictureService.py services/instant_answers/InstantAnswerService.py services/utterances/TurnEndService.py"
+ssh "$HOST" "cd ~/voice-assistant && chmod +x voice-start.sh VoiceServer.py services/relays/RelayService.py services/actions/ActionGateService.py services/transcripts/TranscriptService.py services/facts/FactService.py services/jobs/JobService.py services/pictures/LivePictureService.py services/answers/InstantAnswerService.py services/utterances/TurnEndService.py"
 # The desk the relay hands work to, and the database the probes read.
 ssh "$HOST" 'cd ~/voice-assistant && ./services/relays/RelayService.py doctor && ./services/facts/FactService.py mailbox >/dev/null' \
   || { echo "the desk or the database can't be reached from the host, so the server was not restarted" >&2; exit 1; }
@@ -50,9 +50,9 @@ mkdir -p speaker && { [ -e $S ] || { curl -sfL -o $S.part $R/speaker-recongition
 # The end-of-turn model (services/utterances/TurnEndService.py): Smart Turn v3, pinned by hash.
 cd .. && venv/bin/python services/utterances/TurnEndService.py fetch models || fail "the end-of-turn model could not be fetched"' \
   || { echo "the setup on the host failed, so the server was not restarted" >&2; exit 1; }
-# One part of __tests__/voice_server.test.py on the host, with a data folder of its own: its name, and what to say when it fails.
+# One part of __tests__/VoiceServer.test.py on the host, with a data folder of its own: its name, and what to say when it fails.
 host_selftest() {
-  ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python __tests__/voice_server.test.py '"$1"'; r=$?; rm -rf "$d"; exit $r' \
+  ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python __tests__/VoiceServer.test.py '"$1"'; r=$?; rm -rf "$d"; exit $r' \
     || { echo "$2" >&2; exit 1; }
 }
 # Real Mac wakes replayed on the models here: only a wake that heard its name is answered.
@@ -62,7 +62,7 @@ host_selftest one-answer "the one-answer check failed on the host, so the server
 # The phone's /phone path: an answer in time, a late one, and what the popups show of both.
 host_selftest phone "the phone check failed on the host, so the server was not restarted"
 # The fast path's own tests: fast answers, splits, instant answers, live pictures, jobs, then turn ends.
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for t in services/answers/__tests__/FastAnswerService.test.py services/splits/__tests__/SplitService.test.py services/instant_answers/__tests__/InstantAnswerService.test.py services/live_pictures/__tests__/LivePictureService.test.py services/jobs/__tests__/JobService.test.py; do venv/bin/python $t >/dev/null || { echo "$t failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python services/utterances/__tests__/TurnEndService.test.py models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
+ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for t in services/answers/__tests__/FastAnswerService.test.py services/splits/__tests__/SplitService.test.py services/answers/__tests__/InstantAnswerService.test.py services/pictures/__tests__/LivePictureService.test.py services/jobs/__tests__/JobService.test.py; do venv/bin/python $t >/dev/null || { echo "$t failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python services/utterances/__tests__/TurnEndService.test.py models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fast path checks failed on the host, so the server was not restarted" >&2; exit 1; }
 # The action check that stands in for a spoken yes before a send, a payment or a deletion.
 ssh "$HOST" 'cd ~/voice-assistant && python3 services/actions/__tests__/ActionGateService.test.py' \
@@ -85,8 +85,8 @@ curl -s localhost:8794/health; echo; tail -4 ~/voice-assistant/voice.log
 # /phone refuses a question without the phone key.
 ssh "$HOST" 'test "$(curl -s -o /dev/null -w %{http_code} "localhost:8794/phone?text=hello")" = 403' \
   || { echo "the phone endpoint did not refuse a question without its key" >&2; exit 1; }
-# The running server end to end: a replayed question answered live (__tests__/voice_server.test.py replay --live).
-ssh "$HOST" 'cd ~/voice-assistant && python3 __tests__/voice_server.test.py replay --offline --live' \
+# The running server end to end: a replayed question answered live (__tests__/VoiceServer.test.py replay --live).
+ssh "$HOST" 'cd ~/voice-assistant && python3 __tests__/VoiceServer.test.py replay --offline --live' \
   || { echo "the deployed server failed the live replay" >&2; exit 1; }
 # The hourly speech audit, installed in cron once.
 scp -q ops/speech-audit-run.sh "$HOST":bin/speech-audit-run.sh

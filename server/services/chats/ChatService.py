@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from utils.common.commonHelpers import ssh_argv
+from utils.commands.CommandUtility import ssh_argv
 
 # Runs on each machine as plain Python 3 with no dependencies, the Mac and the PC over ssh with
 # the script on stdin. It prints one JSON list.
@@ -210,7 +210,7 @@ if __name__ == "__main__":
         exec(compile(SCAN, "scan", "exec"))
         sys.exit(0)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from constants.profiles import mtoaConfig as mtoa_config
+    from constants.profiles import MTOAConfig as mtoa_config
     c = Chats(hosts_from_config(mtoa_config))
     if sys.argv[1:] == ["history"]:
         rows = asyncio.run(c.history())

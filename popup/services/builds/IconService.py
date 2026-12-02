@@ -20,7 +20,7 @@ Writes, beside this file:
 
     popup/services/builds/IconService.py ios
 
-Writes only the iPhone app's icon, into clients/ios/Sunday/Assets.xcassets/AppIcon.appiconset:
+Writes only the iPhone app's icon, into clients/ios/app/Assets.xcassets/AppIcon.appiconset:
   icon.png              the white sun on the black glass, 1024 px and opaque, as iOS wants it
   icon-dark.png         the white sun on nothing, for the dark Home Screen
   icon-tinted.png       the sun in white on nothing, which iOS tints
@@ -153,7 +153,7 @@ def ios(work: Path):
     alone) and tinted."""
     from PIL import Image
 
-    out = HERE.parents[1] / "clients/ios/Sunday/Assets.xcassets/AppIcon.appiconset"
+    out = HERE.parents[1] / "clients/ios/app/Assets.xcassets/AppIcon.appiconset"
     render(svg(1024, radius=0), work / "ios-light.png", 1024, work)
     Image.open(work / "ios-light.png").convert("RGB").save(out / "icon.png")
     render(svg(1024, back=False), out / "icon-dark.png", 1024, work)

@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from services.cars.carHelpers import BRIEFING_FILE, HOME, ask_truck, log, read_json, write_json
+from utils.cars.CarUtility import BRIEFING_FILE, HOME, ask_truck, log, read_json, write_json
 
 DEBOUNCE_FILE = BRIEFING_FILE
 LEADS = HOME / "pipeline" / "leads.json"

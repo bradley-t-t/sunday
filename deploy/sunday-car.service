@@ -8,7 +8,7 @@ User=@USER@
 WorkingDirectory=@HOME@/sunday-car
 Environment=HOME=@HOME@
 Environment=PATH=@HOME@/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -u @HOME@/sunday-car/car_gateway.py
+ExecStart=/usr/bin/python3 -u @HOME@/sunday-car/CarGateway.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
