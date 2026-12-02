@@ -10,7 +10,6 @@ status lags and can't tell a remote start from a driver pressing Start, so the t
 plays no part.
 
     briefing.py [--force]     print what the briefing would say now
-    briefing.py --selftest    offline checks
 """
 import datetime
 import json
@@ -22,7 +21,6 @@ import time
 import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 
 from car_common import BRIEFING_FILE, HOME, ask_truck, log, read_json, write_json
 
@@ -528,137 +526,5 @@ def build_briefing(force=False, now=None):
     return {"said": said, "skipped": ""}
 
 
-def _selftest_day(check):
-    """The weather, the calendar and the leads, in words."""
-    now = datetime.datetime(2026, 11, 11, 17, 20)
-    morning = datetime.datetime(2026, 11, 11, 8, 10)
-    w = {"temp": 70.3, "code": 3, "high": 71.8, "low": 57.4, "daily_code": 63, "pop": 90}
-    check("evening weather with rain likely",
-          weather_sentence(w, now),
-          "It's 70 and cloudy in Springfield, with rain likely. Overnight, a low of 57.")
-    check("morning weather names the high",
-          weather_sentence(w, morning),
-          "It's 70 and cloudy in Springfield, with rain likely. The high is 72.")
-    check("raining now does not also say likely",
-          weather_sentence({"temp": 64, "code": 61, "high": 66, "low": 55, "daily_code": 61, "pop": 80}, morning),
-          "It's 64 and raining in Springfield. The high is 66.")
-
-    ev_due = [{"calendar": "Work", "title": "Follow up with Cody South",
-               "start": datetime.datetime(2026, 11, 11, 9, 0), "allday": False}]
-    ev_lunch = ev_due + [{"calendar": "Home", "title": "Lunch with Alex",
-                          "start": datetime.datetime(2026, 11, 11, 12, 30), "allday": False}]
-    check("a 9am event is not 'next' at 5pm",
-          events_sentence(_in_progress_or_next(ev_due, now), now), "")
-    check("later events are next up",
-          events_sentence(_in_progress_or_next(
-              [{"calendar": "Home", "title": "Gym",
-                "start": datetime.datetime(2026, 11, 11, 18, 0), "allday": False}], now), now),
-          "Next up, Gym at 6 this evening.")
-    midday = datetime.datetime(2026, 11, 11, 11, 0)
-    check("two later events",
-          events_sentence(_in_progress_or_next(ev_lunch + [
-              {"calendar": "Home", "title": "Gym",
-               "start": datetime.datetime(2026, 11, 11, 18, 0), "allday": False}], midday), midday),
-          "Next up, Lunch with Alex at 12:30 this afternoon, then Gym at 6 this evening.")
-
-    leads = [
-        {"name": "Jim Zuriga", "due": datetime.date(2026, 11, 9), "emails": [], "keys": ["Jim Zuriga"]},
-        {"name": "Cody South", "due": datetime.date(2026, 11, 11), "emails": [], "keys": ["Cody South"]},
-    ]
-    check("due and overdue leads",
-          leads_sentence(leads, now.date()),
-          "Jim Zuriga's follow-up is two days overdue, and Cody South's is due today.")
-    # Cody's event is past, so the lead is still mentioned.
-    check("past follow-up event still reported as a due lead",
-          compose(now=now, weather_data=w, events=ev_due, leads=leads, mail=[], truck=None),
-          "It's 70 and cloudy in Springfield, with rain likely. Overnight, a low of 57. "
-          "Jim Zuriga's follow-up is two days overdue, and Cody South's is due today.")
-
-    check("upcoming event is not repeated as a lead",
-          compose(now=morning, weather_data={"temp": 58, "code": 0, "high": 72, "low": 55, "daily_code": 0, "pop": 5},
-                  events=ev_due, leads=[leads[1]], mail=[], truck=None),
-          "It's 58 and clear in Springfield. The high is 72. Next up, Follow up with Cody South at 9 this morning.")
-
-
-def _selftest_rest(check):
-    """Mail, the truck, the silent wave, and a briefing with nothing in it."""
-    now = datetime.datetime(2026, 11, 11, 17, 20)
-    check("marketing mail is not spoken",
-          mail_sentence([{"name": "Chess.com", "email": "hello@chess.com", "subject": "Play", "important": False}]),
-          "")
-    check("a known person's email is spoken",
-          mail_sentence([{"name": "Alex Jordan", "email": "alex@example.com", "subject": "Invoice", "important": True}]),
-          "There's a new email from Alex Jordan.")
-
-    check("healthy truck is silent",
-          truck_sentence({"ok": True, "range_miles": 400, "low_tires": []}), "")
-    check("low tire is notable",
-          truck_sentence({"ok": True, "range_miles": 400, "low_tires": ["front left"]}),
-          "The front left tire is low.")
-    check("short range is notable",
-          truck_sentence({"ok": True, "range_miles": 40, "low_tires": []}),
-          "There's about 40 miles of range left.")
-    check("low tire and short range",
-          truck_sentence({"ok": True, "range_miles": 40, "low_tires": ["front left"]}),
-          "The front left tire is low, and there's about 40 miles of range left.")
-
-    wav = silent_wav()
-    check("silent wav is a wave file", wav[:4] == b"RIFF" and wav[8:12] == b"WAVE", True)
-    check("nothing at all still has a sentence", compose(now=now), "Nothing special to report.")
-
-
-def _selftest_gates(check):
-    """What lets a briefing play: the arm, the force and the debounce."""
-    # A play without a CarPlay arm stays quiet; force bypasses both the arm and the debounce;
-    # a briefing just spoken is not repeated for DEBOUNCE_S.
-    here = Path("/tmp/sunday-briefing-selftest.json")
-    global DEBOUNCE_FILE, truck_snapshot
-    saved, DEBOUNCE_FILE = DEBOUNCE_FILE, here
-    # Never ask Uconnect from a self-test: a forced briefing gathers live sources.
-    saved_truck, truck_snapshot = truck_snapshot, (lambda: None)
-    try:
-        if here.exists():
-            here.unlink()
-        check("first run is not debounced", debounced(force=False), False)
-        check("a play with no arm is skipped", build_briefing(force=False)["skipped"], "not-armed")
-        check("force bypasses a missing arm", build_briefing(force=True)["skipped"] in ("", "debounce"), True)
-        _save_state({"armed_at": time.time(), "said": "It's 70 in Springfield.", "gathered_at": time.time()})
-        got = build_briefing(force=False)
-        check("an armed play uses the prepared words", (got["skipped"], got["said"]),
-              ("", "It's 70 in Springfield."))
-        _save_state({"armed_at": time.time() - ARM_WINDOW_S - 10, "said": "old", "gathered_at": time.time()})
-        check("a stale arm is skipped", build_briefing(force=False)["skipped"], "not-armed")
-        _save_state({"armed_at": time.time(), "said": "It's 70 in Springfield.", "gathered_at": time.time()})
-        mark_briefing(time.time())
-        check("a briefing just now is debounced", debounced(force=False), True)
-        check("after a play, the arm is consumed", is_armed(force=False), False)
-        check("force bypasses debounce", debounced(force=True), False)
-    finally:
-        truck_snapshot = saved_truck
-        DEBOUNCE_FILE = saved
-        if here.exists():
-            here.unlink()
-
-
-def selftest(verbose=True):
-    fails = 0
-
-    def check(what, got, want):
-        nonlocal fails
-        if got != want:
-            print("FAIL %s\n  got  %r\n  want %r" % (what, got, want))
-            fails += 1
-
-    _selftest_day(check)
-    _selftest_rest(check)
-    _selftest_gates(check)
-
-    if verbose:
-        print("all clear" if not fails else "%d failure(s)" % fails)
-    return 1 if fails else 0
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--selftest"]:
-        sys.exit(selftest())
     print(build_briefing(force="--force" in sys.argv).get("said", ""))

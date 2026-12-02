@@ -21,7 +21,7 @@ struct TruckView: View {
             .demoBottom()
             #endif
             .navigationTitle("Truck")
-            .toolbar { ToolbarItem(placement: .topBarLeading) { HomeButton() } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { HomeButtonView() } }
             .navigationDestination(isPresented: $showRuns) { RoutineRunsView() }
             .refreshable {
                 await model.refreshStatus()

@@ -156,17 +156,17 @@ create table if not exists jobs (
     reported integer not null default 0,
     pid integer not null default 0,
     session text not null default '',
-    turn text not null default '{}'
+    turn text not null default '{}',
+    resumes integer not null default 0,
+    cut text not null default '',
+    retry_at real not null default 0
 );
 create index if not exists jobs_id on jobs (id);
 create index if not exists jobs_status on jobs (status);
 """
-# Columns an older jobs.sqlite3 lacks, added when it is opened:
 # resumes   how many times it has been picked back up
 # cut       why it was cut off, while it waits to be picked back up ("" otherwise)
 # retry_at  a waiting job isn't started before this (the usage limit, a session that just died)
-COLUMNS = {"resumes": "integer not null default 0", "cut": "text not null default ''",
-           "retry_at": "real not null default 0"}
 
 
 class JobRunner(JobSession):
@@ -207,10 +207,6 @@ class JobRunner(JobSession):
         self.db.execute("pragma journal_mode=wal")
         self.db.execute("pragma synchronous=normal")
         self.db.executescript(SCHEMA)
-        have = {r[1] for r in self.db.execute("pragma table_info(jobs)")}
-        for col, ddl in COLUMNS.items():
-            if col not in have:
-                self.db.execute(f"alter table jobs add column {col} {ddl}")
         self._recover()
         try:
             asyncio.get_running_loop()

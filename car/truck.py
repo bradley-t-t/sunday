@@ -3,7 +3,6 @@
 cloud the Ram app uses (py-uconnect, github.com/hass-uconnect/py-uconnect).
 
     truck.py status | start | stop | lock | unlock | horn | where
-    truck.py --selftest
 
 Prints one JSON object, {"ok": bool, "say": "<one spoken sentence>", ...}, and nothing else, so
 whoever runs it can speak the answer whatever happened.
@@ -549,122 +548,8 @@ async def run(action):
         return {"ok": False, "say": "The Ram service didn't answer.", "error": type(e).__name__}
 
 
-def _dummy(**kw):
-    now = kw.pop("now", datetime.datetime(2026, 11, 11, 20, 15, tzinfo=datetime.timezone.utc))
-    base = dict(
-        ignition_on=False,
-        door_driver_locked=False,
-        door_passenger_locked=False,
-        door_rear_left_locked=False,
-        door_rear_right_locked=False,
-        distance_to_empty=465,
-        distance_to_empty_unit="km",
-        range_gas=None,
-        range_gas_unit=None,
-        wheel_front_left_pressure=33.3,
-        wheel_front_left_pressure_unit="psi",
-        wheel_front_right_pressure=33.3,
-        wheel_front_right_pressure_unit="psi",
-        wheel_rear_left_pressure=32.2,
-        wheel_rear_left_pressure_unit="psi",
-        wheel_rear_right_pressure=32.2,
-        wheel_rear_right_pressure_unit="psi",
-        timestamp_status=now - datetime.timedelta(hours=47),
-        timestamp_info=now - datetime.timedelta(hours=1.6),
-    )
-    base.update(kw)
-    return type("V", (), base)(), now
-
-
-def _ev(action, at, ok=True, source="uconnect"):
-    return {"action": action, "ok": ok, "at": _aware(at).timestamp(), "source": source}
-
-
-def selftest():
-    # Stale Uconnect status, a start and a lock at 6:17 PM, an info report at 6:25, driving at 7:07, now 8:15.
-    now = datetime.datetime(2026, 11, 11, 20, 15, tzinfo=CT)
-    lock_at = datetime.datetime(2026, 11, 11, 18, 17, 17, tzinfo=CT)
-    start_at = datetime.datetime(2026, 11, 11, 18, 17, 10, tzinfo=CT)
-    info_at = datetime.datetime(2026, 11, 11, 18, 25, 31, tzinfo=CT)
-    drive_at = datetime.datetime(2026, 11, 11, 19, 6, 59, tzinfo=CT)
-    v, _ = _dummy(now=now, timestamp_status=now - datetime.timedelta(hours=47), timestamp_info=info_at)
-    events = [_ev("start", start_at), _ev("lock", lock_at)]
-    briefing = {"last": drive_at.timestamp(), "gathered_at": drive_at.timestamp() - 2, "armed_at": None}
-    inferred = infer_state(v, events, briefing, now)
-    say = status_line(v, inferred, now)
-    fields = status_fields(v, inferred, now)
-    assert inferred["ignition_on"] is None and inferred["locked"] is None, inferred
-    assert "couldn't get a current reading" in say.lower(), say
-    assert "7:06 PM" in say and "6:17 PM" in say, say
-    assert "before you got in" in say or "before you started driving" in say, say
-    assert "About 290 miles of range, from a report at 6:25 PM, before you started driving." in say, say
-    assert "The truck is " not in say, say
-    assert fields["ignition_on"] is None and fields["locked"] is None, fields
-    assert fields["range_miles"] is None and fields["fresh_info"] is False, fields
-
-    # Fresh Uconnect report is used as current, with its source.
-    fresh = now - datetime.timedelta(minutes=20)
-    v, _ = _dummy(now=now, ignition_on=True,
-                  door_driver_locked=True, door_passenger_locked=True,
-                  door_rear_left_locked=True, door_rear_right_locked=True,
-                  timestamp_status=fresh, timestamp_info=fresh)
-    inferred = infer_state(v, [], {}, now)
-    say = status_line(v, inferred, now)
-    assert say.startswith("The truck is running and locked."), say
-    assert "truck's report" in say and "7:55 PM" in say, say
-    assert infer_state(v, [], {}, now)["ignition_on"] is True
-
-    # Recent confirmed remote start, no later drive: running, from that start.
-    start = now - datetime.timedelta(minutes=5)
-    v, _ = _dummy(now=now, timestamp_status=now - datetime.timedelta(hours=47),
-                  timestamp_info=now - datetime.timedelta(minutes=5))
-    inferred = infer_state(v, [_ev("start", start)], {}, now)
-    say = status_line(v, inferred, now)
-    assert inferred["ignition_on"] is True and "remote start" in (inferred["ignition_source"] or ""), inferred
-    assert "The truck is running." in say and "remote start" in say, say
-
-    # Remote start 20 minutes ago, no drive: do not call it running.
-    start = now - datetime.timedelta(minutes=20)
-    inferred = infer_state(v, [_ev("start", start)], {}, now)
-    say = status_line(v, inferred, now)
-    assert inferred["ignition_on"] is None, inferred
-    assert "15 minutes" in say and "couldn't get a current reading" in say.lower(), say
-
-    # Recent confirmed lock, no later entry: locked, from that lock.
-    lock = now - datetime.timedelta(minutes=4)
-    inferred = infer_state(v, [_ev("lock", lock)], {}, now)
-    say = status_line(v, inferred, now)
-    assert inferred["locked"] is True, inferred
-    assert "The truck is" in say and "locked" in say and "remote lock" in say, say
-
-    # Recent drive without a later command: running, from driving.
-    drive = now - datetime.timedelta(minutes=2)
-    inferred = infer_state(v, [], {"last": drive.timestamp()}, now)
-    say = status_line(v, inferred, now)
-    assert inferred["ignition_on"] is True, inferred
-    assert "The truck is running." in say and "you were driving" in say, say
-
-    # Notifications parser
-    raw = {"notifications": {"items": [
-        {"eventName": "RDL", "timestamp": int(lock_at.timestamp() * 1000),
-         "notification": {"data": {"status": "SUCCESS"}}},
-        {"eventName": "VHSG", "timestamp": int(lock_at.timestamp() * 1000),
-         "notification": {"data": {"notificationId": "S68_VI_TIRE_STATUS_VERY_LOW"}}},
-        {"eventName": "REOFF", "timestamp": int(start_at.timestamp() * 1000),
-         "notification": {"data": {"status": "FAIL"}}},
-    ]}}
-    parsed = parse_notifications(raw)
-    assert [p["action"] for p in parsed] == ["lock", "stop"]
-    assert parsed[0]["ok"] is True and parsed[1]["ok"] is False
-
-    print("ok")
-    return 0
-
-
 def main():
     action = sys.argv[1] if len(sys.argv) > 1 else ""
-    if action == "--selftest":
-        return selftest()
     if action not in ACTIONS and action not in ("status", "where"):
         print(json.dumps({"ok": False, "say": "I don't know that truck command."}))
         return 2

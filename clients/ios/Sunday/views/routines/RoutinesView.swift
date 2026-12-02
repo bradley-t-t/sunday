@@ -20,7 +20,7 @@ struct RoutinesView: View {
             #endif
             .navigationTitle("Routines")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { HomeButton() }
+                ToolbarItem(placement: .topBarLeading) { HomeButtonView() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { adding = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a routine")
@@ -291,7 +291,7 @@ private struct RoutineThread: View {
             ForEach(chat.messages) { m in
                 HStack(spacing: 0) {
                     if m.mine { Spacer(minLength: 44) }
-                    Bubble(text: m.text, mine: m.mine)
+                    BubbleView(text: m.text, mine: m.mine)
                     if !m.mine { Spacer(minLength: 44) }
                 }
             }

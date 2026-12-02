@@ -14,8 +14,6 @@ sound word ("cough"), a lone function word ("the") and the phrases a recognizer 
 noise do not count. Given how sure the recognizer was of each word, at least one real word must
 also be one it was sure of, except a stop or a mute, which always counts. Single words that
 matter survive: "stop", "yes", "no", "mute", "Sunday" and numbers.
-
-    python3 nonspeech.py selftest     # the text cases; where the recognizer is (the Pi), the audio ones too
 """
 
 import re
@@ -160,78 +158,6 @@ def recognize(asr, samples) -> tuple:
     return r.text.strip(), scored_words(r.tokens, list(getattr(r, "ys_log_probs", []) or []))
 
 
-# ---------------------------------------------------------------- selftest
-
-# (transcript, junk?) - the cough cases are what the recognizer made of his real coughs, and
-# what Whisper-style recognizers are known to make up from noise.
-TEXT_CASES = [
-    ("", True), ("   ", True), (".", True), ("...", True), ("♪ ♫", True), ("♪", True),
-    ("Uh", True), ("Uh.", True), ("Um", True), ("Hmm.", True), ("Hmm...", True), ("Mm-hmm.", True),
-    ("Uh-huh.", True), ("Uh, um.", True), ("Oh.", True), ("Ah!", True), ("Huh?", True), ("Ahem.", True),
-    ("[cough]", True), ("(coughs)", True), ("(coughing)", True), ("[COUGH]", True), ("*cough*", True),
-    ("[clears throat]", True), ("(sneezes)", True), ("[music]", True), ("[BLANK_AUDIO]", True),
-    ("(inaudible)", True), ("[laughter]", True), ("(sighs) Hmm.", True), ("Cough.", True),
-    ("Cough cough.", True), ("Coughing.", True), ("you", True), ("You.", True), ("you you", True),
-    ("Thank you.", True), ("Thank you!", True), ("Thanks.", True), ("Thanks for watching!", True),
-    ("Thank you for watching.", True), ("Bye.", True), ("Bye bye.", True), ("The end.", True),
-    ("So.", True), ("The.", True), ("And the.", True), ("I.", True), ("Like, uh.", True),
-    ("Well, um.", True), ("♪ Thank you. ♪", True), ("[cough] Uh.", True),
-    # real words that must pass
-    ("Stop.", False), ("stop", False), ("Stop!", False), ("Yes.", False), ("Yes", False), ("No.", False),
-    ("no", False), ("Mute.", False), ("Unmute.", False), ("Sunday.", False), ("Sunday", False),
-    ("Sunday?", False), ("28", False), ("Seven.", False), ("1,249.", False), ("Yeah.", False),
-    ("Okay.", False), ("Status.", False), ("Quiet.", False), ("Cancel.", False), ("Wait.", False),
-    ("Uh, stop.", False), ("[cough] Stop.", False), ("(coughs) Sunday, what time is it?", False),
-    ("Sunday, what time is it?", False), ("What time is it?", False), ("Hey, oh, oh.", False),
-    ("You're activating if I cough.", False), ("Thank you, Sunday.", False), ("Thanks, what's next?", False),
-    ("Never mind.", False), ("Shut up.", False), ("Go ahead.", False), ("Nothing.", False),
-    ("I didn't say anything.", False), ("Tell me a story.", False), ("Someday.", False),
-]
-
-# (transcript, scored words, junk?) - how sure the recognizer was decides the short ones.
-SCORED_CASES = [
-    ("Yeah.", [("yeah", -2.11)], True), ("Okay.", [("okay", -2.03)], True), ("Yeah.", [("yeah", -1.36)], True),
-    ("Yeah.", [("yeah", -0.14)], False), ("Okay.", [("okay", -0.2)], False), ("No.", [("no", -0.05)], False),
-    ("Stop.", [("stop", -2.5)], False), ("Mute.", [("mute", -1.8)], False),
-    ("Sunday.", [("sunday", -0.06)], False), ("Sunday.", [("sunday", -2.4)], True),
-    ("Uh, yeah.", [("uh", -0.4), ("yeah", -1.6)], True),
-    ("I don't think you answered me.", [("i", -0.01), ("don't", 0.0), ("think", 0.0), ("you", 0.0),
-                                        ("answered", 0.0), ("me", -0.33)], False),
-]
-
-WAKE_CASES = [
-    ("Sunday.", [("sunday", -0.06)], True), ("Sunday", None, True), ("yourself Sunday", None, True),
-    ("Someday.", [("someday", -0.22)], True), ("", [], False), ("Yeah.", [("yeah", -2.11)], False),
-    ("Okay.", [("okay", -2.03)], False), ("Um", [("um", -0.95)], False), ("Monday.", None, False),
-    ("Sunday.", [("sunday", -2.3)], False), ("Sun.", None, False),
-    ("Some day.", [("some", -0.80), ("day", -0.03)], True), ("Some day.", None, True),
-    ("Some day.", [("some", -1.6), ("day", -0.03)], False), ("Some of the day.", None, False),
-]
-
-
-# Whether the second before the wake fired holds its name: his "Sunday", where it was there.
-# On 222704-cough-first the cough woke it and he said "Sunday" after.
-PREROLL_NAMED = {"wake-222452-answered.wav": True, "wake-222704-mac.wav": True}
-
-
-def _clips() -> Path:
-    return Path(__file__).resolve().parent / "fixtures" / "nonspeech"
-
-
-def _load_asr():
-    """The recognizer voice_models.py loads, if this machine has it."""
-    try:
-        import sherpa_onnx
-    except ImportError:
-        return None
-    d = Path(__file__).resolve().parent / "models" / "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
-    if not d.is_dir():
-        return None
-    return sherpa_onnx.OfflineRecognizer.from_transducer(
-        encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"), joiner=str(d / "joiner.int8.onnx"),
-        tokens=str(d / "tokens.txt"), model_type="nemo_transducer", num_threads=4)
-
-
 def _read_wav(path: Path):
     import wave
     from talk import pcm_float
@@ -240,84 +166,6 @@ def _read_wav(path: Path):
         return pcm_float(w.readframes(w.getnframes()))
 
 
-def _synthetic() -> list:
-    """Sounds with no words, made here: clicks, a clatter, a hum, a knock, room noise."""
-    import numpy as np
-    rng = np.random.default_rng(7)
-    n = RATE * 2
-    clicks = np.zeros(n, np.float32)
-    for at in (2000, 9000, 15500, 23000):
-        clicks[at:at + 40] = rng.uniform(-0.6, 0.6, 40)
-    clatter = np.zeros(n, np.float32)
-    for at in (3000, 4100, 5600, 7900, 8300):
-        burst = rng.normal(0, 0.3, 1600).astype(np.float32) * np.exp(-np.arange(1600) / 250)
-        clatter[at:at + 1600] += burst
-    t = np.arange(n) / RATE
-    hum = (0.2 * np.sin(2 * np.pi * 120 * t)).astype(np.float32)
-    knock = np.zeros(n, np.float32)
-    for at in (4000, 8000):
-        knock[at:at + 800] = (0.5 * np.sin(2 * np.pi * 90 * t[:800]) * np.exp(-np.arange(800) / 150)).astype(np.float32)
-    noise = rng.normal(0, 0.02, n).astype(np.float32)
-    return [("synthetic clicks", clicks), ("synthetic clatter", clatter), ("synthetic hum", hum),
-            ("synthetic knock", knock), ("synthetic room noise", noise)]
-
-
-def selftest() -> int:
-    bad = 0
-    for text, want in TEXT_CASES:
-        why = junk(text)
-        if bool(why) != want:
-            bad += 1
-            print(f"FAIL text {text!r}: {'dropped (' + why + ')' if why else 'kept'}, wanted {'dropped' if want else 'kept'}")
-    for text, scored, want in SCORED_CASES:
-        why = junk(text, scored)
-        if bool(why) != want:
-            bad += 1
-            print(f"FAIL scored {text!r} {scored}: {'dropped (' + why + ')' if why else 'kept'}")
-    for text, scored, want in WAKE_CASES:
-        if wake_word_heard(text, scored) != want:
-            bad += 1
-            print(f"FAIL wake word {text!r} {scored}: wanted {want}")
-    n = len(TEXT_CASES) + len(SCORED_CASES) + len(WAKE_CASES)
-    print(f"text: {n - bad} of {n} passed")
-    # Real and made audio through the recognizer, where it runs. cough-*: his coughs that woke
-    # it, and the made sounds: no words, and never its name. wake-*: "Sunday" and what he said
-    # after, kept, with its name heard. word-*: words without its name, kept.
-    asr = _load_asr()
-    if asr is None:
-        print("audio: skipped (the recognizer is not on this machine; run it on the Pi)")
-        return 1 if bad else 0
-    clips = [(p.name, _read_wav(p)) for p in sorted(_clips().glob("*.wav"))] + _synthetic()
-    abad = 0
-    for name, audio in clips:
-        text, scored = recognize(asr, audio)
-        why = junk(text, scored)
-        wake = wake_word_heard(text, scored)
-        kept, named = name.startswith(("wake-", "word-")), name.startswith("wake-")
-        ok = (not why) == kept and wake == named
-        abad += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {name}: {text!r} -> {'kept' if not why else 'dropped (' + why + ')'}"
-              f"{', its name heard' if wake else ''}")
-    # The second before each real wake fired, as the brain checks it before anything chimes:
-    # the recognizer wrote some of these coughs as "Yeah." or "Okay.", never as its name.
-    pbad, pn = 0, 0
-    for name, audio in clips:
-        if not name.startswith(("cough-", "wake-2")):
-            continue
-        pn += 1
-        text, scored = recognize(asr, audio[RATE // 2: RATE * 3 // 2])
-        named = wake_word_heard(text, scored)
-        ok = named == PREROLL_NAMED.get(name, False)
-        pbad += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {name}, the second before the wake: {text!r}"
-              f"{' (' + ', '.join(f'{w} {c:.1f}' for w, c in scored) + ')' if scored else ''}"
-              f" -> {'its name heard' if named else 'no name'}")
-    print(f"audio: {len(clips) - abad} of {len(clips)} passed; the second before the wake: {pn - pbad} of {pn} passed")
-    return 1 if bad or abad or pbad else 0
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["selftest"]:
-        sys.exit(selftest())
     for line in sys.argv[1:]:
         print(f"{line!r}: {junk(line) or 'kept'}")

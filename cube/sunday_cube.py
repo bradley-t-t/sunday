@@ -40,8 +40,7 @@ KEY_FIFO = "/tmp/sunday-keys"
 # "hear <file> [gain_db]" mixes the file into the microphone with no wake at all, as if
 # he had said it in the room: what the wake word, the stop word and the brain all hear.
 # "probe <file> [gain_db]" is "hear" for the wake word alone: it logs how close it came and
-# never wakes it. "record <seconds>" keeps the raw mics and loopback in /tmp/sunday-rec.raw
-# (for wake_replay.py), and "watch <seconds>" logs the gain and both feeds every 100 ms.
+# never wakes it. "watch <seconds>" logs the gain and both feeds every 100 ms.
 INJECT_FIFO = "/tmp/sunday-inject"
 MIC_GPIO = "/sys/class/gpio/gpio438/value"
 
@@ -179,7 +178,7 @@ class Cube:
         self.features_quiet = MicroWakeWordFeatures()    # the denoised feed, for wake_quiet
         # A third model, started fresh on the denoised feed each time its speaker goes quiet with
         # nothing left to say. A model that heard its own last words scored as its name stays
-        # deaf to "sunday" for most of a second after (cube/wake_replay.py); a fresh one does
+        # deaf to "sunday" for most of a second after; a fresh one does
         # not. It decides only once the room is quiet again, and stops after FRESH_S.
         self.wake_fresh = MicroWakeWord.from_config(HOME / "wake" / f"{self.cfg['wake_word']}.json", TFLITE)
         self.features_fresh = None
@@ -211,7 +210,6 @@ class Cube:
         self.inject_ended = 0.0
         self.probe = None                # what the wake word made of a test's sound
         self.watch_until = 0.0           # for a test: log the feeds' levels and the gain this long
-        self.rec = None                  # for a test: the raw four channels being kept, and until when
         self.watch_n = 0
         self.followup_gen = 0            # bumped by a wake or a stop: a follow-up window still waiting is dropped
         self.cur_seq = -1                # the brain's sentence its audio belongs to now
@@ -245,12 +243,6 @@ class Cube:
                 log("capture ended, exiting for a restart")
                 os._exit(1)
             x = np.frombuffer(raw, dtype="<i2").reshape(FRAME, 4)
-            if self.rec is not None:
-                self.rec[1].append(raw)
-                if time.monotonic() > self.rec[0]:
-                    Path("/tmp/sunday-rec.raw").write_bytes(b"".join(self.rec[1]))
-                    log(f"recorded {len(self.rec[1]) / 100:.1f}s of the raw mics and loopback to /tmp/sunday-rec.raw")
-                    self.rec = None
             mic = x[:, 0].copy()
             inj = None
             if self.mixin:
@@ -881,10 +873,6 @@ class Cube:
                 self.mixin.extend(a[i:i + FRAME * 2] for i in range(0, len(a) - FRAME * 2 + 1, FRAME * 2))
                 log(f"injected {len(a) / (RATE * 2):.2f}s of sound into the mic, no wake word"
                     + (", as a dry probe" if line[0] == "probe" else ""))
-                continue
-            if len(line) == 2 and line[0] == "record":
-                # For a test: keep this many seconds of the raw mics and loopback, to replay offline.
-                self.rec = (time.monotonic() + float(line[1]), [])
                 continue
             if len(line) == 2 and line[0] == "watch":
                 # For a test: the gain and both feeds' levels every 100 ms for this many seconds.
