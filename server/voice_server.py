@@ -115,6 +115,7 @@ import mtoa_config
 import speaker_id
 import speech_gate
 import spoken
+import talk
 import tether
 import fast
 from spoken import brief
@@ -763,6 +764,54 @@ class ElevenLabs:
 
 eleven = ElevenLabs()
 kokoro = {"busy": 0}     # clauses the local voice is making right now
+
+# Who holds the conversation (talk.py): Sunday's own answer path ("local"), Grok, or an
+# ElevenLabs agent; and whether he and Sunday are in the middle of talking.
+talk_mode = talk.Mode(DATA / "talk_mode.json", log)
+convo = talk.Conversation(log)
+talk_brains = {
+    "grok": talk.Grok([sys.executable, str(HERE / "talk.py"), "grok-token"], log,
+                      gain=float(os.environ.get("VOICE_GROK_GAIN", "1.0"))),
+    "elevenlabs": talk.Eleven(EL_KEY, DATA, EL_VOICE, log, gain=EL_GAIN),
+}
+TALK_TOOL_WAIT = float(os.environ.get("VOICE_TALK_TOOL_WAIT", "45"))   # past this, Claude's answer is said when it lands
+
+
+def talk_note(text: str):
+    """Something Sunday said in its own voice (a job's end, an announcement), told to the talk
+    brain if one is open, so the conversation can carry on from it."""
+    brain = talk_brains.get(talk_mode.mode)
+    if brain is not None and brain.is_open() and text.strip():
+        asyncio.get_running_loop().create_task(brain.note(text.strip()[:1500]))
+
+
+async def talk_upkeep():
+    """A talk brain's session lasts as long as the conversation: closed once nothing has gone
+    through it for TALK_IDLE, or when the mode moves off it."""
+    while True:
+        await asyncio.sleep(30)
+        for name, brain in talk_brains.items():
+            if brain.is_open() and (name != talk_mode.mode or time.time() - brain.last_used > talk.TALK_IDLE):
+                await brain.close("idle" if name == talk_mode.mode else "not the talk mode now")
+
+
+async def switch_talk(mode: str, by: str) -> dict:
+    """Switch the talk mode from the popup or /talk/<mode>: the status, and why the brain can't
+    be had yet, if it can't."""
+    changed = talk_mode.set(mode, by)
+    for name, brain in talk_brains.items():
+        if name != mode and brain.is_open():
+            await brain.close("switched to " + mode)
+    why_not = "" if mode == "local" else await talk_brains[mode].check()
+    if changed:
+        broadcast(type="talk", **talk_status())
+    return {**talk_status(), "changed": changed, "why_not": why_not or None}
+
+
+def talk_status() -> dict:
+    brain = talk_brains.get(talk_mode.mode)
+    return {"mode": talk_mode.mode, "conversation": convo.status(),
+            "brain": None if brain is None else {"open": brain.is_open(), "unavailable": brain.unavailable() or None}}
 
 
 def eleven_again(why: str, attempt: int) -> bool:
@@ -4067,7 +4116,7 @@ class CubeSession:
 
     def open_mic(self, followup: bool = False, sure: bool = True):
         self.followup = followup       # opened after a reply, without the wake word
-        self.no_speech_timeout = FOLLOWUP_WINDOW if followup else NO_SPEECH_TIMEOUT
+        self.no_speech_timeout = convo.window(FOLLOWUP_WINDOW) if followup else NO_SPEECH_TIMEOUT
         enrolling = followup and time.monotonic() < self.enroll_until
         if enrolling:
             # His answer to the request for his voice: more time to start, and pauses between
@@ -4425,6 +4474,8 @@ class CubeSession:
             await self.send(type="idle")
             broadcast(type="idle", id=self.qid)
             log.info("wake with no speech, peak %.0f dBFS", peak)
+            if self.followup:
+                convo.end("a window passed with nothing said")
             if self.followup and self.enroll_until:
                 self.enroll_until = 0.0
                 log.info("voiceprint: no answer to the request for his voice")
@@ -4719,6 +4770,7 @@ class CubeSession:
             await self.send(type="idle")
             return
         said_cmd = MUTE_SAID.match(heard.strip()) or STOP_SAID.match(heard.strip()) or UNMUTE_SAID.search(heard) \
+            or talk.asked_mode(heard) \
             or ELEVEN_ON_SAID.match(heard.strip()) or ELEVEN_OFF_SAID.match(heard.strip()) \
             or OVERLAY_ON_SAID.match(heard.strip()) or OVERLAY_OFF_SAID.match(heard.strip()) or dismiss
         own = None if said_cmd else bargein.own_voice(heard, " ".join(
@@ -4747,6 +4799,27 @@ class CubeSession:
         log.info("heard (%d ms to text): %s", (t_text - self.t_end) * 1000, heard)
         command = "mute" if MUTE_SAID.match(heard.strip()) else \
             "stop" if STOP_SAID.match(heard.strip()) or bargein.STOP.match(" ".join(heard.split())) else ""
+        talk_to = talk.asked_mode(heard)
+        if talk_to:
+            # Who holds the conversation, switched at once and confirmed in a few words. Switching
+            # to a brain that can't be had yet still switches: until it connects, he is answered
+            # the usual way, and the line says so.
+            speech_log({"kind": "heard", "at": time.time(), "qid": qid, "device": self.device, "text": heard,
+                        "followup": followup, "command": "talk " + talk_to, "speaker": spk_done("talk mode switched")})
+            changed = talk_mode.set(talk_to, "voice")
+            for name, other in talk_brains.items():
+                if name != talk_to and other.is_open():
+                    await other.close("switched to " + talk_to)
+            why_not = "" if talk_to == "local" else await talk_brains[talk_to].check()
+            line = talk.switch_line(talk_to, changed, why_not)
+            if changed:
+                broadcast(type="talk", **talk_status())
+            broadcast(type="heard", id=qid, text=heard)
+            broadcast(type="reply", id=qid, text=line)
+            await self.announce(line, qid, "command")
+            if not self.turns - {asyncio.current_task()} and self.vad is None:
+                await self.send(type="idle")
+            return
         voice = "elevenlabs" if ELEVEN_ON_SAID.match(heard.strip()) else \
             "local" if ELEVEN_OFF_SAID.match(heard.strip()) else ""
         if voice:
@@ -4861,6 +4934,16 @@ class CubeSession:
         me.heard = heard
         task("start", "q-" + qid, "Question", heard, "Thinking")
         notes.log("user", heard)
+        if talk.ends(heard):
+            convo.end("he said goodbye")
+            me.goodbye = True        # answered, and no window after it
+        elif followup or talk.opens(heard):
+            convo.engaged("he went on without its name" if followup else "he asked to talk")
+        else:
+            convo.touch()
+        if talk_mode.mode != "local" and await self.talk_turn(heard, qid, me, followup, spk, action, spk_why,
+                                                              segment, t_end0, end_why0, t_text):
+            return
 
         sentences: asyncio.Queue = asyncio.Queue()
         utt = utterance(qid, "followup" if followup else "reply", heard, me.heard_at)
@@ -5156,12 +5239,7 @@ class CubeSession:
                 passive["pending"] = {"answered_at": time.time(), "spk": spk,
                                       "meta": {"device": self.device, "seconds": spk.get("speech_s"), "text": heard,
                                                "score": spk.get("score")}}
-            if FOLLOWUP and reply and not (AUDIO_GATE and computer_playing()) and not (self.turns - {me}) \
-                    and (self.vad is None or (self.ear and self.barge is not None and not self.words_ok)):
-                # A short window to keep talking without the wake word, after every reply. A Mac
-                # listen over the reply that no words have cleared does not cost it: the Mac opens
-                # the window once that listen closes, and drops it if his words were taken.
-                await self.send(type="listen")   # the cube answers with "wake" once it has finished speaking
+            await self.follow_up(me, reply)
         except asyncio.CancelledError:
             inflight.pop(heard, None)
             hold.cancel()
@@ -5185,6 +5263,222 @@ class CubeSession:
             broadcast(type="done", id=qid, error=str(e)[:200])
             task("end", "q-" + qid)
             await self.send(type="error", text=str(e)[:200])
+
+    async def follow_up(self, me, reply: str):
+        """After a reply: a window to keep talking without the wake word, FOLLOWUP_WINDOW seconds,
+        or TALK_WINDOW once he and Sunday are talking (talk.Conversation). None after a goodbye.
+        A Mac listen over the reply that no words have cleared does not cost it: the Mac opens
+        the window once that listen closes, and drops it if his words were taken."""
+        if FOLLOWUP and reply and not getattr(me, "goodbye", False) and not (AUDIO_GATE and computer_playing()) \
+                and not (self.turns - {me}) \
+                and (self.vad is None or (self.ear and self.barge is not None and not self.words_ok)):
+            await self.send(type="listen")   # the cube answers with "wake" once it has finished speaking
+
+    async def talk_turn(self, heard: str, qid: str, me, followup: bool, spk: dict, action: str, spk_why: str,
+                        segment, t_end0: float, end_why0: str, t_text: float) -> bool:
+        """He is answered by the talk brain (talk.py): Grok or an ElevenLabs agent, in its own
+        voice, with Claude behind its one tool. Everything before this (whose voice, the
+        commands, whether it was said to Sunday) has already run. False, before a sound of it,
+        when it can't be had: then Sunday's own answer path answers, as if the mode were local."""
+        brain = talk_brains.get(talk_mode.mode)
+        if brain is None:
+            return False
+        if why := brain.unavailable():
+            log.info("talk: %s can't be had (%s); Sunday answers", brain.name, why)
+            return False
+        # Whose words these were, for anything Claude's answer sends, pays or deletes (action_gate).
+        note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
+                  voice=whose_voice(spk, action))
+        sentences: asyncio.Queue = asyncio.Queue()
+        utt = utterance(qid, "followup" if followup else "reply", heard, me.heard_at)
+        utt["device"] = self.device
+        me.utt = utt
+        speaker = asyncio.create_task(self.speak(sentences, qid, utt))
+        speaker.turn = me
+        stretches: list = []          # talk.Said, one per stretch of its speech
+        tools_ran: list = []          # (name, args, what it was told)
+        current, t_ready = None, None
+        audio = talk.pcm16(segment) if segment is not None and len(segment) else None
+
+        async def run_tool(name, args):
+            out = await self.talk_tool(name, args, heard, qid, me)
+            tools_ran.append((name, args, out))
+            return out
+
+        async def played():
+            # Its next words wait until the last ones have played out.
+            for _ in range(600):
+                if time.monotonic() >= self.live().play_until - 0.2:
+                    return
+                await asyncio.sleep(0.05)
+
+        live_text = ""
+        if live is not None:
+            try:
+                live_text = live.text(DATA)
+            except Exception:
+                log.exception("talk: the live picture could not be read")
+        rules = talk.instructions(_render, "a computer's microphone" if self.ear else "the speaker cube", live_text,
+                                  history.just_before(turns_since(history.WITHIN)[-24:], heard, 6))
+
+        def close_all():
+            for st in stretches:
+                st.close()
+        try:
+            async with contextlib.aclosing(brain.turn(audio=audio, text=heard, instructions=rules,
+                                                      run_tool=run_tool, wait_played=played)) as stream:
+                async for ev in stream:
+                    if ev[0] == "start":
+                        current = talk.Said()
+                        stretches.append(current)
+                        me.spoke = True
+                        await sentences.put(current)
+                    elif ev[0] == "audio" and current is not None:
+                        t_ready = t_ready or time.monotonic()
+                        current.feed(ev[1])
+                    elif ev[0] == "text" and current is not None:
+                        lead = " " if not current.text and len(stretches) > 1 else ""
+                        current.text += ev[1]
+                        # Kept current as it is written, so a barge-in knows what it was saying
+                        # (barge_context) and its own voice coming back is known for what it is.
+                        utt["intended"] += lead + ev[1]
+                        broadcast(type="reply", id=qid, text=lead + ev[1])
+                    elif ev[0] == "end" and current is not None:
+                        current.close()
+                        if current.text.strip():
+                            utt["sentences"].append(current.text.strip())
+                        current = None
+                    elif ev[0] == "tool":
+                        status = "Working on it" if ev[1] == "sunday" else "Wrapping up"
+                        broadcast(type="status", id=qid, text=status, kind="tool")
+                        task("update", "q-" + qid, status=status)
+        except talk.Unavailable as e:
+            close_all()
+            speaker.cancel()
+            log.info("talk: %s couldn't answer (%s); Sunday answers", brain.name, e)
+            return False
+        except asyncio.CancelledError:
+            close_all()
+            speaker.cancel()
+            cause = getattr(me, "cut_cause", "") or "disconnect"
+            log_said(utt, cause)
+            notes.log("assistant", " ".join(st.text.strip() for st in stretches).strip() + " [interrupted]")
+            broadcast(type="done", id=qid, interrupted=True, cause=cause)
+            task("end", "q-" + qid)
+            raise
+        except Exception as e:
+            close_all()
+            log.warning("talk: %s failed mid-answer: %s", brain.name, f"{type(e).__name__}: {e}"[:200])
+            if not any(st.played for st in stretches):
+                said = getattr(me, "talk_said", "")
+                if not said:
+                    speaker.cancel()
+                    return False
+                # Claude has answered and the brain never said it: Sunday says it in its own voice.
+                utt["sentences"].append(said)
+                await sentences.put(said)
+                stretches.append(type("Line", (), {"text": said, "played": 1})())
+        await sentences.put(None)
+        await speaker
+        reply = " ".join(st.text.strip() for st in stretches if st.text.strip()).strip()
+        ms = lambda t: int((t - t_end0) * 1000) if t else None   # noqa: E731
+        stopwatch = {"kind": "timing", "at": time.time(), "qid": qid, "device": self.device, "heard": heard,
+                     "text_ms": ms(t_text), "first_sound_ms": ms(utt.get("_first")), "answer_ms": ms(t_ready),
+                     "by": brain.name, "waiting_line": "", "end_check": end_why0,
+                     "tools": [name for name, _, _ in tools_ran]}
+        speech_log(stopwatch)
+        log.info("stopwatch %s: text %s ms, first sound %s ms (%s%s)", qid, stopwatch["text_ms"],
+                 stopwatch["first_sound_ms"], brain.name, ", asked Claude" if tools_ran else "")
+        utt["intended"] = reply
+        log_said(utt)
+        broadcast(type="done", id=qid)
+        task("end", "q-" + qid)
+        notes.log("assistant", reply or "[said nothing]")
+        last_turn["heard"] = heard
+        await self.follow_up(me, reply)
+        return True
+
+    async def talk_tool(self, name: str, args: dict, heard: str, qid: str, me) -> str:
+        """The talk brain's tools. `sunday` is Claude on the Pi, through the answer path a spoken
+        question takes (ask_text): its lookups, jobs, action check and speech gate. An answer not
+        in by TALK_TOOL_WAIT is said in Sunday's own voice when it lands, as a late answer."""
+        if name == "end_conversation":
+            convo.end("he said he was done")
+            me.goodbye = True
+            return "ok"
+        if name != "sunday":
+            return f"There is no tool named {name}."
+        request = " ".join(str(args.get("request") or heard).split())[:2000] or heard
+        log.info("talk: %s asks Claude: %s", talk_mode.mode, request[:160])
+        work = asyncio.ensure_future(ask_text(request, free_thread(), qid))
+        try:
+            out = await asyncio.wait_for(asyncio.shield(work), TALK_TOOL_WAIT)
+        except asyncio.TimeoutError:
+            asked = time.time()
+
+            def landed(t):
+                if not t.cancelled() and not t.exception() and (said := (t.result() or {}).get("said")):
+                    asyncio.get_running_loop().create_task(tell_late(request, said, asked))
+            work.add_done_callback(landed)
+            return "Still working on it. The answer will be said on its own when it lands; tell him you're on it."
+        except asyncio.CancelledError:
+            work.cancel()
+            raise
+        except Exception as e:
+            log.warning("talk: Claude's answer failed: %s", e)
+            return "That couldn't be done just now."
+        said, unsaid = (out.get("said") or "").strip(), (out.get("unsaid") or "").strip()
+        me.talk_said = said
+        if out.get("error"):
+            return "That couldn't be done just now."
+        return (said or "There's nothing to say about that.") + (f" (More, only if he asks: {unsaid})" if unsaid else "")
+
+    async def speak_said(self, chunk, qid, utt, turn, holding: bool) -> tuple:
+        """One stretch of the talk brain's own speech (talk.Said): its audio as it comes, through
+        the same speaker, clock, timeline and outbox as a line voiced here. It is already sound,
+        so nothing voices or vets it. Returns (whether the speaker is held, whether any of it played)."""
+        stream = chunk.audio()
+        pcm = await anext(stream, b"")
+        if not pcm:
+            return holding, False
+        if not holding:
+            while self.live().vad is not None:      # never into an open mic
+                await asyncio.sleep(0.2)
+            await self.voice.acquire()
+            holding = True
+            if turn:
+                turn.talking = True
+                turn.voiced = True
+            ms = int((time.monotonic() - self.t_end) * 1000)
+            last_turn.update(at=time.time(), latency_ms=ms)
+            log.info("audio %d ms after end of speech (%s)", ms, talk_mode.mode)
+            if utt is not None:
+                utt.setdefault("_first", time.monotonic())
+            await self.speech(json.dumps({"type": "speak_start", "rate": OUT_RATE}))
+            broadcast(type="speaking", id=qid, device=self.device, ear=self.ear)
+        seq = next(_seqs)
+        await self.speech(json.dumps({"type": "sentence", "text": "", "seq": seq, "boot": BOOT}), seq)
+        began = max(time.monotonic(), self.live().play_until)
+        while pcm:
+            for i in range(0, len(pcm), 8192):
+                await self.speech(pcm[i:i + 8192], seq)
+            dev = self.live()
+            dev.play_until = max(time.monotonic(), dev.play_until) + len(pcm) / (OUT_RATE * 2)
+            self.box.ends[seq] = dev.play_until
+            if utt is not None:
+                dev.last_utt = utt
+            chunk.played += len(pcm)
+            pcm = await anext(stream, b"")
+        text = chunk.text.strip()
+        dev = self.live()
+        dev.timeline.append((began, dev.play_until, text))
+        if TRIGGER_SAID.search(text.lower()):
+            dev.trigger_until = dev.play_until + 1.0
+        await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
+        await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
+        if utt is not None:
+            utt["_sent"].append((text, "sentence", dev.play_until))
+        return holding, True
 
     async def announce(self, text: str, qid: str, source: str = "say", since: float | None = None):
         """Speak an announcement. The caller has already put it on the popup under qid.
@@ -5310,6 +5604,17 @@ class CubeSession:
         last_tail = 0.0      # the silence the last clip sent ended on
         try:
             while (chunk := await sentences.get()) is not None:
+                if isinstance(chunk, talk.Said):
+                    # The talk brain's own speech: sound it made, not words to voice here.
+                    holding, played = await self.speak_said(chunk, qid, utt, turn, holding)
+                    said = said or played
+                    if holding and sentences.empty():
+                        await self.speech(json.dumps({"type": "speak_end"}))
+                        holding = False
+                        if turn:
+                            turn.talking = False
+                        self.voice.release()
+                    continue
                 text = speakable(chunk)
                 if not text:
                     continue
@@ -5898,6 +6203,7 @@ def log_said(utt: dict, cause: str = "", unheard: bool = False):
         for q in [q for q, at in recorded.items() if time.time() - at > 3600]:
             del recorded[q]
         notes.log("said", " ".join(played))
+        talk_note(" ".join(played))
 
 
 recorded: dict = {}      # announcements already written into the conversation: qid -> when
@@ -6197,6 +6503,7 @@ async def late_play(item: LateItem, targets: list):
             # Into the conversation history, so the next question knows this came back and was
             # said, rather than reading only "still checking" and asking the same thing again.
             notes.log("late", f"{item.about} -> {item.text}")
+            talk_note(item.text)
     elif all(o == "repeat" for o in outs):
         item.state = "heard"
         log.info("late answer %s: he had already heard all of it, so none of it was said", item.qid)
@@ -6702,6 +7009,15 @@ async def health(connection, request):
         set_muted(path == "/mute", "endpoint")
         return Response(200, "OK", Headers({"Content-Type": "application/json"}),
                         json.dumps({"ok": True, "muted": muted}).encode())
+    if (path == "/talk" or path.startswith("/talk/")) and is_home(connection.remote_address[0]):
+        # Who holds the conversation (talk.py): /talk reads it, /talk/local, /talk/grok and
+        # /talk/elevenlabs switch it.
+        mode = path.removeprefix("/talk").strip("/")
+        if mode and mode not in talk.MODES:
+            return Response(404, "Not Found", Headers({"Content-Type": "application/json"}),
+                            json.dumps({"ok": False, "reason": f"no talk mode {mode}", "modes": talk.MODES}).encode())
+        body = await switch_talk(mode, "endpoint") if mode else talk_status()
+        return Response(200, "OK", Headers({"Content-Type": "application/json"}), json.dumps({"ok": True, **body}).encode())
     if path in ("/voice", "/voice/elevenlabs", "/voice/local") and is_home(connection.remote_address[0]):
         # The voice mode: /voice reads it, /voice/elevenlabs and /voice/local switch it.
         if path != "/voice" and eleven.set(path == "/voice/elevenlabs", "endpoint") and eleven.on:
@@ -6846,6 +7162,7 @@ async def health(connection, request):
             "model": MODEL,
             "voice": VOICE,
             "tts": eleven.status(),
+            "talk": talk_status(),
             "last_turn": last_turn,
             "muted": muted,
             "computer_audio": {m: p for m, p in computers.values()},
@@ -6867,7 +7184,8 @@ async def handler(ws):
         viewers.add(ws)
         try:
             await ws.send(json.dumps({"type": "hello", "cubes": len(cubes), **snapshot(),
-                                      "muted": muted, "elevenlabs": eleven.on, "light": light_on()}))
+                                      "muted": muted, "elevenlabs": eleven.on, "talk": talk_mode.mode,
+                                      "light": light_on()}))
             # It speaks to say whether its computer is playing sound and, on Windows, how its overlay stands.
             async for msg in ws:
                 try:
@@ -6879,6 +7197,8 @@ async def handler(ws):
                 elif d.get("type") == "voice":
                     if eleven.set(bool(d.get("elevenlabs")), "popup") and eleven.on:
                         asyncio.get_running_loop().create_task(eleven.warm())
+                elif d.get("type") == "talk" and d.get("mode") in talk.MODES:
+                    asyncio.get_running_loop().create_task(switch_talk(d["mode"], "popup"))
                 elif d.get("type") == "react" and mind is not None:
                     mind.react(str(d.get("id") or "")[:40], str(d.get("how") or ""))
                 elif d.get("type") == "audio":
@@ -6957,6 +7277,7 @@ async def main():
         except Exception:
             log.exception("speaker check could not start; every wake passes")
     asyncio.get_running_loop().create_task(eleven.refresh_quota())
+    asyncio.get_running_loop().create_task(talk_upkeep())
     asyncio.get_running_loop().create_task(eleven.warm())
     asyncio.get_running_loop().create_task(warm_phone_lines())
     asyncio.get_running_loop().create_task(keep_in_sync())
