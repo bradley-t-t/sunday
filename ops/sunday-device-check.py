@@ -20,6 +20,13 @@ Nothing is emailed. The current picture is one file, updated in place:
     ~/sunday-device-check/report.md
 History: ~/routine-logs/sunday-device-check.log
 
+What gets compared comes from develop's own popup/package.json, so it follows any reorganisation:
+the app code is every file its `build.files` ships (paths relative to popup/, possibly nested like
+views/home/HomeView.js), less vendor/** and host.json; the resources are the `to` names in
+SHIPPED_RES, their sources read from `build.mac/win.extraResources` `from` paths. A code file the
+installed app still has but develop no longer ships (an old flat app.js) is removed from the
+Windows app.asar when it is repacked.
+
     sunday-device-check.py            check and repair everything
     sunday-device-check.py --report   check and repair, then print the report
 """
@@ -27,6 +34,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import urllib.request
@@ -39,12 +47,12 @@ REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/develop"
-APP_FILES = ["main.js", "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
-             "menubar.js", "app.html", "app.css", "app.js", "app-home.js", "app-convos.js", "app-routines.js", "app-work.js", "app-settings.js", "app-start.js", "app-preload.js", "live.html", "live.js", "ui.js"]
-WIN_RES = ["audio-playing.ps1"]
-# The Mac's ear runs outside the app's code: its Python as shipped, and the audio helper's source,
-# shipped beside the binary so a change to either is seen.
-MAC_RES = {"ear/mac_ear.py": "ear/mac_ear.py", "ear/mac_presence.py": "ear/mac_presence.py", "ear-audio.swift": "native/ear-audio.swift"}
+# App code from build.files is compared, except these (vendor is copied in at build, host.json baked).
+SKIP_CODE = ("vendor/**", "host.json")
+CODE_EXT = (".js", ".html", ".css")
+# Resources compared, by their shipped (`to`) names. The Mac's ear runs outside the app's code: its
+# Python as shipped, and the audio helper's source, shipped beside the binary so a change is seen.
+SHIPPED_RES = {"win": ["audio-playing.ps1"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
@@ -95,18 +103,59 @@ def popup_file(path):
     return p.stdout if p.returncode == 0 else None
 
 
+def glob_re(pattern):
+    """electron-builder style glob -> regex: ** spans folders, * stays inside one."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif pattern[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        else:
+            out, i = out + re.escape(pattern[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
+def matches(path, patterns):
+    return any(glob_re(p).match(path) for p in patterns)
+
+
+def res_source(entries, shipped):
+    """Where in popup/ a shipped resource comes from, per extraResources (file or folder entries)."""
+    for e in entries:
+        if isinstance(e, str):
+            e = {"from": e, "to": e}
+        to, frm = e.get("to", e.get("from")), e.get("from")
+        if to == shipped:
+            return frm
+        if shipped.startswith(to.rstrip("/") + "/"):
+            return frm.rstrip("/") + "/" + shipped[len(to.rstrip("/")) + 1:]
+    return None
+
+
 def develop():
+    """(tree, app code paths, files, resources) of develop's popup/, all read from develop itself.
+    files: code path -> bytes, and "res:<mac shipped name>" -> bytes; res: win shipped name -> bytes."""
     run(["git", "-C", str(REPO), "fetch", "-q", "origin", "develop"], 120)
     rc, tree = run(["git", "-C", str(REPO), "rev-parse", f"{BRANCH}:popup"])
-    files = {}
-    for name in APP_FILES:
-        files[name] = popup_file(name)
+    try:
+        build = json.loads(popup_file("package.json") or b"{}").get("build", {})
+    except ValueError:
+        build = {}
+    _, listing = run(["git", "-C", str(REPO), "ls-tree", "-r", "--name-only", BRANCH, "popup/"])
+    tracked = [l[len("popup/"):] for l in listing.splitlines() if l.startswith("popup/")]
+    app = sorted(f for f in tracked if matches(f, build.get("files", [])) and not matches(f, SKIP_CODE))
+    files = {n: popup_file(n) for n in app}
     res = {}
-    for name in WIN_RES:
-        res[name] = popup_file(f"native/{name}")
-    for shipped, src in MAC_RES.items():
-        files["res:" + shipped] = popup_file(src)
-    return tree.strip() if rc == 0 else None, files, res
+    for name in SHIPPED_RES["win"]:
+        src = res_source(build.get("win", {}).get("extraResources", []), name)
+        res[name] = popup_file(src) if src else None
+    for name in SHIPPED_RES["mac"]:
+        src = res_source(build.get("mac", {}).get("extraResources", []), name)
+        files["res:" + name] = popup_file(src) if src else None
+    return (tree.strip() if rc == 0 and app else None), app, files, res
 
 
 def sha(b):
@@ -163,6 +212,8 @@ Remove-Item $tmp -Recurse -Force
 $h = @{}
 foreach ($f in @(__FILES__)) { $p = Join-Path $tmp $f; if (Test-Path $p) { $h[$f] = (Get-FileHash $p).Hash } else { $h[$f] = '' } }
 foreach ($f in @(__RES__)) { $p = Join-Path $res $f; if (Test-Path $p) { $h['res:' + $f] = (Get-FileHash $p).Hash } else { $h['res:' + $f] = '' } }
+$root = (Resolve-Path $tmp).Path
+$h['__installed__'] = @(Get-ChildItem $tmp -Recurse -File | % { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
 Remove-Item $tmp -Recurse -Force
 $h | ConvertTo-Json -Compress
 """
@@ -175,7 +226,9 @@ $x = "$stage\x"
 if (Test-Path $x) { Remove-Item $x -Recurse -Force }
 & npx.cmd -y @electron/asar extract "$res\app.asar" $x 2>$null | Out-Null
 if (-not (Test-Path "$x\main.js")) { throw 'could not open the installed app.asar' }
-foreach ($f in @(__APPCHANGED__)) { Copy-Item "$stage\app\$f" "$x\$f" -Force }
+foreach ($f in @(__APPCHANGED__)) { $d = Join-Path $x $f; New-Item -ItemType Directory -Force (Split-Path $d) | Out-Null; Copy-Item (Join-Path "$stage\app" $f) $d -Force }
+foreach ($f in @(__APPGONE__)) { Remove-Item (Join-Path $x $f) -Force -ErrorAction SilentlyContinue }
+Get-ChildItem $x -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending | ? { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
 if (Test-Path "$stage\app.asar.new") { Remove-Item "$stage\app.asar.new" -Force }
 & npx.cmd -y @electron/asar pack $x "$stage\app.asar.new" 2>$null | Out-Null
 if (-not (Test-Path "$stage\app.asar.new")) { throw 'packing the new app.asar failed' }
@@ -198,7 +251,7 @@ def ps_list(names):
     return ",".join("'" + n + "'" for n in names) if names else ""
 
 
-def check_windows(state, tree, files, res):
+def check_windows(state, tree, app, files, res):
     out = {"name": "Windows PC", "online": False, "problems": [], "fixed": []}
     rc, txt = ps(WIN_PROBE, 60)
     probe = last_json(txt)
@@ -235,45 +288,55 @@ def check_windows(state, tree, files, res):
     # Code: compared when develop's popup moves, and once a day regardless.
     day = now().strftime("%Y-%m-%d")
     if tree and (state.get("win_tree") != tree or state.get("win_day") != day):
-        script = WIN_HASHES.replace("__FILES__", ps_list(APP_FILES)).replace("__RES__", ps_list(WIN_RES))
+        script = WIN_HASHES.replace("__FILES__", ps_list(app)).replace("__RES__", ps_list(SHIPPED_RES["win"]))
         have = last_json(ps(script, 240)[1])
         if have is None:
             out["problems"].append("couldn't read the installed app's code to compare it with develop")
         else:
-            app_changed = [n for n in APP_FILES if files.get(n) is not None and have.get(n) != sha(files[n])]
-            res_changed = [n for n in WIN_RES if res.get(n) is not None and have.get("res:" + n) != sha(res[n])]
-            if app_changed or res_changed:
-                ok, msg = deploy_windows(files, res, app_changed, res_changed)
+            app_changed = [n for n in app if files.get(n) is not None and have.get(n) != sha(files[n])]
+            res_changed = [n for n in SHIPPED_RES["win"] if res.get(n) is not None and have.get("res:" + n) != sha(res[n])]
+            installed = have.get("__installed__") or []
+            if isinstance(installed, str):
+                installed = [installed]
+            # Code develop no longer ships (an old flat app.js after a move) leaves the asar.
+            app_gone = sorted(n for n in installed if n.endswith(CODE_EXT) and n not in app
+                              and not n.startswith(("vendor/", "node_modules/")))
+            if app_changed or res_changed or app_gone:
+                what = ", ".join(app_changed + res_changed + ["-" + n for n in app_gone])
+                ok, msg = deploy_windows(files, res, app_changed, res_changed, app_gone)
                 if ok:
-                    out["fixed"].append("updated the app to develop (" + ", ".join(app_changed + res_changed) + ") and restarted it; " + msg)
+                    out["fixed"].append("updated the app to develop (" + what + ") and restarted it; " + msg)
                     state["win_tree"], state["win_day"] = tree, day
                 else:
-                    out["problems"].append("app is behind develop (" + ", ".join(app_changed + res_changed) + ") and the update failed: " + msg)
+                    out["problems"].append("app is behind develop (" + what + ") and the update failed: " + msg)
             else:
                 state["win_tree"], state["win_day"] = tree, day
     out["code"] = "matches develop" if state.get("win_tree") == tree else "not confirmed"
     return out
 
 
-def deploy_windows(files, res, app_changed, res_changed):
+def deploy_windows(files, res, app_changed, res_changed, app_gone):
     stage = DIR / "win-stage"
     run(["rm", "-rf", str(stage)])
     (stage / "app").mkdir(parents=True)
     (stage / "res").mkdir(parents=True)
     for n in app_changed:
+        (stage / "app" / n).parent.mkdir(parents=True, exist_ok=True)
         (stage / "app" / n).write_bytes(files[n])
     for n in res_changed:
+        (stage / "res" / n).parent.mkdir(parents=True, exist_ok=True)
         (stage / "res" / n).write_bytes(res[n])
     ps(f"New-Item -ItemType Directory -Force '{WIN_STAGE}' | Out-Null; Remove-Item '{WIN_STAGE}\\app','{WIN_STAGE}\\res' -Recurse -Force -ErrorAction SilentlyContinue", 60)
     rc, txt = run(["scp", "-q", "-r", "-o", "ConnectTimeout=10", str(stage / "app"), str(stage / "res"), f"{WIN}:{WIN_STAGE}/"], 180)
     if rc != 0:
         return False, "copy to the PC failed: " + txt.strip()[:200]
-    script = WIN_DEPLOY.replace("__APPCHANGED__", ps_list(app_changed)).replace("__RESCHANGED__", ps_list(res_changed))
+    script = (WIN_DEPLOY.replace("__APPCHANGED__", ps_list(app_changed)).replace("__APPGONE__", ps_list(app_gone))
+              .replace("__RESCHANGED__", ps_list(res_changed)))
     rc, txt = ps(script, 400)
     res_json = last_json(txt)
     if not res_json or not res_json.get("ok"):
         return False, txt.strip()[-300:]
-    log(f"windows deploy: {app_changed + res_changed} backup {res_json.get('backup')}")
+    log(f"windows deploy: {app_changed + res_changed} removed {app_gone} backup {res_json.get('backup')}")
     return True, f"backup {res_json.get('backup')}"
 
 
@@ -292,7 +355,7 @@ def mac_probe():
     return {k: v == "1" for k, v in (l.split("=", 1) for l in txt.splitlines() if "=" in l and l.split("=", 1)[0] in ("running", "tunnel"))}
 
 
-def check_mac(state, tree, files):
+def check_mac(state, tree, app, files):
     out = {"name": "Mac", "online": False, "problems": [], "fixed": []}
     p = mac_probe()
     if p is None:
@@ -320,16 +383,16 @@ def check_mac(state, tree, files):
 
     day = now().strftime("%Y-%m-%d")
     if tree and (state.get("mac_popup") != tree or state.get("mac_day") != day):
-        names = " ".join(APP_FILES)
-        res_names = " ".join(MAC_RES)
+        names = " ".join(app)
+        res_names = " ".join(SHIPPED_RES["mac"])
         cmd = ("export PATH=/opt/homebrew/bin:$PATH; t=$(mktemp -d); "
                "npx -y @electron/asar extract /Applications/Sunday.app/Contents/Resources/app.asar $t/x >/dev/null 2>&1; "
                f"cd $t/x 2>/dev/null && for f in {names}; do echo \"$f $(shasum -a 256 $f 2>/dev/null | cut -d' ' -f1)\"; done; rm -rf $t; "
                f"cd /Applications/Sunday.app/Contents/Resources && for f in {res_names}; do echo \"res:$f $(shasum -a 256 $f 2>/dev/null | cut -d' ' -f1)\"; done")
         rc, txt = run(SSH + [MAC, cmd], 240)
-        want = APP_FILES + ["res:" + n for n in MAC_RES]
+        want = app + ["res:" + n for n in SHIPPED_RES["mac"]]
         have = {l.split()[0]: (l.split()[1].upper() if len(l.split()) > 1 else "") for l in txt.splitlines() if l.split() and l.split()[0] in want}
-        if not any(have.get(n) for n in APP_FILES):
+        if not any(have.get(n) for n in app):
             out["problems"].append("couldn't read the Mac app's code to compare it with develop")
         else:
             behind = [n.removeprefix("res:") for n in want if files.get(n) is not None and have.get(n) != sha(files[n])]
@@ -415,10 +478,10 @@ def main():
     except (OSError, ValueError) as e:
         log(f"state not read, started afresh: {type(e).__name__}: {e}")
         state = {}
-    tree, files, res = develop()
+    tree, app, files, res = develop()
     results = [check_pi()]
-    results.append(check_windows(state, tree, files, res))
-    results.append(check_mac(state, tree, files))
+    results.append(check_windows(state, tree, app, files, res))
+    results.append(check_mac(state, tree, app, files))
     results.append(check_cube(clients_on_8794()))
     STATE.write_text(json.dumps(state, indent=1))
 

@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""What lets Sunday make its first useful sound quickly without dropping a check.
+
+Kept out of voice_server.py so each piece can be tested on its own:
+
+- Responder: a quick voice that answers what needs no lookup (settled knowledge, the
+  conversation, the live picture of now) while the full agent starts on the same question
+  beside it. It answers PASS for everything else, and code drops anything it says that
+  promises work, so it can never stand in for the agent on a request.
+- QuickCheck: the quick voice's own short rule-E judge, so its answer isn't held for the full
+  speech gate's.
+- waiting_line: what Sunday says while a lookup runs, named from the command that is actually
+  running ("Checking your calendar."), so it is true by construction. An unrecognised command
+  gets no line at all.
+
+    FastAnswerService.py line "<tool>"  the waiting line for one tool entry ("Bash: <command>")
+"""
+
+import asyncio
+import logging
+import re
+import sys
+import time
+
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
+from services.claude_sessions import ClaudeCliService as claude_cli
+from utils.common.commonHelpers import env_float, prompt_text
+
+log = logging.getLogger("voice")
+
+
+# ---------------------------------------------------------------- the quick voice
+
+RESPONDER_PROMPT = prompt_text("quick_voice_prompt.md")
+
+# What the quick voice may never say: work promised, work claimed, a lookup described. Any of
+# these and its answer is dropped; the full agent answers instead.
+_PROMISES = re.compile(
+    r"\b(?:I'?ll|I will|I'?m going to|let me|I can (?:do|set|send|open|start)|I'?ve (?:sent|set|started|opened|done|made|added|fixed)|"
+    r"(?:I'?m|I am) (?:on it|checking|looking|working|sending|setting|starting|opening|pulling|finding)|on it\b|"
+    r"done\b|sent\b|set up\b|all set\b|started\b|checking\b|look(?:ing)? (?:it|that) up|"
+    r"pass\b)", re.I)
+# What reads as a question he wants answered, as opposed to something he wants done. The quick
+# voice races only on these.
+_ASKS = re.compile(
+    r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:what(?:'s| is| are| was| were| do| does| did|s)?|who|whom|whose|when|where|why|how|"
+    r"which|is|are|was|were|do|does|did|can|could|should|would|will|have|has|had|tell me|explain|"
+    r"describe|define|give me (?:a|an|some) (?:fact|idea|name|joke|tip)|any (?:idea|thoughts))\b", re.I)
+_DOES = re.compile(
+    r"\b(?:send|text|email|message|call|pay|buy|order|delete|remove|cancel|book|schedule|set up|set|start|stop|"
+    r"open|close|lock|unlock|turn (?:on|off)|play|pause|remind|add|create|make|build|fix|change|update|ship|deploy|"
+    r"run|install|move|rename|reply|forward|post|publish|show me|put)\b", re.I)
+
+
+def _plain(text) -> str:
+    return " ".join((text or "").split())
+
+
+def races(heard: str) -> bool:
+    """Whether the quick voice should race the agent on this: a question, not a request."""
+    words = _plain(heard)
+    if not words or len(words) > 220:
+        return False
+    if not _ASKS.search(words):
+        return False
+    # "Can you send..." and "Could you open..." are requests phrased as questions.
+    if re.match(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:can|could|would|will) you\b", words, re.I) and _DOES.search(words):
+        return False
+    return True
+
+
+def usable(answer: str) -> str:
+    """The quick voice's answer if it may be said, else ""."""
+    text = _plain(answer).strip().strip('"')
+    if not text or re.match(r"^\W*PASS\b", text, re.I):
+        return ""
+    if _PROMISES.search(text) or len(text.split()) > 45 or re.search(r"[<>`#*|\[\]{}]|https?://", text):
+        return ""
+    return text
+
+
+class Responder:
+    """The quick voice: a spare small model with no tools, its prompt rendered once per spare."""
+
+    def __init__(self, model: str, prompt_fn, count: int = 2, reuse: int = 1):
+        # Its warm-up is a request, which it answers PASS: nothing it could repeat later.
+        self.spares = claude_cli.Spares.judge(model, prompt_fn, count=count, max_age=900, reuse=reuse,
+                                              warm="Turn the kitchen lights off.")
+
+    async def answer(self, message: str, timeout: float = 6.0) -> dict:
+        """{"text": the answer or "", "ms", "why"}. PASS is seen on its first word and ends the run."""
+        t0 = time.monotonic()
+
+        def early(text):
+            return text.lstrip()[:4].upper() == "PASS"
+        try:
+            out = await asyncio.wait_for(self.spares.run(message, early), timeout)
+        except Exception as e:
+            if not isinstance(e, (asyncio.TimeoutError, RuntimeError)):
+                log.exception("the quick voice failed")
+            return {"text": "", "ms": int((time.monotonic() - t0) * 1000), "why": f"{type(e).__name__}: {e}"[:200]}
+        raw = out["text"]
+        text = usable(raw)
+        return {"text": text, "ms": int((time.monotonic() - t0) * 1000),
+                "why": "" if text else ("pass" if re.match(r"^\W*PASS\b", raw.strip(), re.I) else f"dropped: {raw[:120]!r}")}
+
+
+# ---------------------------------------------------------------- the quick voice's own check
+
+# What can go wrong with an answer written with no tools is narrow: it states something that
+# changes as if it knew it. The code prefilter still clears rules A to D and F; this short judge,
+# on its own spare, answers rule E for the quick voice, and anything it doubts goes to the agent.
+QUICK_CHECK_PROMPT = prompt_text("quick_check_prompt.md")
+
+
+def quick_case(question: str, answer: str) -> str:
+    return f"MESSAGE (the question as the quick voice got it):\n{question}\n\nANSWER IT WROTE:\n{answer}"
+
+
+# A quick judge that has not answered by then is asked again on the other spare, and the first
+# word back is kept.
+QUICK_HEDGE = env_float("VOICE_QUICK_HEDGE", 0.7)
+
+
+async def hedged(make, after: float, finish_losers: bool = True):
+    """make() once, and once more when the first has not answered within `after` seconds; the
+    first answer back is kept. With finish_losers, a try that lost is left to finish, so a
+    reusable process goes back to its pool (and is stopped after 20 s if it never does);
+    otherwise it is stopped at once. When nothing answers, or this is cancelled, every try still
+    running is stopped. A try that fails before `after` is not hedged: its failure is the
+    caller's."""
+    tasks = [asyncio.ensure_future(make())]
+    won = False
+    try:
+        if after > 0:
+            done, _ = await asyncio.wait(tasks, timeout=after)
+            if not done:
+                tasks.append(asyncio.ensure_future(make()))
+        pending, err = set(tasks), None
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                if t.exception() is None:
+                    won = True
+                    return t.result()
+                err = t.exception()
+        raise err
+    finally:
+        loop = asyncio.get_running_loop()
+        for t in tasks:
+            if t.done():
+                continue
+            if won and finish_losers:
+                t.add_done_callback(lambda f: f.cancelled() or f.exception())
+                loop.call_later(20, t.cancel)
+            else:
+                t.cancel()
+
+
+class QuickCheck:
+    """The quick voice's rule-E judge (QUICK_CHECK_PROMPT): a spare small model with no tools.
+    verdict() is {"ok": True|False|None, "ms", "why"}; None when it could not tell in time, and
+    then the caller asks the full speech gate."""
+
+    def __init__(self, model: str, count: int = 1, reuse: int = 1):
+        self.spares = claude_cli.Spares.judge(model, QUICK_CHECK_PROMPT, count=count, max_age=900, reuse=reuse,
+                                              warm=quick_case("What's two plus two?", "Four."))
+
+    async def verdict(self, question: str, answer: str, timeout: float = 2.5, hedge: float = QUICK_HEDGE) -> dict:
+        t0 = time.monotonic()
+        case = quick_case(question, answer)
+
+        def early(text):
+            return text.strip()[:2].upper() in ("OK", "NO")
+        try:
+            out = await asyncio.wait_for(hedged(lambda: self.spares.run(case, early), hedge), timeout)
+        except Exception as e:
+            if not isinstance(e, (asyncio.TimeoutError, RuntimeError)):
+                log.exception("the quick voice's check failed")
+            return {"ok": None, "ms": int((time.monotonic() - t0) * 1000), "why": f"{type(e).__name__}: {e}"[:200]}
+        word = out["text"].strip()[:2].upper()
+        ok = True if word == "OK" else False if word == "NO" else None
+        return {"ok": ok, "ms": int((time.monotonic() - t0) * 1000), "why": out["text"].strip()[:80]}
+
+
+# ---------------------------------------------------------------- waiting lines
+
+_DESK = [
+    (r"calendar|meeting|schedule|appointment|event|busy|free (?:at|on|this|tomorrow)", "Checking your calendar."),
+    (r"\bmail\b|e-?mails?|inbox|outlook|replied|wrote back", "Checking your mail."),
+    (r"\bteams\b", "Checking Teams."),
+    (r"stripe|payout|payments?|revenue|invoice|charged?|refund", "Checking Stripe."),
+    (r"vercel|deploy", "Checking the deploys."),
+    (r"github|pull request|\bprs?\b|commit|repo", "Checking GitHub."),
+    (r"figma", "Checking Figma."),
+    (r"sharepoint|onedrive", "Checking your files."),
+]
+_FACTS = {
+    "previews": "Checking today's previews.", "texts": "Checking the outreach texts.",
+    "waiting": "Checking who's due a preview.", "mailbox": "Checking the outreach mail.",
+    "voice": "Checking my own fixes.",
+}
+
+
+def _domain(cmd: str) -> str:
+    m = re.search(r"https?://(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})", cmd, re.I)
+    if not m:
+        return ""
+    host = m.group(1).lower()
+    if host in ("localhost", "127.0.0.1") or host.endswith(".ts.net"):
+        return ""
+    return host
+
+
+# "Start a job: ..." said in so many words: the job's waiting line is said from his words at
+# once, rather than once the agent has got as far as starting it. The agent still starts it,
+# through the action check.
+_ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|could you\s+)?"
+                       r"(?:start|run|kick off|spin up)\s+(?:a|the|another)\s+(?:background\s+)?job\b", re.I)
+
+
+def asks_job(heard: str) -> bool:
+    return bool(_ASKS_JOB.match(_plain(heard)))
+
+
+def waiting_line(entry: str) -> str | None:
+    """The line to say while this tool runs, or None when nothing true and useful can be said.
+    entry is how voice_server lists a tool: "<tool name>: <what it was asked>"."""
+    name, _, what = (entry or "").partition(": ")
+    what = _plain(what)
+    low = what.lower()
+    if name == "WebSearch":
+        return "Searching the web."
+    if name == "WebFetch":
+        return f"Reading {d}." if (d := _domain(what)) else "Reading the page."
+    if name != "Bash":
+        return None
+    if re.search(r"\bjobservice\.py\s+start\b", low):
+        return "Getting that started."      # the action check on starting work takes a few seconds
+    if re.search(r"\bjobservice\.py\s+change\b", low):
+        return "Changing that now."
+    if re.search(r"\bjobservice\.py\b|\blivepictureservice\.py\b|\bactiongateservice\.py why\b|^date\b|^echo\b|^cat /tmp", low):
+        return None          # instant, or the answer itself is what it says
+    if "relayservice.py ask" in low:
+        q = low.split("relayservice.py ask", 1)[1]
+        for pat, line in _DESK:
+            if re.search(pat, q):
+                return line
+        return "Checking on that work." if re.search(r"\bwork\b|\bfix\b|\bstatus\b|\bdone\b|\blive\b|shipped", q) \
+            else "Checking your accounts."
+    if m := re.search(r"factservice\.py\s+(\w+)", low):
+        return _FACTS.get(m.group(1))
+    if "trucks/truckservice.py" in low:
+        return "Checking the truck." if "status" in low else None
+    if "transcriptservice.py" in low:
+        return "Looking back through what we said."
+    if re.search(r"\bcurl\b|\bwget\b", low) and (d := _domain(what)):
+        return f"Checking {d}."
+    # ssh with options in front of the host ("ssh -o ConnectTimeout=8 trenton-mac ...") too.
+    if re.search(r"\bssh\b(?:\s+-\w+(?:\s+[^\s-]\S*)?)*\s+(?:trenton-mac|[\w.-]*mac)\b", low):
+        if re.search(r"osascript.*volume|output volume", low):
+            return "Checking your Mac's volume."
+        return "Checking your Mac."
+    if re.search(r"\bssh\b(?:\s+-\w+(?:\s+[^\s-]\S*)?)*\s+trentons-desktop\b", low):
+        return "Checking your PC."
+    if re.search(r"\b(?:systemctl|journalctl|df|free|uptime|vcgencmd)\b", low):
+        return "Checking the Pi."
+    if re.search(r"\bgh\s+(?:issue|pr|run|api)\b", low):
+        return "Checking GitHub."
+    return None
+
+
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "line":
+        print(waiting_line(sys.argv[2]))
+        sys.exit(0)
+    print(__doc__)

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src ws:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+<title>Sunday</title>
+<link rel="stylesheet" href="../../styles/app.css">
+</head>
+<body>
+
+  <!-- The popup: all of Sunday on a computer, opened from its mark in the menu bar (the Mac) or the
+       notification area (Windows). A header that names the page, the pages Sunday has as a row of
+       tabs, the page itself, and on Home the field to ask in. -->
+  <section class="pop">
+    <header class="p-head">
+      <button class="round back" id="pBack" type="button" title="Back" aria-label="Back" hidden></button>
+      <span class="mark" id="aMark"></span>
+      <div class="p-title">
+        <div class="name" id="aTitle">Sunday</div>
+        <div class="sub" id="aSub">Reaching the Core…</div>
+      </div>
+      <button class="round" id="pSettings" type="button" title="Settings" aria-label="Settings"></button>
+    </header>
+
+    <nav class="tabs" id="nav" role="tablist" aria-label="Sunday"></nav>
+
+    <main class="views">
+      <div class="view" data-view="home">
+        <div class="scroller page">
+          <div class="now" id="aNow">
+            <div class="now-top"><span class="pill" id="aPill"></span><span class="meta" id="aMeta"></span><button class="pillbtn stop-now" id="aStop" type="button" hidden>Stop</button></div>
+            <div class="asked" id="aAsked"></div>
+            <div class="said" id="aSaid"></div>
+            <div class="steps" id="aSteps"></div>
+          </div>
+          <div class="live" id="aLive"></div>
+          <div class="quiet-home" id="aQuiet" hidden>
+            <div class="quiet-mark" aria-hidden="true"></div>
+            <div class="quiet-title">All quiet</div>
+            <div class="quiet-said" id="aQuietSaid"></div>
+          </div>
+          <div class="block" id="aNextBlock" hidden>
+            <div class="group-title"><span>Next</span></div>
+            <div class="card rows-card" id="aNext"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" data-view="dialogue">
+        <div class="scroller page thread-scroll" id="homeScroll"><div class="thread" id="thread"></div></div>
+      </div>
+
+      <div class="view" data-view="conversations">
+        <div class="stack" id="cStack">
+          <section class="cl" aria-label="Conversations">
+            <div class="cl-head">
+              <label class="cl-search">
+                <span class="cl-search-glyph" id="cSearchGlyph" aria-hidden="true"></span>
+                <input id="cSearch" type="search" placeholder="Search conversations" spellcheck="false" autocomplete="off" aria-label="Search conversations">
+                <kbd>/</kbd>
+              </label>
+            </div>
+            <div class="cl-body scroller" id="cList" role="listbox" aria-label="Conversations" tabindex="0"></div>
+            <div class="cl-foot" id="cFoot"></div>
+          </section>
+          <section class="cd scroller" id="cDetail" aria-live="polite"></section>
+        </div>
+      </div>
+
+      <div class="view" data-view="routines">
+        <div class="stack" id="rStack">
+          <section class="cl" aria-label="Routines">
+            <div class="cl-head">
+              <label class="cl-search">
+                <span class="cl-search-glyph" id="rSearchGlyph" aria-hidden="true"></span>
+                <input id="rSearch" type="search" placeholder="Search routines" spellcheck="false" autocomplete="off" aria-label="Search routines">
+                <kbd>/</kbd>
+              </label>
+              <div class="seg" id="rFilter" role="tablist" aria-label="Show"></div>
+            </div>
+            <div class="cl-body scroller" id="rList" role="listbox" aria-label="Routines" tabindex="0"></div>
+            <div class="cl-foot" id="rFoot"></div>
+          </section>
+          <section class="cd scroller" id="rDetail" aria-live="polite"></section>
+        </div>
+      </div>
+
+      <div class="view" data-view="activity">
+        <div class="scroller page">
+          <div class="card-group" id="actLive"></div>
+          <div class="card-group" id="actJobs"></div>
+          <div class="card-group" id="actDone"></div>
+        </div>
+      </div>
+
+      <div class="view" data-view="truck">
+        <div class="scroller page">
+          <div class="truck-hero" id="truckHero"></div>
+          <div class="truck-buttons" id="truckButtons"></div>
+          <div class="truck-result" id="truckResult" hidden></div>
+          <div class="card-group" id="truckRoutine"></div>
+          <div class="card-group" id="truckRuns"></div>
+        </div>
+      </div>
+
+      <div class="view" data-view="settings">
+        <div class="scroller page" id="settingsBody"></div>
+      </div>
+
+      <div class="view" data-view="details">
+        <div class="details-slot" id="detailsSlot"></div>
+        <div class="empty" id="detailsEmpty">
+          <div class="empty-mark"></div>
+          <div class="empty-title">Nothing to show yet</div>
+          <div class="empty-text">When an answer has tables, steps, code or charts, they open here.</div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="p-foot" id="pFoot">
+      <div class="ask-note" id="aAskNote" hidden></div>
+      <form class="ask" id="aAsk" autocomplete="off">
+        <input id="aAskText" type="text" placeholder="Ask Sunday…" spellcheck="false" aria-label="Ask Sunday">
+        <button class="send" type="submit" title="Ask" aria-label="Ask"></button>
+        <button class="talk" id="aTalk" type="button" title="Talk to Sunday" aria-label="Talk to Sunday" hidden></button>
+      </form>
+    </footer>
+  </section>
+
+  <script src="../../vendor/markdown-it.min.js"></script>
+  <script src="../../vendor/purify.min.js"></script>
+  <script src="../../components/drawings/DrawingParts.js"></script>
+  <script src="PopupView.js"></script>
+  <script src="../home/HomeView.js"></script>
+  <script src="../conversations/ConversationsView.js"></script>
+  <script src="../routines/RoutinesView.js"></script>
+  <script src="../operations/OperationsView.js"></script>
+  <script src="../settings/SettingsView.js"></script>
+  <script src="parts/popupStartHelpers.js"></script>
+</body>
+</html>

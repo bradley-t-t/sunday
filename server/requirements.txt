@@ -3,5 +3,5 @@ numpy
 websockets>=14
 soundfile
 soxr
-# Whether he has finished talking (turn_end.py): Smart Turn v3 runs on it
+# Whether he has finished talking (TurnEndService.py): Smart Turn v3 runs on it
 onnxruntime==1.31.1

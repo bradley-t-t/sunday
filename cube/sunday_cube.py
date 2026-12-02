@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 from pymicro_wakeword import MicroWakeWord, MicroWakeWordFeatures
 
-from cube_audio import (FRAME, HOME, OUT_FRAME, OUT_RATE, PREBUFFER_S, RATE, REBUFFER_MAX_S, REBUFFER_S, ROOM_DB,
+from services.audio.CubeAudioService import (FRAME, HOME, OUT_FRAME, OUT_RATE, PREBUFFER_S, RATE, REBUFFER_MAX_S, REBUFFER_S, ROOM_DB,
                         ROOM_TAIL_S, EchoCanceller, Sound, Speaker, WebSocket, chime, log)
 
 CONFIG = HOME / "config.json"

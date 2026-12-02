@@ -1,8 +1,8 @@
 #!/bin/sh
 # Keeps the Pi on the latest main. Every minute (cron, under flock) it fetches Sunday into
 # ~/voice-src/Sunday; when main has moved past the last deploy it runs deploy/deploy-server.sh here
-# (host.ssh "sunday" is this Pi) if server/ or deploy/ moved, copies changed car/ files into
-# ~/sunday-car, and refreshes its own and the other ops/ jobs' copies in ~/bin. When clients/ios
+# (host.ssh "sunday" is this Pi) if server/ or deploy/ moved, runs deploy/deploy-car.sh to copy
+# changed car/ files into ~/sunday-car, and refreshes its own and the other ops/ jobs' copies in ~/bin. When clients/ios
 # moved, the Mac builds main and installs it on his iPhone. --force deploys even when main hasn't moved.
 # Log: ~/routine-logs/voice-autodeploy.log
 set -u
@@ -39,6 +39,13 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
 elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
 fi
+# Self-heal for one release: the old copy of this script copied only car/'s top-level files. When
+# the car's last deploy isn't $WANT and the checkout is already at $WANT, run deploy-car.sh now.
+CAR_STATE=$HOME/voice-assistant/data/car-deployed.sha
+if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
+   && [ -f "$SRC/Sunday/deploy/deploy-car.sh" ]; then
+  (cd "$SRC/Sunday" && sh deploy/deploy-car.sh) && echo "$WANT" > "$CAR_STATE"
+fi
 [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ] && exit 0
 echo "$(date -Is) deploying $WANT"
 git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main \
@@ -61,11 +68,11 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     src=server/$f
     git cat-file -e "$PREV:$src" 2>/dev/null || continue
     [ -f "$HOME/voice-assistant/$f" ] || continue
-    keep_drift "$src" "$HOME/voice-assistant/$f" "$f" "$f.diff"
+    keep_drift "$src" "$HOME/voice-assistant/$f" "$f" "$(echo "$f" | tr / -).diff"
   done
-  for f in $(git ls-tree --name-only "$PREV" car/ | sed 's|^car/||'); do
+  for f in $(git ls-tree -r --name-only "$PREV" car/ | sed 's|^car/||'); do
     [ -f "$HOME/sunday-car/$f" ] || continue
-    keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$f.diff"
+    keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$(echo "$f" | tr / -).diff"
   done
 fi
 # The server is deployed when its code moved (server/ or deploy/), or on --force.
@@ -75,15 +82,15 @@ if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
   server=
 fi
 if [ -n "$server" ]; then
-  # The deploy gates on the replay's code checks; the model-judged replay runs after it and only
+  # The deploy gates on the conversation replay's code checks; the model-judged replay runs after it and only
   # reports, since its judge flips a case now and then.
-  sed 's/selftest_replay.py ||/selftest_replay.py --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
-  grep -q 'selftest_replay.py --offline ||' deploy/.autodeploy.sh \
+  sed 's/voice_server.test.py replay ||/voice_server.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
+  grep -q 'voice_server.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
   if sh deploy/.autodeploy.sh; then
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deployed $WANT"
-    ( python3 server/selftest_replay.py > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+    ( python3 server/__tests__/voice_server.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
         && echo "$(date -Is) judged replay passed for ${WANT%% *}" \
         || echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
   else
@@ -96,20 +103,11 @@ else
   echo "$WANT" > "$STATE"
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
 fi
-# The car gateway (car/) runs from ~/sunday-car as sunday-car.service: copy each file that changed
-# and restart the service when its code did. A hand edit there is already kept above as drift.
-if [ -d car ]; then
-  restart=
-  for f in $(cd car && ls *.py) requirements.txt README.md; do
-    [ -f "car/$f" ] || continue
-    cmp -s "car/$f" "$HOME/sunday-car/$f" && continue
-    cp "car/$f" "$HOME/sunday-car/$f" || { echo "$(date -Is) car: copy of $f failed"; continue; }
-    echo "$(date -Is) car: updated $f"
-    case $f in *.py) restart=1 ;; esac
-  done
-  if [ -n "$restart" ]; then
-    sudo systemctl restart sunday-car && echo "$(date -Is) car: sunday-car restarted ($(systemctl is-active sunday-car))"
-  fi
+# The car gateway (car/) runs from ~/sunday-car as sunday-car.service: deploy/deploy-car.sh copies
+# each changed file to the same path there and restarts the service when its code did. A hand edit
+# there is already kept above as drift.
+if [ -f deploy/deploy-car.sh ]; then
+  sh deploy/deploy-car.sh && echo "$WANT" > "$HOME/voice-assistant/data/car-deployed.sha"
 fi
 # This script, the work pickup, the device check and the speech audit run from copies in ~/bin. Each
 # new copy is moved in, so the running copy of this script finishes on the old file.

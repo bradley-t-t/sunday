@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hourly check of Sunday's speech log for repeats and stale answers (server/speech_audit.py, no
-# model). Installed by deploy/deploy-server.sh from ops/speech-audit-run.sh at
+# Hourly check of Sunday's speech log for repeats and stale answers (server/services/speech_audits/SpeechAuditService.py,
+# no model). Installed by deploy/deploy-server.sh from ops/speech-audit-run.sh at
 # ~/bin/speech-audit-run.sh, refreshed there by ops/voice-autodeploy.sh, and fired by cron:
 #
 #   17 * * * *  flock -n ~/routine-logs/speech-audit.lock ~/bin/speech-audit-run.sh
@@ -18,7 +18,7 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG="$LOGS/$ID-$STAMP.log"
 mkdir -p "$LOGS"
 
-"$HOME/voice-assistant/venv/bin/python" "$HOME/voice-assistant/speech_audit.py" --hours 1 > "$LOG" 2>&1
+"$HOME/voice-assistant/venv/bin/python" "$HOME/voice-assistant/services/speech_audits/SpeechAuditService.py" --hours 1 > "$LOG" 2>&1
 STATUS=$?
 
 if [ $STATUS -ne 0 ] || grep -q '^ROUTINE-STATUS: attention' "$LOG"; then

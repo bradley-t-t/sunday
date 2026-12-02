@@ -5,7 +5,7 @@ Installed at ~/bin/work-pickup.py on the Pi and fired by cron:
 
     */2 * * * *   flock -n /home/sunday/routine-logs/work-pickup.lock /usr/bin/python3 /home/sunday/bin/work-pickup.py
 
-It asks the voice server's /jobs/sweep (what `jobs.py pickup` calls) to pick back up any job a
+It asks the voice server's /jobs/sweep (what `services/jobs/JobService.py pickup` calls) to pick back up any job a
 restart or a crash cut off, start any that are due, and send again any finished job's answer that
 never reached him. The server does the same on every start; this catches what goes missing between
 starts. A server that doesn't answer is tried three times, twenty seconds apart.

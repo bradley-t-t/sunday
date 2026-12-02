@@ -1,4 +1,4 @@
-/* Sunday: the black, white and Liquid Glass surfaces, ported from popup/app.css (Mac and Windows app)
+/* Sunday: the black, white and Liquid Glass surfaces, ported from popup/styles/app.css (Mac and Windows app)
    onto this system's tokens. Every colour, edge and lift is a token from tokens.css; nothing here
    adds a colour. The real glass is the platform's own (macOS NSGlassEffectView, SwiftUI
    .glassEffect(.regular)); these films are what Sunday draws ON that glass. */
