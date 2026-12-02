@@ -1,6 +1,6 @@
 #!/bin/sh
 # Keeps Sunday on the latest main everywhere it runs from here: every minute (cron, under flock),
-# fetch Sunday and tether; when either main moved past what was last deployed, run
+# fetch Sunday; when main moved past what was last deployed, run
 # deploy/deploy-server.sh here if the server's code moved, sync car/ into ~/sunday-car (host.ssh
 # "sunday" resolves to this Pi in ~/.ssh/config), and have the Mac build and install the iPhone app
 # if it moved. On 2026-12-01 he asked for updates to go out faster: a release took up to 20 minutes
@@ -20,11 +20,8 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # Routines list reads this copy of the crontab, kept fresh here every run.
 crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
   && mv "$HOME/voice-assistant/data/crontab.tmp" "$HOME/voice-assistant/data/crontab.txt"
-for r in Sunday tether; do
-  git -C "$SRC/$r" fetch -q origin main || { echo "$(date -Is) fetch of $r failed"; exit 1; }
-done
-WANT="$(git -C "$SRC/Sunday" rev-parse origin/main) $(git -C "$SRC/tether" rev-parse origin/main)"
-HAD=$(cat "$STATE" 2>/dev/null)
+git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; exit 1; }
+WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
 # The iPhone app: when clients/ios on main moved since the app was last installed, the Mac builds
 # main and installs it on his phone (clients/ios/scripts/mac-install-main.sh), in the background
 # under its own lock, and again every run until it goes through (the Mac asleep, the phone away).
@@ -48,9 +45,7 @@ elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
 fi
 [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ] && exit 0
 echo "$(date -Is) deploying $WANT"
-for r in Sunday tether; do
-  git -C "$SRC/$r" checkout -q -B main origin/main && git -C "$SRC/$r" reset -q --hard origin/main
-done
+git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main
 cd "$SRC/Sunday"
 # A change made straight to the running copy is overwritten below. Until 2026-12-01 jobs did that
 # and the next deploy wiped their work without a word; a hook now refuses it, and anything that
@@ -79,10 +74,9 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     fi
   done
 fi
-export TETHER_DIR="$SRC/tether"
-# The server is deployed when its code moved (server/, deploy/ or tether), or on --force.
+# The server is deployed when its code moved (server/ or deploy/), or on --force.
 server=1
-if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] && [ "$(echo "$HAD" | cut -d" " -f2)" = "$(echo "$WANT" | cut -d" " -f2)" ] \
+if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
    && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy; then
   server=
 fi
