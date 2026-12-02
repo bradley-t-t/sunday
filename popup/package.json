@@ -52,6 +52,10 @@
           "to": "ear-audio"
         },
         {
+          "from": "native/ear-audio.swift",
+          "to": "ear-audio.swift"
+        },
+        {
           "from": "ear",
           "to": "ear",
           "filter": [

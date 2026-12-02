@@ -46,6 +46,10 @@ BRANCH = "origin/develop"
 APP_FILES = ["main.js", "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
              "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js"]
 WIN_RES = ["audio-playing.ps1"]
+# The Mac's ear runs outside the app's code: its Python as shipped, and the audio helper's source,
+# shipped beside the binary so a change to either is seen (2026-12-01: an ear fix sat on develop
+# while the Mac kept the old one, since only the files above were compared).
+MAC_RES = {"ear/mac_ear.py": "ear/mac_ear.py", "ear-audio.swift": "native/ear-audio.swift"}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
@@ -100,6 +104,9 @@ def develop():
     for name in WIN_RES:
         p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/native/{name}"], capture_output=True)
         res[name] = p.stdout if p.returncode == 0 else None
+    for shipped, src in MAC_RES.items():
+        p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/{src}"], capture_output=True)
+        files["res:" + shipped] = p.stdout if p.returncode == 0 else None
     return tree.strip() if rc == 0 else None, files, res
 
 
@@ -313,27 +320,30 @@ def check_mac(state, tree, files):
     state["mac_tunnel_down"] = bool(p.get("running")) and not p.get("tunnel")
 
     day = now().strftime("%Y-%m-%d")
-    if tree and (state.get("mac_tree") != tree or state.get("mac_day") != day):
+    if tree and (state.get("mac_popup") != tree or state.get("mac_day") != day):
         names = " ".join(APP_FILES)
+        res_names = " ".join(MAC_RES)
         cmd = ("export PATH=/opt/homebrew/bin:$PATH; t=$(mktemp -d); "
                "npx -y @electron/asar extract /Applications/Sunday.app/Contents/Resources/app.asar $t/x >/dev/null 2>&1; "
-               f"cd $t/x 2>/dev/null && for f in {names}; do echo \"$f $(shasum -a 256 $f 2>/dev/null | cut -d' ' -f1)\"; done; rm -rf $t")
+               f"cd $t/x 2>/dev/null && for f in {names}; do echo \"$f $(shasum -a 256 $f 2>/dev/null | cut -d' ' -f1)\"; done; rm -rf $t; "
+               f"cd /Applications/Sunday.app/Contents/Resources && for f in {res_names}; do echo \"res:$f $(shasum -a 256 $f 2>/dev/null | cut -d' ' -f1)\"; done")
         rc, txt = run(SSH + [MAC, cmd], 240)
-        have = {l.split()[0]: (l.split()[1].upper() if len(l.split()) > 1 else "") for l in txt.splitlines() if l.split() and l.split()[0] in APP_FILES}
-        if not have:
+        want = APP_FILES + ["res:" + n for n in MAC_RES]
+        have = {l.split()[0]: (l.split()[1].upper() if len(l.split()) > 1 else "") for l in txt.splitlines() if l.split() and l.split()[0] in want}
+        if not any(have.get(n) for n in APP_FILES):
             out["problems"].append("couldn't read the Mac app's code to compare it with develop")
         else:
-            behind = [n for n in APP_FILES if files.get(n) is not None and have.get(n) != sha(files[n])]
+            behind = [n.removeprefix("res:") for n in want if files.get(n) is not None and have.get(n) != sha(files[n])]
             if behind:
                 ok, msg = deploy_mac()
                 if ok:
                     out["fixed"].append("Mac app was behind develop (" + ", ".join(behind) + "); " + msg)
-                    state["mac_tree"], state["mac_day"] = tree, day
+                    state["mac_popup"], state["mac_day"] = tree, day
                 else:
                     out["problems"].append("Mac app is behind develop (" + ", ".join(behind) + ") and the update failed: " + msg)
             else:
-                state["mac_tree"], state["mac_day"] = tree, day
-    out["code"] = "matches develop" if state.get("mac_tree") == tree else "not confirmed"
+                state["mac_popup"], state["mac_day"] = tree, day
+    out["code"] = "matches develop" if state.get("mac_popup") == tree else "not confirmed"
     return out
 
 
