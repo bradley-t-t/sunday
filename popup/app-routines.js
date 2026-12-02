@@ -1,8 +1,6 @@
 "use strict";
 // The popup's Routines page.
 
-// ---------------------------------------------------------------- the Routines page
-
 // Everything that runs on a clock, in one place: the Core's own routines (its crontab and
 // timers, read where they live by routines.py) and the routines in Claude, which this app reads
 // with the same claude.ai sign-in as the chats and hands to the Core, so the phone sees them too.

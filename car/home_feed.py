@@ -195,19 +195,15 @@ class Feed:
         tasks = sorted(s["tasks"].values(), key=lambda t: t.get("started") or 0, reverse=True)
         running, working, ended, finished = _job_lists(s["jobs"])
 
-        # mind
         mind = s["mind"] or {}
         thinking = _thoughts(mind)
         doing = _clip(mind.get("doing"), 140)
 
-        # the headline: the most live thing there is
         state, headline, detail = _headline(live_turn, tasks, running, working, thinking, doing, mind)
 
-        # what needs him
         events = _events(s["calendar"], now)
         attention = _attention(s, ended, events, now)
 
-        # the day, in a glance
         today = _today(s["live"].get("weather") or {}, events, now)
         return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
                                      "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}

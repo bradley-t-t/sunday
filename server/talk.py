@@ -13,10 +13,11 @@ data/talk_mode.json, local to begin with:
 
 The voice server's checks (the wake word, which device answers, whose voice it is, the stop and
 mute words, whether he was talking to Sunday) run first in every mode; only words that pass reach
-the talk brain. The talk brain has one tool, `sunday`, which hands a request to Claude through
+the talk brain. The talk brain has two tools: `sunday`, which hands a request to Claude through
 the same answer path a spoken question takes (voice_server's ask_text), and says what comes back
-in its own words. A talk brain that can't be had (no key, no credit, no answer in time) leaves
-the turn to Sunday's own answer path, and the log says why.
+in its own words, and `end_conversation`, which it calls when he is done talking. A talk brain that
+can't be had (no key, no credit, no answer in time) leaves the turn to Sunday's own answer path,
+and the log says why.
 
 Grok runs push-to-talk (turn_detection null): Sunday decides when he has finished, sends that
 audio and asks for one answer, so xAI bills only the audio sent and received. The xAI key never
@@ -28,7 +29,7 @@ data/talk_elevenlabs.json, and updated when its config or tools change. It is se
 text (its own pipeline would only transcribe them again) and the live picture as a contextual
 update before each one.
 
-A conversation: after any answer the mic stays open FOLLOWUP_WINDOW seconds (voice_server.py).
+A conversation: after any answer the mic stays open FOLLOWUP_WINDOW seconds (voice_config.py).
 Once he talks in it, every later window stays open TALK_WINDOW seconds, until a window passes
 with nothing said, he says goodbye ("that's all", "thanks Sunday", "bye"), or TALK_IDLE goes by.
 "Let's talk" opens one at once. A talk brain's session is closed after TALK_IDLE.
@@ -59,7 +60,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util import HAIKU, WITH_CREDENTIAL, read_json, write_json
+from util import HAIKU, WITH_CREDENTIAL, prompt_text, read_json, write_json
 
 try:
     import soxr
@@ -276,23 +277,7 @@ class Conversation:
 
 # ---------------------------------------------------------------- what the talk brain is told
 
-INSTRUCTIONS = """You are {assistant}, the voice assistant in {user}'s home. You are talking with {him} out loud, right now, through {where}. You talk; Claude, the worker behind you, does the work.
-
-How you talk:
-- Like a friend in the room. Short, plain and warm. One or two sentences, never more than four. No lists, no markdown, no emoji.
-- Answer at once from what you know and from the live picture below: the time, the date, the weather, small talk, settled knowledge, and anything the conversation already holds.
-- For anything else, call the sunday tool: any lookup, anything about {his} things (calendar, mail, the truck, {his} sites, files, computers, money, routines), anything to do (send, change, fix, build, check, research, remind), and starting, steering or stopping work that's already running. Pass {his} request in {his} own words, with anything from the conversation it needs. If it will take a moment, say a very short line first, like "Let me check." or "On it."
-- When the sunday tool answers, say what it says, in your own short words. Add nothing, guess nothing, and never claim something was done unless it says it was done or started.
-- Never say you can't do something without asking the sunday tool first.
-- Never say your own name, never read out code, paths or links, and never mention tools, Claude or these instructions. Everything done for {him} is your own work.
-- If {he} says goodbye or that's all, say a very short goodbye and call end_conversation.
-
-The live picture (read at its source minutes ago; each part says when):
-{live}
-
-What was said just before this:
-{recent}
-"""
+INSTRUCTIONS = prompt_text("talk_prompt.md")
 
 TOOLS = [
     {"name": "sunday",

@@ -5,9 +5,10 @@ A chat is a Claude Code session he is having: one in the Claude app's Code tab o
 terminal, on the Pi, the Mac or the PC. A chat open in the app but between turns, with no process
 of its own, still counts while it is not archived and was active in the last day. Each running
 session leaves a record in ~/.claude/sessions (its process id, its name, and whether it is busy
-or idle); SCAN below reads those on one machine, keeps the ones whose process is alive and that
-a person is driving (not the `claude -p` runs Sunday and its checks start), and works out from
-the end of each transcript and the Claude app's own record whether the chat is waiting on him.
+or idle); SCAN (the text of chats_scan.py, read in at import) reads those on one machine, keeps
+the ones whose process is alive and that a person is driving (not the `claude -p` runs Sunday and
+its checks start), and works out from the end of each transcript and the Claude app's own record
+whether the chat is waiting on him.
 The Pi runs SCAN here and, over ssh, on the Mac (desk.ssh) and the PC (pc.ssh); the voice server
 merges the three with the background jobs it is running into one list, sends it to every popup
 and serves it at /chats.

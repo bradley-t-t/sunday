@@ -936,7 +936,7 @@ function listKeys(name, search, list, { query, clear, isOpen, picked, pick, ente
 // ---------------------------------------------------------------- the details of an answer
 
 // The detail of an answer (tables, steps, code, charts) opens over the popup as Details, the popup
-// widening for it, drawn by canvas.html in a view main.js lays over the slot here.
+// widening for it, drawn by canvas.html in a view menubar.js lays over the slot here.
 let detailsShown = null;            // { id, title } while details are up
 
 api.onCanvasOpen(({ id, open, title }) => {
