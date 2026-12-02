@@ -68,6 +68,18 @@ func builtInMicrophone() -> AudioDeviceID? {
     return nil
 }
 
+// The system's default output or input device: a change of either moves the engine to it.
+func defaultDevice(output: Bool) -> AudioDeviceID {
+    var addr = AudioObjectPropertyAddress(mSelector: output ? kAudioHardwarePropertyDefaultOutputDevice
+                                                            : kAudioHardwarePropertyDefaultInputDevice,
+                                          mScope: kAudioObjectPropertyScopeGlobal,
+                                          mElement: kAudioObjectPropertyElementMain)
+    var id = AudioDeviceID(0)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    _ = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id)
+    return id
+}
+
 // The built-in microphone with nothing done to it, through a capture session of its own
 // (as any recording app gets it): voice processing on the engine does not reach it. An
 // AVAudioEngine beside the voice-processing one shares the output device with it, and
@@ -136,6 +148,8 @@ final class Ear {
     var scheduled = 0          // buffers handed to the player and not yet played
     var ending = false         // 'F' arrived: report "drained" when scheduled reaches 0
     var generation = 0         // bumped by a stop, so late completions of dropped audio are ignored
+    var heardAt = Date()       // the last voice-processed microphone audio (under lock)
+    var devicesAtStart: [AudioDeviceID] = []   // the default output and input the engine was built on
 
     func start() throws {
         engine = AVAudioEngine()
@@ -177,6 +191,8 @@ final class Ear {
         engine.prepare()
         try engine.start()
         player.play()
+        devicesAtStart = [defaultDevice(output: true), defaultDevice(output: false)]
+        lock.lock(); heardAt = Date(); lock.unlock()
         event(["event": "started", "rate": inFormat.sampleRate, "channels": inFormat.channelCount])
     }
 
@@ -192,6 +208,7 @@ final class Ear {
     func captured(_ buf: AVAudioPCMBuffer, mono: AVAudioFormat) {
         guard let conv = converter, let src = buf.floatChannelData, buf.frameLength > 0,
               let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buf.frameLength) else { return }
+        lock.lock(); heardAt = Date(); lock.unlock()
         one.frameLength = buf.frameLength
         memcpy(one.floatChannelData![0], src[0], Int(buf.frameLength) * MemoryLayout<Float>.size)
         let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / mono.sampleRate) + 32
@@ -210,6 +227,7 @@ final class Ear {
     }
 
     func play(_ pcm: Data) {
+        if !engine.isRunning { recover("a reply to play") }
         let n = pcm.count / 2
         guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(n)) else { return }
         buf.frameLength = AVAudioFrameCount(n)
@@ -262,6 +280,25 @@ final class Ear {
         event(["event": "drained", "stopped": true])
     }
 
+    // Why the engine needs building again, or "": it stopped (a configuration change stops it), the
+    // default output or input moved, or the microphone has given nothing for a while.
+    func broken() -> String {
+        if !engine.isRunning { return "the engine stopped" }
+        if [defaultDevice(output: true), defaultDevice(output: false)] != devicesAtStart { return "the default device changed" }
+        lock.lock(); let quiet = Date().timeIntervalSince(heardAt); lock.unlock()
+        if quiet > 3 { return String(format: "no microphone audio for %.0f s", quiet) }
+        return ""
+    }
+
+    // Built again only when broken(): building it changes the configuration itself, and restarting
+    // on every change ran in loops of a dozen restarts (2026-12-01 21:31).
+    func recover(_ why: String) {
+        let what = broken()
+        guard !what.isEmpty else { return }
+        event(["event": "recovering", "why": "\(why): \(what)"])
+        restart()
+    }
+
     func restart() {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -295,6 +332,15 @@ default:
     break
 }
 
+// A new default output, a device that went away, or the voice-processing unit resetting itself
+// stops the engine; build it again. Watched before anything starts: the plain microphone starting
+// changes the voice-processing unit's configuration, and on 2026-12-01 at 21:48 that change came
+// while startPlain() ran, before the watch was set, so the engine stayed stopped and no reply
+// played on the Mac all evening while every one was sent to it.
+NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ear.recover("configuration changed") }
+}
+
 do {
     try ear.start()
 } catch {
@@ -303,11 +349,11 @@ do {
 }
 ear.startPlain()
 
-// A new default output, a device that went away, or the voice-processing unit
-// resetting itself stops the engine; build it again.
-NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ear.restart() }
-}
+// And whatever a notification misses: every 2 s, a stopped engine or a silent microphone is rebuilt.
+let watchdog = DispatchSource.makeTimerSource(queue: .main)
+watchdog.schedule(deadline: .now() + 2, repeating: 2)
+watchdog.setEventHandler { ear.recover("watchdog") }
+watchdog.resume()
 
 Thread.detachNewThread {
     let stdin = FileHandle.standardInput

@@ -34,6 +34,7 @@ import asyncio
 import base64
 import ctypes
 import ctypes.util
+import ipaddress
 import json
 import os
 import re
@@ -179,27 +180,54 @@ def idle_seconds():
     return round(_cg.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF), 1)
 
 
+IPCONFIG, ARP = "/usr/sbin/ipconfig", "/usr/sbin/arp"   # the app's PATH may not hold /usr/sbin
+
+
+def _norm_mac(s: str) -> str:
+    # arp drops leading zeros ("2c:cf:67:be:68:4"); compare normalized.
+    return ":".join(p.zfill(2) for p in s.lower().split(":"))
+
+
+def _eui64_mac(addr: str):
+    """The hardware address an IPv6 link-local address was made from
+    (fe80::200:5eff:fe00:5301 -> 00:00:5e:00:53:01), or None."""
+    try:
+        b = ipaddress.IPv6Address(addr.split("%")[0]).packed[8:]
+    except ValueError:
+        return None
+    if b[3:5] != b"\xff\xfe":
+        return None
+    return ":".join(f"{x:02x}" for x in (b[0] ^ 2, b[1], b[2], b[5], b[6], b[7]))
+
+
+def router_macs(summary: str) -> set:
+    """The Wi-Fi router's hardware address, every way the Mac sees it without a permission: its
+    DHCPv6 server id, the source of its router advertisements, and ARP for its IPv4 address. The
+    Wi-Fi's own router, from en0's summary, not the default route, which a VPN takes over."""
+    found = {_norm_mac(m) for m in re.findall(r"SERVERID .*?DUID LLT? HW \d+ (?:Time \d+ )?Addr ([0-9a-f:]+)", summary)}
+    found |= {m for a in re.findall(r"RouterAdvertisement : from (fe80::[0-9a-f:]+)", summary) if (m := _eui64_mac(a))}
+    gw = re.search(r"^\s*Router : ([0-9.]+)\s*$", summary, re.M)
+    if gw:
+        arp = subprocess.run([ARP, "-n", gw.group(1)], capture_output=True, text=True, timeout=3).stdout
+        if m := re.search(r" at ([0-9a-f:]+) ", arp):
+            found.add(_norm_mac(m.group(1)))
+    return found
+
+
 def at_home() -> bool:
-    """On the home network. Read every half minute; cheap and needs no permission."""
+    """On the home network. Read every quarter minute; cheap and needs no permission. By the
+    Wi-Fi's name where macOS still shows it; it hides it from an app without Location ("<redacted>"),
+    so mostly by the home router's own hardware address (router_macs). Until 2026-12-01 that was
+    ARP alone, whose entry for the router comes and goes: the Mac read as away at home for two
+    days, so its wakes never waited for the cube and the cube was never the one listening."""
     if not HOME_SSID and not HOME_GATEWAYS:
         return True
     try:
-        out = subprocess.run(["ipconfig", "getsummary", "en0"], capture_output=True, text=True, timeout=3).stdout
+        out = subprocess.run([IPCONFIG, "getsummary", "en0"], capture_output=True, text=True, timeout=3).stdout
         m = re.search(r"^\s*SSID : (.+)$", out, re.M)
         if m and m.group(1).strip() != "<redacted>":
             return m.group(1).strip() == HOME_SSID
-        # The Wi-Fi's own router, not the default route, which a VPN takes over.
-        gw = subprocess.run(["ipconfig", "getoption", "en0", "router"], capture_output=True, text=True,
-                            timeout=3).stdout.strip()
-        if not gw:
-            return False
-        arp = subprocess.run(["arp", "-n", gw], capture_output=True, text=True, timeout=3).stdout
-        mac = re.search(r" at ([0-9a-f:]+) ", arp)
-        if not mac:
-            return False
-        # arp drops leading zeros ("2c:cf:67:be:68:4"); compare normalized.
-        norm = lambda s: ":".join(p.zfill(2) for p in s.lower().split(":"))
-        return norm(mac.group(1)) in {norm(g) for g in HOME_GATEWAYS}
+        return bool(router_macs(out) & {_norm_mac(g) for g in HOME_GATEWAYS})
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -300,6 +328,7 @@ class Ear:
         self.always = False            # the brain listens all the time through this Mac: the ear stays on while quiet
         self.ear_batch = bytearray()   # open-ear audio gathered into 40 ms frames
         self.talked_at = 0.0           # the last moment a reply was playing
+        self.reply_bytes = 0           # reply audio handed to the speaker since it last went quiet
         self.recent = bytearray()      # the last WAKE_WORD_S of the mic, kept on the Mac
         self.wake_pcm = b""            # the wake word, as heard
         self.mac_playing = False       # this Mac plays sound, by its popup's meter, as the brain relays it
@@ -423,8 +452,15 @@ class Ear:
         kind = ev.get("event")
         if kind == "drained":
             self.loop.call_soon_threadsafe(self.drained.set)
-        elif kind in ("started", "restarted", "plain started", "asking", "error"):
+            self.loop.call_soon_threadsafe(self.reply_played, bool(ev.get("stopped")))
+        elif kind in ("started", "restarted", "recovering", "plain started", "asking", "error"):
             log("audio:", json.dumps(ev))
+
+    def reply_played(self, stopped: bool):
+        # The proof a reply was heard here: the helper says when what it was given has played.
+        if self.reply_bytes:
+            log(f"reply {'stopped after' if stopped else 'played:'} {self.reply_bytes / (OUT_RATE * 2):.1f} s")
+        self.reply_bytes = 0
 
     # ---- wakes
 
@@ -436,7 +472,7 @@ class Ear:
             return
         log(f"wake word {p:.2f} at {level:.0f} dBFS (floor {self.floor:.0f}): asking the brain")
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
-            {"type": "wake", "word": True, "sure": self.sure, "prob": round(p, 3),
+            {"type": "wake", "word": True, "sure": self.sure, "prob": round(p, 3), "idle": idle_seconds(),
              "level": round(level, 1), "floor": round(self.floor, 1), "lead": LEAD_S}))))
         asyncio.ensure_future(self.pending_watchdog(self.pending_since))
 
@@ -458,7 +494,7 @@ class Ear:
         self.button = True
         log("mic button: asking the brain")
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
-            {"type": "wake", "word": True, "sure": True, "by": "button", "lead": 0}))))
+            {"type": "wake", "word": True, "sure": True, "by": "button", "lead": 0, "idle": idle_seconds()}))))
         asyncio.ensure_future(self.pending_watchdog(self.pending_since))
 
     def read_commands(self):
@@ -549,7 +585,7 @@ class Ear:
         self.state = "listening"
         self.listen_since = time.monotonic()
         self.sent_bytes = 0
-        asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "wake", "word": False, "sure": False}))))
+        asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "wake", "word": False, "sure": False, "idle": idle_seconds()}))))
         asyncio.ensure_future(self.listen_watchdog(self.listen_since))
 
     async def listen_watchdog(self, since):
@@ -599,6 +635,7 @@ class Ear:
     def queue_reply(self, pcm: bytes):
         self.drained.clear()
         self.audio.play(pcm)
+        self.reply_bytes += len(pcm)
         start = max(time.monotonic(), self.playing_until)
         self.playing_until = start + len(pcm) / (OUT_RATE * 2)
         if self.tag:
