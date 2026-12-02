@@ -200,45 +200,29 @@ def clip(text: str, n: int = 90) -> str:
     return text if len(text) <= n else text[: n - 3] + "..."
 
 
-def audit(rows, window_start):
-    said = [r for r in rows if r.get("kind") == "said" and r.get("played", 0) > 0 and r.get("source") != "filler"]
-    # Filler is not a reply, but he hears it, so it counts as an answer when telling a repeat he
-    # got nothing for from one he did.
-    answered_back = [r for r in rows if r.get("kind") == "said"
-                     and (r.get("played", 0) > 0 or r.get("filler_played"))]
-    heard = [r for r in rows if r.get("kind") == "heard"]
+# Two lines carrying the same words are a fault only when the second one came out on its
+# own: asked the same thing twice, the same answer back is consistency, the rule the repeat
+# guard keeps. Both turns have to have started with words of his own that match, so a doubled
+# dispatch off one utterance (one shared qid) is still raised, and anything he never asked
+# for (an announcement, a late answer, a relay) is untouched. The words heard are the test
+# rather than the "question" field, because only a reply carries one. Whole transcripts are
+# compared first and then their sentences, because two asks of the same thing almost never
+# reach the log as the same string ("Sunday, Sunday, what time is it?" and "Monday, what
+# time is it?").
+def _asked_again(a, b, asked_for):
+    if a.get("qid") == b.get("qid"):
+        return False
+    qa, qb = asked_for.get(a.get("qid")), asked_for.get(b.get("qid"))
+    if not qa or not qb:
+        return False
+    if norm(qa) == norm(qb) or similar(qa, qb):
+        return True
+    return any(x == y or similar(x, y) for x in ask_core(qa) for y in ask_core(qb))
+
+
+def _said_twice(said, asked_for) -> list:
+    """A line said again unasked, or a sentence twice in one reply."""
     found = []
-    # What he said that started each turn, by qid. A line of his the server threw away
-    # started nothing, so it is not an ask.
-    asked_for = {}
-    for h in heard:
-        if h.get("qid") and not h.get("discarded") and norm(h.get("text")):
-            asked_for.setdefault(h["qid"], h["text"])
-
-    def flag(kind, at, text):
-        if at >= window_start:
-            found.append((at, kind, text))
-
-    # Two lines carrying the same words are a fault only when the second one came out on its
-    # own: asked the same thing twice, the same answer back is consistency, the rule the repeat
-    # guard keeps. Both turns have to have started with words of his own that match, so a doubled
-    # dispatch off one utterance (one shared qid) is still raised, and anything he never asked
-    # for (an announcement, a late answer, a relay) is untouched. The words heard are the test
-    # rather than the "question" field, because only a reply carries one. Whole transcripts are
-    # compared first and then their sentences, because two asks of the same thing almost never
-    # reach the log as the same string ("Sunday, Sunday, what time is it?" and "Monday, what
-    # time is it?").
-    def asked_again(a, b):
-        if a.get("qid") == b.get("qid"):
-            return False
-        qa, qb = asked_for.get(a.get("qid")), asked_for.get(b.get("qid"))
-        if not qa or not qb:
-            return False
-        if norm(qa) == norm(qb) or similar(qa, qb):
-            return True
-        return any(x == y or similar(x, y) for x in ask_core(qa) for y in ask_core(qb))
-
-    # Said twice.
     for i, a in enumerate(said):
         for b in said[i + 1:]:
             if b["at"] - a["at"] > 1800:
@@ -248,37 +232,47 @@ def audit(rows, window_start):
             if a.get("qid") == b.get("qid") and a.get("device") != b.get("device"):
                 continue
             if same_line(spoken_text(a), spoken_text(b)):
-                if asked_again(a, b) or asked_to_repeat(asked_for.get(b.get("qid"))):
+                if _asked_again(a, b, asked_for) or asked_to_repeat(asked_for.get(b.get("qid"))):
                     continue
                 kind = "late-relay" if a.get("source") == b.get("source") == "relay" else "repeat"
-                flag(kind, b["at"], f'{when(b["at"])} said again ({b.get("source")}, first at {when(a["at"])}): '
-                                    f'"{clip(spoken_text(b))}"')
+                found.append((b["at"], kind, f'{when(b["at"])} said again ({b.get("source")}, first at {when(a["at"])}): '
+                                             f'"{clip(spoken_text(b))}"'))
                 break
         # A sentence repeated inside one utterance.
         seen = set()
         for s in (a.get("sentences") or [])[: a.get("played", 0)]:
             k = norm(s)
             if len(k) >= 20 and k in seen:
-                flag("repeat", a["at"], f'{when(a["at"])} one reply said the same sentence twice: "{clip(s)}"')
+                found.append((a["at"], "repeat", f'{when(a["at"])} one reply said the same sentence twice: "{clip(s)}"'))
             seen.add(k)
+    return found
 
-    # Its own voice taken for his. A line the server itself threw away was never taken for his,
-    # so the echo guard catching one is not a fault.
+
+# Its own voice taken for his. A line the server itself threw away was never taken for his,
+# so the echo guard catching one is not a fault.
+def _self_heard(heard, said) -> list:
+    """Its own speech heard as a question."""
+    found = []
     for h in heard:
         if h.get("discarded"):
             continue
         for s in said:
             if 0 <= h["at"] - s["at"] <= 90 and len(norm(h.get("text"))) >= 20 and similar(h.get("text"), spoken_text(s)):
-                flag("self-heard", h["at"], f'{when(h["at"])} heard its own speech as a question: "{clip(h.get("text"))}"')
+                found.append((h["at"], "self-heard", f'{when(h["at"])} heard its own speech as a question: "{clip(h.get("text"))}"'))
                 break
+    return found
 
-    # The same words heard twice in a minute with nothing said back in between. The silence is
-    # the whole signal: he repeats himself because the first try got no answer, which is either
-    # the gate dropping him or the pipeline handing the same utterance over twice. Once he has
-    # been answered, saying it again is conversation. Words first dropped as its own voice and
-    # then answered are an echo-leak (the echo guard read the same words twice and changed its
-    # mind); caught both times, there is nothing to raise. A line dropped for holding no words
-    # (had_no_words) is not him either, and neither is a second copy of one.
+
+# The same words heard twice in a minute with nothing said back in between. The silence is
+# the whole signal: he repeats himself because the first try got no answer, which is either
+# the gate dropping him or the pipeline handing the same utterance over twice. Once he has
+# been answered, saying it again is conversation. Words first dropped as its own voice and
+# then answered are an echo-leak (the echo guard read the same words twice and changed its
+# mind); caught both times, there is nothing to raise. A line dropped for holding no words
+# (had_no_words) is not him either, and neither is a second copy of one.
+def _heard_twice(heard, answered_back) -> list:
+    """The same words heard twice, unanswered, or dropped as an echo and then answered."""
+    found = []
     for i, a in enumerate(heard):
         for b in heard[i + 1:]:
             if b["at"] - a["at"] > 60:
@@ -291,26 +285,51 @@ def audit(rows, window_start):
                 # Answered means the server kept it. Dropped a second time, for whatever
                 # reason of its own, is not it changing its mind about the words.
                 if not b.get("discarded"):
-                    flag("echo-leak", b["at"], f'{when(b["at"])} answered words it had dropped as its own voice at '
-                                               f'{when(a["at"])}: "{clip(b.get("text"))}"')
+                    found.append((b["at"], "echo-leak", f'{when(b["at"])} answered words it had dropped as its own voice at '
+                                                        f'{when(a["at"])}: "{clip(b.get("text"))}"'))
                 break
             if had_no_words(a):
                 break
             if had_no_words(b) or was_echo(b):
                 continue
-            flag("double-heard", b["at"], f'{when(b["at"])} heard the same words twice in a minute with nothing '
-                                          f'said back: "{clip(b.get("text"))}"')
+            found.append((b["at"], "double-heard", f'{when(b["at"])} heard the same words twice in a minute with nothing '
+                                                   f'said back: "{clip(b.get("text"))}"'))
             break
+    return found
 
-    # A reply that started after a newer question had come in.
+
+# A reply that started after a newer question had come in.
+def _stale(heard, said) -> list:
+    """Answers given after a newer question."""
+    found = []
     answered = [h for h in heard if not h.get("discarded")]
     for s in said:
         if s.get("source") not in ("reply", "followup") or not s.get("asked_at"):
             continue
         newer = [h for h in answered if s["asked_at"] < h["at"] < s["at"] and h.get("qid") != s.get("qid")]
         if newer:
-            flag("stale", s["at"], f'{when(s["at"])} answered "{clip(s.get("question"), 60)}" after a newer question '
-                                   f'("{clip(newer[-1].get("text"), 60)}" at {when(newer[-1]["at"])})')
+            found.append((s["at"], "stale", f'{when(s["at"])} answered "{clip(s.get("question"), 60)}" after a newer question '
+                                            f'("{clip(newer[-1].get("text"), 60)}" at {when(newer[-1]["at"])})'))
+    return found
+
+
+def audit(rows, window_start):
+    said = [r for r in rows if r.get("kind") == "said" and r.get("played", 0) > 0 and r.get("source") != "filler"]
+    # Filler is not a reply, but he hears it, so it counts as an answer when telling a repeat he
+    # got nothing for from one he did.
+    answered_back = [r for r in rows if r.get("kind") == "said"
+                     and (r.get("played", 0) > 0 or r.get("filler_played"))]
+    heard = [r for r in rows if r.get("kind") == "heard"]
+    # What he said that started each turn, by qid. A line of his the server threw away
+    # started nothing, so it is not an ask.
+    asked_for = {}
+    for h in heard:
+        if h.get("qid") and not h.get("discarded") and norm(h.get("text")):
+            asked_for.setdefault(h["qid"], h["text"])
+
+    found = (_said_twice(said, asked_for) + _self_heard(heard, said)
+             + _heard_twice(heard, answered_back) + _stale(heard, said))
+    found = [f for f in found if f[0] >= window_start]
     found.sort()
     return found
 

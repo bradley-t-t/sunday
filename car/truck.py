@@ -237,24 +237,13 @@ def later_ts(*vals):
     return max(vals) if vals else None
 
 
-def infer_state(v, events, briefing, now=None):
-    """Running and locked, only when the evidence is still current. Always includes a source."""
-    now = _now(now)
+def infer_ignition(events, entered_at, now, notes):
+    """(running, its source) from past commands and when he got in, adding what's too old to `notes`."""
     now_ts = now.timestamp()
-    status_fresh = is_fresh(getattr(v, "timestamp_status", None), now)
-    info_fresh = is_fresh(getattr(v, "timestamp_info", None), now)
-    drive_at = (briefing or {}).get("last")
-    entered_at = later_ts(drive_at, (briefing or {}).get("armed_at"), (briefing or {}).get("gathered_at"))
     last_start = last_success(events, "start")
     last_stop = last_success(events, "stop")
-    last_lock = last_success(events, "lock")
-    last_unlock = last_success(events, "unlock")
-
     ignition_on = None
     ignition_src = None
-    locked = None
-    lock_src = None
-    notes = []  # older facts, spoken only if we cannot state current values
 
     def driving():
         """(running, its source) from when he got in, noted instead once that isn't recent."""
@@ -262,6 +251,68 @@ def infer_state(v, events, briefing, now=None):
             return True, "you were driving %s" % speak_time(entered_at, now)
         notes.append("You were driving %s." % speak_time(entered_at, now))
         return None, None
+
+    start_at = last_start["at"] if last_start else None
+    stop_at = last_stop["at"] if last_stop else None
+    if start_at and (not stop_at or start_at > stop_at):
+        if entered_at and entered_at > start_at:
+            ignition_on, ignition_src = driving()
+        elif now_ts - start_at <= REMOTE_START_S:
+            ignition_on = True
+            ignition_src = "a remote start the truck confirmed %s" % speak_time(start_at, now)
+        else:
+            notes.append("A remote start the truck confirmed %s would have shut off after about 15 minutes." %
+                         speak_time(start_at, now))
+    elif stop_at and (not start_at or stop_at > start_at) and (not entered_at or stop_at >= entered_at):
+        if now_ts - stop_at <= COMMAND_FRESH_S:
+            ignition_on = False
+            ignition_src = "a stop the truck confirmed %s" % speak_time(stop_at, now)
+        else:
+            notes.append("The last remote stop the truck confirmed was %s." % speak_time(stop_at, now))
+    elif entered_at:
+        ignition_on, ignition_src = driving()
+    return ignition_on, ignition_src
+
+
+def infer_lock(events, entered_at, now, notes):
+    """(locked, its source) from past commands, adding what's too old to `notes`."""
+    now_ts = now.timestamp()
+    last_lock = last_success(events, "lock")
+    last_unlock = last_success(events, "unlock")
+    locked = None
+    lock_src = None
+
+    door = None
+    for ev in (last_lock, last_unlock):
+        if ev and (door is None or ev["at"] > door["at"]):
+            door = ev
+    if door:
+        door_after_enter = not entered_at or door["at"] >= entered_at
+        if door_after_enter and now_ts - door["at"] <= COMMAND_FRESH_S:
+            locked = door["action"] == "lock"
+            lock_src = "a remote %s the truck confirmed %s" % (door["action"], speak_time(door["at"], now))
+        elif door_after_enter:
+            notes.append("The last remote %s the truck confirmed was %s." % (
+                door["action"], speak_time(door["at"], now)))
+        else:
+            notes.append("The last remote %s the truck confirmed was %s, before you got in." % (
+                door["action"], speak_time(door["at"], now)))
+    return locked, lock_src
+
+
+def infer_state(v, events, briefing, now=None):
+    """Running and locked, only when the evidence is still current. Always includes a source."""
+    now = _now(now)
+    status_fresh = is_fresh(getattr(v, "timestamp_status", None), now)
+    info_fresh = is_fresh(getattr(v, "timestamp_info", None), now)
+    drive_at = (briefing or {}).get("last")
+    entered_at = later_ts(drive_at, (briefing or {}).get("armed_at"), (briefing or {}).get("gathered_at"))
+
+    ignition_on = None
+    ignition_src = None
+    locked = None
+    lock_src = None
+    notes = []  # older facts, spoken only if we cannot state current values
 
     if status_fresh:
         if v.ignition_on is not None:
@@ -272,41 +323,8 @@ def infer_state(v, events, briefing, now=None):
             locked = all(known)
             lock_src = "the truck's report %s" % speak_time(v.timestamp_status, now)
     else:
-        start_at = last_start["at"] if last_start else None
-        stop_at = last_stop["at"] if last_stop else None
-        if start_at and (not stop_at or start_at > stop_at):
-            if entered_at and entered_at > start_at:
-                ignition_on, ignition_src = driving()
-            elif now_ts - start_at <= REMOTE_START_S:
-                ignition_on = True
-                ignition_src = "a remote start the truck confirmed %s" % speak_time(start_at, now)
-            else:
-                notes.append("A remote start the truck confirmed %s would have shut off after about 15 minutes." %
-                             speak_time(start_at, now))
-        elif stop_at and (not start_at or stop_at > start_at) and (not entered_at or stop_at >= entered_at):
-            if now_ts - stop_at <= COMMAND_FRESH_S:
-                ignition_on = False
-                ignition_src = "a stop the truck confirmed %s" % speak_time(stop_at, now)
-            else:
-                notes.append("The last remote stop the truck confirmed was %s." % speak_time(stop_at, now))
-        elif entered_at:
-            ignition_on, ignition_src = driving()
-
-        door = None
-        for ev in (last_lock, last_unlock):
-            if ev and (door is None or ev["at"] > door["at"]):
-                door = ev
-        if door:
-            door_after_enter = not entered_at or door["at"] >= entered_at
-            if door_after_enter and now_ts - door["at"] <= COMMAND_FRESH_S:
-                locked = door["action"] == "lock"
-                lock_src = "a remote %s the truck confirmed %s" % (door["action"], speak_time(door["at"], now))
-            elif door_after_enter:
-                notes.append("The last remote %s the truck confirmed was %s." % (
-                    door["action"], speak_time(door["at"], now)))
-            else:
-                notes.append("The last remote %s the truck confirmed was %s, before you got in." % (
-                    door["action"], speak_time(door["at"], now)))
+        ignition_on, ignition_src = infer_ignition(events, entered_at, now, notes)
+        locked, lock_src = infer_lock(events, entered_at, now, notes)
 
     drove_after_info = False
     info_at = _aware(getattr(v, "timestamp_info", None))

@@ -23,7 +23,9 @@ fi
 sed -e '/Content-Security-Policy/d' \
     -e "s#href=\"app.css\"#href=\"file://$P/app.css\"#" \
     -e "s#<script src=\"ui.js\"></script>#<script src=\"file://$P/ui.js\"></script>#" \
-    -e "s#<script src=\"app.js\"></script>#<script src=\"file://$H/mock.js\"></script><script src=\"file://$P/app.js\"></script><script src=\"file://$H/after.js\"></script>#" \
+    -e "s#<script src=\"app.js\"></script>#<script src=\"file://$H/mock.js\"></script><script src=\"file://$P/app.js\"></script>#" \
+    -e "s#<script src=\"\(app-[a-z]*\.js\)\"></script>#<script src=\"file://$P/\1\"></script>#" \
+    -e "s#<script src=\"file://$P/app-start.js\"></script>#&<script src=\"file://$H/after.js\"></script>#" \
     "$P/app.html" > "$OUT/harness.html"
 THEME=${5:-dark}
 # Dark is forced, not assumed: Chromium on a machine with no desktop starts light. Light needs

@@ -692,54 +692,69 @@ OVERRULE = [
 ]
 
 
-async def selftest(use_judge: bool) -> int:
+def _case_lines(guard, events, at_line, t0) -> tuple:
+    """One of CASES set up in `guard`: (the lines to be said, what each is held against, the
+    greeting's)."""
+    mode, at, qid, extra, lines = at_line
+    _script(guard, events, t0)
+    now = t0 + at
+    if mode == "reply":
+        asked_at = max(t0 + e[1] for e in events if e[0] == "heard" and e[2] == extra)
+        since = since_for(guard, "reply", now, extra, asked_at)
+    elif mode == "answer":
+        since = since_for(guard, "say", now, anchor=guard.last_request(now) or now - NEWS_WINDOW)
+    elif mode == "late":
+        since = since_for(guard, "late", now, anchor=t0 + extra)
+    else:
+        since = since_for(guard, mode, now)
+    greet = greeting_since(guard, now)
+    built = []
+    for x in lines:
+        text, kind, device = (x + ("cube",))[:3] if isinstance(x, tuple) else \
+            (x, "greeting" if is_greeting(x) else "content", "cube")
+        built.append(Line(text, now, qid, device, kind))
+    return built, since, greet
+
+
+async def _check_judged(guard, name, built, code, since, greet) -> int:
+    """The judge's own answers for one of CASES."""
     bad = 0
-    t0 = time.time() - 4000
-    if use_judge:
-        # In service the spares are started minutes ahead; give these the same head start, so
-        # the cases time the judge and not the start of its process.
-        await judge.fill()
-        await asyncio.sleep(6)
-    for name, events, (mode, at, qid, extra, lines), expect in CASES:
-        guard = Guard()
-        _script(guard, events, t0)
-        now = t0 + at
-        if mode == "reply":
-            asked_at = max(t0 + e[1] for e in events if e[0] == "heard" and e[2] == extra)
-            since = since_for(guard, "reply", now, extra, asked_at)
-        elif mode == "answer":
-            since = since_for(guard, "say", now, anchor=guard.last_request(now) or now - NEWS_WINDOW)
-        elif mode == "late":
-            since = since_for(guard, "late", now, anchor=t0 + extra)
-        else:
-            since = since_for(guard, mode, now)
-        greet = greeting_since(guard, now)
-        built = []
-        for x in lines:
-            text, kind, device = (x + ("cube",))[:3] if isinstance(x, tuple) else \
-                (x, "greeting" if is_greeting(x) else "content", "cube")
-            built.append(Line(text, now, qid, device, kind))
-        code = []
-        for line in built:
-            d = guard.decide(line, since, greet)
-            code.append(d["rule"] if not d["say"] else "judge" if d["ask"] else "say")
-        for i, (got, want) in enumerate(zip(code, expect)):
-            # "restated" and "new" are the judge's to decide; the code must at least hand them over.
-            ok = got == want or (want in ("restated",) and got == "judge")
-            bad += not ok
-            print(f"{'PASS' if ok else 'FAIL'}  code   expect {want:<9} got {got:<9} {name[:70]}  [{built[i].text[:50]}]")
-        if use_judge and name in JUDGED:
-            v = await vet(guard, built, since, greet)
-            for i, line in enumerate(built):
-                if code[i] != "judge":
-                    continue
-                want = JUDGED[name][i]
-                got = "restated" if not v[i]["say"] and v[i].get("rule") == "restated" else \
-                    "new" if v[i]["say"] and v[i]["by"] == "judge" else "error" if v[i].get("by") == "error" else "?"
-                ok = got == want or (want == "either" and got in ("restated", "new"))
-                bad += not ok
-                print(f"{'PASS' if ok else 'FAIL'}  judge  expect {want:<9} got {got:<9} {v[i]['ms']:>5} ms  "
-                      f"{line.text[:60]}" + (f"\n        of: {v[i]['matched'].text[:100]}" if not v[i]["say"] else ""))
+    v = await vet(guard, built, since, greet)
+    for i, line in enumerate(built):
+        if code[i] != "judge":
+            continue
+        want = JUDGED[name][i]
+        got = "restated" if not v[i]["say"] and v[i].get("rule") == "restated" else \
+            "new" if v[i]["say"] and v[i]["by"] == "judge" else "error" if v[i].get("by") == "error" else "?"
+        ok = got == want or (want == "either" and got in ("restated", "new"))
+        bad += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  judge  expect {want:<9} got {got:<9} {v[i]['ms']:>5} ms  "
+              f"{line.text[:60]}" + (f"\n        of: {v[i]['matched'].text[:100]}" if not v[i]["say"] else ""))
+    return bad
+
+
+async def _check_case(name, events, at_line, expect, t0, use_judge) -> int:
+    """One of CASES, through the code and, with use_judge, the judge."""
+    bad = 0
+    guard = Guard()
+    built, since, greet = _case_lines(guard, events, at_line, t0)
+    code = []
+    for line in built:
+        d = guard.decide(line, since, greet)
+        code.append(d["rule"] if not d["say"] else "judge" if d["ask"] else "say")
+    for i, (got, want) in enumerate(zip(code, expect)):
+        # "restated" and "new" are the judge's to decide; the code must at least hand them over.
+        ok = got == want or (want in ("restated",) and got == "judge")
+        bad += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  code   expect {want:<9} got {got:<9} {name[:70]}  [{built[i].text[:50]}]")
+    if use_judge and name in JUDGED:
+        bad += await _check_judged(guard, name, built, code, since, greet)
+    return bad
+
+
+async def _check_overruled(t0) -> int:
+    """A judge that names the wrong words, overruled."""
+    bad = 0
     real_ask = judge.ask
     try:
         for said, new, names, expect in OVERRULE:
@@ -757,6 +772,12 @@ async def selftest(use_judge: bool) -> int:
                   f"{v.get('why', '') or v.get('covered', '')}")
     finally:
         judge.ask = real_ask
+    return bad
+
+
+def _check_words() -> int:
+    """What asks for something, what is a greeting, and one form for the same words."""
+    bad = 0
     for heard, expect in (("Sunday.", False), ("Hey, oh, oh.", False), ("Uh", False), ("Sunday. Sunday.", False),
                           ("Sunday, are you there?", True), ("Yes.", True), ("Okay.", True), ("Stop.", True),
                           ("I don't think you answered me.", True)):
@@ -775,6 +796,21 @@ async def selftest(use_judge: bool) -> int:
         ok = (words(a) == words(b)) == expect
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  one form {expect!s:<5} {a!r} {b!r} -> {words(a)} {words(b)}")
+    return bad
+
+
+async def selftest(use_judge: bool) -> int:
+    bad = 0
+    t0 = time.time() - 4000
+    if use_judge:
+        # In service the spares are started minutes ahead; give these the same head start, so
+        # the cases time the judge and not the start of its process.
+        await judge.fill()
+        await asyncio.sleep(6)
+    for name, events, at_line, expect in CASES:
+        bad += await _check_case(name, events, at_line, expect, t0, use_judge)
+    bad += await _check_overruled(t0)
+    bad += _check_words()
     if use_judge:
         judge.close()
     print(f"{'all passed' if not bad else f'{bad} FAILED'}")
