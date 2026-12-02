@@ -49,7 +49,7 @@ def quiet_answered(loop, context):
         loop.default_exception_handler(context)
 
 
-async def said_to_sunday(heard):
+async def said_to_sunday(heard, idle=False):
     return True
 
 

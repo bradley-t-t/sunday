@@ -39,9 +39,17 @@ says goodbye ("that's all", "thanks Sunday", "bye"), or TALK_IDLE goes by. "Let'
 one at once. A realtime brain's session lives as long as the conversation and is closed after
 TALK_IDLE.
 
+Always listening (Always, kept in data/always_listen.json, on unless he turns it off): the one
+device he is most likely talking to keeps its mic open whenever it is quiet, the way it already
+does while it talks, so he never has to say its name. What it hears is listened to like a
+follow-up window and answered only when it was said to Sunday: its name, an answer to what it
+just said, or words the directed judge reads as said to it. A voice that is plainly not his is
+dropped before any of that. "Always listen" and "only listen when I say your name" switch it,
+as does Settings in the popup.
+
     talk.py grok-token      print an ephemeral xAI token as JSON (the server runs this)
-    talk.py said "<words>"  which mode those words switch to, if any, and whether they end or
-                            start a conversation
+    talk.py said "<words>"  which mode those words switch to, if any, whether they turn always
+                            listening on or off, and whether they end or start a conversation
 """
 
 import asyncio
@@ -127,6 +135,17 @@ TALK_SAID = re.compile(_PRE + r"(?:talk|chat|have a (?:chat|conversation)|i want
                        r"i (?:need|wanna) (?:to )?(?:talk|chat)|can we (?:talk|chat))(?: for a (?:minute|bit|second))?"
                        r"(?: with me)?" + _POST, re.I)
 
+# "Always listen", "listen all the time", "stop listening all the time", "only listen when I say
+# your name": whether it listens without its name.
+_ALWAYS = r"(?:always listen(?:ing)?|listen(?:ing)? all the time|listen(?:ing)? without (?:your|the) name)"
+ALWAYS_SAID = {
+    True: re.compile(_PRE + r"(?:(?:turn on|start|go back to|switch (?:back )?to) )?" + _ALWAYS + r"(?: on)?(?: to me)?" + _POST, re.I),
+    False: re.compile(_PRE + r"(?:(?:stop|turn off|quit|no more) " + _ALWAYS + r"|" + _ALWAYS + r" off|"
+                      r"only (?:listen|answer|respond)(?: to me)? when i say (?:your name|sunday|the wake word)|"
+                      r"wait (?:for|until i say) (?:your name|sunday|the wake word)|"
+                      r"go back to (?:the wake word|waiting for your name))" + _POST, re.I),
+}
+
 
 def _plain(text: str) -> str:
     return " ".join((text or "").replace("’", "'").split())
@@ -136,6 +155,19 @@ def asked_mode(text: str) -> str:
     """The talk mode these words switch to, or ""."""
     plain = _plain(text)
     return next((m for m, rx in MODE_SAID.items() if rx.match(plain)), "")
+
+
+def asked_always(text: str):
+    """True or False when these words turn always listening on or off, else None."""
+    plain = _plain(text)
+    return next((on for on, rx in ALWAYS_SAID.items() if rx.match(plain)), None)
+
+
+def always_line(on: bool, changed: bool) -> str:
+    if on:
+        return ("Okay, I'm listening all the time now. Just talk to me." if changed
+                else "I'm already listening all the time.")
+    return ("Okay, I'll wait for my name." if changed else "I'm already waiting for my name.")
 
 
 def ends(text: str) -> bool:
@@ -188,6 +220,33 @@ class Mode:
                 self.log.warning("could not save the talk mode: %s", e)
         if self.log:
             self.log.info("talk mode %s by %s", mode, by)
+        return True
+
+
+class Always:
+    """Whether it listens without its name, kept on disk so a restart keeps it. On to begin with."""
+
+    def __init__(self, path: Path, log=None):
+        self.path = path
+        self.log = log
+        try:
+            self.on = bool(json.loads(self.path.read_text()).get("on", True))
+        except (OSError, ValueError, AttributeError):
+            self.on = True
+
+    def set(self, on: bool, by: str) -> bool:
+        """Switch; True when it changed."""
+        on = bool(on)
+        if on == self.on:
+            return False
+        self.on = on
+        try:
+            self.path.write_text(json.dumps({"on": on, "at": time.time(), "by": by}))
+        except OSError as e:
+            if self.log:
+                self.log.warning("could not save always listening: %s", e)
+        if self.log:
+            self.log.info("always listening %s by %s", "on" if on else "off", by)
         return True
 
 
@@ -885,7 +944,8 @@ def main(argv: list) -> int:
         return grok_token()
     if argv[:1] == ["said"] and len(argv) > 1:
         words = " ".join(argv[1:])
-        print(json.dumps({"mode": asked_mode(words) or None, "ends": ends(words), "opens": opens(words)}))
+        print(json.dumps({"mode": asked_mode(words) or None, "always": asked_always(words), "ends": ends(words),
+                          "opens": opens(words)}))
         return 0
     print(__doc__)
     return 2

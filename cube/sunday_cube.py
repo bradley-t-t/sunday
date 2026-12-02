@@ -12,6 +12,8 @@ ducks it while he talks, and the brain decides from his words whether it stops.
 While it talks it is already awake: the cleaned mic goes to the brain the whole time,
 with no wake word, no chime and no change to the ring, bracketed by {"type":"ear"}
 on and off. The brain hears him over it and stops it only when he plainly wants it to.
+When the brain says {"type":"always","on":true}, the same open ear stays on while it is
+quiet too: the brain listens all the time and answers what was said to it.
 """
 
 import asyncio
@@ -597,6 +599,7 @@ class Cube:
         self.cur_seq = -1                # the brain's sentence its audio belongs to now
         self.linked = False              # connected and introduced: the brain knows which cube this is
         self.ear_on = False              # the mic is going to the brain while it talks, with no wake word
+        self.always = False              # the brain listens all the time through this cube: the ear stays on while quiet
         self.talked_at = 0.0             # the last moment it was talking
         self.recent = deque(maxlen=PREROLL_FRAMES)   # the last 1.5 s of what the brain would be sent
         self.residual = deque(maxlen=ECHO_FRAMES)    # (playing, residual dB, mic dB) per 10 ms
@@ -787,7 +790,8 @@ class Cube:
                 self.talked_at = now
             # While it talks it is already awake: everything the mic hears goes to the
             # brain, which decides whether he said anything that needs it to stop.
-            ear = self.linked and not self.listening and not self.voice_muted and now - self.talked_at < EAR_HANG_S
+            ear = self.linked and not self.listening and not self.voice_muted \
+                and (self.always or now - self.talked_at < EAR_HANG_S)
             if ear != self.ear_on:
                 self.ear_on = ear
                 batch = bytearray()
@@ -1076,6 +1080,10 @@ class Cube:
                 self.duck_pending = False
                 if self.speaking or self.speaker.busy():
                     self.duck("listening over its own speech")
+        elif t == "always":
+            if bool(m.get("on")) != self.always:
+                log("always listening " + ("on: the ear stays open while quiet" if m.get("on") else "off"))
+            self.always = bool(m.get("on"))
         elif t == "verify":
             if bool(m.get("hold")) != self.verify_hold:
                 log("wakes wait for the voice check" if m.get("hold") else "wakes chime at once")
@@ -1263,6 +1271,7 @@ class Cube:
             except (OSError, ConnectionError, asyncio.IncompleteReadError, asyncio.TimeoutError) as e:
                 log("connection lost:", e)
             self.linked = False
+            self.always = False
             if watch:
                 watch.cancel()
                 watch = None
