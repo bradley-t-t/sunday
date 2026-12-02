@@ -1279,21 +1279,17 @@ def free_thread() -> Claude:
 
 # ---------------------------------------------------------------- when Claude can't answer
 
-# What `claude` says when the account's usage limit is used up (as claude-fallback.py reads it).
+# What `claude` says when the account's usage limit is used up.
 CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
                           r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
-# claude-fallback.py hands a turn to Grok Bot, on his Grok Bot plan (a GitHub issue the "Pi
-# Claude Fallback" routine answers), never the xAI API. GROK_WAIT is how long an answer is
-# worth waiting for; the phone stops waiting long before and hears phone_working's line.
-CLAUDE_FALLBACK = os.environ.get("VOICE_CLAUDE_FALLBACK", str(Path.home() / "bin" / "claude-fallback.py"))
-GROK_WAIT = int(os.environ.get("VOICE_GROK_WAIT", str(4 * 3600)))
 # The truck (intelligence repo, services/sunday-car): its commands and its status.
 SUNDAY_CAR = Path(os.environ.get("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-car")))
-by_code: set = set()     # questions answered without Claude (the truck, Grok Bot): the gate has no judge for them
-# Once Claude refuses for its limit, questions go straight to Grok Bot until the reset time the
-# refusal names (or five minutes, when it names none), so each one skips the refusal round trip;
-# from the reset on, they are Claude's warm session's again with nothing to switch.
-claude_limited = {"until": 0.0, "why": ""}
+by_code: set = set()     # questions answered without Claude (the truck, the limit line): the gate has no judge for them
+# Once Claude refuses for its limit, questions get limit_line() straight away until the reset
+# time the refusal names (or five minutes, when it names none), so each one skips the refusal
+# round trip; from the reset on, they are Claude's warm session's again with nothing to switch.
+# No other model answers in Claude's place.
+claude_limited = {"until": 0.0, "why": "", "named": False}
 LIMIT_RESETS = re.compile(r"resets\s+(?:(?:at\s+)?([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?"
                           r"(\d{1,2})(?::(\d\d))?\s*([ap]m)", re.I)
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -1326,8 +1322,22 @@ def limit_reset(text: str, base: float):
 def note_limit(why: str):
     now = time.time()
     reset = limit_reset(why, now)
-    until = now + 300 if reset is None or reset <= now else min(reset, now + 8 * 86400)
-    claude_limited.update(until=until, why=why)
+    named = reset is not None and reset > now
+    until = min(reset, now + 8 * 86400) if named else now + 300
+    claude_limited.update(until=until, why=why, named=named)
+
+
+def limit_line() -> str:
+    """What Sunday says while Claude's usage limit is hit: that it is, and when it resets if the
+    refusal said."""
+    if not claude_limited.get("named"):
+        return "Claude's usage is used up right now. Ask me again in a few minutes."
+    at = time.localtime(claude_limited["until"])
+    hour = time.strftime("%I", at).lstrip("0") + ("" if at.tm_min == 0 else time.strftime(":%M", at))
+    when = f"{hour} {'AM' if at.tm_hour < 12 else 'PM'}"
+    if time.strftime("%Y%m%d", at) != time.strftime("%Y%m%d"):
+        when = f"{time.strftime('%A', at)} at {when}"
+    return f"Claude's usage is used up until {when}."
 _car = None
 
 
@@ -1363,32 +1373,6 @@ async def run_truck(action: str) -> str:
         said = ""
     log.info("truck: %s -> %r", action, said)
     return said or "I couldn't reach the truck."
-
-
-async def grok_brain(thread: "Claude", prompt: str, qid: str, why: str) -> str:
-    """The turn through claude-fallback.py while Claude's limit is hit: the same prompt and
-    rules, answered by Grok Bot. Its answer skips the gate, whose judge is Claude too."""
-    by_code.add(qid)
-    env = {k: v for k, v in os.environ.items() if k != "XAI_API_KEY"}
-    env.update(CLAUDE_FALLBACK_FORCE_LIMIT=why[:200], CLAUDE_FALLBACK_JOB=f"sunday-voice-{qid}",
-               CLAUDE_FALLBACK_WAIT=str(GROK_WAIT))
-    env.pop("ROUTINE_LIMIT", None)
-    log.info("brain: Claude's limit is hit (%s): %s goes to Grok Bot", why[:120], qid)
-    proc = await asyncio.create_subprocess_exec(
-        CLAUDE_FALLBACK, "-p", "--dangerously-skip-permissions", "--append-system-prompt", thread.system_prompt(),
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        cwd=Path.home(), env=env)
-    try:
-        out, _ = await asyncio.wait_for(proc.communicate(
-            (prompt + "\n\nReply with only the words you say aloud.").encode()), GROK_WAIT + 120)
-    except BaseException:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        raise
-    if proc.returncode != 0:
-        raise RuntimeError("Grok Bot did not answer")
-    lines = [l for l in out.decode(errors="replace").splitlines() if not l.strip().startswith("ROUTINE-STATUS")]
-    return re.sub(r"[*_`#]+", "", " ".join(" ".join(lines).split())).strip()
 
 
 timers: set = set()      # timers he set, each a task that says its line when it rings
@@ -1457,7 +1441,9 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
             on("tool", "", message, False)
         return await run_truck(action)
     if time.time() < claude_limited["until"]:
-        return await grok_brain(thread, prompt, qid, claude_limited["why"])
+        by_code.add(qid)
+        log.info("brain: Claude's limit is hit (%s): %s gets the limit line", claude_limited["why"][:120], qid)
+        return limit_line()
     try:
         async with contextlib.aclosing(thread.ask(prompt, owner=qid)) as deltas:
             async for kind, delta in deltas:
@@ -1467,9 +1453,11 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
                     on(kind, delta, message, answered)
     except RuntimeError as e:
         if CLAUDE_LIMIT.search(str(e)):
-            # Claude's usage is used up: Grok Bot answers instead, on his Grok Bot plan.
+            # Claude's usage is used up: Sunday says so plainly, and when it comes back.
             note_limit(str(e))
-            return await grok_brain(thread, prompt, qid, str(e))
+            by_code.add(qid)
+            log.info("brain: Claude's limit is hit (%s): %s gets the limit line", str(e)[:120], qid)
+            return limit_line()
         # Claude's safeguards ending the turn: the line that claims nothing is said instead.
         if not re.search(r"safeguard|usage polic|refusal", str(e), re.I):
             raise
@@ -1541,7 +1529,7 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
     most, and then only one sentence of what was tried and what comes next. One that breaks the
     rules even then is replaced by a line that claims nothing. Returns (answer, canvas)."""
     if qid in by_code:
-        # The truck's own sentence, or Grok Bot's answer while Claude is out: the gate's judge is
+        # The truck's own sentence, or the limit line while Claude is out: the gate's judge is
         # Claude, so there is nothing to check it with, and a retry would only ask again.
         return answer, visual
     context = just_before(heard)
@@ -7152,7 +7140,7 @@ async def health(connection, request):
         body = json.dumps({"said": said or (PHONE_NO_ANSWER if heard else "")}).encode()
         return Response(200, "OK", Headers({"Content-Type": "application/json", "Content-Length": str(len(body))}), body)
     if path == "/phone/note" and connection.remote_address[0] in ("127.0.0.1", "::1"):
-        # A phone exchange the truck gateway answered itself (the truck, "what did you find"),
+        # A phone exchange the truck gateway answered itself (the truck),
         # kept in the conversation like one answered here (phone_noted).
         from urllib.parse import parse_qs
         if not hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode()):
@@ -7162,8 +7150,8 @@ async def health(connection, request):
         return Response(200 if ok else 400, "OK" if ok else "Bad Request",
                         Headers({"Content-Type": "application/json"}), json.dumps({"ok": ok}).encode())
     if path == "/speak" and connection.remote_address[0] in ("127.0.0.1", "::1"):
-        # Another service on this machine answering the phone itself (the truck gateway, and
-        # Grok Bot's answers while Claude is out): GET /speak?text=.. with the phone's key, back
+        # Another service on this machine answering the phone itself (the truck gateway):
+        # GET /speak?text=.. with the phone's key, back
         # as the WAV the phone plays, in the same voice /phone answers in (rate=24000 for a smaller
         # file). Nothing is said here.
         from urllib.parse import parse_qs
