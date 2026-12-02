@@ -15,6 +15,6 @@ sed "s|@VOICE_SERVER@|$SERVER|" cube/config.json | ssh cube '[ -f /data/sunday/c
 for f in cube/lib/*; do cat $f | ssh cube "cat > /data/sunday/lib/$(basename $f)"; done
 cat cube/S99sunday | ssh cube 'cat > /etc/init.d/S99sunday; chmod 755 /etc/init.d/S99sunday'
 cat cube/adckey_function.sh | ssh cube 'cat > /etc/adckey/adckey_function.sh; chmod 755 /etc/adckey/adckey_function.sh'
-ssh cube 'sh -s' < deploy/retire-factory.sh
+ssh cube 'sh -s' < cube/retire-factory.sh
 ssh cube '/etc/init.d/S99sunday restart; sync; sleep 6; tail -5 /tmp/sunday.log
 ps w | grep -q "[s]unday_cube.py"' || { echo "the agent is not running on the cube" >&2; exit 1; }

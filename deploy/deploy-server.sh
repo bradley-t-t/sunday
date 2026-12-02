@@ -78,5 +78,5 @@ ssh "$HOST" 'test "$(curl -s -o /dev/null -w %{http_code} "localhost:8794/phone?
 ssh "$HOST" 'cd ~/voice-assistant && python3 selftest_replay.py --offline --live' \
   || { echo "the deployed server failed the live replay" >&2; exit 1; }
 # The hourly speech audit, installed in cron once.
-scp -q deploy/speech-audit-run.sh "$HOST":bin/speech-audit-run.sh
+scp -q ops/speech-audit-run.sh "$HOST":bin/speech-audit-run.sh
 ssh "$HOST" 'chmod +x ~/bin/speech-audit-run.sh; crontab -l | grep -q speech-audit-run || { crontab -l; echo "17 * * * *    flock -n $HOME/routine-logs/speech-audit.lock $HOME/bin/speech-audit-run.sh"; } | crontab -'

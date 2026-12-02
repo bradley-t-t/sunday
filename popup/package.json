@@ -10,8 +10,8 @@
     "dist:mac": "npm run vendor && npm run host && npm run build:native && electron-builder --mac zip --arm64",
     "dist:win": "npm run vendor && npm run host && electron-builder --win zip --x64",
     "build:native": "swiftc -O -target arm64-apple-macos14.2 -o native/audio-playing native/audio-playing.swift && swiftc -O -target arm64-apple-macos14.2 -o native/ear-audio native/ear-audio.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o native/glass.node native/glass.m",
-    "vendor": "node vendor.js",
-    "host": "node host.js"
+    "vendor": "node build/vendor.js",
+    "host": "node build/host.js"
   },
   "build": {
     "appId": "com.taylorurl.sunday-popup",
