@@ -43,10 +43,10 @@ function markdownBubble(text, cls) {
 // The whole dialogue since Sunday opened on this computer, his words on the right.
 let threadSize = 0;
 function renderThread() {
-  const list = [...cards.values()].filter((c) => c.you || (c.reply && !c.filler) || c.state === "thinking")
+  const list = [...cards.values()].filter((c) => (c.heard && c.you) || (c.reply && !c.filler) || c.state === "thinking")
     .sort((a, b) => a.at - b.at);
   threadSize = list.length;
-  const key = list.map((c) => `${c.id}:${c.you}:${c.reply}:${c.state}:${c.filler}`).join("|");
+  const key = list.map((c) => `${c.id}:${c.heard}:${c.you}:${c.reply}:${c.state}:${c.filler}`).join("|");
   const thread = $("thread");
   if (thread.dataset.key === key) return;
   thread.dataset.key = key;
@@ -56,7 +56,7 @@ function renderThread() {
   for (const c of list) {
     const d = new Date(c.at).toDateString();
     if (d !== day) { day = d; out.push(el("div", "day", dayOf(c.at))); }
-    if (c.you) {
+    if (c.heard && c.you) {
       out.push(el("div", "bubble you", c.you));
       out.push(el("div", "bubble-meta you", (c.ear ? "Heard here · " : "") + timeOf(c.at)));
     }

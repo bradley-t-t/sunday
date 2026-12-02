@@ -120,7 +120,7 @@ class Feed:
                 elif t == "speaking":
                     turn["state"] = "Speaking"
                 elif t == "done" or t == "idle":
-                    turn["state"] = "Done" if turn["said"] or t == "done" else turn["state"]
+                    turn["state"] = "Done"
                     turn["ended"] = now
                 elif t == "listening":
                     turn["state"] = "Listening"

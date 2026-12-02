@@ -2460,9 +2460,12 @@ class CubeSession:
         broadcast(type="idle", id=qid)
         await self.idle_if_done()
 
-    async def confirm(self, qid, heard: str, line: str):
-        """A command done: its question and the few words that confirm it, shown and said."""
-        broadcast(type="heard", id=qid, text=heard)
+    async def confirm(self, qid, heard: str, line: str, followup: bool = False):
+        """A command done: its question and the few words that confirm it, shown and said. In a
+        follow-up or always-listening listen that did not open with its name, the command still
+        runs, but his words are not shown: nothing has said they were for Sunday."""
+        if not followup or nonspeech.opens_with_name(heard):
+            broadcast(type="heard", id=qid, text=heard)
         broadcast(type="reply", id=qid, text=line)
         await self.announce(line, qid, "command")
         await self.idle_if_done()
@@ -2942,7 +2945,11 @@ class CubeSession:
                 self.said_upto = n
                 spk = await speaker_score(self.wake_audio())
                 score = spk.get("score")
+                verdict = None
                 if score is not None and score >= SPEAKER_HIS:
+                    # His voice clears the chime and the duck. With no name or wake (a follow-up,
+                    # always listening), his words still show only with `heard`, once the final judge
+                    # accepts them.
                     ok, by = True, f"his voice, {score:.2f}"
                 elif n < 2:
                     continue        # one word is too little for the judge, which calls it overheard
@@ -2955,6 +2962,8 @@ class CubeSession:
                     return
                 if ok:
                     self.judged = by == "said to Sunday"
+                    if verdict is True:
+                        self.show_ok = True     # no verdict in time clears the listen, but shows nothing
                     await self.heard_words(f"{why}; {by}")
                     return
                 log.info("words on %s read as overheard (voice %s): nothing shows yet: %s", self.device,
@@ -3618,6 +3627,7 @@ class CubeSession:
         self.words_ok, self.words_busy, self.duck_later = button, False, []
         self.said_busy, self.said_upto, self.said_next = False, 0, None   # words_for_sunday: asking now, how much it asked about, what is next
         self.judged = False            # the judge read words of this listen as said to Sunday
+        self.show_ok = False           # the judge said yes to words of this listen: its captions may show
         self.named = False             # "Sunday" itself was heard in this listen
         self.last_said = None          # the newest running transcript, (text, scored)
         self.name_busy, self.name_wait_until = False, 0.0   # name_only: deciding, and open for his words until
@@ -3979,8 +3989,11 @@ class CubeSession:
                 self.last_said = (text, scored)
                 if not self.words_ok:
                     await self.words_in(text, scored)
-                if self.words_ok and not (self.hold and not self.spk_ok):
-                    broadcast(type="partial", id=qid, text=text)   # held: nothing shows until it is his
+                if self.words_ok and not (self.hold and not self.spk_ok) \
+                        and (self.show_ok or self.named or not (self.followup or self.idle)):
+                    # Held: nothing shows until it is his. With no name and no wake (a follow-up
+                    # window, always listening), nothing shows until the judge says it was said to Sunday.
+                    broadcast(type="partial", id=qid, text=text)
                 barge = self.barge
                 if barge and self not in barge["devices"] and not barge["early"] and self.words_ok:
                     await self.barge_volume(barge, text)
@@ -4228,9 +4241,11 @@ class CubeSession:
                 and verdict.get("by") != "echo" and (heard or "").strip():
             # Over its speech, with a voice that may not be his: what he said waits its turn
             # only if it was said to Sunday.
-            if await directed(heard) is False:
-                await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
-                                  spk_done("ignored after the directed check"))
+            # With no name to open it (a follow-up window), no verdict in time is not a yes either.
+            verdict = await directed(heard)
+            if verdict is False or (verdict is None and followup):
+                why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
+                await self.ignore(qid, heard, followup, why, spk_done("ignored after the directed check"))
                 return None
         if decision == "redirect":
             was = barge["question"]
@@ -4262,10 +4277,14 @@ class CubeSession:
         if enforce and action == "reject" and not words_decide(spk, self):
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
             return True
-        if enforce and action in ("borderline", "reject") and await directed(heard, idle) is False:
-            await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
-                              spk_done("ignored after the directed check"))
-            return True
+        if enforce and action in ("borderline", "reject"):
+            # In a follow-up or always-listening listen, which no name opened, no verdict in time
+            # is not a yes either.
+            verdict = await directed(heard, idle)
+            if verdict is False or (verdict is None and followup):
+                why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
+                await self.ignore(qid, heard, followup, why, spk_done("ignored after the directed check"))
+                return True
         return False
 
     async def said_talk_mode(self, said: "HeardTurn") -> bool:
@@ -4278,7 +4297,7 @@ class CubeSession:
             self.log_heard(qid, heard, followup=followup, command="talk " + talk_to,
                            speaker=spk_done("talk mode switched"))
             got = await switch_talk(talk_to, "voice")
-            await self.confirm(qid, heard, talk.switch_line(talk_to, got["changed"], got["why_not"] or ""))
+            await self.confirm(qid, heard, talk.switch_line(talk_to, got["changed"], got["why_not"] or ""), followup)
             return True
         return False
 
@@ -4290,7 +4309,7 @@ class CubeSession:
             self.log_heard(qid, heard, followup=followup, command="always " + ("on" if always_to else "off"),
                            speaker=spk_done("always listening switched"))
             line = talk.always_line(always_to, set_always(always_to, "voice"))
-            await self.confirm(qid, heard, line)
+            await self.confirm(qid, heard, line, followup)
             return True
         return False
 
@@ -4311,7 +4330,7 @@ class CubeSession:
             else:
                 await eleven.warm()
                 line = "Okay, this is my ElevenLabs voice." if changed else "I'm already using ElevenLabs."
-            await self.confirm(qid, heard, line)
+            await self.confirm(qid, heard, line, followup)
             return True
         return False
 
@@ -4327,7 +4346,7 @@ class CubeSession:
             line = overlay_line(overlay == "on")
             log.info("overlay %s by voice", overlay)
             broadcast(type="overlay", on=overlay == "on", by="voice")
-            await self.confirm(qid, heard, line)
+            await self.confirm(qid, heard, line, followup)
             return True
         return False
 
@@ -4341,7 +4360,10 @@ class CubeSession:
             self.log_heard(qid, heard, followup=followup, command="close canvas",
                            speaker=spk_done("closed the canvas"))
             close_canvas("voice")
-            broadcast(type="heard", id=qid, text=heard)
+            if not followup:
+                # Shown only after a name or the button: in a follow-up or always listening, an
+                # overheard "thanks" still closes the canvas, but its words never show.
+                broadcast(type="heard", id=qid, text=heard)
             broadcast(type="done", id=qid, command="close")
             await self.idle_if_done()
             return True
@@ -4367,13 +4389,14 @@ class CubeSession:
         why = "" if ((wake or {}).get("named") and not followup) else \
             await not_for_sunday(heard, followup, playing or computer_playing())
         if not why and followup and not (wake or {}).get("judged") and not nonspeech.opens_with_name(heard) \
-                and await directed(heard, idle) is False:
+                and (verdict := await directed(heard, idle)) is not True:
             # After a reply it listens without its name, so what it heard there is a decision: put
             # to the judge with what it just said, an answer to it or more for it is answered, and
-            # him talking to someone else, or the room, is not. Words that open with its name
-            # ("Someday, you told me differently", as the recognizer wrote "Sunday") are said to
-            # it, and are never put to the judge.
-            why = "not said to Sunday: " + ("what always listening heard" if idle else "the follow-up") + " read as overheard"
+            # him talking to someone else, or the room, is not. No verdict in time is not a yes.
+            # Words that open with its name ("Someday, you told me differently", as the recognizer
+            # wrote "Sunday") are said to it, and are never put to the judge.
+            why = "not said to Sunday: " + ("what always listening heard" if idle else "the follow-up") \
+                + (" read as overheard" if verdict is False else ": no verdict")
         if not why and not words and wake and wake.get("by_word") and not barge \
                 and spk.get("score") is not None and spk["score"] < not_his_line(self) \
                 and await directed(heard) is False:
@@ -5709,7 +5732,8 @@ def route_health() -> Response:
         "late": [{"id": x.qid, "state": x.state, "tries": x.tries, "came": x.came, "text": x.text[:120]}
                  for x in late_items if x.state in ("waiting", "playing")],
         "speaker": {**voiceprint.status(), "on": SPEAKER,
-                    "last": {k: v for k, v in speaker_last.items() if k not in ("echo",)}},
+                    # Never the words: /health answers from anywhere, and they may be overheard.
+                    "last": {k: v for k, v in speaker_last.items() if k not in ("echo", "text")}},
         "desk": desk_status(),
     })
 
