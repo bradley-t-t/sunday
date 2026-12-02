@@ -238,7 +238,8 @@ GATE_MIN_WORDS = int(os.environ.get("VOICE_GATE_MIN_WORDS", "3"))
 GATE_CLASSIFY = os.environ.get("VOICE_GATE_CLASSIFY", "1") == "1"
 FILLER = set(os.environ.get("VOICE_FILLER_WORDS",
                             "so um uh uhm hmm hm mm mhm oh ah er huh like well and the a but").split())
-# The Mac's ear defers to the cube. A wake it hears waits this long for the cube to
+# The Mac's ear defers to the cube, unless he is at the Mac (AT_IT_NOW, below), when the cube
+# defers to it the same way. A wake it hears waits this long for the cube to
 # report the same wake before the Mac is told to go ahead; a cube wake this soon after
 # the Mac was cleared is the same word heard late, and the cube stands down. Measured
 # with both hearing one "Sunday": the cube's report lands 6 to 82 ms after the Mac's.
@@ -299,6 +300,11 @@ LATE_TURN_WAIT = float(os.environ.get("VOICE_LATE_TURN_WAIT", "180"))   # his ne
 LATE_HERE = float(os.environ.get("VOICE_LATE_HERE", "900"))
 # A computer whose ear reports him typing or pointing at it counts as where he is for this long.
 AT_COMPUTER = float(os.environ.get("VOICE_AT_COMPUTER", "300"))
+# Typed or pointed at within this, at home: he is at that computer now (at_it_now). Its ear answers
+# its own wake without waiting on the cube, a cube wake waits EAR_WAIT for it, and it is the one
+# listening all the time. Short, since a minute later he can be across the house; each wake from
+# an ear says how long it has been, so the reading is as fresh as the word.
+AT_IT_NOW = float(os.environ.get("VOICE_AT_IT_NOW", "60"))
 LATE_TRIES = int(os.environ.get("VOICE_LATE_TRIES", "3"))   # turned down or cut off this often, it is left unsaid
 LATE_LISTEN_GRACE = 2.0     # a reply asks for a follow-up window, which opens once its playback ends
 LATE_KEEP = 600             # a late answer is remembered this long, so a second copy of it is known
@@ -328,6 +334,10 @@ SPEAKER_NOT_HIS = float(os.environ.get("VOICE_SPEAKER_NOT_HIS", "0.25"))
 # in the two weeks before scored 0.25 or less. So only a voice under SPEAKER_NOT_HIS is dropped
 # for being someone else's; between that and the line, his words decide (the directed judge),
 # the same as a borderline score. The action check still goes by the line (whose_voice).
+# At the computer he is using now, only a voice under this is someone else's: he is a foot from its
+# microphone, and on 2026-12-01 the start of his words there scored 0.09 and 0.14, and all of a
+# short "Get out." 0.14. His words decide the rest, as above.
+SPEAKER_AT_IT = float(os.environ.get("VOICE_SPEAKER_AT_IT", "0.10"))
 FOLLOWED_UP = float(os.environ.get("VOICE_SPEAKER_FOLLOWED_UP", "180"))  # a turn followed this soon is his
 # The cube reports how much of what its mic heard at a wake its own speaker explains: its echo
 # canceller's residual in the wake against the residual of the seconds before. A wake while it
@@ -592,7 +602,7 @@ class ElevenLabs:
 
     def failed(self, why: str, text: str):
         self.failures += 1
-        if why.startswith("quota"):
+        if why.startswith("quota") or "payment_issue" in why:
             self.backoff_until = time.time() + EL_QUOTA_BACKOFF
         elif self.failures >= EL_FAILS:
             self.backoff_until = time.time() + EL_BACKOFF
@@ -786,8 +796,7 @@ TALK_TOOL_WAIT = float(os.environ.get("VOICE_TALK_TOOL_WAIT", "45"))   # past th
 
 # Always listening (talk.Always): one device keeps its mic open while it is quiet, as it does
 # while it talks, and what he says there is listened to like a follow-up window. Which device:
-# the one he last talked to, for ALWAYS_STICKY; otherwise a home cube while he is at home, and
-# the Mac while he is away and using it. Never two at once, so nothing is answered twice.
+# where he showed himself last (always_device); never two at once, so nothing is answered twice.
 listen_always = talk.Always(DATA / "always_listen.json", log)
 ALWAYS_STICKY = float(os.environ.get("VOICE_ALWAYS_STICKY", "600"))
 ALWAYS_AT_MAC = float(os.environ.get("VOICE_ALWAYS_AT_MAC", "900"))   # used this recently: he is at it
@@ -797,23 +806,39 @@ last_spoke_to = {"device": "", "at": 0.0}
 always_state = {"dev": None}
 
 
+def at_it_now(c) -> bool:
+    """He is at this computer now: its ear, at home, typed or pointed at within AT_IT_NOW."""
+    return bool(c.ear) and not c.away and c.is_open() and time.time() - c.used_at < AT_IT_NOW
+
+
+def he_is_away() -> bool:
+    """Away from home: the computer he used last is off the home network (its ear says, by the
+    home router's address). With no ear connected, a cube means he is home."""
+    ears = [c for c in cubes if c.ear and c.is_open()]
+    return bool(ears) and max(ears, key=lambda e: e.used_at).away
+
+
 def always_device():
-    """The one device listening all the time now, or None."""
+    """The one device listening all the time now, or None: where he showed himself last - the
+    device he last talked to, within ALWAYS_STICKY, or the computer he last typed or pointed at,
+    within ALWAYS_AT_MAC, whichever was later - and with neither, a home cube while he is home.
+    Never a cube while he is away. Typing at the Mac after talking to the cube moves it to the Mac,
+    where he is; until 2026-12-01 the cube kept it for ten minutes."""
     if not listen_always.on or muted:
         return None
     live = [c for c in cubes if c.is_open() and c.successor is None and not c.hw_muted]
-    ears = [c for c in live if c.ear]
+    away = he_is_away()
+    now = time.time()
+    signs = []
+    spoke_ago = time.monotonic() - last_spoke_to["at"]
+    if spoke_ago < ALWAYS_STICKY:
+        signs += [(now - spoke_ago, c) for c in live if c.device == last_spoke_to["device"]]
+    signs += [(c.used_at, c) for c in live if c.ear and now - c.used_at < ALWAYS_AT_MAC]
+    for _, c in sorted(signs, key=lambda x: -x[0]):
+        if c.ear or not away:
+            return c
     home_cubes = [c for c in live if not c.ear]
-    # Away from home: every ear says so. With no ear connected, a cube means he is home.
-    away = bool(ears) and all(e.away for e in ears)
-    at_mac = [e for e in ears if time.time() - e.used_at < ALWAYS_AT_MAC]
-    if time.monotonic() - last_spoke_to["at"] < ALWAYS_STICKY:
-        for c in live:
-            if c.device == last_spoke_to["device"] and (c.ear or not away):
-                return c
-    if home_cubes and not away:
-        return home_cubes[0]
-    return at_mac[0] if at_mac else None
+    return home_cubes[0] if home_cubes and not away else None
 
 
 async def always_upkeep():
@@ -1607,7 +1632,7 @@ def presence_now() -> dict:
         name = near.device.lower()
         at = "mac" if "mac" in name else "pc" if any(w in name for w in ("pc", "win", "desktop")) else near.device
     out = {"at_computer": at, "playing": playing_machines()}
-    if any(c.away for c in ears):
+    if he_is_away():
         out["home"] = False
     return out
 
@@ -2815,11 +2840,17 @@ def speaker_action(spk: dict, barge: bool = False, playback: bool = False) -> tu
     return "borderline", f"{sc:.2f} between {rej:.2f} and {acc:.2f}"
 
 
-def words_decide(spk: dict) -> bool:
-    """A voice under the line that is not plainly someone else's (SPEAKER_NOT_HIS): what was
+def not_his_line(dev=None) -> float:
+    """Under this a voice is plainly someone else's: SPEAKER_NOT_HIS, or SPEAKER_AT_IT on the
+    computer he is at now."""
+    return SPEAKER_AT_IT if dev is not None and at_it_now(dev) else SPEAKER_NOT_HIS
+
+
+def words_decide(spk: dict, dev=None) -> bool:
+    """A voice under the line that is not plainly someone else's (not_his_line): what was
     said decides, as for a borderline score, rather than the voice alone."""
     sc = spk.get("score")
-    return sc is not None and sc >= SPEAKER_NOT_HIS
+    return sc is not None and sc >= not_his_line(dev)
 
 
 def speaker_log(kind: str, device: str, qid, spk: dict, action: str, why: str, done: str, text: str = "",
@@ -3272,6 +3303,8 @@ class CubeSession:
                     if self.by_word and not self.words_ok and self.vad is not None:
                         asyncio.get_running_loop().create_task(self.word_check())
                 elif kind == "wake":
+                    if self.ear and data.get("idle") is not None:
+                        self.used(data.get("idle"))
                     word = data.get("word", True)
                     echo = data.get("echo") or {}
                     log.info("wake from %s%s%s%s", self.device, "" if word else " (follow-up window)",
@@ -3331,16 +3364,31 @@ class CubeSession:
         now = time.monotonic()
         arb.cube_woke_at = now
         arb.cube_woke.set()
+        at_mac = [c for c in cubes if at_it_now(c)]
+        if at_mac and now - arb.ear_cleared_at >= EAR_LATE_CUBE:
+            # He is at a computer: its ear hears him from a foot away and answers where he is. Its
+            # report of this same word is waited for, as the Mac waits for the cube's otherwise.
+            log.info("%s waits up to %d ms for %s: he is at it", self.device, EAR_WAIT * 1000, at_mac[0].device)
+            arb.cube_waiting += 1
+            arb.ear_went.clear()
+            try:
+                await asyncio.wait_for(arb.ear_went.wait(), EAR_WAIT)
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                arb.cube_waiting -= 1
+            now = time.monotonic()
         mac = arb.ear_dev
         # The listen the Mac went ahead with, still open: this is him going on there.
         mac_listening = mac is not None and mac.vad is not None and not mac.followup and mac.is_open()
         if now - arb.ear_cleared_at < EAR_LATE_CUBE or mac_listening:
-            if mac is not None and mac.vad is not None and not mac.words_ok:
+            if mac is not None and mac.vad is not None and not mac.words_ok and not at_it_now(mac):
                 # The Mac went ahead on a sound or a far-off word and has heard nothing
                 # yet; the cube heard the name itself, so he is by the cube: it answers.
                 await mac.standdown("the cube heard it, and the Mac had heard no words yet")
             else:
-                await self.standdown("the Mac already took this wake" if now - arb.ear_cleared_at < EAR_LATE_CUBE
+                await self.standdown("he is at the Mac, and it heard him" if mac is not None and at_it_now(mac)
+                                     else "the Mac already took this wake" if now - arb.ear_cleared_at < EAR_LATE_CUBE
                                      else "the Mac is already listening to him")
                 return True
         if others_saying_trigger(self):
@@ -3349,7 +3397,8 @@ class CubeSession:
         return False
 
     async def ear_wake(self, sure: bool):
-        """A wake from the Mac: hold it until the cube has had its chance."""
+        """A wake from the Mac: held until the cube has had its chance, unless he is at this
+        computer now (at_it_now), when it answers where he is."""
         now = time.monotonic()
         # The open ears' stretches are only taken over once the Mac goes ahead (on_wake): a
         # wake that stands down here leaves them to finish what they heard.
@@ -3368,6 +3417,12 @@ class CubeSession:
             if listening := cubes_listening(now):
                 await self.standdown(f"{', '.join(c.device for c in listening)} is already listening to him")
                 return
+        if not self.away and cubes_here and at_it_now(self):
+            if now - arb.cube_woke_at < EAR_CUBE_BEFORE and not arb.cube_waiting:
+                await self.standdown("the cube heard it first and is answering")
+                return
+            why = f"he is at it (used {time.time() - self.used_at:.0f} s ago)"
+        elif not self.away and cubes_here:
             if now - arb.cube_woke_at < EAR_CUBE_BEFORE:
                 await self.standdown("the cube heard it")
                 return
@@ -3384,6 +3439,7 @@ class CubeSession:
         log.info("%s goes ahead: %s", self.device, why)
         arb.ear_cleared_at = time.monotonic()
         arb.ear_dev = self
+        arb.ear_went.set()
         await self.on_wake(True, sure)
         # hold: the ding waits for the brain's "speech", which it sends once the wake word is
         # heard in what the Mac sends (and, enforcing, once the voice is his).
@@ -3565,7 +3621,7 @@ class CubeSession:
                     ok, by = True, f"his voice, {score:.2f}"
                 elif n < 2:
                     continue        # one word is too little for the judge, which calls it overheard
-                elif self.idle and score is not None and score < SPEAKER_NOT_HIS:
+                elif self.idle and score is not None and score < not_his_line(self):
                     continue        # always listening: plainly someone else's, dropped when it ends
                 else:
                     verdict = await directed(text, self.idle)
@@ -3810,7 +3866,7 @@ class CubeSession:
             self.idle_heard = h = {"start": self.idle_base + vad.current_segment.start, "busy": False, "score": None,
                                    "done": False}
         if h["done"]:
-            if h["score"] is not None and h["score"] < SPEAKER_NOT_HIS:
+            if h["score"] is not None and h["score"] < not_his_line(self):
                 log.info("always listening on %s: a voice scoring %.2f, plainly not his: passed over",
                          self.device, h["score"])
                 self.idle_skip, self.idle_heard = True, None
@@ -4059,7 +4115,7 @@ class CubeSession:
                     return
             plain_stop = any(bargein.STOP.match(x) for x in tails + bargein.sentences(mine)) \
                 or bool(MUTE_SAID.match(" ".join(mine.split())))
-            if enforce and action == "reject" and not plain_stop and not words_decide(spk):
+            if enforce and action == "reject" and not plain_stop and not words_decide(spk, self):
                 # Not his voice: a TV, a phone, the other computer. It changes nothing.
                 await self.over_release(seg)
                 speech_log({**rec, "discarded": "not his voice", "speaker": spk_done("ignored", mine)})
@@ -4765,7 +4821,7 @@ class CubeSession:
         recent = said_lately((began if began is not None else self.t_end - 10) - ECHO_LAG, self, own_after)
         redirect_note = ""
         if barge:
-            if enforce and action == "reject" and not always and not words_decide(spk):
+            if enforce and action == "reject" and not always and not words_decide(spk, self):
                 # Not his voice over Sunday's: it keeps talking at full volume, and nothing is answered.
                 await self.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
                                                  "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
@@ -4850,7 +4906,7 @@ class CubeSession:
         if not barge and not always:
             # Whose voice: plainly not his is ignored without a sound; a borderline score goes
             # ahead only if the words were said to Sunday.
-            if enforce and action == "reject" and not words_decide(spk):
+            if enforce and action == "reject" and not words_decide(spk, self):
                 await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
                 return
             if enforce and action in ("borderline", "reject") and await directed(heard, idle) is False:
@@ -4966,7 +5022,7 @@ class CubeSession:
             # it, and are never put to the judge.
             why = "not said to Sunday: " + ("what always listening heard" if idle else "the follow-up") + " read as overheard"
         if not why and not words and wake and wake.get("by_word") and not barge \
-                and spk.get("score") is not None and spk["score"] < SPEAKER_NOT_HIS \
+                and spk.get("score") is not None and spk["score"] < not_his_line(self) \
                 and await directed(heard) is False:
             # A wake nothing cleared while it listened, its name in it or not ("Sunday" and then
             # a television talking straight on): a television or the room, by both the words and
@@ -5917,6 +5973,8 @@ def over_woken():
 class Arbiter:
     cube_woke = asyncio.Event()
     cube_woke_at = -1e9
+    ear_went = asyncio.Event()  # a Mac went ahead (ear_cleared_at)
+    cube_waiting = 0            # cube wakes waiting on a Mac he is at
     ear_cleared_at = -1e9
     ear_dev = None              # the Mac connection that last went ahead
     woke_at = -1e9
@@ -6529,7 +6587,7 @@ def late_targets() -> list:
     the cube out of earshot and his last words a quarter of an hour old, an announcement played
     on the cube alone and he only saw it on screen."""
     devs = [c for c in speakers() if c.is_open()]
-    away = any(c.ear and c.away for c in devs)
+    away = he_is_away()
     now = time.time()
     last = {name: at for name, at in heard_on.items() if now - at <= LATE_HERE}
     for c in devs:
@@ -6539,7 +6597,7 @@ def late_targets() -> list:
         here = [c for c in devs if c.device == name and (c.ear or not away)]
         if here:
             return here[:1]
-    return [c for c in devs if not c.ear or c.away]
+    return [c for c in devs if ((c.ear and c.away) if away else not c.ear)]
 
 
 async def late_moment(item: LateItem) -> list:
