@@ -2,7 +2,7 @@ import BackgroundTasks
 import UserNotifications
 
 /// Anything that took longer than its question could wait, from wherever it was asked (the
-/// Pi's followups.py, through the gateway's /car/followups). SundayModel reads it while the
+/// Pi's FollowUpService.py, through the gateway's /car/followups). SundayModel reads it while the
 /// app runs, which with Always listen on is most of the time, and a background refresh reads
 /// it while the app is asleep. Apple's push isn't used: a personal team gets none.
 enum FollowUpFeed {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Home is what Sunday is working on and thinking about right now, and what needs him. The Pi keeps one
-// live picture of it (`car/home_feed.py`) and sends it already shaped. The page draws the copy it kept
+// live picture of it (`car/services/home_feeds/HomeFeedService.py`) and sends it already shaped. The page draws the copy it kept
 // from the last visit, then asks for a fresh snapshot (`/car/home`) and holds a server-sent event
 // stream open (`/car/home/stream`); whatever arrives replaces the copy in place.
 

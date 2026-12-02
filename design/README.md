@@ -2,7 +2,7 @@
 
 Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the status dot beside a conversation or a routine, in its list and on Now, which says whether it's in progress or running (green), waiting on him (orange), stopped or failed (red), or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
 
-Values here are copied from the code: `popup/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/constants/themes/themeConstants.swift` and `clients/ios/Sunday/components/glass/GlassView.swift` for the iPhone, and `popup/build/logo.svg` for the mark.
+Values here are copied from the code: `popup/styles/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/constants/themes/themeConstants.swift` and `clients/ios/Sunday/components/glass/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark.
 
 ## Principles
 
@@ -87,4 +87,4 @@ All of Sunday on a computer is one popup from its mark: under it from the Mac's 
 
 ## Where this lives
 
-These files are the design system's source, kept in the Sunday repository beside the code they describe, and published as the Sunday design system page. The design upkeep routine on the Core works on them every morning, one change at a time, together with the apps (`ops/design-upkeep.prompt.md`), and `popup/preview/shot.sh` renders the popup with sample data to check a change by eye.
+These files are the design system's source, kept in the Sunday repository beside the code they describe, and published as the Sunday design system page. The design upkeep routine on the Core works on them every morning, one change at a time, together with the apps (`ops/design-upkeep.prompt.md`), and `ops/popup-preview/shot.sh` renders the popup with sample data to check a change by eye.

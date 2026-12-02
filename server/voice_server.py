@@ -5,7 +5,7 @@ One websocket per device: a cube, or a computer's ear (hello "role":"ear"). The 
 16 kHz mono s16le PCM as binary frames and small JSON control messages. This side finds the end
 of the utterance with Silero VAD, transcribes it with Parakeet TDT, streams it through a
 long-lived Claude Code session (the Pi's own login), and speaks each sentence as soon as Claude
-finishes writing it: in ElevenLabs' voice while that mode is on (eleven_tts.py), otherwise with
+finishes writing it: in ElevenLabs' voice while that mode is on (ElevenTtsService.py), otherwise with
 Kokoro, or a Piper voice when VOICE_TTS names one.
 
 Device -> server: {"type":"hello","device","role","away","idle","hw_muted","resume"}. "resume":
@@ -13,7 +13,7 @@ Device -> server: {"type":"hello","device","role","away","idle","hw_muted","resu
                  everything after it is sent again, from that sentence on.
                  {"type":"wake","word","sure","prob","level","echo","by","preroll","idle"} start
                  listening (word false: a follow-up window). While it speaks, a barge-in ducks
-                 rather than cuts it until barge.py has decided.
+                 rather than cuts it until BargeInService.py has decided.
                  <binary PCM>               mic audio, between wake and stop_listening, and between
                                             ear on and off
                  {"type":"ear","on":bool}   it streams its mic with no wake word: while it talks,
@@ -59,12 +59,12 @@ Server -> popup (/events): "hello" on connect, with "active", "live", "playing",
                  {"type":"overlay","on","by"}  "overlay on" or "off" said to Sunday: the Windows
                  popup draws nothing while off, and holds back over a game unless on.
                  {"type":"canvas","id","title","subtitle","question","said","source","partial",
-                 "blocks"} the detail of an answer, full screen (canvas.py has the blocks); nothing
+                 "blocks"} the detail of an answer, full screen (CanvasService.py has the blocks); nothing
                  in it is spoken. {"type":"canvas_close","id","by"} takes it down on every screen.
                  {"type":"chats","chats":[{"id","title","status","since","at"}]} every Claude
-                 chat on his machines (chats.py); status: waiting, working, error or idle.
+                 chat on his machines (ChatService.py); status: waiting, working, error or idle.
                  {"type":"mind","mind":{"mood","doing","thought","lately"}} what Sunday looks into
-                 on its own (rhythm.py).
+                 on its own (RhythmService.py).
                  {"type":"voice","elevenlabs"}, {"type":"talk",..}, {"type":"always","on"},
                  {"type":"mute","muted"} when a mode changes.
 Popup -> server: {"type":"audio","machine","playing"} whether its computer is playing sound.
@@ -126,25 +126,25 @@ import websockets.http11
 # A /show canvas arrives in its request line, which websockets caps at 8 KB by default.
 websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 18)
 
-import barge as bargein
-import brevity
-import canvas as canvases
-import claude_cli
-import eleven_tts
-import history
-import memory
-import nonspeech
-import outbox
-import pronounce
-import repeat_guard as repeats
-import mtoa_config
-import speaker_id
-import speech_gate
-import spoken
-import talk
-import fast
-from spoken import brief
-from util import (HAIKU, HAIKU_DATED, LOG_FORMAT, SONNET, VOICE_PORT_DEFAULT, clock, env_flag, env_float,
+from services.barge_ins import BargeInService as bargein
+from utils.replies import BrevityUtility as brevity
+from services.canvases import CanvasService as canvases
+from services.claude_sessions import ClaudeCliService as claude_cli
+from services.voices import ElevenTtsService as eleven_tts
+from services.conversations import HistoryService as history
+from services.memories import MemoryService as memory
+from services.utterances import NonspeechService as nonspeech
+from services.speech_outputs import OutboxService as outbox
+from services.pronunciations import PronunciationService as pronounce
+from services.repeats import RepeatGuardService as repeats
+from constants.profiles import mtoaConfig as mtoa_config
+from services.speakers import SpeakerIdService as speaker_id
+from services.speech_gates import SpeechGateService as speech_gate
+from utils.spoken_forms import SpokenFormUtility as spoken
+from services.talk_modes import TalkModeService as talk
+from services.answers import FastAnswerService as fast
+from utils.spoken_forms.SpokenFormUtility import brief
+from utils.common.commonHelpers import (HAIKU, HAIKU_DATED, LOG_FORMAT, SONNET, VOICE_PORT_DEFAULT, clock, env_flag, env_float,
                   env_int, env_str, read_json, sentences, write_json)
 
 # The fast path's own parts. One that fails to import is logged at start and the turn goes on
@@ -152,9 +152,16 @@ from util import (HAIKU, HAIKU_DATED, LOG_FORMAT, SONNET, VOICE_PORT_DEFAULT, cl
 _missing = []
 
 
+_MODULES = {"instant": "services.instant_answers.InstantAnswerService", "live": "services.live_pictures.LivePictureService",
+            "jobs": "services.jobs.JobService", "turn_end": "services.utterances.TurnEndService",
+            "split": "services.splits.SplitService", "followups": "services.follow_ups.FollowUpService",
+            "chats": "services.chats.ChatService", "rhythm": "services.rhythms.RhythmService",
+            "routines": "services.routines.RoutineService"}
+
+
 def _optional(name: str):
     try:
-        return importlib.import_module(name)
+        return importlib.import_module(_MODULES.get(name, name))
     except Exception as e:
         _missing.append(f"{name} ({e})")
         return None
@@ -165,7 +172,7 @@ instant, live, jobs, turn_end, split, followups, chats, rhythm, routines = map(
 
 _render = mtoa_config.render
 
-from voice_config import (
+from constants.voices.voiceConfig import (
     _spawn_ended, AT_COMPUTER, AT_IT_NOW, AUDIO_GATE, BOOT, CUBE_EAR_TAIL, DATA, DIRECTED_MODEL, EAR_CUBE_BEFORE,
     EAR_CUBE_LISTENING, EAR_FIRE_LAG, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE, ENROLL_ASK, FILLER,
     FILLER_AFTER, FOLLOWED_UP, FOLLOWUP, FOLLOWUP_WINDOW, GATE_CLASSIFY, GATE_MIN_WORDS, GATE_RETRIES, HERE, HOST,
@@ -179,7 +186,7 @@ from voice_config import (
     VAD_THRESHOLD, VOICE, VOICE_SID, VOICE_SPEED, VOICE_THINKING, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 
 
-from voice_models import (
+from services.voices.VoiceModelService import (
     ACK_OPENER, asr, chat_rules, clauses, decode, EMOJI, fold_notes, go_on, HEAVY, keep_heard, keep_heard_warned,
     level, load_asr, load_tts, NARRATION, new_vad, notes, pause_between, PAUSE_CLAUSE, PAUSE_COMMA, PAUSE_SENTENCE,
     QUIET, quiet_tail, SENTENCE_END, SESSION_LINE, speakable, STARTED_CHAT, synthesize, take_speakable, transcribe,
@@ -205,7 +212,7 @@ ElevenFail = eleven_tts.ElevenFail
 eleven = eleven_tts.ElevenLabs(DATA / "voice_mode.json", OUT_RATE, lambda on: broadcast(type="voice", elevenlabs=on))
 kokoro = {"busy": 0}     # clauses the local voice is making right now
 
-from speech_out import (
+from services.speech_outputs.SpeechOutService import (
     _qids, _send_viewer, _seqs, _turns, active, broadcast, gate_log, guard, he_is_away, heard_on, in_progress,
     late_add, late_busy, late_find, late_hold, late_items, late_join, late_moment, late_play, late_ready, late_same,
     late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, open_ears, precheck, queued, recorded,
@@ -225,7 +232,7 @@ ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anyth
 last_spoke_to = {"device": "", "at": 0.0}
 always_state = {"dev": None}
 
-from cube_registry import (
+from services.devices.CubeRegistryService import (
     arb, Arbiter, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes,
     keep_over, light_on, orphans, others_listening, others_saying_trigger, over_claim, over_claims, over_live,
     OVER_SAVED, over_woken, overlay_line, overlays, playing_machines, said_around, said_lately, said_to_sunday,
@@ -395,7 +402,7 @@ def first_said(answer: str, heard: str) -> str:
 # ---------------------------------------------------------------- Claude
 
 # Sunday acts without asking him first. Every send, payment, deletion or new piece of work it
-# starts passes action_gate.py as it runs: a hook on each of its sessions' commands, told which
+# starts passes ActionGateService.py as it runs: a hook on each of its sessions' commands, told which
 # session it is by SUNDAY_THREAD, that reads whose question the session is answering from TURNS
 # and decides as he would.
 TURNS = DATA / "turns"
@@ -409,9 +416,9 @@ def gate_settings() -> str:
     """The whole of a voice session's settings. Its sessions read no user settings at all
     (--setting-sources ""): those are for his coding sessions, and their hooks would slow every
     spoken answer. What a voice session needs is here: action_gate in front of its commands, and
-    jobs.py's hook, which keeps a spoken turn short by sending real work to a job."""
+    JobService.py's hook, which keeps a spoken turn short by sending real work to a job."""
     pre = [{"matcher": "Bash", "hooks": [
-        {"type": "command", "command": f"{sys.executable} {HERE / 'action_gate.py'} hook", "timeout": 150}]}]
+        {"type": "command", "command": f"{sys.executable} {HERE / 'services' / 'actions' / 'ActionGateService.py'} hook", "timeout": 150}]}]
     if jobs is not None:
         pre.append(jobs.voice_hook(sys.executable))
     text = json.dumps({"hooks": {"PreToolUse": pre}})
@@ -470,7 +477,7 @@ class Claude:
         self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
-        prompt = _render((HERE / "system_prompt.md").read_text())
+        prompt = _render((HERE / "constants" / "prompts" / "system_prompt.md").read_text())
         if HERE != Path.home() / "voice-assistant":
             # A copy running from somewhere else (a test beside the live one) uses its own tools.
             prompt = prompt.replace("~/voice-assistant/", f"{HERE}/")
@@ -689,10 +696,10 @@ def truck_intent(heard: str) -> str:
 
 
 async def run_truck(action: str) -> str:
-    """truck.py's sentence for one action. It signs in with the vault's login itself."""
+    """TruckService.py's sentence for one action. It signs in with the vault's login itself."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(SUNDAY_CAR / "truck.py"), action,
+            sys.executable, str(SUNDAY_CAR / "services" / "trucks" / "TruckService.py"), action,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         out, err = await asyncio.wait_for(proc.communicate(), 60)
         if err.strip():
@@ -712,13 +719,13 @@ timers: set = set()      # timers he set, each a task that says its line when it
 
 
 def _instant(heard: str):
-    """instant.py's answer to heard, or None. "What did you say?" and "Did you get my last
+    """InstantAnswerService.py's answer to heard, or None. "What did you say?" and "Did you get my last
     message?" are answered from the conversation's record."""
     return instant.about_talk(heard, turns_since(1800)) or instant.answer(heard, data_dir=DATA)
 
 
 def code_answers(heard: str) -> bool:
-    """instant.py answers this on its own."""
+    """InstantAnswerService.py answers this on its own."""
     if instant is None:
         return False
     try:
@@ -729,7 +736,7 @@ def code_answers(heard: str) -> bool:
 
 
 def instant_answer(heard: str, qid: str) -> str:
-    """The answer code gives with no model (instant.py): the time, the date, arithmetic, a unit,
+    """The answer code gives with no model (InstantAnswerService.py): the time, the date, arithmetic, a unit,
     the weather from the live picture, a timer. "" when it isn't one of those. Code read it from
     the clock or a fresh source, so like the truck it needs no judge (by_code)."""
     if instant is None:
@@ -772,7 +779,7 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
     (a lookup piped through `tail` exits 0 whatever happened). on(kind, delta, message,
     answered): the caller's view of each event, with the message being written so far."""
     message, final, answered, stopped = "", "", False, False
-    # A part of a split request (split.py) is answered by its own words; "heard" stays his whole
+    # A part of a split request (SplitService.py) is answered by its own words; "heard" stays his whole
     # request, which is what the action check reads.
     who = turn_who.get(qid) or {}
     heard = who.get("part") or who.get("heard", "")
@@ -781,11 +788,11 @@ async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, 
         return said
     action = truck_intent(heard) if heard and qid not in by_code else ""
     if action:
-        # The truck needs no model: start, stop, lock, unlock and its status are truck.py's.
+        # The truck needs no model: start, stop, lock, unlock and its status are TruckService.py's.
         # Reading it takes the truck a few seconds, so it is a lookup like any other: the
         # waiting line ("Checking the truck.") covers it.
         by_code.add(qid)
-        tools.append(f"Bash: {SUNDAY_CAR}/truck.py {action}")
+        tools.append(f"Bash: {SUNDAY_CAR}/services/trucks/TruckService.py {action}")
         if on is not None:
             on("tool", "", message, False)
         return await run_truck(action)
@@ -849,7 +856,7 @@ def _brain_event(kind, delta, message: str, final: str, answered: bool, tools: l
     return message, final, answered
 
 
-LIVE_ENTRY = "Bash: ~/voice-assistant/live.py now"
+LIVE_ENTRY = "Bash: ~/voice-assistant/services/live_pictures/LivePictureService.py now"
 
 
 async def reply_check(answer: str, visual, heard: str, tools: list, prog: list, context: str) -> dict:
@@ -916,18 +923,18 @@ async def gated(answer: str, visual, heard: str, tools: list, qid: str, again, r
 responder = fast.Responder(QUICK_MODEL, lambda: _render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
 # Its own short check (fast.QuickCheck), so its answer isn't held for the full gate's judge.
 quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else None
-# The split judge (split.py): whether a request is several separate things, worked on side by side.
+# The split judge (SplitService.py): whether a request is several separate things, worked on side by side.
 SPLIT = env_flag("VOICE_SPLIT", True)
 splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
 
-from whose_voice import (
+from services.speakers.WhoseVoiceService import (
     decode_pcm, directed, directed_asked, followed_up, Gatekeeper, gatekeeper, just_before, keep_sample, last_asked,
     last_said, mode_changed, not_for_sunday, not_his_line, own_playback, passive, speaker_action, speaker_last,
     speaker_log, speaker_score, stamped, turns_since, words_decide)
 
 
 def live_now() -> str:
-    """The live picture of now (live.py), or "" when there is none."""
+    """The live picture of now (LivePictureService.py), or "" when there is none."""
     if live is None:
         return ""
     try:
@@ -965,7 +972,7 @@ def presence_now() -> dict:
 
 
 async def keep_live():
-    """live.py's loop, started again if it ever ends on an error."""
+    """LivePictureService.py's loop, started again if it ever ends on an error."""
     while True:
         try:
             await live.run(DATA, presence_now)
@@ -1071,7 +1078,7 @@ PART_HOLD = 1.5      # how long an answer that is back waits for the parts asked
 
 
 def job_started(tools: list) -> bool:
-    return any(re.search(r"\bjobs\.py\s+start\b", e) and " -> ERROR" not in e for e in tools)
+    return any(re.search(r"\bJobService\.py\s+start\b", e) and " -> ERROR" not in e for e in tools)
 
 
 async def his_sessions(n: int) -> list:
@@ -1221,7 +1228,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
     shown or written into the conversation, so checking the answer path end to end touches
     nothing he hears. Given a thread (the phone's warm one from the pool), it answers there,
     and given a qid, under the id the popups already show the question by. A whole request goes
-    past the split judge as well (split.py), and several separate things are answered as parts
+    past the split judge as well (SplitService.py), and several separate things are answered as parts
     side by side (answer_parts); whole=False is one of those parts."""
     ask = Ask(heard)
     marks, started = ask.marks, {"n": 0}
@@ -1425,7 +1432,7 @@ async def ask_session() -> "Claude":
 PHONE_KEY = DATA / "phone_key"
 # How long the phone waits for the answer before it hears that the answer will follow. An
 # answer still coming then is not dropped: the phone hears a line that says so (phone_working),
-# and once the answer is in it goes to the Sunday app on the phone (followups.py), which shows it
+# and once the answer is in it goes to the Sunday app on the phone (FollowUpService.py), which shows it
 # and notifies him, and says it only while he is still talking to it. It is not said in the
 # house: he asked the phone.
 PHONE_ANSWER_S = 15
@@ -1883,7 +1890,7 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     """Say a late lookup on its own, the way an announcement is said, and send it to the
     phone. It answers a question he asked, so it is never dropped for being old news. In the
     house it is dropped only when the same answer already reached him there since he asked:
-    the chat that answered can read it out itself through /say while relay.py is still
+    the chat that answered can read it out itself through /say while RelayService.py is still
     holding the lookup open. Then the two are one late answer, said once (late_find). The
     phone gets it either way, since nothing said in the house reached the phone. `source` is
     "phone" for a question asked on the phone, whose answer goes to the phone alone."""
@@ -2036,7 +2043,7 @@ class SpokenAnswer:
         # agent's turn is let go; anything else it passes on, and the agent answers.
         quick_q = stamped(question)
         quick = asyncio.create_task(responder.answer(quick_q)) if may_race(heard, self.redirect_note) else None
-        # The split judge reads the same words at the same moment (split.py). Several separate
+        # The split judge reads the same words at the same moment (SplitService.py). Several separate
         # things are answered as parts side by side, but only while nothing has been said or
         # done: the agent's turn has started nothing but reads, and no answer has begun.
         splitting = asyncio.create_task(splitter.judge(heard)) if may_split(heard, self.redirect_note) else None
@@ -2802,7 +2809,7 @@ class CubeSession:
             return
         # He spoke to Sunday while it talks: nothing is cut off yet. Every device saying
         # something keeps saying it, ducked, until his words show whether they need it to
-        # stop (barge.py). This device ducks itself; the others are told to.
+        # stop (BargeInService.py). This device ducks itself; the others are told to.
         # Words first: a cough turns nothing down (heard_words).
         talking = [d for d in [self] + [c for c in cubes if c is not self] if d.is_talking()]
         self.open_mic(followup=not word, sure=word and sure)
@@ -3113,7 +3120,7 @@ class CubeSession:
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
     def on_over_audio(self, pcm: bytes) -> bytes | None:
-        """The open ear's audio. While it talks: what he says over it (barge.py). While it is quiet
+        """The open ear's audio. While it talks: what he says over it (BargeInService.py). While it is quiet
         and this device is listening all the time: speech that may be him opens a listen, and the
         audio held from just before it began is returned, for the listen to hear first."""
         samples = talk.pcm_float(pcm)
@@ -3596,7 +3603,7 @@ class CubeSession:
             # His answer to the request for his voice: more time to start, and pauses between
             # sentences don't end it.
             self.no_speech_timeout = 12.0
-        # A normal listen is checked for its end after a short pause (end_check, turn_end.py), and
+        # A normal listen is checked for its end after a short pause (end_check, TurnEndService.py), and
         # ends for certain at END_SILENCE. Enrolling, and muted, keep the long wait.
         self.short_vad = turn_ender is not None and not enrolling and not muted and TURN_CHECK < END_SILENCE
         self.vad = new_vad(3.0, 40.0) if enrolling else new_vad(TURN_CHECK) if self.short_vad else new_vad()
@@ -3749,7 +3756,7 @@ class CubeSession:
     async def end_check(self, qid, vad, read: tuple | None = None, snap: tuple | None = None):
         """He paused for TURN_CHECK: finished, or only thinking? Read now, while the mic stays
         open: the transcript of everything he said (handed on to the turn, so it isn't read
-        twice), his voice's score alongside, and turn_end.py's verdict on the words and the way
+        twice), his voice's score alongside, and TurnEndService.py's verdict on the words and the way
         they ended. Finished, it ends here, well before the long wait. Unfinished ("and then...",
         "um", a trailing voice), it waits out the rest of END_SILENCE, and anything he says
         meanwhile is read again at his next pause."""
@@ -4116,7 +4123,7 @@ class CubeSession:
             pre = (wake or {}).get("preroll")
             said.spk_audio = np.concatenate([pre, segment]) if pre is not None else segment
         spk_task = spk_future or (loop.create_task(speaker_score(said.spk_audio)) if said.spk is None else None)
-        said.scored = pre_scored        # how sure the recognizer was of each word (nonspeech.py)
+        said.scored = pre_scored        # how sure the recognizer was of each word (NonspeechService.py)
         try:
             if said.heard is None:      # already transcribed when the open ear heard it, or at his pause
                 said.heard, said.scored = await loop.run_in_executor(None, transcribe_scored, segment)
@@ -4544,7 +4551,7 @@ class CubeSession:
 
     async def talk_turn(self, heard: str, qid: str, me, followup: bool, spk: dict, action: str, spk_why: str,
                         segment, t_end0: float, end_why0: str, t_text: float) -> bool:
-        """He is answered by the talk brain (talk.py): Grok or an ElevenLabs agent, in its own
+        """He is answered by the talk brain (TalkModeService.py): Grok or an ElevenLabs agent, in its own
         voice, with Claude behind its sunday tool. Everything before this (whose voice, the
         commands, whether it was said to Sunday) has already run. False, before a sound of it,
         when it can't be had: then Sunday's own answer path answers, as if the mode were local."""
@@ -4888,7 +4895,7 @@ class CubeSession:
         # whichever path sent it. First the free check, before any voice is made for it.
         if not await vet_line(chunk, text, utt, self.device, final=False):
             return
-        # The voice is given the line the way a person says it (spoken.py); the guard,
+        # The voice is given the line the way a person says it (SpokenFormUtility.py); the guard,
         # the logs and the popup keep it as written.
         said_text = spoken.form(text)
         # ElevenLabs streams a whole sentence as soon as a clause and phrases it better
@@ -5317,7 +5324,7 @@ def chats_changed(rows):
 
 
 def start_rhythm():
-    """Sunday's own rhythm: what it looks into on its own between exchanges (rhythm.py)."""
+    """Sunday's own rhythm: what it looks into on its own between exchanges (RhythmService.py)."""
     global mind
     try:
         mind = rhythm.Rhythm(DATA, chats=lambda: chat_list.rows if chat_list else [],
@@ -5396,7 +5403,7 @@ def is_home(addr: str) -> bool:
 def desk_status() -> dict:
     """The chat voice work goes to, found by its id: {"found": bool, "id", "title"}."""
     try:
-        import transcripts
+        from services.transcripts import TranscriptService as transcripts
         row = transcripts.desk_row(sqlite3.connect(transcripts.DB))
     except (ImportError, sqlite3.Error, OSError) as e:
         log.warning("the desk chat could not be looked up: %s: %s", type(e).__name__, e)
@@ -5449,7 +5456,7 @@ async def route_say(q: dict) -> Response:
 
 async def route_jobs(path: str, q: dict) -> Response:
     """/jobs and everything under it: the background jobs."""
-    # jobs.py: /jobs, /jobs/start, /jobs/stop, /jobs/change and /jobs/news.
+    # JobService.py: /jobs, /jobs/start, /jobs/stop, /jobs/change and /jobs/news.
     if job_runner is None:
         status, body = 503, {"ok": False, "reason": "the job runner is not running"}
     else:
@@ -5482,7 +5489,7 @@ async def route_ask(q: dict) -> Response:
 async def route_show(q: dict) -> Response:
     """/show: a canvas on his screen."""
     # From any of his sessions, the way /say speaks: ?spec=<canvas JSON>
-    # (canvas.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
+    # (CanvasService.py), or ?md=<markdown>&title=.., or ?close=1. It answers with where it landed,
     # so a caller only says "it's on your screen" when a screen actually shows it.
     if q.get("close"):
         return respond(200, {"ok": True, "closed": close_canvas(q.get("by") or "endpoint")})
@@ -5512,7 +5519,7 @@ async def route_show(q: dict) -> Response:
 
 def route_late(q: dict) -> Response:
     """/late: a lookup that answered after its question was answered."""
-    # From relay.py, once it lands.
+    # From RelayService.py, once it lands.
     ok = bool(q.get("text", "").strip())
     if ok:
         try:
@@ -5564,7 +5571,7 @@ def route_mute(path: str) -> Response:
 
 
 async def route_talk(path: str) -> Response:
-    """/talk reads who holds the conversation (talk.py); /talk/<mode> switches it."""
+    """/talk reads who holds the conversation (TalkModeService.py); /talk/<mode> switches it."""
     mode = path.removeprefix("/talk").strip("/")
     if mode and mode not in talk.MODES:
         return respond(404, {"ok": False, "reason": f"no talk mode {mode}", "modes": talk.MODES})
@@ -5587,7 +5594,7 @@ def route_voice(path: str) -> Response:
 
 
 def route_activity(q: dict) -> Response:
-    """/activity: work reported by relay.py and transcripts.py."""
+    """/activity: work reported by RelayService.py and TranscriptService.py."""
     # GET /activity?state=start&id=...
     ok = bool(q.get("id")) and q.get("state") in ("start", "update", "end")
     if ok:
@@ -5633,12 +5640,12 @@ async def route_speak(q: dict, qs: dict) -> Response:
 
 
 def route_chats() -> Response:
-    """/chats: every Claude chat running on his machines, as one list (chats.py)."""
+    """/chats: every Claude chat running on his machines, as one list (ChatService.py)."""
     return respond(200, {"ok": chat_list is not None, "chats": chat_list.rows if chat_list else []})
 
 
 async def route_chats_history() -> Response:
-    """/chats/history: every conversation of the last month that is not live, on every machine (chats.py)."""
+    """/chats/history: every conversation of the last month that is not live, on every machine (ChatService.py)."""
     past = []
     if chat_list is not None:
         try:
@@ -5650,7 +5657,7 @@ async def route_chats_history() -> Response:
 
 async def route_chats_log(q: dict) -> Response:
     """/chats/log: the whole of one conversation."""
-    # Read off the machine it is on (chats.py).
+    # Read off the machine it is on (ChatService.py).
     msgs = []
     if chat_list is not None:
         try:
@@ -5662,7 +5669,7 @@ async def route_chats_log(q: dict) -> Response:
 
 async def route_routines() -> Response:
     """/routines: every routine, on the Core and in Claude."""
-    # The Core's crontab and timers, and the ones in Claude (routines.py).
+    # The Core's crontab and timers, and the ones in Claude (RoutineService.py).
     try:
         body = await asyncio.to_thread(routines.view) if routines else {"ok": False, "core": [], "cloud": []}
     except Exception:
@@ -5680,7 +5687,7 @@ async def route_routines_log(q: dict) -> Response:
 
 async def route_routines_change(path: str, q: dict) -> Response:
     """/routines/chat and /routines/delete: the app changing a routine."""
-    # From this machine only (routines.py): the car gateway, with the phone's key, is the way
+    # From this machine only (RoutineService.py): the car gateway, with the phone's key, is the way
     # in. GET /routines/chat?id=core:<id>|new[&text=..][&reset=1]
     # answers one chat message about a routine, making the change once he has agreed to it,
     # or with no text gives the conversation so far. GET /routines/delete?id=core:<id> removes
@@ -5707,7 +5714,7 @@ async def route_routines_change(path: str, q: dict) -> Response:
 
 
 def route_mind() -> Response:
-    """/mind: what Sunday has been looking into on its own (rhythm.py)."""
+    """/mind: what Sunday has been looking into on its own (RhythmService.py)."""
     return respond(200, {"ok": mind is not None, "mind": mind.view() if mind else None})
 
 
