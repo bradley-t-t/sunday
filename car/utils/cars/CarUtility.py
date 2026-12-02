@@ -23,8 +23,8 @@ VOICE = "http://127.0.0.1:8794"
 VOICE_DATA = HOME / "voice-assistant" / "data"
 TRUCK = [sys.executable, str(HERE / "services" / "trucks" / "TruckService.py")]   # it fetches its login and venv itself
 
-REMOTE_START_S = 15 * 60    # a confirmed Ram remote start runs this long, then shuts off unless he drives it
-DRIVE_RECENT_S = 5 * 60     # a briefing play (Driving Focus) this recent means he is still driving
+REMOTE_START_S = 15 * 60    # a confirmed Ram remote start runs this long, then shuts off unless driven
+DRIVE_RECENT_S = 5 * 60     # a briefing play (Driving Focus) this recent means the truck is still being driven
 
 
 def log(text):

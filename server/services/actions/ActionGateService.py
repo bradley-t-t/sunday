@@ -54,15 +54,15 @@ HERE = Path(__file__).resolve().parents[2]  # the top of server/
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
 TURNS = DATA / "turns"
 DECISIONS = DATA / "decisions.jsonl"
-LEARNED = DATA / "preferences.md"          # what Sunday has learned he prefers, its own living file
+LEARNED = DATA / "preferences.md"          # what Sunday has learned the owner prefers, its own living file
 RULES = Path.home() / ".claude" / "CLAUDE.md"
 REVIEW_MODEL = env_str("SUNDAY_REVIEW_MODEL", SONNET)
 REVIEW_TIMEOUT = env_int("SUNDAY_REVIEW_TIMEOUT", 75)
-PREFS_MAX = 8000           # characters of his preferences the reviewer reads
+PREFS_MAX = 8000           # characters of the owner's preferences the reviewer reads
 
 # What counts as acting in the world: what sends, pays, deletes or starts work, by the routes its
-# prompt gives it for acting on his behalf. Everything else it runs (lookups, reading, opening an
-# app or a page on his Mac, its own files) passes untouched and as fast as ever. A route counts
+# prompt gives it for acting on the owner's behalf. Everything else it runs (lookups, reading, opening an
+# app or a page on the owner's Mac, its own files) passes untouched and as fast as ever. A route counts
 # only where it runs as a command, never where it is only written down: in an echo, in a file a
 # heredoc writes, in a draft of what it will say.
 _START = r"(?:^|[;&|(`\n]|\$\(|\b(?:then|do|else)\b|-c\s+['\"])\s*(?:\w+=\S*\s+)*(?:(?:sudo|nohup|exec)\s+|timeout\s+\S+\s+)*"
@@ -103,7 +103,7 @@ def read_turn(thread: str) -> dict | None:
 
 
 def voice_step(turn: dict | None) -> tuple:
-    """(ok, how he asked, why not) for the words behind an action."""
+    """(ok, how the owner asked, why not) for the words behind an action."""
     source = (turn or {}).get("source")
     if source == "phone":
         return True, "from his phone", ""
@@ -121,8 +121,8 @@ def voice_step(turn: dict | None) -> tuple:
 
 
 def preferences() -> str:
-    """His preferences as written: his rules for every Claude on this machine, what Sunday has
-    learned he prefers, and Sunday's long-term notes about him."""
+    """The owner's preferences as written: rules for every Claude on this machine, what Sunday has
+    learned the owner prefers, and Sunday's long-term notes about the owner."""
     parts = []
     for title, path in (("His rules", RULES), ("What Sunday has learned he prefers", LEARNED)):
         try:

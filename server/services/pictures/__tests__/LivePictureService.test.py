@@ -17,8 +17,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of server/
 
-# ---- the schema, checked -------------------------------------------------------------------
-
 def problems(module, doc) -> list:
     """Everything in a live.json that breaks the schema InstantAnswerService.py reads, as sentences."""
     out = []
@@ -80,8 +78,6 @@ def problems(module, doc) -> list:
                 out.append("a site error is malformed")
     return out
 
-
-# ---- selftest ------------------------------------------------------------------------------
 
 def _check_weather(module, check, now) -> dict:
     """A forecast through parse_weather, which it gives back."""

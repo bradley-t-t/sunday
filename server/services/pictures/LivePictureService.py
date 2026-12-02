@@ -83,7 +83,7 @@ LIMIT = 1200
 # AT_COMPUTER, the same five minutes).
 AT_COMPUTER = 300
 # The car gateway's own windows (TruckService.py): a confirmed lock, unlock or stop is current for
-# 15 minutes, a remote start runs a 15-minute cycle, a briefing play this recent means he is
+# 15 minutes, a remote start runs a 15-minute cycle, a briefing play this recent means the owner is
 # still driving, and a reading from the truck itself is current for two hours.
 COMMAND_FRESH = 15 * 60
 REMOTE_START = 15 * 60
@@ -101,8 +101,6 @@ WMO = {
 # By day a clear sky is said as sun.
 SUNNY = {0: "sunny", 1: "mostly sunny"}
 
-
-# ---- small helpers -------------------------------------------------------------------------
 
 def _num(v):
     """A number, or None for anything that isn't one (a bool is not a number here)."""
@@ -151,7 +149,7 @@ def _epoch(iso):
 
 
 def _when(t, now) -> str:
-    """A past or coming moment the way he'd say it: "6:25 PM", "6:25 PM yesterday", "Tue 6:25 PM"."""
+    """A past or coming moment the way it is said aloud: "6:25 PM", "6:25 PM yesterday", "Tue 6:25 PM"."""
     d, today = _local(t).date(), _local(now).date()
     clock = _clock(t)
     if d == today:
@@ -188,8 +186,6 @@ def write_atomic(path, doc):
     the server's loop can't write into the server's temporary file."""
     write_json(path, doc, fsync=True, parents=True, encoding="utf-8", separators=(",", ":"), ensure_ascii=False)
 
-
-# ---- weather -------------------------------------------------------------------------------
 
 def home_town():
     """(place, lat, lon): the profile's home.place, home.lat and home.lon where all three are
@@ -276,8 +272,6 @@ def fetch_weather(now, old=None) -> dict:
     return parse_weather(_get_json(weather_url(lat, lon), timeout=TIMEOUT["weather"] - 3), place, now)
 
 
-# ---- truck ---------------------------------------------------------------------------------
-
 def truck_section(now, state_dir=None) -> dict:
     """The truck as the gateway last saw it, from its files alone.
 
@@ -355,8 +349,6 @@ def truck_section(now, state_dir=None) -> dict:
 def fetch_truck(now, old=None) -> dict:
     return truck_section(now)
 
-
-# ---- sites ---------------------------------------------------------------------------------
 
 def github_token(reporter=None) -> str:
     """The token the routines use: the environment, ~/.claude/machine.env, then the error
@@ -443,8 +435,6 @@ def fetch_uptime(now, old=None) -> dict:
     return uptime_section(now)
 
 
-# ---- the Mac's push and presence -----------------------------------------------------------
-
 def _valid_calendar(sec) -> bool:
     return isinstance(sec, dict) and _num(sec.get("at")) is not None and isinstance(sec.get("events"), list) \
         and all(isinstance(e, dict) and isinstance(e.get("title"), str) and _epoch(e.get("start")) is not None
@@ -458,9 +448,9 @@ def _valid_mail(sec) -> bool:
 
 def build_presence(told, mac, now) -> dict:
     """Presence from what the server knows (`told`, from presence_fn) with the Mac's own report
-    filling what the server doesn't know: he is at the Mac if he typed or pointed there within
-    five minutes and the screen isn't locked, and the Mac on the home network while he is at it
-    means he is home."""
+    filling what the server doesn't know: the user is at the Mac if they typed or pointed there within
+    five minutes and the screen isn't locked, and the Mac on the home network while the user is at it
+    means the owner is home."""
     p = {"at": now, "home": None, "at_computer": None, "front_app": None, "playing": []}
     told = told if isinstance(told, dict) else {}
     if isinstance(told.get("home"), bool):
@@ -485,8 +475,6 @@ def build_presence(told, mac, now) -> dict:
             p["home"] = mac["home"]
     return p
 
-
-# ---- the loop ------------------------------------------------------------------------------
 
 SOURCES = {"weather": fetch_weather, "truck": fetch_truck, "sites": fetch_sites, "uptime": fetch_uptime}
 
@@ -671,8 +659,6 @@ async def run(data_dir=None, presence_fn=None):
             log.exception("live: a refresh failed; the next one is in a minute")
         await asyncio.sleep(max(1.0, TICK - (time.monotonic() - began)))
 
-
-# ---- the text block ------------------------------------------------------------------------
 
 CAPS = [
     {"events": 5, "mail": 3, "sites": 3, "title": 60, "extras": True},

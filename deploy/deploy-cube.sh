@@ -16,7 +16,7 @@ for f in cube/lib/*; do cat $f | ssh cube "cat > /data/sunday/lib/$(basename $f)
 cat deploy/cube/S99sunday | ssh cube 'cat > /etc/init.d/S99sunday; chmod 755 /etc/init.d/S99sunday'
 cat deploy/cube/adckey_function.sh | ssh cube 'cat > /etc/adckey/adckey_function.sh; chmod 755 /etc/adckey/adckey_function.sh'
 ssh cube 'sh -s' < deploy/cube/retire-factory.sh
-# The audio code moved to services/audio/; the old flat copy and the old agent name go before the restart.
+# Old copies of the audio code and agent, under names no longer used, go before the restart.
 ssh cube 'rm -f /data/sunday/cube_audio.py /data/sunday/sunday_cube.py'
 ssh cube '/etc/init.d/S99sunday restart; sync; sleep 6; tail -5 /tmp/sunday.log
 ps w | grep -q "[S]undayCube.py"' || { echo "the agent is not running on the cube" >&2; exit 1; }

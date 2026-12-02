@@ -11,7 +11,7 @@ from utils.spoken_forms.SpokenFormUtility import (  # noqa: E402
     brief, form, machine)
 
 
-# What he asked, the answer, and what of it is said aloud.
+# What the speaker asked, the answer, and what of it is said aloud.
 BRIEF_CASES = [
     ("Does the backup still run?", "Yes, every two hours.", "Yes, every two hours."),
     ("Is that commit still waiting?", "No. The release on Tuesday carried that commit.",

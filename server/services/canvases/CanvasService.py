@@ -82,8 +82,6 @@ TONES = {"info": "info", "note": "info", "good": "good", "tip": "good", "success
 LANG = re.compile(r"^[a-z0-9][a-z0-9+#._-]{0,23}$")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏  ‪-‮⁦-⁩]")
 
-# ---------------------------------------------------------------- the model's answer
-
 _TAG = re.compile(r"<canvas\b([^>]*)>(.*?)(?:</canvas\s*>|\Z)", re.S | re.I)
 _FENCE_JSON = re.compile(r"```canvas[ \t]*\n(\{.*?\})\s*\n```", re.S | re.I)
 _ATTR = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
@@ -193,8 +191,6 @@ def _fenced(lang: str, body: str) -> dict:
         return {"type": "callout", "tone": TONES.get(lang, "info"), "md": body}
     return {"type": "code", "lang": lang, "text": body}
 
-
-# ---------------------------------------------------------------- checking a canvas
 
 def _clean(s, cap: int, keep_lines: bool = True) -> str:
     if s is None:
@@ -416,7 +412,7 @@ def plain_text(payload: dict) -> str:
 
 
 def trim_spoken(spoken: str, words: int = 45) -> str:
-    """With the detail on his screen, what is said stays short: two sentences at most, and no
+    """With the detail on screen, what is said stays short: two sentences at most, and no
     more than about forty-five words, cut at a sentence."""
     kept: list = []
     for s in sentences(spoken)[:2]:
@@ -431,15 +427,13 @@ _ABOUT_SCREEN = re.compile(r"\bon (?:your|the|his) screens?\b", re.I)
 
 def said_line(spoken: str) -> str:
     """What was said, as the canvas shows it under its title: a sentence that only points at the
-    screen ("The steps are on your screen.") is left out, since he is already looking at it."""
+    screen ("The steps are on your screen.") is left out, since the user is already looking at it."""
     kept = [s for s in sentences(spoken) if not (_ABOUT_SCREEN.search(s) and len(s.split()) <= 14)]
     return " ".join(kept)
 
 
-# ---------------------------------------------------------------- closing it by voice
-
 # Said while a canvas is up, these close it without a model turn, the way "stop" and "mute"
-# act. Only then: with nothing on his screen, "close that" or "thanks" go to Sunday.
+# act. Only then: with nothing on screen, "close that" or "thanks" go to Sunday.
 _LEAD = r"^(?:(?:hey|okay|ok|alright|all right|oh|um|uh)[,.!]?\s+)?(?:sunday[,.!]?\s+)?(?:(?:okay|ok|alright|all right|great|perfect|cool|nice)[,.!]?\s+)?(?:(?:please|you can|go ahead and|can you|could you)\s+)?"
 _TARGET = r"(?:that|this|it|the (?:screen|canvas|details?|chart|charts|graph|table|list|card|breakdown|steps|code|page|panel))"
 _CLOSE = (r"(?:(?:close|hide|dismiss|clear|remove|take down|put away|get rid of|lose|drop)(?: " + _TARGET + r")?"
@@ -455,8 +449,6 @@ def is_dismissal(text: str) -> bool:
     plain = " ".join((text or "").replace("’", "'").split()).strip(" ,")
     return bool(plain) and bool(DISMISS_SAID.match(plain))
 
-
-# ---------------------------------------------------------------- putting one on his screen
 
 def _send(query: str, url: str) -> dict:
     from urllib.request import urlopen

@@ -28,8 +28,6 @@ function chartTheme() {
 
 const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
-// ---------------------------------------------------------------- safe markdown
-
 const md = window.markdownit({ html: false, linkify: false, typographer: true, breaks: false });
 md.disable(["image"]);
 md.renderer.rules.link_open = () => '<span class="link">';
@@ -102,8 +100,6 @@ function prose(src, inline) {
 function inlineInto(el, src) {
   el.innerHTML = clean(md.renderInline(String(src ?? "")));
 }
-
-// ---------------------------------------------------------------- blocks
 
 const LANG_NAMES = {
   py: "Python", python: "Python", js: "JavaScript", javascript: "JavaScript", mjs: "JavaScript", ts: "TypeScript",
@@ -223,8 +219,6 @@ function renderCode(b) {
   wrap.append(head, pre);
   return wrap;
 }
-
-// ---------------------------------------------------------------- charts
 
 window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
 window.Chart.defaults.font.size = 12.5;
@@ -360,8 +354,6 @@ darkScheme.addEventListener?.("change", () => {
   }
 });
 
-// ---------------------------------------------------------------- filling the sheet
-
 let current = null;        // { id }
 let closing = false;
 let entering = 0;          // blocks added in the current reveal, for the stagger
@@ -455,8 +447,6 @@ function closeSheet(by, here) {
   innerEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" })
     .finished.then(done, done).catch((e) => console.error("closing the details failed", e));
 }
-
-// ---------------------------------------------------------------- from the app
 
 host.onShow((p) => openSheet(p));
 host.onUpdate((p) => update(p));

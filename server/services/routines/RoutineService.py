@@ -76,8 +76,6 @@ SCRIPT = re.compile(r"(/[\w./~-]+\.(?:sh|py|mjs|js))\b")
 LOGFILE = re.compile(r">>?\s*(/[\w./~-]+\.log)\b")
 
 
-# ------------------------------------------------------------------ cron fields
-
 def _field(spec, lo, hi):
     """The values one crontab field allows, as a set."""
     out = set()
@@ -202,8 +200,6 @@ def say_schedule(fields):
     times = _and(_clock(x, minute) for x in hours)
     return f"{days or 'Every day'} at {times}"
 
-
-# ------------------------------------------------------------------ the crontab
 
 def _flat(v):
     """A value as one line of text, "" for nothing."""
@@ -385,8 +381,6 @@ def cron_routines(now=None):
     return rows
 
 
-# ------------------------------------------------------------------ systemd timers
-
 def _systemctl(*args):
     try:
         return subprocess.run(["systemctl", *args], capture_output=True, text=True, timeout=10).stdout
@@ -489,8 +483,6 @@ def _say_calendar(spec):
     return spec
 
 
-# ------------------------------------------------------------------ Claude's, as passed on
-
 def claude_routines():
     got = read_json(CLAUDE_FILE)
     rows = got.get("routines")
@@ -535,8 +527,6 @@ def keep_claude(rows):
     write_json(CLAUDE_FILE, {"at": time.time(), "routines": clean})
     return len(clean)
 
-
-# ------------------------------------------------------------------ the list
 
 _cache = {"at": 0.0, "rows": []}
 
@@ -614,8 +604,6 @@ def log_tail(rid, lines=40):
                   lambda m: (m.group(1) or m.group(2) or m.group(3)) + "…", out)
     return [ln[:400] for ln in text.splitlines()[-lines:]]
 
-
-# ------------------------------------------------------------------ changing routines
 
 class Refused(Exception):
     """A change that can't be made, with the reason in words for the app."""
@@ -847,8 +835,6 @@ def run_routine(rid):
     return code
 
 
-# ------------------------------------------------------------------ chatting about a routine
-
 CHAT_SYSTEM = prompt_text("routine_chat_prompt.md")
 
 
@@ -904,7 +890,7 @@ def _context(rid):
 
 
 def chat(rid, message):
-    """One message from the app about a routine (or "new"), answered and, when he has agreed to a
+    """One message from the app about a routine (or "new"), answered and, once the user has agreed to a
     change, made. Returns {reply, changed, id}; the thread is kept in data/routine-chats."""
     message = _flat(message)[:2000]
     if not message:

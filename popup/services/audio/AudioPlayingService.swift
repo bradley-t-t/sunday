@@ -65,7 +65,7 @@ func parentOf(_ pid: pid_t) -> pid_t {
 }
 
 // The popup's own audio processes: anything descended from the app that started this.
-// Sunday's replies on this Mac are not sound he is listening to.
+// Sunday's replies on this Mac are not sound the owner is listening to.
 func ownAudioProcesses() -> [AudioObjectID] {
     let root = getppid()
     var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,

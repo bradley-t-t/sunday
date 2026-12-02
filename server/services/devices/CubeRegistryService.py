@@ -11,7 +11,7 @@ from constants.voices.VoiceConfig import AT_IT_NOW, CUBE_EAR_TAIL, EAR_CUBE_LIST
 
 
 def at_it_now(c) -> bool:
-    """He is at this computer now: its ear, at home, typed or pointed at within AT_IT_NOW."""
+    """The speaker is at this computer now: its ear, at home, typed or pointed at within AT_IT_NOW."""
     return bool(c.ear) and not c.away and c.is_open() and time.time() - c.used_at < AT_IT_NOW
 
 
@@ -47,7 +47,7 @@ def keep_over(audio: np.ndarray, device: str, heard: str, name: str = ""):
 
 
 def said_to_sunday(text: str) -> str:
-    """What he said from the first sentence that starts with Sunday's name, or ""."""
+    """What the speaker said from the first sentence that starts with Sunday's name, or ""."""
     parts = bargein.sentences(text)
     for i, part in enumerate(parts):
         if SUNDAY_FIRST.match(part):
@@ -68,7 +68,7 @@ def said_around(devices: list, a: float, b: float) -> str:
 
 
 def over_claim(seg: dict, dev) -> bool:
-    """One stretch of his speech is acted on once, by whichever device's open ear decided it first."""
+    """One stretch of the speaker's speech is acted on once, by whichever device's open ear decided it first."""
     now = time.monotonic()
     over_claims[:] = [c for c in over_claims if now - c[2] < 30]
     t1 = seg["t1"] if seg["ended_at"] else now
@@ -83,7 +83,7 @@ def over_claim(seg: dict, dev) -> bool:
 
 def over_woken():
     """A wake (its word, or a follow-up window) takes over: what the open ears are following
-    is his question to it now, not something said over it. Each is still read to its end,
+    is the speaker's question to it now, not something said over it. Each is still read to its end,
     for a plain stop only: the words before the wake are not the wake's to hear (a stop can
     set the wake word off itself), and a stop is the same whoever acts on it. Each gives
     back the volume it took unless the wake's barge-in holds it."""
@@ -101,7 +101,7 @@ class Arbiter:
     cube_woke = asyncio.Event()
     cube_woke_at = -1e9
     ear_went = asyncio.Event()  # a Mac went ahead (ear_cleared_at)
-    cube_waiting = 0            # cube wakes waiting on a Mac he is at
+    cube_waiting = 0            # cube wakes waiting on a Mac the speaker is at
     ear_cleared_at = -1e9
     ear_dev = None              # the Mac connection that last went ahead
 
@@ -123,7 +123,7 @@ def cubes_hearing(at: float | None = None) -> list:
     """Home cubes whose own voice the Mac could have heard as a wake that arrived at `at`
     (now by default): connected, not muted by the button, and audible in the room as the cube
     reports it - playing, or quiet for less than EAR_FIRE_LAG, its echo tail included. While
-    one is, a Mac wake stands down. Once it has gone quiet the Mac's wake is his, and the
+    one is, a Mac wake stands down. Once it has gone quiet the Mac's wake is the speaker's, and the
     usual wait for the cube to report the same wake decides. A cube that has never reported
     goes by the clock here: open ear on, speech being sent, or playback not yet over plus
     the ear tail."""
@@ -135,10 +135,10 @@ def cubes_hearing(at: float | None = None) -> list:
 
 
 def cubes_listening(at: float | None = None) -> list:
-    """Home cubes already taking down what he says: connected, not muted by the button, with a
-    listen open that his words have cleared, or that its name opened less than
+    """Home cubes already taking down what the speaker says: connected, not muted by the button, with a
+    listen open that the speaker's words have cleared, or that its name opened less than
     EAR_CUBE_LISTENING before `at` (now by default) and that is still waiting for them. While
-    one is, a Mac wake stands down: he is in that cube's hearing, and its mic is open for him."""
+    one is, a Mac wake stands down: the speaker is in that cube's hearing, and its mic is open."""
     at = time.monotonic() if at is None else at
     return [c for c in home_cubes() if c.vad is not None
             and (c.words_ok or (c.named and at - c.listen_started < EAR_CUBE_LISTENING))]
@@ -149,7 +149,7 @@ def said_lately(since: float, listener=None, own_after: float | None = None) -> 
     to now, oldest first, by the clock its speech was sent on. With own_after, what the
     listening device itself had finished playing by then is left out: a device woken while
     quiet, or opening a follow-up window once its playback is over, cannot have heard it, and
-    his answer to its own offer or question repeats its words."""
+    the speaker's answer to its own offer or question repeats its words."""
     now = time.monotonic()
     mine = listener.live().timeline if listener is not None else None
     seen, out = set(), []
@@ -169,7 +169,7 @@ def said_lately(since: float, listener=None, own_after: float | None = None) -> 
 
 def others_listening(me) -> bool:
     """Another device in the room has its mic open. Its mic has no reference for this
-    one's speaker, so anything said now is heard there as him asking it."""
+    one's speaker, so anything said now is heard there as the speaker asking it."""
     return any(c is not me and c.vad is not None and not c.away and not c.hw_muted
                for c in speakers())
 

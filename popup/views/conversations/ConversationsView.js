@@ -1,9 +1,9 @@
 "use strict";
 // The popup's Conversations page.
 
-// Every conversation he has had, everywhere, in one list: the live ones from the Core's list, the
+// Every conversation the user has had, everywhere, in one list: the live ones from the Core's list, the
 // last month of past sessions from every machine (the Core reads them on demand), and the chats
-// kept on claude.ai, read by this app with his own sign-in. The one picked opens over the list:
+// kept on claude.ai, read by this app with the user's own sign-in. The one picked opens over the list:
 // where it stands, the whole conversation, and the way back into it.
 const DAY_MS = 86400000;
 let convoPast = null, convoPastAt = 0, convoPastError = "";
@@ -243,7 +243,7 @@ function renderConvoDetail(c) {
   }
   inner.append(section("Conversation", ex));
   box.replaceChildren(inner);
-  // A new pick opens at the latest message; a refresh keeps his place unless he was at the end.
+  // A new pick opens at the latest message; a refresh keeps the user's place unless it was at the end.
   box.scrollTop = !sameChat || atEnd ? box.scrollHeight : keepAt;
 }
 

@@ -52,8 +52,6 @@ log = logging.getLogger("voice")
 TIMER_MAX_S = 24 * 3600
 
 
-# --- the clock ------------------------------------------------------------------------
-
 _ASK_TIME = re.compile(r"^(?:what time is it|time is it|what is the time|what time it is|what time do you have|"
                        r"what time have you got|what time you got|(?:do you have|have you got|you got|got) the time|"
                        r"the time|time check|what is the current time|the current time)(?P<rest>(?: .*)?)$")
@@ -130,8 +128,6 @@ def _time(text: str, now: float, data_dir) -> dict | None:
     return {"say": f"It's {_clock(there.hour, there.minute, ampm=True)}{day} {said}.", "kind": "time"}
 
 
-# --- the calendar ---------------------------------------------------------------------
-
 _TODAY = r"(?: (?:today|right now|now|currently|this morning|this afternoon|this evening|tonight))?"
 _ASK_DATE = [
     (re.compile(r"^(?:what (?:day|date) is it|what is the date|what is todays date|what is today|what day is today|"
@@ -177,7 +173,7 @@ def _easter(y: int) -> date:
 
 
 MON, TUE, WED, THU, FRI, SAT, SUN = range(7)
-# The days he might count down to, each as the names he might use, how it is said, and its
+# The days the speaker might count down to, each as the names used for it, how it is said, and its
 # date in a given year. US holidays: Thanksgiving is the fourth Thursday of November.
 HOLIDAYS = [
     (("christmas", "christmas day", "xmas"), "Christmas", lambda y: date(y, 12, 25)),
@@ -257,7 +253,7 @@ _WHICH_DATE = re.compile(r"^(?:when is|what day is|what date is|what is the date
 
 
 def _when(rule, yr: str | None, today: date) -> date:
-    """The date a rule gives: in the year he named, or the next one on or after today."""
+    """The date a rule gives: in the year the speaker named, or the next one on or after today."""
     if yr == "this year":
         return rule(today.year)
     if yr == "next year":
@@ -307,7 +303,7 @@ def _calendar(text: str, now: float, data_dir) -> dict | None:
             if m.group("yr"):
                 return None
             days = (rule - today.weekday()) % 7
-            if days == 0:        # today, or a week from today: he could mean either
+            if days == 0:        # today, or a week from today: either is meant
                 return None
             line = f"{said} is tomorrow." if days == 1 else f"{spoken.cap(spoken.words(days))} days until {said}."
             return {"say": line, "kind": "date"}
@@ -351,8 +347,6 @@ def _calendar(text: str, now: float, data_dir) -> dict | None:
     return None
 
 
-# --- timers ---------------------------------------------------------------------------
-
 _TIMER_UNITS = {"second": 1, "seconds": 1, "sec": 1, "secs": 1, "minute": 60, "minutes": 60, "min": 60, "mins": 60,
                 "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600}
 _TIMER_VERB = r"(?:(?:set|start|make|create|put on|put|give me|run|get|begin|i need|i want|can i get|can i have|add)" \
@@ -370,7 +364,7 @@ _NOT_LABEL = {"a", "an", "the", "my", "your", "new", "another", "quick", "short"
 
 
 def _duration(toks: list):
-    """(seconds, the single unit he gave or None) for a duration that is the whole of toks:
+    """(seconds, the single unit the speaker gave or None) for a duration that is the whole of toks:
     "five minutes", "an hour and a half", "one hour twenty minutes", "90 seconds"."""
     if not toks:
         return None
@@ -400,7 +394,7 @@ def _duration(toks: list):
 
 
 def _length_said(seconds: int, single) -> tuple:
-    """(adjective, phrase): ("five-minute", None) for one whole unit as he gave it, or
+    """(adjective, phrase): ("five-minute", None) for one whole unit as the speaker gave it, or
     (None, "an hour and a half") for anything else."""
     names = {1: "second", 60: "minute", 3600: "hour"}
     if single:
@@ -502,17 +496,15 @@ def _cancel(text: str, now: float, data_dir) -> dict | None:
     return out
 
 
-# --- the answer -----------------------------------------------------------------------
-
 _KINDS = (_cancel, _timer, _time, _calendar, _weather, _convert, _math)
 
 
 def answer(heard: str, now: float | None = None, data_dir: str | Path | None = None) -> dict | None:
-    """The spoken answer to what he said when no model is needed for it, else None.
+    """The spoken answer to what the speaker said when no model is needed for it, else None.
 
     {"say", "kind"} with kind one of time, date, math, convert, weather, timer, cancel_timer;
-    a timer also carries "timer": {"seconds", "line", and "label" when he named it}, and a
-    cancel "cancel_timers": True, "say_if_none", and "label" when he named one."""
+    a timer also carries "timer": {"seconds", "line", and "label" when one was named}, and a
+    cancel "cancel_timers": True, "say_if_none", and "label" when the speaker named one."""
     try:
         text = clean(heard)
         if not text:
@@ -528,17 +520,15 @@ def answer(heard: str, now: float | None = None, data_dir: str | Path | None = N
     return None
 
 
-# --- the conversation itself ------------------------------------------------------------
-#
-# "What did you say?" and "Did you get my last message?" are answered from the conversation's
+# "What did you say?" and "Did you get the last message?" are answered from the conversation's
 # own record (the turns table, HistoryService.py's rows), which holds what was said: a model asked
-# them goes looking through transcripts and his accounts instead.
+# them goes looking through transcripts and the owner's accounts instead.
 
 _REPEAT = re.compile(r"^(?:sorry |huh |what |pardon )?(?:what did you (?:just )?say|what was it you (?:just )?said|"
                      r"say that again|say it again|repeat that|repeat it|repeat that again|come again)(?: please)?$")
 _GOT_MINE = re.compile(r"^(?:did|have) you (?:get|got|receive|received|see|hear|heard) (?:my|the) last "
                        r"(?:message|text|question|thing i said|one)(?: i sent)?$")
-REPEAT_WITHIN = 600     # what he can mean by "what did you just say"
+REPEAT_WITHIN = 600     # what the speaker can mean by "what did you just say"
 MINE_WITHIN = 1800
 
 

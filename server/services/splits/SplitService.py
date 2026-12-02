@@ -68,7 +68,7 @@ def maybe_several(heard: str) -> bool:
     return n >= LONG_WORDS or bool(_JOINS.search(words))
 
 
-# Words a part may use that he did not say: the ones it takes to make a part a request of its
+# Words a part may use that the speaker did not say: the ones it takes to make a part a request of its
 # own ("What's the weather in Austin?" from "...and Austin").
 _FREE = set("""what whats is are was were the a an of in on at to for and or my me i you your it its
 this that there their them they he she his her how who when where why which can could would will
@@ -81,7 +81,7 @@ def _words(text: str) -> list:
 
 
 def grounded(parts: list, heard: str) -> bool:
-    """Every part says only what he said: at most two words of it that are not his, besides the
+    """Every part says only what the speaker said: at most two words of it that are not the speaker's, besides the
     words any request is made of."""
     his = set(_words(heard))
     his |= {w.split("'")[0] for w in his}
@@ -112,7 +112,7 @@ def parse(text: str) -> list:
             return []
         said, do = plain(m.group(2)).strip('"'), m.group(1).lower()
         if fast.asks_job(said):
-            # "Start a job to ..." in his words is work, whatever the judge called it.
+            # "Start a job to ..." in the speaker's words is work, whatever the judge called it.
             do, said = "work", _JOB_ASK.sub("", said, count=1)
             said = cap(said)
         if not said or len(said) > 400:

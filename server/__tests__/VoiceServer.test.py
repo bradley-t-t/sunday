@@ -51,8 +51,6 @@ def _paths():
     sys.path.insert(0, str(TESTS))
 
 
-# ---------------------------------------------------------------- replay
-
 history = mtoa_config = nonspeech = spoken = VOICE_PORT_DEFAULT = DAY = None
 failures = []
 
@@ -104,8 +102,8 @@ def _offline_history():
     check("\"what did you say?\" finds the last thing said, a line said on its own",
           history.last_said(rows) == h["last_said"], history.last_said(rows))
 
-    # A phone thread he comes back to 44 minutes on: "Read what I said" reaches Sunday with what
-    # he said, and when.
+    # A phone thread resumed 44 minutes on: asking to have it read back reaches Sunday
+    # with what the speaker said, and when.
     now = time.time()
     rows = [(now - 2700, "user", "You need to build a system better aimed at tracking my truck status."),
             (now - 2690, "assistant", "I couldn't get a current reading of the truck. [on the iPhone]"),
@@ -136,7 +134,7 @@ def _offline_desk(tmp):
     db = Path(tmp) / "transcripts.sqlite3"
     transcripts.DB = db
     c = transcripts.db()
-    # The desk chat as the index held it that day: renamed from "Sunday Desk" to "Sunday".
+    # The index holds the desk chat under its newer title, "Sunday", not "Sunday Desk".
     desk = mtoa_config.get("desk.session", "") or t["session"]
     c.execute("insert into sessions values (?, 'mac', ?, ?, ?, ?, 0, 1)",
               (desk, t["title"], homes("{desk_home}/Development/sunday-voice"), t["ts"], t["ts"]))
@@ -180,7 +178,7 @@ def _offline_fillers():
     """What covers the wait."""
     from services.speech_gates import SpeechGateService as speech_gate
     # 4:22 PM: what covers the wait is a fixed line that claims nothing, never a status written
-    # from his question before anything was checked.
+    # from the question before anything was checked.
     check("the line said while it looks is a fixed one that claims nothing",
           all(speech_gate.filler_line() in speech_gate.FILLERS for _ in range(6))
           and not any(re.search(r"\b(?:still|done|working|finished|ready|yes|no)\b", f, re.I)
@@ -252,9 +250,6 @@ def replay_main(argv):
     return 1 if failures else 0
 
 
-
-# ---------------------------------------------------------------- mac-wake
-
 def mac_wake_main():
     _paths()
     import VoiceServer as V
@@ -323,8 +318,6 @@ def mac_wake_main():
 
     return asyncio.run(main())
 
-
-# ---------------------------------------------------------------- one-answer
 
 def one_answer_main():
     _paths()
@@ -434,8 +427,6 @@ def one_answer_main():
 
     return asyncio.run(main())
 
-
-# ---------------------------------------------------------------- phone
 
 def phone_main():
     _paths()

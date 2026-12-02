@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The live feed behind the Sunday app's Home tab: what Sunday is working on and thinking about
-now, what finished, and what needs his attention, already shaped for the app to draw.
+now, what finished, and what needs the owner's attention, already shaped for the app to draw.
 
 Sources (nothing here asks the truck anything, and no model is involved):
     voice and tools   the voice server's popup websocket (ws://127.0.0.1:8794/events): each turn as
@@ -48,7 +48,6 @@ class Feed:
         self._last_json = ""
         self._dirty = threading.Event()
 
-    # ------------------------------------------------------------------ running
 
     def start(self):
         for fn in (self._ws_loop, self._poll_loop, self._slow_loop, self._push_loop):
@@ -67,7 +66,6 @@ class Feed:
         self.log("home feed: %s: %s: %s" % (what, type(e).__name__, e)
                  + ("" if lost else "\n" + traceback.format_exc()))
 
-    # ------------------------------------------------------------------ sources
 
     def _ws_loop(self):
         """The voice server's popup socket: turns, tool work and the mind, as they happen."""
@@ -181,7 +179,6 @@ class Feed:
             n += 1
             time.sleep(150)
 
-    # ------------------------------------------------------------------ shaping
 
     def build(self):
         """`data["home"]`: every source as what the page shows."""
@@ -208,7 +205,6 @@ class Feed:
         return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
                                      "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}
 
-    # ------------------------------------------------------------------ pushing
 
     def _push_loop(self):
         last_push = 0.0
@@ -313,7 +309,7 @@ def _headline(live_turn, tasks, running, working, thinking, doing, mind):
 
 
 def _attention(s, ended, events, now):
-    """What needs him, the pressing first."""
+    """What needs the owner, the pressing first."""
     attention = []
     for j in ended:
         if j.get("status") == "failed" and now - j["ended"] < 6 * 3600:

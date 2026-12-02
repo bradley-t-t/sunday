@@ -57,25 +57,25 @@ DIR = DATA / "voiceprint"
 MODEL = Path(os.environ.get("VOICE_SPEAKER_MODEL", HERE / "models" / "speaker" / "nemo_en_titanet_small.onnx"))
 RATE = 16000
 
-MAX_SAMPLES = env_int("VOICE_SPEAKER_MAX", 80)        # his samples kept
+MAX_SAMPLES = env_int("VOICE_SPEAKER_MAX", 80)        # owner samples kept
 ENFORCE_MIN = env_int("VOICE_SPEAKER_ENFORCE_MIN", 20)  # samples before it can enforce
 ENFORCE_WAKES = env_int("VOICE_SPEAKER_ENFORCE_WAKES", 10)  # of them from real wakes
-PASS_RATE = 0.98             # his held-out samples that must clear `reject`
-MARGIN = 0.03                # `reject` sits this far under his 2nd percentile
+PASS_RATE = 0.98             # owner's held-out samples that must clear `reject`
+MARGIN = 0.03                # `reject` sits this far under the owner's 2nd percentile
 MIN_SPEECH = 0.7             # seconds of speech under which a score is not trusted
 SCORE_MAX_S = 6.0            # only this much speech is scored: the cost grows with it
 WAKES_KEPT = env_int("VOICE_SPEAKER_WAKES_KEPT", 400)
-CANDIDATES_MAX = 60          # turns kept as possibly his before there is a voiceprint
+CANDIDATES_MAX = 60          # turns kept as possibly the owner's before there is a voiceprint
 BOOTSTRAP_MIN = 8            # a voiceprint is started from this many mutually alike candidates
 ANCHOR_ALIKE = 0.25          # ...and, with a thin voiceprint already there, this much like it on average
 BOOTSTRAP_ALIKE = 0.5       # how alike two candidates must be to count as one voice
 # One enrollment is one sitting, one room, one mood: cut into ~3 s stretches, its samples are all
-# alike and would set the line too high for his everyday voice. Once real wakes are in, only
+# alike and would set the line too high for the owner's everyday voice. Once real wakes are in, only
 # this many of them are kept.
 ENROLL_KEPT = 3
-NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never him
+NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never the owner
 # Until there are enough samples to set a line, a new one must still be this like the ones
-# there are: every test voice and every real wake that was not him scored under it.
+# there are: every test voice and every real wake that was not the owner scored under it.
 PROVISIONAL = env_float("VOICE_SPEAKER_PROVISIONAL", 0.35)
 
 
@@ -84,7 +84,7 @@ def _norm(v: np.ndarray) -> np.ndarray:
 
 
 def speech_only(audio: np.ndarray, frame: int = 480) -> np.ndarray:
-    """The louder frames of a stretch: silence before and after him, and between his words,
+    """The louder frames of a stretch: silence before and after the speech, and between words,
     only waters down whose voice it is."""
     x = np.asarray(audio, dtype=np.float32)
     if len(x) < frame * 4:
@@ -119,7 +119,6 @@ class SpeakerCheck:
         self.centroid = None
         self.load()
 
-    # ---- storage
 
     def load(self):
         for name, attr in (("samples.json", "samples"), ("candidates.json", "candidates")):
@@ -149,7 +148,6 @@ class SpeakerCheck:
     def _recentre(self):
         self.centroid = _norm(np.mean([s["emb"] for s in self.samples], axis=0)) if self.samples else None
 
-    # ---- embedding and scoring
 
     @property
     def ext(self):
@@ -204,10 +202,9 @@ class SpeakerCheck:
     def enforcing(self) -> bool:
         return self.state.get("mode") == "enforcing" and self.state.get("reject") is not None
 
-    # ---- his samples
 
     def add_sample(self, emb, meta: dict, source: str) -> str:
-        """Keep a sample of his voice. Returns what happened, for the log."""
+        """Keep a sample of the owner's voice. Returns what happened, for the log."""
         if emb is None:
             return "no embedding"
         row = {"id": f"{source}-{int(time.time() * 1000)}", "at": time.time(), "source": source,
@@ -229,8 +226,8 @@ class SpeakerCheck:
         if source != "enroll" and sc < floor:
             if not provisional:
                 return f"not kept: {sc:.2f} is under the reject line {floor:.2f}"
-            # Too few samples yet to be sure what he sounds like: held as a candidate, in case
-            # the few samples there are were a poor likeness and his real voice keeps coming back.
+            # Too few samples yet to be sure what the owner sounds like: held as a candidate, in case
+            # the few samples there are were a poor likeness and the real voice keeps coming back.
             self._hold(row)
             grown = self._bootstrap(anchor=self.centroid)
             self.save()
@@ -242,7 +239,7 @@ class SpeakerCheck:
 
     def _bootstrap(self, anchor=None) -> bool:
         """No voiceprint yet (or one too thin to trust): the one voice that keeps coming back in
-        turns he followed up is his. Start one from the largest group of candidates that are
+        followed-up turns is the owner's. Start one from the largest group of candidates that are
         all alike, and with anchor, that are at least somewhat like the samples there are."""
         if len(self.candidates) < BOOTSTRAP_MIN:
             return False
@@ -297,8 +294,8 @@ class SpeakerCheck:
             self.samples.pop(passive[0] if passive else 0)
 
     def rebuild(self) -> dict:
-        """The samples made again from what really happened: his answered wakes (the questions
-        he asked that were answered, on a real ear) join the samples from his own turns, the
+        """The samples made again from what really happened: the owner's answered wakes (the questions
+        asked that were answered, on a real ear) join the samples from the owner's own turns, the
         enrollment is cut to ENROLL_KEPT, and the line is set again. Run with the server stopped:
         it keeps the samples in memory and would write its own back."""
         have = {s.get("qid") for s in self.samples if s.get("qid")}
@@ -322,10 +319,9 @@ class SpeakerCheck:
         self._settle()
         return {"added_from_wakes": added, **self.status()}
 
-    # ---- thresholds
 
     def held_out(self) -> np.ndarray:
-        """Each of his samples scored against the centre of all the others."""
+        """Each of the owner's samples scored against the centre of all the others."""
         if len(self.samples) < 3:
             return np.zeros(0)
         return self._left_out()
@@ -371,7 +367,6 @@ class SpeakerCheck:
         self.state.update(mode=mode, by=by, since=time.time())
         self.save()
 
-    # ---- the record of every wake
 
     def keep_wake(self, audio: np.ndarray, meta: dict) -> str:
         """Every wake's audio and what was decided, the last WAKES_KEPT of them."""

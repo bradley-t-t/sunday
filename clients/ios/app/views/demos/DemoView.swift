@@ -44,9 +44,9 @@ private extension Date {
 
 // MARK: Sample data
 
-extension SundayModel {
+extension SundayContext {
     /// Puts the sample data for `-demo <name>` in place: no mic, nothing sent anywhere.
-    func setUpDemo(_ name: String, pi: PiStore) {
+    func setUpDemo(_ name: String, pi: PiContext) {
         demo = true
         status = .sample
         pi.demo = true

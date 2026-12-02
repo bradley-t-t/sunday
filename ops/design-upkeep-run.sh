@@ -73,8 +73,6 @@ finish() {
 
 say() { printf '%s  %s\n' "$(date -u +%H:%M:%SZ)" "$*" >> "$LOG"; }
 
-# ---------------------------------------------------------------- the clone, at develop
-
 if [ ! -d "$WORK/.git" ]; then
   mkdir -p "$(dirname "$WORK")"
   git clone -q "https://github.com/$REPO.git" "$WORK" >> "$LOG" 2>&1 || finish 1 attention "the Sunday repository could not be cloned"
@@ -95,8 +93,6 @@ if [ -f ops/design-upkeep-run.sh ]; then
     || say "could not reinstall design-upkeep-run.sh from develop"
 fi
 [ -f ops/design-upkeep.prompt.md ] || finish 1 attention "develop has no ops/design-upkeep.prompt.md"
-
-# ---------------------------------------------------------------- the turn
 
 {
   printf '[SCHEDULED TASK %s]\n\n' "$ID"
@@ -130,8 +126,6 @@ if [ "$WORD" = nothing ]; then
   git reset -q --hard origin/develop && git clean -fdq
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
 fi
-
-# ---------------------------------------------------------------- what changed, kept to its folders
 
 # A commit the turn made anyway is folded back into the working tree, so the checks below see it all.
 if [ "$(git rev-list --count origin/develop..HEAD)" -gt 0 ]; then
@@ -184,8 +178,6 @@ if [ -n "$BROKE" ]; then
   git diff >> "$LOG"
   finish 1 attention "the design change did not parse, so nothing landed:$BROKE"
 fi
-
-# ---------------------------------------------------------------- land it on develop
 
 SUBJECT=$(head -n 1 .design-upkeep/commit.txt 2>/dev/null | sed 's/[[:space:]]*$//')
 BODY=$(tail -n +3 .design-upkeep/commit.txt 2>/dev/null)

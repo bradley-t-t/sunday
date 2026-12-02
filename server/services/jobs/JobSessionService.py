@@ -1,4 +1,4 @@
-"""How a job's work is run: the Claude session on this Pi, and jobs on his Mac. JobService.py's
+"""How a job's work is run: the Claude session on this Pi, and jobs on the Mac. JobService.py's
 JobRunner is built on this; it imports nothing from JobService.py."""
 
 import asyncio
@@ -20,8 +20,6 @@ from utils.commands.CommandUtility import ssh_argv
 
 class JobSession:
     """The part of JobRunner that runs a job's session and reads it to its end."""
-
-    # ------------------------------------------------------------ the Claude session
 
     def _pi_argv(self, rec: dict) -> list:
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -91,7 +89,7 @@ class JobSession:
         return once_argv(JUDGE_MODEL, extra=["--output-format", "text", prompt])
 
     async def _left_undone(self, row, said: str) -> str:
-        """What the job's own report shows is still undone of what he asked; "" when it is all
+        """What the job's own report shows is still undone of what was asked; "" when it is all
         done, and "" when the check can't be had, so it never holds a job up."""
         prompt = JUDGE_PROMPT.format(asked=(row["asked"] or row["task"])[:1500], task=row["task"][:3000],
                                      result=" ".join(said.split())[:3000])
@@ -326,8 +324,6 @@ class JobSession:
         except (ConnectionError, OSError, RuntimeError, asyncio.TimeoutError):
             pass
         await _end_group(proc, 3)
-
-    # ------------------------------------------------------------ Mac jobs
 
     def _mac_spec(self, rec: dict) -> dict:
         task = rec["task"] + ("\n\n(Finish all of it: a change is done when it is landed, released and live, "

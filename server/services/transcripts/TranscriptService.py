@@ -3,7 +3,7 @@
 
 Keeps a compact full-text index of what was said in each session - the
 person's messages and Claude's replies, without tool output - so the voice
-assistant can answer what was said: what he asked for, what a chat reported,
+assistant can answer what was said: what the speaker asked for, what a chat reported,
 what was decided. It is a record of words, each with when it was written, and
 never a source for what is true now: a fact found here is checked at its source
 before it is said, and nothing here decides where that source is.
@@ -337,7 +337,7 @@ def main():
     sub.add_parser("desk").set_defaults(fn=desk)
     a = ap.parse_args()
     if a.cmd in ("sync", "desk"):
-        a.fn(a)      # the five-minute refresh is housekeeping, not something he is waiting on
+        a.fn(a)      # the five-minute refresh is housekeeping, not something anyone is waiting on
         return
     label = {"search": lambda: f"Searching Chats: {a.query}", "recent": lambda: "Listing Recent Chats",
              "read": lambda: f"Reading Chat {a.session[:8]}"}[a.cmd]()
