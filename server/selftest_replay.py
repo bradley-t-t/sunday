@@ -47,7 +47,8 @@ def homes(text: str) -> str:
                 .replace("{host_home}", mtoa_config.get("host.home", "").rstrip("/")))
 
 
-def offline():
+def _offline_spoken():
+    """The spoken form, and the names that open a follow-up."""
     # The spoken form, the cut to a yes or no (1:16 and 1:27 among its cases) and machine text (1:17).
     out = subprocess.run([sys.executable, str(HERE / "spoken.py"), "check"], capture_output=True, text=True)
     check("spoken.py check: the yes-or-no cut, machine text and the spoken form", out.returncode == 0,
@@ -58,6 +59,9 @@ def offline():
         got = nonspeech.opens_with_name(case["heard"])
         check(f"opens with its name = {case['named']}: {case['heard'][:60]}", got == case["named"])
 
+
+def _offline_history():
+    """What the conversation carries into the next question."""
     # 1:16 and 1:24: what was set aside and what was said on its own are in front of the next question.
     h = DAY["history"]
     base = time.time() - 200
@@ -79,44 +83,46 @@ def offline():
     check("a thread picked up 44 minutes on still carries what he said in it",
           "tracking my truck status" in ctx and "He said (at " in ctx and "I didn't ask" in ctx, ctx)
 
-    # 1:17: the folder as the Mac names it, and a failure said in words.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("relay", str(HERE / "relay.py"))
-    relay = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(relay)
-    with tempfile.TemporaryDirectory() as tmp:
-        relay.LOG = Path(tmp) / "relay.log"
-        for case in DAY["folders"]:
-            given, want = homes(case["given"]), homes(case["mac"])
-            check(f"relay maps {case['given']} to the Mac's folder", relay.on_mac(given) == want, relay.on_mac(given))
-        for case in DAY["failures"]:
-            got = relay.failure(case["stderr"], "test")
-            check(f"a failure is said in words: {case['stderr'][:50]}", got == case["said"] and not spoken.machine(got),
-                  got)
 
-        # 1:14: the desk is found by its id after its chat was renamed, and a transcript line says
-        # when it was written and that it is a record.
-        import transcripts
-        t = DAY["transcript"]
-        db = Path(tmp) / "transcripts.sqlite3"
-        transcripts.DB = db
-        c = transcripts.db()
-        # The desk chat as the index held it that day: renamed from "Sunday Desk" to "Sunday".
-        desk = mtoa_config.get("desk.session", "") or t["session"]
-        c.execute("insert into sessions values (?, 'mac', ?, ?, ?, ?, 0, 1)",
-                  (desk, t["title"], homes("{desk_home}/Development/sunday-voice"), t["ts"], t["ts"]))
-        c.execute("insert into messages (session, ts, role, text) values (?, ?, 'assistant', ?)",
-                  (desk, t["ts"], t["text"]))
-        c.commit()
-        row = transcripts.desk_row(c)
-        check("the desk is found by its id though its chat is titled \"Sunday\"",
-              bool(mtoa_config.get("desk.session", "")) and bool(row) and row[0] == desk,
-              f"desk.session={mtoa_config.get('desk.session', '')!r}, found {row!r}")
-        out = subprocess.run([sys.executable, str(HERE / "transcripts.py"), "search", t["query"]],
-                             capture_output=True, text=True, env={**os.environ, "TRANSCRIPTS_DB": str(db)})
-        check("a transcript hit says when it was written, by whom, and that it is no source",
-              t["shows"] in out.stdout and transcripts.RECORD in out.stdout, out.stdout[-400:] + out.stderr[-300:])
+def _offline_relay(relay):
+    """The folder as the Mac names it, and a failure said in words."""
+    for case in DAY["folders"]:
+        given, want = homes(case["given"]), homes(case["mac"])
+        check(f"relay maps {case['given']} to the Mac's folder", relay.on_mac(given) == want, relay.on_mac(given))
+    for case in DAY["failures"]:
+        got = relay.failure(case["stderr"], "test")
+        check(f"a failure is said in words: {case['stderr'][:50]}", got == case["said"] and not spoken.machine(got),
+              got)
 
+
+def _offline_desk(tmp):
+    """The desk chat and a transcript line."""
+    # 1:14: the desk is found by its id after its chat was renamed, and a transcript line says
+    # when it was written and that it is a record.
+    import transcripts
+    t = DAY["transcript"]
+    db = Path(tmp) / "transcripts.sqlite3"
+    transcripts.DB = db
+    c = transcripts.db()
+    # The desk chat as the index held it that day: renamed from "Sunday Desk" to "Sunday".
+    desk = mtoa_config.get("desk.session", "") or t["session"]
+    c.execute("insert into sessions values (?, 'mac', ?, ?, ?, ?, 0, 1)",
+              (desk, t["title"], homes("{desk_home}/Development/sunday-voice"), t["ts"], t["ts"]))
+    c.execute("insert into messages (session, ts, role, text) values (?, ?, 'assistant', ?)",
+              (desk, t["ts"], t["text"]))
+    c.commit()
+    row = transcripts.desk_row(c)
+    check("the desk is found by its id though its chat is titled \"Sunday\"",
+          bool(mtoa_config.get("desk.session", "")) and bool(row) and row[0] == desk,
+          f"desk.session={mtoa_config.get('desk.session', '')!r}, found {row!r}")
+    out = subprocess.run([sys.executable, str(HERE / "transcripts.py"), "search", t["query"]],
+                         capture_output=True, text=True, env={**os.environ, "TRANSCRIPTS_DB": str(db)})
+    check("a transcript hit says when it was written, by whom, and that it is no source",
+          t["shows"] in out.stdout and transcripts.RECORD in out.stdout, out.stdout[-400:] + out.stderr[-300:])
+
+
+def _offline_gate():
+    """The speech gate's code rules."""
     # The speech gate's code rules: machine text (F) and a fact with nothing behind it goes to the judge (E).
     import speech_gate
     for case in DAY["gate"]:
@@ -138,6 +144,10 @@ def offline():
     check("the fallback claims nothing", not re.search(r"\b(?:tried|accounts|working on)\b",
                                                          speech_gate.fallback_line(), re.I))
 
+
+def _offline_fillers():
+    """What covers the wait."""
+    import speech_gate
     # 4:22 PM: what covers the wait is a fixed line that claims nothing, never a status written
     # from his question before anything was checked.
     check("the line said while it looks is a fixed one that claims nothing",
@@ -146,6 +156,24 @@ def offline():
                       for f in speech_gate.FILLERS))
     check("\"I'm still working on that\" goes to the judge as a status, never cleared as an acknowledgement",
           "E" in speech_gate.prefilter("I'm still working on that.", rules=speech_gate.rules_for("reply")))
+
+
+def offline():
+    _offline_spoken()
+    _offline_history()
+
+    # 1:17: the folder as the Mac names it, and a failure said in words.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("relay", str(HERE / "relay.py"))
+    relay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(relay)
+    with tempfile.TemporaryDirectory() as tmp:
+        relay.LOG = Path(tmp) / "relay.log"
+        _offline_relay(relay)
+        _offline_desk(tmp)
+
+    _offline_gate()
+    _offline_fillers()
 
 
 def judged(reps: int):

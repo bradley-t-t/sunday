@@ -30,7 +30,7 @@ MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
-OWNED="popup/app.css popup/app.html popup/app.js popup/ui.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
+OWNED="popup/app.css popup/app.html popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js popup/ui.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -102,7 +102,7 @@ fi
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
   printf '```\n\n## Design changes on develop, the last three weeks\n\n```\n'
-  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/app.css popup/app.html popup/app.js design clients/ios | head -40
+  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/app.css popup/app.html popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js design clients/ios | head -40
   printf '```\n\nToday is %s. You are in %s, on the branch %s, at develop.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
 } > "$LOGS/$ID.prompt"
 
@@ -160,7 +160,7 @@ fi
 # The code still parses: every script of the app, every JSON file of the design system, and every
 # Swift file the turn touched at least balances its braces (there is no Swift compiler here).
 BROKE=
-for f in popup/app.js popup/ui.js popup/preview/mock.js popup/preview/after.js; do
+for f in popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js popup/ui.js popup/preview/mock.js popup/preview/after.js; do
   [ -f "$f" ] && ! node --check "$f" >> "$LOG" 2>&1 && BROKE="$BROKE $f"
 done
 while read -r f; do

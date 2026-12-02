@@ -528,15 +528,8 @@ def build_briefing(force=False, now=None):
     return {"said": said, "skipped": ""}
 
 
-def selftest(verbose=True):
-    fails = 0
-
-    def check(what, got, want):
-        nonlocal fails
-        if got != want:
-            print("FAIL %s\n  got  %r\n  want %r" % (what, got, want))
-            fails += 1
-
+def _selftest_day(check):
+    """The weather, the calendar and the leads, in words."""
     now = datetime.datetime(2026, 11, 11, 17, 20)
     morning = datetime.datetime(2026, 11, 11, 8, 10)
     w = {"temp": 70.3, "code": 3, "high": 71.8, "low": 57.4, "daily_code": 63, "pop": 90}
@@ -586,6 +579,10 @@ def selftest(verbose=True):
                   events=ev_due, leads=[leads[1]], mail=[], truck=None),
           "It's 58 and clear in Springfield. The high is 72. Next up, Follow up with Cody South at 9 this morning.")
 
+
+def _selftest_rest(check):
+    """Mail, the truck, the silent wave, and a briefing with nothing in it."""
+    now = datetime.datetime(2026, 11, 11, 17, 20)
     check("marketing mail is not spoken",
           mail_sentence([{"name": "Chess.com", "email": "hello@chess.com", "subject": "Play", "important": False}]),
           "")
@@ -609,6 +606,9 @@ def selftest(verbose=True):
     check("silent wav is a wave file", wav[:4] == b"RIFF" and wav[8:12] == b"WAVE", True)
     check("nothing at all still has a sentence", compose(now=now), "Nothing special to report.")
 
+
+def _selftest_gates(check):
+    """What lets a briefing play: the arm, the force and the debounce."""
     # A play without a CarPlay arm stays quiet; force bypasses both the arm and the debounce;
     # a briefing just spoken is not repeated for DEBOUNCE_S.
     here = Path("/tmp/sunday-briefing-selftest.json")
@@ -638,6 +638,20 @@ def selftest(verbose=True):
         DEBOUNCE_FILE = saved
         if here.exists():
             here.unlink()
+
+
+def selftest(verbose=True):
+    fails = 0
+
+    def check(what, got, want):
+        nonlocal fails
+        if got != want:
+            print("FAIL %s\n  got  %r\n  want %r" % (what, got, want))
+            fails += 1
+
+    _selftest_day(check)
+    _selftest_rest(check)
+    _selftest_gates(check)
 
     if verbose:
         print("all clear" if not fails else "%d failure(s)" % fails)

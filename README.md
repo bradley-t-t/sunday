@@ -159,7 +159,7 @@ Work lands on `develop`; `main` is what the Pi runs.
 - **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
   the car gateway and the popups all use it.
 - **Voice settings** are environment variables in `deploy/voice.conf`; the rest of the server's
-  knobs are at the top of `server/voice_server.py`.
+  knobs are in `server/voice_config.py`.
 
 | Variable | What it does |
 | --- | --- |
