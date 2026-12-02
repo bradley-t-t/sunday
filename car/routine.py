@@ -1,69 +1,44 @@
 #!/usr/bin/env python3
-"""The truck routine: the truck started, then unlocked, at set times. The Pi runs it on its own
-clock (cron: `routine.py run morning` weekdays at 6:25, `routine.py run evening` every day at
-4:55pm), deciding by where the truck is parked, and the result goes to the Sunday app as a
-follow-up, a notification. Nothing on the phone has to fire: he has no automations, and on
-2026-12-01 he said the truck must not rely on any. The app's Run Truck Routine action still
-asks the same way with where the phone is, for a run by hand.
+"""The truck routine: the truck started, then unlocked once it confirms it's running, at two set
+times on the Pi's own clock (cron), decided by where the truck is parked.
 
-    morning   Monday to Friday at 6:25. Not on a holiday (holidays() below, plus the weekday
-              one is observed on when it falls on a weekend), and only with the truck parked
-              at home (or, asked from the app, the phone at home).
-    evening   Every day at 4:55pm, only when the truck last parked at work, by Ram's service's
-              last-known location, or by where the phone is when Ram's service can't say.
-              No holiday check: a truck parked at work means he's working.
+    morning   Monday to Friday at 6:25, not on a holiday (holidays() below; one on a weekend is
+              also observed on a weekday), only with the truck parked at home (or, asked from the
+              app, the phone at home).
+    evening   Every day at 4:55 PM, only when the truck last parked at work by Ram's service, or
+              by where the phone is when Ram's service can't say. No holiday check.
 
-The start goes first, and the unlock only once the truck has confirmed it's running. Ram's
-service failing (it answered HTTP 504 at sign-in for a whole evening on 2026-11-19) is tried
-again for about two minutes before the run reports a failure. Each slot runs once a day: a
-second ask the same day gets the first run's result, marked repeat, and nothing goes to the truck.
+Ram's service failing is tried again for about two minutes (TRIES, TRY_GAP_S). Each slot runs once
+a day: a second ask the same day gets the first run's result, marked repeat. A run on the Pi's
+clock sends what it did to the phone as a follow-up (the voice server's /late, from=phone), a skip
+excepted. The app's Run Truck Routine action asks the gateway's /car/routine with where the phone
+is, for a run by hand; /car/routine answers once the run is decided ("starting") or finished, and
+a result the app hasn't collected FOLLOWUP_AFTER_S after it's ready goes to the follow-ups too.
+test=1 makes every check and sends nothing to the truck.
 
-The two places live on the Pi only, never in the repo: state/places.json,
+Home and work live on the Pi only, in state/places.json:
 {"home": {"lat", "lon"}, "work": {"lat", "lon"}, "radius_m": 400}. Runs are kept in
 state/routine.json.
-
-    GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
-    GET /car/routine/result?id=..&wait=20
-
-A run takes 20 to 80 seconds once it starts the truck (each command waits for the truck to
-confirm), likely longer than iOS lets the app's action wait in the background. /car/routine
-answers as soon as the run is decided ("starting", which the app shows at once) or finished;
-the app then waits on /car/routine/result. A result the app hasn't collected FOLLOWUP_AFTER_S
-after it's ready goes to the voice server's follow-ups for the phone alone (never said in the
-house), which the app shows the next time it looks.
-
-test=1 makes every check the same way and sends nothing to the truck.
-
-    GET /car/routine/status   the slots with when each runs next, the latest runs, the next
-                              holidays skipped (the app's Truck screen)
-
-    routine.py run morning|evening                                         a run on the Pi's clock
-    routine.py status                                                      what the app is shown
-    routine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]   what a run would decide,
-                                                                          without Ram's service
 """
 import datetime
 import json
 import math
 import os
-import subprocess
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
 import uuid
-from pathlib import Path
-from zoneinfo import ZoneInfo
 
-HERE = Path(__file__).resolve().parent
-CT = ZoneInfo("America/Chicago")
-STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
+from car_common import CT, STATE, VOICE, ask_truck, clock, log as _log, read_json, write_json
+
+USAGE = """    routine.py run morning|evening                     a run on the Pi's clock
+    routine.py status                                  what the app's Truck screen is shown
+    routine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]
+                                                       what a run would decide, without Ram's service"""
 PLACES = STATE / "places.json"
 RUNS = STATE / "routine.json"
-LOG = Path(os.environ.get("SUNDAY_CAR_LOG", str(HERE / "car-gateway.log")))
-TRUCK = [sys.executable, str(HERE / "truck.py")]
-VOICE = os.environ.get("SUNDAY_VOICE_URL", "http://127.0.0.1:8794")
 
 SLOTS = ("morning", "evening")
 RADIUS_M = 400            # this close to home or work counts as there
@@ -81,11 +56,7 @@ jobs: dict = {}           # id -> the run, while this process is up
 
 
 def log(text):
-    try:
-        with open(LOG, "a") as f:
-            f.write("%s  routine: %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), text))
-    except OSError:
-        pass
+    _log("routine: %s" % text)
 
 
 # --- Holidays --------------------------------------------------------------------------------
@@ -148,11 +119,7 @@ def _point(p):
 
 
 def places() -> dict:
-    try:
-        got = json.loads(PLACES.read_text())
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_json(PLACES)
 
 
 # --- Deciding --------------------------------------------------------------------------------
@@ -211,11 +178,8 @@ def truck(action, confirm_s=45, tries=TRIES) -> dict:
     env = dict(os.environ, SUNDAY_TRUCK_CONFIRM_S=str(confirm_s))
     out = {}
     for i in range(tries):
-        try:
-            p = subprocess.run(TRUCK + [action], capture_output=True, text=True, timeout=confirm_s + 90, env=env)
-            out = json.loads(p.stdout.strip().splitlines()[-1])
-        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
-            out = {"ok": False, "say": "I couldn't reach the truck.", "error": "no-answer"}
+        out = ask_truck(action, confirm_s + 90, env) or {"ok": False, "say": "I couldn't reach the truck.",
+                                                         "error": "no-answer"}
         log("truck %s try %d -> ok=%s confirmed=%s %s" % (action, i + 1, out.get("ok"), out.get("confirmed"),
                                                            out.get("error", "")))
         if out.get("ok") or not out.get("error") or i == tries - 1:
@@ -231,10 +195,6 @@ def where_truck():
     return None
 
 
-def clock(t) -> str:
-    return datetime.datetime.fromtimestamp(t, CT).strftime("%-I:%M %p")
-
-
 def start_then_unlock() -> tuple:
     """(outcome, title, body) for starting the truck and, once it's running, unlocking it."""
     start = truck("start", START_CONFIRM_S)
@@ -246,7 +206,7 @@ def start_then_unlock() -> tuple:
     if not start.get("confirmed"):
         return ("unconfirmed", "Truck may not be running",
                 "I asked it to start, but it never confirmed, so I left it locked.")
-    started = clock(time.time())
+    started = clock(time.time(), CT)
     unlock = truck("unlock", UNLOCK_CONFIRM_S)
     if unlock.get("ok") and unlock.get("confirmed"):
         return "done", "Truck's running and unlocked", "It started at %s, then unlocked." % started
@@ -260,20 +220,13 @@ def start_then_unlock() -> tuple:
 # --- Runs ------------------------------------------------------------------------------------
 
 def _runs() -> list:
-    try:
-        got = json.loads(RUNS.read_text()).get("runs") or []
-        return [r for r in got if isinstance(r, dict)]
-    except (OSError, ValueError, AttributeError):
-        return []
+    got = read_json(RUNS).get("runs")
+    return [r for r in got if isinstance(r, dict)] if isinstance(got, list) else []
 
 
 def _keep(run):
-    runs = (_runs() + [run])[-KEEP_RUNS:]
     try:
-        STATE.mkdir(parents=True, exist_ok=True)
-        tmp = RUNS.with_name(RUNS.name + ".tmp")
-        tmp.write_text(json.dumps({"runs": runs}, indent=1))
-        tmp.replace(RUNS)
+        write_json(RUNS, {"runs": (_runs() + [run])[-KEEP_RUNS:]}, indent=1)
     except OSError as e:
         log("run not kept: %s" % e)
 
@@ -475,7 +428,7 @@ def main(argv):
         phone = (float(rest[0]), float(rest[1])) if len(rest) >= 2 else None
         print(json.dumps(plan(argv[1], phone, when, lambda: None)))
         return 0
-    print(__doc__.strip().splitlines()[-2].strip())
+    print(USAGE)
     return 2
 
 

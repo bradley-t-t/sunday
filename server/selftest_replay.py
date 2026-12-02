@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Thursday's conversation as a test. Every promise of the fix for what went wrong on
-2026-10-15 between 1:14 and 1:28 PM is checked against what happened then
-(fixtures/oct-15.json). It exits 0 only when every check passes, and deploy-server.sh
-copies nothing while it doesn't.
+"""The conversation in fixtures/oct-15.json as a test: everything that went wrong in it is
+checked against the code that keeps it from happening again. It exits 0 only when every check
+passes, and deploy-server.sh copies nothing while it doesn't. The times below (1:14, 1:15, ...)
+name the fixture's exchanges.
 
     selftest_replay.py            the code checks, then the speech gate's judge on each case, three times
     selftest_replay.py --offline  the code checks alone: no judge, no network
@@ -15,7 +15,6 @@ import asyncio
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -68,8 +67,8 @@ def offline():
     check("\"what did you say?\" finds the last thing said, a line said on its own",
           history.last_said(rows) == h["last_said"], history.last_said(rows))
 
-    # 2026-11-30: he came back to a phone thread 44 minutes on, and "Read what I said" has to
-    # reach Sunday with what he said, and when.
+    # A phone thread he comes back to 44 minutes on: "Read what I said" reaches Sunday with what
+    # he said, and when.
     now = time.time()
     rows = [(now - 2700, "user", "You need to build a system better aimed at tracking my truck status."),
             (now - 2690, "assistant", "I couldn't get a current reading of the truck. [on the iPhone]"),
@@ -138,8 +137,8 @@ def offline():
     check("the fallback claims nothing", not re.search(r"\b(?:tried|accounts|working on)\b",
                                                          speech_gate.fallback_line(), re.I))
 
-    # 4:22 PM: a line written from his question answered "are you done fixing it?" with a status
-    # before anything was checked. What covers the wait is a fixed line now, and claims nothing.
+    # 4:22 PM: what covers the wait is a fixed line that claims nothing, never a status written
+    # from his question before anything was checked.
     check("the line said while it looks is a fixed one that claims nothing",
           all(speech_gate.filler_line() in speech_gate.FILLERS for _ in range(6))
           and not any(re.search(r"\b(?:still|done|working|finished|ready|yes|no)\b", f, re.I)
@@ -149,7 +148,6 @@ def offline():
 
 
 def judged(reps: int):
-    import speech_gate
     out = subprocess.run([sys.executable, str(HERE / "speech_gate.py"), "replay", "--reps", str(reps)],
                          capture_output=True, text=True, timeout=1800)
     lines = [ln for ln in out.stdout.splitlines() if ln.startswith(("PASS", "FAIL"))]

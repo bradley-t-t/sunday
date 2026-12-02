@@ -155,8 +155,7 @@ private struct ExchangeRow: View {
                 .padding(.leading, 12)
         } else if !live {
             // "Follow-up · 7:58 AM", or the note in place of an answer: "Stopped · 12:30 PM".
-            let time = e.when.formatted(date: .omitted, time: .shortened)
-            let words = [e.followUp != nil ? "Follow-up" : nil, e.note, time].compactMap { $0 }.joined(separator: " · ")
+            let words = [e.followUp != nil ? "Follow-up" : nil, e.note, e.when.shortTime].compactMap { $0 }.joined(separator: " · ")
             Group {
                 if e.followUp != nil {
                     Text("\(Image(systemName: "arrow.turn.down.right")) \(words)")
@@ -215,7 +214,7 @@ private struct HeardBubble: View {
                 .foregroundStyle(text.isEmpty ? Color.secondary : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .glassEffect(.regular, in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+                .glassPane(Theme.bubbleRadius)
                 .overlay {
                     RoundedRectangle(cornerRadius: Theme.bubbleRadius, style: .continuous)
                         .strokeBorder(Theme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
@@ -241,7 +240,7 @@ private struct TypingBubble: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .glassEffect(.regular, in: .rect(cornerRadius: Theme.bubbleRadius, style: .continuous))
+            .glassPane(Theme.bubbleRadius)
         }
         .accessibilityElement()
         .accessibilityLabel("Sunday is working on it")
@@ -372,22 +371,14 @@ private struct Composer: View {
                 .accessibilityLabel("Hide keyboard")
             }
             if hasText {
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Theme.onAccent, Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 7)
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-                .accessibilityLabel("Send")
+                SendButton(action: send)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, hasText ? 7 : 16)
         .frame(minHeight: 44)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+        .glassPane(interactive: true)
     }
 
     private var mic: some View {
@@ -453,10 +444,9 @@ private struct TroubleStrip: View {
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22, style: .continuous))
+        .glassPane()
     }
 }
-
 
 /// Sunday's words with Markdown drawn: headings, bullet and numbered lists, and bold, italic,
 /// code and links inside a line.

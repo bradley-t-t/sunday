@@ -1,51 +1,42 @@
 #!/usr/bin/env python3
 """Who holds the conversation, and how long a conversation stays open.
 
-Sunday can talk three ways. He switches by voice ("Sunday, switch to Grok", "go local", "use
-the ElevenLabs agent"), from Settings in the popup, or at /talk/<mode> on the voice server.
-The choice is kept in data/talk_mode.json and starts as local.
+Three talk modes, switched by voice ("Sunday, switch to Grok", "go local", "use the ElevenLabs
+agent"), from Settings in the popup, or at /talk/<mode> on the voice server; kept in
+data/talk_mode.json, local to begin with:
 
-  local       Sunday's own parts, as always: its ears on the cube and the Mac, Claude for
-              every answer, and its own voice (ElevenLabs or Kokoro, voice_mode.json).
+  local       Sunday's own answer path: Claude for every answer, said in its own voice
+              (ElevenLabs or Kokoro, voice_mode.json).
   grok        xAI's speech-to-speech model (the Grok Voice Agent API) takes what he said as
-              audio and answers in its own voice, in about a second.
-  elevenlabs  An ElevenLabs agent takes his words and answers in Sunday's ElevenLabs voice.
+              audio and answers in its own voice.
+  elevenlabs  An ElevenLabs agent takes his words as text and answers in Sunday's ElevenLabs voice.
 
-Sunday's ears stay in front of every mode: the wake word, which device answers, whose voice
-it is, the stop and mute words and the check that he was talking to Sunday all run first, and
-only words that pass them reach the talk brain. Claude does the work in every mode. The talk
-brain has one tool, `sunday`, which hands a request to Claude on the Pi through the same
-answer path a spoken question takes (ask_text), with the same lookups, jobs, action check and
-speech gate, and says what comes back in its own words. Anything long becomes one of Sunday's
-jobs, whose end is said in Sunday's own voice when it lands. A talk brain that can't be had
-(no key, no credit, no answer in time) costs nothing: the question goes to Sunday's own answer
-path as if the mode were local, and the log says why.
+The voice server's checks (the wake word, which device answers, whose voice it is, the stop and
+mute words, whether he was talking to Sunday) run first in every mode; only words that pass reach
+the talk brain. The talk brain has one tool, `sunday`, which hands a request to Claude through
+the same answer path a spoken question takes (voice_server's ask_text), and says what comes back
+in its own words. A talk brain that can't be had (no key, no credit, no answer in time) leaves
+the turn to Sunday's own answer path, and the log says why.
 
-Grok runs in push-to-talk form (turn_detection null): Sunday decides when he has finished,
-sends the audio of what he said, and asks for one answer. xAI bills such a session only for
-audio sent and received. The xAI key never enters the voice server: `talk.py grok-token`, run
-as a subprocess, trades it for an ephemeral token that lasts an hour, so the key stays in a
-process of its own. The key comes from XAI_API_KEY or the vault (xai-api-key), in that order.
+Grok runs push-to-talk (turn_detection null): Sunday decides when he has finished, sends that
+audio and asks for one answer, so xAI bills only the audio sent and received. The xAI key never
+enters the voice server: `talk.py grok-token`, run as a subprocess, trades XAI_API_KEY (or the
+vault's xai-api-key) for an ephemeral token that lasts an hour.
 
-The ElevenLabs agent is made on first use (POST /v1/convai/agents/create), with its one client
-tool, and its ids are kept in data/talk_elevenlabs.json; a changed prompt or tool updates it.
-Sunday sends it his words as text, since the agent's own pipeline would only transcribe them
-again, and the conversation's live picture as a contextual update before each one.
+The ElevenLabs agent is made on first use with its client tools, its ids kept in
+data/talk_elevenlabs.json, and updated when its config or tools change. It is sent his words as
+text (its own pipeline would only transcribe them again) and the live picture as a contextual
+update before each one.
 
-A conversation: after any answer the mic stays open FOLLOWUP_WINDOW seconds (voice_server.py)
-for him to keep talking without the name. Once he does, he and Sunday are talking, and every
-window after that stays open TALK_WINDOW seconds, until a window passes with nothing said, he
-says goodbye ("that's all", "thanks Sunday", "bye"), or TALK_IDLE goes by. "Let's talk" opens
-one at once. A realtime brain's session lives as long as the conversation and is closed after
-TALK_IDLE.
+A conversation: after any answer the mic stays open FOLLOWUP_WINDOW seconds (voice_server.py).
+Once he talks in it, every later window stays open TALK_WINDOW seconds, until a window passes
+with nothing said, he says goodbye ("that's all", "thanks Sunday", "bye"), or TALK_IDLE goes by.
+"Let's talk" opens one at once. A talk brain's session is closed after TALK_IDLE.
 
-Always listening (Always, kept in data/always_listen.json, on unless he turns it off): the one
-device he is most likely talking to keeps its mic open whenever it is quiet, the way it already
-does while it talks, so he never has to say its name. What it hears is listened to like a
-follow-up window and answered only when it was said to Sunday: its name, an answer to what it
-just said, or words the directed judge reads as said to it. A voice that is plainly not his is
-dropped before any of that. "Always listen" and "only listen when I say your name" switch it,
-as does Settings in the popup.
+Always listening (data/always_listen.json, on to begin with): the device he is most likely
+talking to keeps its mic open while it is quiet, and what it hears is listened to like a
+follow-up window. "Always listen" and "only listen when I say your name" switch it, as does
+Settings in the popup.
 
     talk.py grok-token      print an ephemeral xAI token as JSON (the server runs this)
     talk.py said "<words>"  which mode those words switch to, if any, whether they turn always
@@ -68,36 +59,37 @@ from pathlib import Path
 
 import numpy as np
 
+from util import read_json, write_json
+
 try:
     import soxr
-except ImportError:          # `talk.py grok-token` runs without the server's packages
+except ImportError:          # only the talk brains' audio needs it; the CLI runs without it
     soxr = None
 
 MODES = ("local", "grok", "elevenlabs")
 NAMES = {"local": "my own", "grok": "Grok", "elevenlabs": "ElevenLabs"}
-TALK_WINDOW = float(os.environ.get("VOICE_TALK_WINDOW", "12"))     # seconds to start talking, mid-conversation
-TALK_IDLE = float(os.environ.get("VOICE_TALK_IDLE", "180"))        # a conversation quiet this long is over
-FIRST_SOUND = float(os.environ.get("VOICE_TALK_FIRST_SOUND", "6"))  # nothing from the brain by then: Sunday answers
-NEXT_SOUND = float(os.environ.get("VOICE_TALK_NEXT_SOUND", "25"))   # after a tool, the brain's next answer
+TALK_WINDOW = 12.0           # seconds to start talking, mid-conversation
+TALK_IDLE = 180.0            # a conversation quiet this long is over
+FIRST_SOUND = 6.0            # nothing from the brain by then: Sunday answers
+NEXT_SOUND = 25.0            # after a tool, the brain's next answer
 OUT_RATE = 48000             # the cube's speaker
 IN_RATE = 16000              # what the ears send
 BRAIN_RATE = 24000           # what the talk brains speak at
 
-GROK_URL = os.environ.get("VOICE_GROK_URL", "wss://api.x.ai/v1/realtime")
-GROK_MODEL = os.environ.get("VOICE_GROK_MODEL", "grok-voice-latest")
-GROK_VOICE = os.environ.get("VOICE_GROK_VOICE", "eve")
-GROK_REASONING = os.environ.get("VOICE_GROK_REASONING", "none")   # Claude does the thinking; this one talks
-CREDENTIAL = Path(os.environ.get("VOICE_CREDENTIAL", str(Path.home() / "bin" / "with-credential.py")))
+GROK_URL = "wss://api.x.ai/v1/realtime"
+GROK_MODEL = "grok-voice-latest"
+GROK_VOICE = "eve"
+GROK_REASONING = "none"      # Claude does the thinking; this one talks
+CREDENTIAL = Path.home() / "bin" / "with-credential.py"
 
 EL_API = "https://api.elevenlabs.io"
-EL_WS = "wss://api.elevenlabs.io/v1/convai/conversation"
-EL_LLM = os.environ.get("VOICE_EL_AGENT_LLM", "claude-haiku-4-5")
-EL_TTS_MODEL = os.environ.get("VOICE_EL_AGENT_TTS", "eleven_flash_v2")
+EL_LLM = "claude-haiku-4-5"
+EL_TTS_MODEL = "eleven_flash_v2"
 EL_DONE_QUIET = 0.9          # after its words are in, this long with no audio is the end of its answer
 # A refusal for money (no credit left, a spending limit, an unpaid plan) is not tried again for
-# this long; anything else for a minute or so.
+# BILLING_HOLD seconds; anything else for a minute or a few.
 BILLING = re.compile(r"credit|spending limit|past.?due|payment|quota|insufficient|subscription", re.I)
-BILLING_HOLD = float(os.environ.get("VOICE_TALK_BILLING_HOLD", "600"))
+BILLING_HOLD = 600.0
 
 # ---------------------------------------------------------------- what he says
 
@@ -189,7 +181,16 @@ def switch_line(mode: str, changed: bool, why_not: str) -> str:
     return f"Okay, you're talking to {name} now." if changed else f"You're already talking to {name}."
 
 
-# ---------------------------------------------------------------- the mode
+# ---------------------------------------------------------------- the settings
+
+def _keep(path: Path, log, what: str, **data):
+    """Save a switched setting, with when and by whom; a failed save is logged, not raised."""
+    try:
+        write_json(path, {**data, "at": time.time()})
+    except OSError as e:
+        if log:
+            log.warning("could not save %s: %s", what, e)
+
 
 class Mode:
     """The talk mode, kept on disk so a restart keeps it."""
@@ -197,14 +198,8 @@ class Mode:
     def __init__(self, path: Path, log=None):
         self.path = path
         self.log = log
-        self.mode = self._load()
-
-    def _load(self) -> str:
-        try:
-            mode = json.loads(self.path.read_text()).get("mode")
-        except (OSError, ValueError, AttributeError):
-            mode = None
-        return mode if mode in MODES else "local"
+        mode = read_json(path).get("mode")
+        self.mode = mode if mode in MODES else "local"
 
     def set(self, mode: str, by: str) -> bool:
         """Switch; True when it changed."""
@@ -213,11 +208,7 @@ class Mode:
         if mode == self.mode:
             return False
         self.mode = mode
-        try:
-            self.path.write_text(json.dumps({"mode": mode, "at": time.time(), "by": by}))
-        except OSError as e:
-            if self.log:
-                self.log.warning("could not save the talk mode: %s", e)
+        _keep(self.path, self.log, "the talk mode", mode=mode, by=by)
         if self.log:
             self.log.info("talk mode %s by %s", mode, by)
         return True
@@ -229,10 +220,7 @@ class Always:
     def __init__(self, path: Path, log=None):
         self.path = path
         self.log = log
-        try:
-            self.on = bool(json.loads(self.path.read_text()).get("on", True))
-        except (OSError, ValueError, AttributeError):
-            self.on = True
+        self.on = bool(read_json(path).get("on", True))
 
     def set(self, on: bool, by: str) -> bool:
         """Switch; True when it changed."""
@@ -240,11 +228,7 @@ class Always:
         if on == self.on:
             return False
         self.on = on
-        try:
-            self.path.write_text(json.dumps({"on": on, "at": time.time(), "by": by}))
-        except OSError as e:
-            if self.log:
-                self.log.warning("could not save always listening: %s", e)
+        _keep(self.path, self.log, "always listening", on=on, by=by)
         if self.log:
             self.log.info("always listening %s by %s", "on" if on else "off", by)
         return True
@@ -395,43 +379,113 @@ class _Up:
         out = self.rs.resample_chunk(x, last=last)
         return (np.clip(out, -1, 1) * 32767).astype("<i2").tobytes()
 
+    def end(self) -> list:
+        """What ends a stretch of speech: the resampler's tail, if any, then ("end",)."""
+        tail = self(b"", last=True)
+        return ([("audio", tail)] if tail else []) + [("end",)]
+
 
 def pcm16(samples: np.ndarray) -> bytes:
     """What the ears heard (float32, 16 kHz) as 16 kHz s16le."""
     return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
 
 
-# ---------------------------------------------------------------- Grok
+# ---------------------------------------------------------------- the talk brains
 
-class Grok:
-    """xAI's speech-to-speech model over its realtime WebSocket, push-to-talk."""
+class _Brain:
+    """What Grok and Eleven share: one WebSocket at a time, its events read into a queue, and a
+    hold-off after a failure."""
 
-    name = "grok"
+    name = ""
+    label = ""            # for the log
+    hold = 60.0           # seconds a failure holds it off, unless it is about money (BILLING_HOLD)
 
-    def __init__(self, token_cmd: list, log, gain: float = 1.0):
-        self.token_cmd = token_cmd
+    def __init__(self, log, gain: float):
         self.log = log
         self.gain = gain
         self.ws = None
         self.reader = None
         self.events: asyncio.Queue | None = None
-        self.token = ""
-        self.token_until = 0.0
         self.last_used = 0.0
         self.failed_until = 0.0
         self.why = ""
         self.lock = asyncio.Lock()
-        self.tools_sent = False
 
     def unavailable(self) -> str:
         if time.time() < self.failed_until:
             return f"{self.why} (trying again in {int(self.failed_until - time.time())} s)"
         return ""
 
-    def _fail(self, why: str, hold: float = 60.0):
+    def _fail(self, why: str, hold: float | None = None):
         self.why = why
-        self.failed_until = time.time() + (BILLING_HOLD if BILLING.search(why) else hold)
-        self.log.warning("grok: %s", why)
+        self.failed_until = time.time() + (BILLING_HOLD if BILLING.search(why) else
+                                           self.hold if hold is None else hold)
+        self.log.warning("%s: %s", self.label, why)
+
+    def is_open(self) -> bool:
+        return self.ws is not None and self.reader is not None and not self.reader.done()
+
+    def _listen(self):
+        self.events = asyncio.Queue()
+        self.reader = asyncio.get_running_loop().create_task(self._read(self.ws, self.events))
+
+    async def _read(self, ws, events: asyncio.Queue):
+        try:
+            async for msg in ws:
+                try:
+                    ev = await self._event(ws, msg)
+                except (ValueError, TypeError):
+                    continue
+                if ev is not None:
+                    events.put_nowait(ev)
+        except Exception as e:
+            self.log.info("%s: link closed: %s", self.label, type(e).__name__)
+        finally:
+            events.put_nowait({"type": "_closed"})
+
+    async def _event(self, ws, msg):
+        """One message from the link as an event for the queue, or None to pass over it."""
+        return json.loads(msg)
+
+    async def close(self, why: str = ""):
+        ws, self.ws = self.ws, None
+        if ws is not None:
+            self.log.info("%s: closing (%s)", self.label, why or "done")
+            with contextlib.suppress(Exception):
+                await ws.close()
+        if self.reader is not None:
+            self.reader.cancel()
+            self.reader = None
+
+    async def _ready(self, timeout: float, *args):
+        """Connected (connect(*args)) with nothing stale queued, or Unavailable."""
+        try:
+            async with asyncio.timeout(timeout):
+                await self.connect(*args)
+        except TimeoutError:
+            self._fail(f"no connection in {timeout:g} s", 60)
+            raise Unavailable(self.why) from None
+        except Unavailable as e:
+            self._fail(str(e))
+            raise
+        while not self.events.empty():
+            if self.events.get_nowait().get("type") == "_closed":
+                raise Unavailable("the link had closed")
+        self.last_used = time.time()
+
+
+# ---------------------------------------------------------------- Grok
+
+class Grok(_Brain):
+    """xAI's speech-to-speech model over its realtime WebSocket, push-to-talk."""
+
+    name = label = "grok"
+
+    def __init__(self, token_cmd: list, log, gain: float = 1.0):
+        super().__init__(log, gain)
+        self.token_cmd = token_cmd
+        self.token = ""
+        self.token_until = 0.0
 
     async def _token(self) -> str:
         if self.token and time.time() < self.token_until - 120:
@@ -444,14 +498,11 @@ class Grok:
             proc.kill()
             raise Unavailable("the xAI token took over a minute") from None
         if proc.returncode != 0:
-            # Whole enough to carry the reason (xAI puts "credits" past the first 160 characters).
+            # 400 characters: xAI puts the reason ("credits") past the first 160.
             raise Unavailable("no xAI token: " + (err.decode(errors="replace").strip().splitlines() or ["?"])[-1][:400])
         got = json.loads(out)
         self.token, self.token_until = got["value"], float(got["expires_at"])
         return self.token
-
-    def is_open(self) -> bool:
-        return self.ws is not None and self.reader is not None and not self.reader.done()
 
     async def connect(self):
         if self.is_open():
@@ -465,8 +516,7 @@ class Grok:
         except Exception as e:
             self.token = ""         # a refused token is not tried again
             raise Unavailable(f"couldn't connect: {type(e).__name__}: {e}"[:200]) from None
-        self.events = asyncio.Queue()
-        self.reader = asyncio.get_running_loop().create_task(self._read(self.ws, self.events))
+        self._listen()
         await self._send({"type": "session.update", "session": {
             "voice": GROK_VOICE,
             "turn_detection": {"type": None},
@@ -477,34 +527,11 @@ class Grok:
         }})
         self.log.info("grok: connected (%s, voice %s)", GROK_MODEL, GROK_VOICE)
 
-    async def _read(self, ws, events: asyncio.Queue):
-        try:
-            async for msg in ws:
-                if isinstance(msg, bytes):
-                    continue
-                try:
-                    events.put_nowait(json.loads(msg))
-                except ValueError:
-                    continue
-        except Exception as e:
-            self.log.info("grok: link closed: %s", type(e).__name__)
-        finally:
-            events.put_nowait({"type": "_closed"})
+    async def _event(self, ws, msg):
+        return None if isinstance(msg, bytes) else json.loads(msg)
 
     async def _send(self, event: dict):
         await self.ws.send(json.dumps(event))
-
-    async def close(self, why: str = ""):
-        ws, self.ws = self.ws, None
-        if ws is not None:
-            self.log.info("grok: closing (%s)", why or "done")
-            try:
-                await ws.close()
-            except Exception:
-                pass
-        if self.reader is not None:
-            self.reader.cancel()
-            self.reader = None
 
     async def check(self) -> str:
         """Whether it can be had now: "" or why not. Used when he switches to it."""
@@ -521,12 +548,10 @@ class Grok:
         """Something it should know (a job's end said in Sunday's own voice), with no answer asked for."""
         if not self.is_open():
             return
-        try:
+        with contextlib.suppress(Exception):
             await self._send({"type": "conversation.item.create", "item": {
                 "type": "message", "role": "user",
                 "content": [{"type": "input_text", "text": f"(Said meanwhile, not by him: {text})"}]}})
-        except Exception:
-            pass
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
         """One answer to what he said: yields ("start",), ("audio", pcm48), ("text", delta),
@@ -534,20 +559,7 @@ class Grok:
         through run_tool in between. Unavailable before anything is yielded means nothing was
         sent that it answered."""
         async with self.lock:
-            try:
-                async with asyncio.timeout(15):
-                    await self.connect()
-            except TimeoutError:
-                self._fail("no connection in 15 s")
-                raise Unavailable(self.why) from None
-            except Unavailable as e:
-                self._fail(str(e))
-                raise
-            while not self.events.empty():
-                stale = self.events.get_nowait()
-                if stale.get("type") == "_closed":
-                    raise Unavailable("the link had closed")
-            self.last_used = time.time()
+            await self._ready(15)
             await self._send({"type": "session.update", "session": {"instructions": instructions}})
             if audio:
                 for i in range(0, len(audio), IN_RATE * 2):
@@ -607,10 +619,8 @@ class Grok:
                         elif kind == "response.done":
                             break
                     if began:
-                        tail = up(b"", last=True)
-                        if tail:
-                            yield ("audio", tail)
-                        yield ("end",)
+                        for piece in up.end():
+                            yield piece
                     if not calls:
                         return
                     first = False
@@ -639,22 +649,15 @@ class Grok:
                 self.last_used = time.time()
 
     async def _cut(self, item, played: int):
-        try:
+        with contextlib.suppress(Exception):
             await self._send({"type": "response.cancel"})
             if item:
                 await self._send({"type": "conversation.item.truncate", "item_id": item, "content_index": 0,
                                   "audio_end_ms": int(played / (OUT_RATE * 2) * 1000)})
-        except Exception:
-            pass
-
-
-def grok_key() -> str:
-    """The xAI key, for grok-token only: the environment (the vault puts it there)."""
-    return os.environ.get("XAI_API_KEY", "").strip()
 
 
 def grok_token() -> int:
-    key = grok_key()
+    key = os.environ.get("XAI_API_KEY", "").strip()
     if not key and CREDENTIAL.exists() and not os.environ.get("TALK_TOKEN_VAULT_TRIED"):
         # The vault puts the key into a child's environment and nowhere else.
         env = dict(os.environ, TALK_TOKEN_VAULT_TRIED="1")
@@ -681,37 +684,22 @@ def grok_token() -> int:
 
 # ---------------------------------------------------------------- ElevenLabs
 
-class Eleven:
+class Eleven(_Brain):
     """An ElevenLabs agent over its conversation WebSocket, given his words as text."""
 
     name = "elevenlabs"
+    label = "elevenlabs agent"
+    hold = 300.0
 
     def __init__(self, key: str, data: Path, voice_id: str, log, gain: float = 1.0):
+        super().__init__(log, gain)
         self.key = key
         self.file = data / "talk_elevenlabs.json"
         self.voice_id = voice_id
-        self.log = log
-        self.gain = gain
-        self.ws = None
-        self.reader = None
-        self.events: asyncio.Queue | None = None
         self.rate = BRAIN_RATE
-        self.last_used = 0.0
-        self.failed_until = 0.0
-        self.why = ""
-        self.lock = asyncio.Lock()
 
     def unavailable(self) -> str:
-        if not self.key:
-            return "no ElevenLabs key"
-        if time.time() < self.failed_until:
-            return f"{self.why} (trying again in {int(self.failed_until - time.time())} s)"
-        return ""
-
-    def _fail(self, why: str, hold: float = 300.0):
-        self.why = why
-        self.failed_until = time.time() + (BILLING_HOLD if BILLING.search(why) else hold)
-        self.log.warning("elevenlabs agent: %s", why)
+        return "no ElevenLabs key" if not self.key else super().unavailable()
 
     def _http(self, method: str, path: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(EL_API + path, method=method,
@@ -728,10 +716,7 @@ class Eleven:
 
     def _agent(self) -> str:
         """The agent's id, made or brought up to date when the tools or the setup changed."""
-        try:
-            kept = json.loads(self.file.read_text())
-        except (OSError, ValueError):
-            kept = {}
+        kept = read_json(self.file)
         tools = [{"type": "client", "name": t["name"], "description": t["description"],
                   "expects_response": True, "response_timeout_secs": 60, "parameters": t["parameters"]}
                  for t in TOOLS]
@@ -764,12 +749,9 @@ class Eleven:
             agent = kept["agent_id"]
         else:
             agent = self._http("POST", "/v1/convai/agents/create", body)["agent_id"]
-        self.file.write_text(json.dumps({"agent_id": agent, "tool_ids": ids, "sig": sig, "at": time.time()}))
+        write_json(self.file, {"agent_id": agent, "tool_ids": ids, "sig": sig, "at": time.time()})
         self.log.info("elevenlabs agent: %s is ready", agent)
         return agent
-
-    def is_open(self) -> bool:
-        return self.ws is not None and self.reader is not None and not self.reader.done()
 
     async def connect(self, prompt: str):
         if self.is_open():
@@ -794,46 +776,24 @@ class Eleven:
                             self.rate = int(fmt[4:])
                         break
         except Exception as e:
-            # Refused at the door ("The AI agent you are trying to reach is not available." while
-            # the plan is unpaid, 2026-12-01): no conversation, and it is held off like any refusal.
+            # Refused at the door (an unpaid plan gets "The AI agent you are trying to reach is
+            # not available."): held off like any refusal.
             ws, self.ws = self.ws, None
             if ws is not None:
                 with contextlib.suppress(Exception):
                     await ws.close()
             reason = getattr(getattr(e, "rcvd", None), "reason", "") or str(e)
             raise Unavailable(f"refused the conversation: {reason}"[:300]) from None
-        self.events = asyncio.Queue()
-        self.reader = asyncio.get_running_loop().create_task(self._read(self.ws, self.events))
+        self._listen()
         self.log.info("elevenlabs agent: connected (audio at %d Hz)", self.rate)
 
-    async def _read(self, ws, events: asyncio.Queue):
-        try:
-            async for msg in ws:
-                try:
-                    ev = json.loads(msg)
-                except (ValueError, TypeError):
-                    continue
-                if ev.get("type") == "ping":
-                    p = ev.get("ping_event") or {}
-                    await ws.send(json.dumps({"type": "pong", "event_id": p.get("event_id")}))
-                    continue
-                events.put_nowait(ev)
-        except Exception as e:
-            self.log.info("elevenlabs agent: link closed: %s", type(e).__name__)
-        finally:
-            events.put_nowait({"type": "_closed"})
-
-    async def close(self, why: str = ""):
-        ws, self.ws = self.ws, None
-        if ws is not None:
-            self.log.info("elevenlabs agent: closing (%s)", why or "done")
-            try:
-                await ws.close()
-            except Exception:
-                pass
-        if self.reader is not None:
-            self.reader.cancel()
-            self.reader = None
+    async def _event(self, ws, msg):
+        ev = json.loads(msg)
+        if ev.get("type") == "ping":
+            p = ev.get("ping_event") or {}
+            await ws.send(json.dumps({"type": "pong", "event_id": p.get("event_id")}))
+            return None
+        return ev
 
     async def check(self) -> str:
         if not self.key:
@@ -848,27 +808,13 @@ class Eleven:
 
     async def note(self, text: str):
         if self.is_open():
-            try:
+            with contextlib.suppress(Exception):
                 await self.ws.send(json.dumps({"type": "contextual_update", "text": f"Said meanwhile, not by him: {text}"}))
-            except Exception:
-                pass
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
         """As Grok.turn, from his words as text."""
         async with self.lock:
-            try:
-                async with asyncio.timeout(20):
-                    await self.connect(instructions)
-            except TimeoutError:
-                self._fail("no connection in 20 s", 60)
-                raise Unavailable(self.why) from None
-            except Unavailable as e:
-                self._fail(str(e))
-                raise
-            while not self.events.empty():
-                if self.events.get_nowait().get("type") == "_closed":
-                    raise Unavailable("the link had closed")
-            self.last_used = time.time()
+            await self._ready(20, instructions)
             live = instructions.split("The live picture", 1)[-1]
             await self.ws.send(json.dumps({"type": "contextual_update", "text": "The live picture" + live}))
             await self.ws.send(json.dumps({"type": "user_message", "text": text}))
@@ -882,10 +828,8 @@ class Eleven:
                         self._fail(f"nothing back in {FIRST_SOUND:g} s", 60)
                         raise Unavailable(self.why) from None
                     if began:
-                        tail = up(b"", last=True)
-                        if tail:
-                            yield ("audio", tail)
-                        yield ("end",)
+                        for piece in up.end():
+                            yield piece
                     return
                 kind = ev.get("type", "")
                 if kind == "_closed":
@@ -911,10 +855,8 @@ class Eleven:
                     call = ev.get("client_tool_call") or {}
                     first = False
                     if began:
-                        tail = up(b"", last=True)
-                        if tail:
-                            yield ("audio", tail)
-                        yield ("end",)
+                        for piece in up.end():
+                            yield piece
                         began, worded, up = False, False, _Up(self.rate, self.gain)
                     yield ("tool", call.get("tool_name", ""), call.get("parameters") or {})
                     tools_out += 1
@@ -931,10 +873,8 @@ class Eleven:
                 elif kind == "interruption":
                     break
             if began:
-                tail = up(b"", last=True)
-                if tail:
-                    yield ("audio", tail)
-                yield ("end",)
+                for piece in up.end():
+                    yield piece
 
 
 # ---------------------------------------------------------------- the command line

@@ -2,9 +2,8 @@ import SwiftUI
 
 // Home is what Sunday is working on and thinking about right now, and what needs him. The Pi keeps one
 // live picture of it (`car/home_feed.py`) and sends it already shaped. The page draws the copy it kept
-// from the last visit the moment it opens, then asks for a fresh snapshot and holds a stream open, and
-// whatever arrives replaces the copy in place. Nothing here waits on the network, on a location fix or
-// on a model.
+// from the last visit, then asks for a fresh snapshot (`/car/home`) and holds a server-sent event
+// stream open (`/car/home/stream`); whatever arrives replaces the copy in place.
 
 // MARK: The picture
 
@@ -22,14 +21,14 @@ struct HomeEntry: Identifiable, Equatable, Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
-        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
-        title = (try? c.decode(String.self, forKey: .title)) ?? ""
-        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
-        text = (try? c.decode(String.self, forKey: .text)) ?? ""
-        state = (try? c.decode(String.self, forKey: .state)) ?? ""
-        level = (try? c.decode(String.self, forKey: .level)) ?? ""
-        symbol = (try? c.decode(String.self, forKey: .symbol)) ?? ""
-        at = try? c.decode(Double.self, forKey: .at)
+        id = c.loose(.id) ?? UUID().uuidString
+        title = c.loose(.title) ?? ""
+        detail = c.loose(.detail) ?? ""
+        text = c.loose(.text) ?? ""
+        state = c.loose(.state) ?? ""
+        level = c.loose(.level) ?? ""
+        symbol = c.loose(.symbol) ?? ""
+        at = c.loose(.at)
     }
 
     var date: Date? { at.map { Date(timeIntervalSince1970: $0) } }
@@ -51,15 +50,20 @@ struct HomePage: Equatable, Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
-        state = (try? c.decode(String.self, forKey: .state)) ?? "calm"
-        headline = (try? c.decode(String.self, forKey: .headline)) ?? ""
-        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
-        working = (try? c.decode([HomeEntry].self, forKey: .working)) ?? []
-        thinking = (try? c.decode([HomeEntry].self, forKey: .thinking)) ?? []
-        finished = (try? c.decode([HomeEntry].self, forKey: .finished)) ?? []
-        attention = (try? c.decode([HomeEntry].self, forKey: .attention)) ?? []
-        today = (try? c.decode([HomeEntry].self, forKey: .today)) ?? []
+        state = c.loose(.state) ?? "calm"
+        headline = c.loose(.headline) ?? ""
+        detail = c.loose(.detail) ?? ""
+        working = c.loose(.working) ?? []
+        thinking = c.loose(.thinking) ?? []
+        finished = c.loose(.finished) ?? []
+        attention = c.loose(.attention) ?? []
+        today = c.loose(.today) ?? []
     }
+}
+
+private extension KeyedDecodingContainer {
+    /// The field, or nil when it's missing or of another type, so one odd field never fails the page.
+    func loose<T: Decodable>(_ key: Key) -> T? { try? decode(T.self, forKey: key) }
 }
 
 private struct HomeSnapshot: Decodable {
@@ -86,7 +90,7 @@ final class HomeStore: ObservableObject {
     }()
 
     init() {
-        // The copy from the last visit, read before the first frame: a few kilobytes off local disk.
+        // The copy from the last visit, read before the first frame.
         if let data = try? Data(contentsOf: Self.file), let page = Self.decode(data) {
             self.page = page
             loaded = true
@@ -99,12 +103,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func request(_ path: String, timeout: TimeInterval) -> URLRequest? {
-        guard var parts = URLComponents(string: Settings.endpoint.trimmingCharacters(in: .whitespaces)) else { return nil }
-        parts.path = path
-        guard let url = parts.url else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue(Settings.key, forHTTPHeaderField: "X-Sunday-Key")
-        return request
+        SharedStore.request(path, key: Settings.key, timeout: timeout)
     }
 
     /// Runs until cancelled: one quick snapshot right away, and the stream behind it.
@@ -377,7 +376,7 @@ private struct Pane<Item: Identifiable, Line: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .glassPane()
         .animation(.smooth(duration: 0.45), value: items.map(\.id))
     }
 }
@@ -450,7 +449,7 @@ private struct Quiet: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .glassPane()
     }
 }
 

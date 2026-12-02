@@ -1,43 +1,31 @@
 #!/usr/bin/env python3
-"""The live feed behind the Sunday app's Home tab.
+"""The live feed behind the Sunday app's Home tab: what Sunday is working on and thinking about
+now, what finished, and what needs his attention, already shaped for the app to draw.
 
-Home is about what Sunday is thinking and working on right now, and what needs his attention. This
-module keeps one picture of that, in real time, already shaped for the app to draw as it is.
-
-Collecting (all of it already exists on the Pi; nothing here asks the truck anything):
+Sources (nothing here asks the truck anything, and no model is involved):
     voice and tools   the voice server's popup websocket (ws://127.0.0.1:8794/events): each turn as
-                      it is heard, thought about and answered, and the tool work under it
-    mind              what Sunday has been looking into on its own (that same socket)
+                      it is heard, thought about and answered, the tool work under it, and the mind
     jobs              the voice server's job list, every few seconds
     weather, sites    ~/voice-assistant/data/live.json and the uptime monitor's state
     truck             the gateway's cached status (files only), for low tires
     calendar, mail    the Mac, over ssh, every few minutes (briefing.py)
     actions           what the truck routine did lately
 
-Every source stands alone: one that fails keeps what it had. The result is `data["home"]`: the
-headline, what Sunday is working on, what it is thinking about, what finished, what needs attention
-and a short look at the day. Times go out as epoch seconds so the app words them itself, and so a
-copy it kept from the last visit still reads right. It is pushed over server-sent events the moment
-it changes. There is no model in the path: the page is the same fast, plain shape every time.
+A source that fails keeps what it had. The result is data["home"], pushed over server-sent events
+the moment it changes. Times are epoch seconds, so the app words them itself and a copy it kept
+from its last visit still reads right.
 """
 import datetime
 import json
-import os
 import queue
 import re
 import threading
 import time
-from pathlib import Path
 
-HOME = Path.home()
-VOICE_DATA = Path(os.environ.get("VOICE_DATA", str(HOME / "voice-assistant" / "data")))
+from car_common import HOME, VOICE_DATA, clock, read_json
+
 UPTIME = HOME / "uptime-monitor"
-VOICE_WS = os.environ.get("SUNDAY_VOICE_WS", "ws://127.0.0.1:8794/events")
-def _read_json(path, default=None):
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return default if default is not None else {}
+VOICE_WS = "ws://127.0.0.1:8794/events"
 
 
 def _clip(text, n=140):
@@ -141,7 +129,7 @@ class Feed:
         while True:
             jobs = self._safe("jobs", self.jobs_fn)
             truck = self._safe("truck", self.status_fn)
-            live = _read_json(VOICE_DATA / "live.json")
+            live = read_json(VOICE_DATA / "live.json")
             up = self._uptime() if n % 6 == 0 else None
             routine = self._safe("routine", self.routine_fn) if n % 6 == 0 else None
             with self.lock:
@@ -160,8 +148,8 @@ class Feed:
             time.sleep(5)
 
     def _uptime(self):
-        cfg = _read_json(UPTIME / "config.json")
-        state = _read_json(UPTIME / "state.json")
+        cfg = read_json(UPTIME / "config.json")
+        state = read_json(UPTIME / "state.json")
         names, alias = {}, set()
         for s in cfg.get("sites") or []:
             names[s.get("url")] = s.get("name")
@@ -287,7 +275,7 @@ class Feed:
                           "detail": "High %s, low %s, %s%% chance of rain" % (wt.get("high_f"), wt.get("low_f"), wt.get("rain_chance", 0))})
         for e in [e for e in events if not e["allday"]][:3]:
             today.append({"id": "e%d" % e["start"], "symbol": "calendar", "title": _clip(e["title"], 60),
-                          "detail": "%s · %s" % (_clock(e["start"]), _day(e["start"], now)), "at": e["start"]})
+                          "detail": "%s · %s" % (clock(e["start"]), _day(e["start"], now)), "at": e["start"]})
         return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
                                      "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}
 
@@ -388,10 +376,6 @@ def _events(calendar, now):
     out = [e for e in out if e["allday"] or e["start"] >= now - 20 * 60]
     out.sort(key=lambda e: (e["allday"], e["start"]))
     return out
-
-
-def _clock(t):
-    return datetime.datetime.fromtimestamp(t).strftime("%-I:%M %p")
 
 
 def _day(t, now):

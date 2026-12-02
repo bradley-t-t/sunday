@@ -396,10 +396,10 @@ BRIEF_CASES = [
     ("Where are we on the letters?",
      "The site is live, and the letters go out at seven tomorrow morning with the new previews.",
      "The site is live, and the letters go out at seven tomorrow morning with the new previews."),
-    # 2026-10-15 1:16 PM: a yes or no asked for in so many words.
+    # A yes or no asked for in so many words.
     ("Sunday. Did you not hear me say you told me differently yesterday? Yes or no?",
      "Yes, I heard it, and I set it aside as not said to me, which was wrong.", "Yes, I heard it."),
-    # 2026-10-15 1:27 PM: cut to "No." although he asked what it was talking about.
+    # A "what" in the question asks for more than the word, so it is said whole.
     ("Sunday, what are you talking about? You tried my accounts?",
      "No. I didn't touch your accounts. I read today's send records directly, and that's where the "
      "twenty-three came from.",

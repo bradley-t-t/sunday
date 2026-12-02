@@ -46,18 +46,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+import mtoa_config  # the owner's names and hosts; see mtoa_config.py
+import transcripts
+from transcripts import working
+from util import env_float, env_int, machine_env, read_json, write_json
+
 _render = mtoa_config.render
-
-
-def _render_all(table):
-    return {key: _render(value) for key, value in table.items()}
 
 # A killed relay still says its work has ended: SIGTERM unwinds like an exception,
 # so every `working` block below reports "end" on the way out.
@@ -68,7 +62,7 @@ DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
 MAC = mtoa_config.get("desk.ssh", "")
 HOST = mtoa_config.get("host.ssh", "")
-PORT = int(os.environ.get("VOICE_PORT", "8794"))   # the voice server this runs beside (a test copy has its own)
+PORT = env_int("VOICE_PORT", 8794)   # the voice server this runs beside (a test copy has its own)
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
          'in the first person, from that one point of view. A voice reads out every character, so write it the way '
          'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
@@ -85,24 +79,6 @@ LIVE = (" Answer from a check you make now, at the source - the site, the repo, 
 ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")[:-1] + LIVE + ")"
 
 
-@contextlib.contextmanager
-def working(kind: str, label: str, status: str = "Working"):
-    """Show this piece of work in the popup's queue while it runs. Never fails the work."""
-    tid = f"{kind.lower().replace(' ', '-')}-{os.getpid()}-{time.time_ns()}"
-
-    def tell(**q):
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/activity?" + urllib.parse.urlencode(q), timeout=2).read()
-        except OSError:
-            pass
-
-    tell(state="start", id=tid, kind=kind, label=label, status=status, pid=os.getpid())
-    try:
-        yield
-    finally:
-        tell(state="end", id=tid)
-
-
 def log(*a):
     with open(LOG, "a") as f:
         print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, file=f)
@@ -112,7 +88,7 @@ def session(sid: str):
     db = sqlite3.connect(DB)
     if sid == "desk":
         # The desk on his Mac holds his app connectors: Outlook, Teams, GitHub, Figma and the rest.
-        row = transcripts().desk_row(db)
+        row = transcripts.desk_row(db)
         if not row:
             sys.exit("the desk chat can't be found: set desk.session in the profile to its session id")
         return row
@@ -122,14 +98,8 @@ def session(sid: str):
     return row
 
 
-def transcripts():
-    sys.path.insert(0, str(HERE))
-    import transcripts as t
-    return t
-
-
 def desk_or_none():
-    return transcripts().desk_row(sqlite3.connect(DB))
+    return transcripts.desk_row(sqlite3.connect(DB))
 
 
 def is_desk(row) -> bool:
@@ -143,14 +113,6 @@ def desk_title() -> str:
     return desk[3] if desk else ""
 
 
-def machine_token() -> str:
-    # A Claude Code Bash tool may not pass its own login through; read it from the Pi's env file.
-    for line in (Path.home() / ".claude" / "machine.env").read_text().splitlines():
-        if line.startswith("CLAUDE_CODE_OAUTH_TOKEN="):
-            return line.split("=", 1)[1].strip().strip('"')
-    return ""
-
-
 def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
     """Run a shell script on the chat's machine. On the Mac, Claude Code cannot
     reach its keychain login over SSH, so this Pi's own token is handed over on
@@ -159,7 +121,8 @@ def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", MAC, remote]
-        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_token()
+        # A Claude Code Bash tool may not pass its own login through: then it is the Pi's env file's.
+        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
         return subprocess.run(cmd, input=token + "\n", capture_output=True, text=True, timeout=timeout)
     return subprocess.run(["bash", "-lc", script], capture_output=True, text=True, timeout=timeout,
                           stdin=subprocess.DEVNULL)
@@ -280,7 +243,7 @@ def _run(sid, machine, cwd, title, message):
             reply = "I didn't get an answer on that one." if p.returncode == 0 else failure(p.stderr, title)
     except subprocess.TimeoutExpired:
         reply = "That's taking longer than half an hour, so I've stopped waiting on it."
-    except (ValueError, IndexError) as e:
+    except (ValueError, IndexError):
         reply = "I lost the answer to that one."
     log("<-", title, "|", reply)
     return reply
@@ -355,7 +318,7 @@ def _run_new(folder: str, task: str):
         log("new chat", out.get("session_id", "?"), "finished |", reply)
     except subprocess.TimeoutExpired:
         reply = "That's been going for four hours, so I've stopped it."
-    except (ValueError, IndexError) as e:
+    except (ValueError, IndexError):
         reply = "I lost track of how that one finished."
     subprocess.run([sys.executable, str(HERE / "transcripts.py"), "sync"], capture_output=True)
     return reply
@@ -371,12 +334,12 @@ NEW_SUFFIX = (
 REPLIES = HERE / "data" / "replies"
 # How long a spoken question waits on one lookup. Whatever is not back by then is
 # said on its own when it arrives, so checking several pieces of work never hangs.
-ASK_WAIT = float(os.environ.get("VOICE_ASK_WAIT", "30"))
-ASK_LATE_WAIT = int(os.environ.get("VOICE_ASK_LATE_WAIT", "900"))   # how long a late answer is still awaited
+ASK_WAIT = env_float("VOICE_ASK_WAIT", 30)
+ASK_LATE_WAIT = env_int("VOICE_ASK_LATE_WAIT", 900)   # how long a late answer is still awaited
 # The same question to the same place inside these windows is never asked twice: an
 # answer that just came back is reused, and one still out is waited on rather than doubled.
-ASK_REUSE = float(os.environ.get("VOICE_ASK_REUSE", "150"))
-ASK_JOIN = float(os.environ.get("VOICE_ASK_JOIN", "300"))
+ASK_REUSE = env_float("VOICE_ASK_REUSE", 150)
+ASK_JOIN = env_float("VOICE_ASK_JOIN", 300)
 LATE_GRACE = 3.0     # a question waiting on the same lookup gets this long to take the answer first
 STILL_CHECKING = "STILL CHECKING (lookup {key}): no answer on this yet. I'll say it on its own when it comes in."
 
@@ -385,6 +348,8 @@ STATUS = re.compile(
     r"\b(?:status|ship(?:ped)?|live|deploy(?:ed)?|releas(?:e|ed)|merged?|land(?:ed)?|done|finish(?:ed)?|"
     r"complete[d]?|sent|fixed|progress|yet|still|ready|verified|working|went out|gone out|how(?:'s| is| are| did)|"
     r"where (?:are|is|does|do) (?:we|it|things|that))\b", re.I)
+
+
 def route(sid: str, question: str):
     """Where a question really goes: (row, question to put, why it was moved or "").
 
@@ -411,8 +376,6 @@ def route(sid: str, question: str):
 
 
 def machinery(row) -> bool:
-    sys.path.insert(0, str(HERE))
-    import transcripts
     return transcripts.machinery(sqlite3.connect(DB), row[0], row[2])
 
 
@@ -430,30 +393,21 @@ def asks_locked():
 
 
 def state(key: str) -> dict:
-    try:
-        return json.loads((REPLIES / f"ask-{key}.json").read_text())
-    except (OSError, ValueError):
-        return {}
+    return read_json(REPLIES / f"ask-{key}.json")
 
 
 def save(key: str, st: dict):
-    tmp = REPLIES / f"ask-{key}.tmp"
-    tmp.write_text(json.dumps(st))
-    tmp.rename(REPLIES / f"ask-{key}.json")
+    write_json(REPLIES / f"ask-{key}.json", st)
 
 
 def asked_from() -> str:
     """Where the question this lookup serves was asked: "phone" when the voice session running
     it (SUNDAY_THREAD) is answering one from the phone, read from the turn file voice_server
-    writes for it. A late answer to a phone question goes to the phone alone; until 2026-12-01
-    every one passed on from here was also said in the house and spoken by the app."""
+    writes for it. A late answer to a phone question goes to the phone alone."""
     thread = os.environ.get("SUNDAY_THREAD", "")
     if not re.fullmatch(r"[\w-]+", thread):
         return ""
-    try:
-        return json.loads((HERE / "data" / "turns" / f"{thread}.json").read_text()).get("source", "") or ""
-    except (OSError, ValueError, AttributeError):
-        return ""
+    return read_json(HERE / "data" / "turns" / f"{thread}.json").get("source", "") or ""
 
 
 def ask(sid: str, question: str) -> str:

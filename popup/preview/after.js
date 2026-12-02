@@ -1,7 +1,7 @@
 // Runs after app.js in the preview: puts the sample data in place and opens the page the
 // query names (tab=home|conversations|routines|activity|truck|dialogue|settings|details,
-// theme=light|dark, plus each page's own: filter, q, pick, rpick, web=1, chats=0, mind=0,
-// thread=0, live=1, task=1, doing=1).
+// theme=light|dark, plus each page's own: filter (routines), q, pick, rpick, web=1, chats=0,
+// mind=0, thread=0, live=1, task=1, doing=1).
 // Light: drop the stylesheet's dark rules, since headless Chrome follows the Mac's own appearance.
 if (Q.get("theme") === "light") {
   for (const sheet of document.styleSheets) {
@@ -47,7 +47,7 @@ setTimeout(() => {
   if (Q.get("task") === "1") startTask({ id: "t1", label: "Checking your calendar", status: "Reading tomorrow’s events" });
   loadTruck(true); loadRoutine(); loadJobs(); loadSettings(true);
   if (Q.get("tab") === "routines") { if (Q.get("filter")) routineFilter = Q.get("filter"); loadRoutines(true); }
-  if (Q.get("tab") === "conversations") { if (Q.get("filter")) convoFilter = Q.get("filter"); if (Q.get("q")) { convoQuery = Q.get("q"); $("cSearch").value = convoQuery; } loadConvos(true); }
+  if (Q.get("tab") === "conversations") { if (Q.get("q")) { convoQuery = Q.get("q"); $("cSearch").value = convoQuery; } loadConvos(true); }
   window.__shown(true);
   showTab(Q.get("tab") || "home");
   document.body.classList.remove("arriving");

@@ -2,7 +2,7 @@
 
 Sunday is black, white and Liquid Glass. Ink is black in light and white in dark, every surface is glass, and the mark is a white sun on a black glass tile. There is one other colour, and only one place it goes: the status dot beside a conversation or a routine, in its list and on Now, which says whether it's in progress or running (green), waiting on him (orange), stopped or failed (red), or at rest (gray). Nothing else is ever coloured: not other status, not errors, not emphasis. The same look runs on the iPhone app, its widgets, and the popup on the Mac and Windows.
 
-This system is built from the Sunday repo's redesign in progress (the menu-bar-panel working copy, Nov 29, 2026): `popup/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/Theme.swift` and `clients/ios/Sunday/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark. Values here are copied from those files.
+Values here are copied from the code: `popup/app.css` for the popup on the Mac and Windows, `clients/ios/Shared/Theme.swift` and `clients/ios/Sunday/Glass.swift` for the iPhone, and `popup/build/logo.svg` for the mark.
 
 ## Principles
 
@@ -63,7 +63,6 @@ Sunday is one being, not a stack of parts. Nothing on screen is named by the har
 | **Hearing**, **Senses**, **Awake for**, **Mood** | microphone settings, devices, uptime, status |
 
 A conversation's state reads **Needs you**, **In progress**, **Stopped** or **At rest**. Sunday's mood heads the popup when nothing needs him: **Attentive** (something waits on him), **Keeping watch** (he's away), **Resting** (night), **Busy**, or a calm word for the hour (**Calm**, **Curious**, **Content**, **Thoughtful**, **At ease**). Its thoughts are short, plain and its own: "55° and overcast out. Rain likely around 3 PM." "Core at 48°, running light. Awake 55 days."
-
 
 - Plain, short and in Sunday's own voice. Labels are words he'd say: "Ask Sunday…", "Open Sunday", "Quit on this computer".
 - The voice states always read the same on every platform: **Mic off**, **Ready**, **Listening**, **Thinking**, **Speaking**, **Something went wrong**.

@@ -16,28 +16,20 @@ contexts go above the broad defaults. `unless` is a pattern the text before the 
 must not end with.
 
 Kokoro (sherpa-onnx) turns English into phonemes with espeak-ng over the whole sentence,
-so its respellings were chosen against espeak-ng: each one is a spelling espeak can only
+so its respellings are chosen against espeak-ng: each one is a spelling espeak can only
 read one way. Where espeak already reads a word right in every context (the letter names,
-GitHub, Supabase), the Kokoro column is None, and the same goes for ElevenLabs where
-its own reading was checked and found right (npm, API, Vercel, Supabase, GitHub); those
-rows stay so the word is claimed and the next person can see it was looked at. ElevenLabs flash v2.5 drops a word wrapped
-in an SSML phoneme tag rather than saying it, so respelling is the only lever there.
+GitHub, Supabase), the Kokoro column is None, and the same goes for ElevenLabs where its own
+reading is right (npm, API, Vercel, Supabase, GitHub); those rows stay so the word is claimed.
+ElevenLabs flash v2.5 drops a word wrapped in an SSML phoneme tag rather than saying it, so
+respelling is the only lever there.
 
     python3 pronounce.py check                   # the table against its expected outputs
     python3 pronounce.py say "The site is live now."
 """
 import re
 import sys
-from pathlib import Path
 
-try:
-    import mtoa_config
-except ImportError:
-    import importlib.util
-    _spec = importlib.util.spec_from_file_location(
-        "mtoa_config", str(Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+import mtoa_config
 
 I = re.I
 

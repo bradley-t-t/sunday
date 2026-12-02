@@ -14,10 +14,10 @@ properly beats five things touched.
   `tokens.json`, `components/` (each with a README and a `preview.html` drawn with
   `components/bundle.css`). It describes the code; where the two disagree, the code is usually
   right and the system is brought up to it, unless the code is plainly the mistake.
-- `popup/app.css`, `popup/app.html`, `popup/app.js`: the popup on the Mac and Windows, the same
+- `popup/app.css`, `popup/app.html`, `popup/app.js`, `popup/ui.js` (shared icons, the voice-state pill and DOM helpers): the popup on the Mac and Windows, the same
   files on both. It opens from Sunday's mark in the Mac's menu bar and the Windows notification
   area, 400 wide and at most 640 tall (680 wide for the details of an answer); there is no other
-  window. A header names the page; under it a row of tabs: Home, Conversations, Routines,
+  window. A header names the page; under it a row of tabs: Now, Conversations, Routines,
   Operations, Truck. The dialogue, Settings and the details of an answer open over the tabs with a
   way back, and a conversation or a routine picked in its list opens over that list. The window
   is the platform's glass (Liquid Glass, Windows acrylic), so the page draws on a clear background.
@@ -71,7 +71,8 @@ Render the app with sample data, before you change anything and after:
     popup/preview/shot.sh <name> "<query>" <width> <height> light|dark
 
 It prints the PNG's path; open it with the Read tool and look at it properly. Render at 400x640
-(and 400x480 for a short screen). Queries: `tab=home|conversations|routines|activity|truck|dialogue|settings`,
+(and 400x480 for a short screen). Queries: `tab=home|conversations|routines|activity|truck|dialogue|settings`
+(Now is `home`, Operations is `activity`),
 plus `filter=`, `q=`, `pick=` (a conversation opened) and `rpick=` (a routine opened) on
 Conversations and Routines, `web=1` for the claude.ai chats, `chats=0`, `mind=0` and `thread=0`
 for empty states, `live=1` for an exchange under way, `platform=win` for Windows. Compare before

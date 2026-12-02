@@ -42,6 +42,9 @@ import sys
 import time
 from pathlib import Path
 
+from claude_cli import ask, once_argv
+from util import env_str, read_json, write_json
+
 HOME = Path.home()
 LOGS = HOME / "routine-logs"
 DATA = Path(os.environ.get("VOICE_DATA", Path(__file__).resolve().parent / "data"))
@@ -57,6 +60,7 @@ BACKUPS = DATA / "crontab-backups"
 TEST_CRONTAB = os.environ.get("ROUTINES_TEST_CRONTAB", "")
 # Routines the app will not delete or turn off: the deploy that carries every change to this machine.
 PROTECTED = {"voice-autodeploy"}
+MODEL = env_str("VOICE_MODEL", "claude-sonnet-5-5")
 
 DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -245,11 +249,6 @@ def _crontab():
         return ""
 
 
-def _parse_crontab(text):
-    """[(fields, command, comment lines, shared)] for every line that runs something."""
-    return [(e["fields"], e["cmd"], e["comment"], e["shared"]) for e in _parse_lines(text)]
-
-
 def _parse_lines(text):
     """Every line that runs something, as {fields, cmd, comment (lines), shared, line (its index),
     cmt (the indexes of the comment lines above it)}."""
@@ -296,10 +295,7 @@ def _script(cmd):
 
 
 def _status(rid):
-    try:
-        return json.loads((LOGS / f"{rid}.status.json").read_text())
-    except Exception:
-        return None
+    return read_json(LOGS / f"{rid}.status.json")
 
 
 def _mtime(p):
@@ -484,12 +480,9 @@ def _say_calendar(spec):
 # ------------------------------------------------------------------ Claude's, as passed on
 
 def claude_routines():
-    try:
-        got = json.loads(CLAUDE_FILE.read_text())
-    except Exception:
-        return [], None
-    rows = got.get("routines") if isinstance(got, dict) else None
-    return (rows if isinstance(rows, list) else []), got.get("at") if isinstance(got, dict) else None
+    got = read_json(CLAUDE_FILE)
+    rows = got.get("routines")
+    return (rows if isinstance(rows, list) else []), got.get("at")
 
 
 def _when(v):
@@ -527,9 +520,7 @@ def keep_claude(rows):
             "model": str(r.get("model") or "")[:60],
         })
     DATA.mkdir(parents=True, exist_ok=True)
-    tmp = CLAUDE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"at": time.time(), "routines": clean}))
-    tmp.replace(CLAUDE_FILE)
+    write_json(CLAUDE_FILE, {"at": time.time(), "routines": clean})
     return len(clean)
 
 
@@ -826,9 +817,8 @@ def run_routine(rid):
             "Nobody is watching: do the task fully, then end with one plain sentence saying what you did or found.\n\n"
             + rec["prompt"])
     try:
-        r = subprocess.run(["claude", "-p", "--model", os.environ.get("VOICE_MODEL", "claude-sonnet-5-5"),
-                            "--dangerously-skip-permissions"], input=task, capture_output=True, text=True,
-                           cwd=str(HOME), timeout=3600)
+        r = subprocess.run(once_argv(MODEL, bare=False, extra=["--dangerously-skip-permissions"]), input=task,
+                           capture_output=True, text=True, cwd=str(HOME), timeout=3600)
         out, code = r.stdout + (("\n" + r.stderr) if r.returncode else ""), r.returncode
     except subprocess.TimeoutExpired:
         out, code = "The run took over an hour and was stopped.", 1
@@ -849,7 +839,7 @@ def run_routine(rid):
 
 CHAT_SYSTEM = """You help Trenton change the routines that run on his Raspberry Pi (Sunday's Core), from the chat in his iPhone app. A routine is a crontab line that runs a script on a schedule. The machine's time zone is America/Chicago.
 
-Reply with ONE JSON object and nothing else, in this shape:
+Reply with ONE JSON object and nothing else (no code fence, no repeat), in this shape:
 {"reply": "what you say to him: one to three plain sentences, no markdown",
  "action": null or one of the actions below}
 
@@ -860,7 +850,7 @@ Rules:
 - cron is minute hour day-of-month month day-of-week, numbers only (for example "30 7 * * 1-5" is weekdays at 7:30 AM). Convert what he says ("every morning at 7") for him.
 - "prompt" is only for a routine that was made in the app (its record below says so). Other routines run a script of their own: you can change their schedule, name and description, never what the script does. Say so plainly if he asks for more.
 - A new routine's prompt must be self-contained: Claude runs it alone on the Pi with its tools, with nobody to ask. Write it as instructions, including where results should go (a routine that finds something should say what to do with it).
-- Don't over-ask: when a detail is missing, pick a sensible default and say it in the reply for him to correct (a new routine's results are kept in its log, which the app shows). Never put a secret in anything. Keep replies short; he reads them on a phone. Output the JSON object only, with no code fence and no repeat."""
+- Don't over-ask: when a detail is missing, pick a sensible default and say it in the reply for him to correct (a new routine's results are kept in its log, which the app shows). Never put a secret in anything. Keep replies short; he reads them on a phone."""
 
 
 def _chat_file(rid):
@@ -868,11 +858,7 @@ def _chat_file(rid):
 
 
 def chat_thread(rid):
-    try:
-        got = json.loads(_chat_file(rid).read_text())
-        return got if isinstance(got, list) else []
-    except Exception:
-        return []
+    return read_json(_chat_file(rid), [])
 
 
 def chat_reset(rid):
@@ -881,12 +867,11 @@ def chat_reset(rid):
 
 def _ask_model(prompt, timeout=150):
     DATA.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(["claude", "-p", "--model", os.environ.get("VOICE_MODEL", "claude-sonnet-5-5"),
-                        "--tools", "", "--setting-sources", "", "--system-prompt", CHAT_SYSTEM],
-                       input=prompt, capture_output=True, text=True, timeout=timeout, cwd=str(DATA))
-    if r.returncode != 0 or not r.stdout.strip():
-        raise Refused("Claude didn't answer. Try again in a moment.")
-    return r.stdout
+    try:
+        # The process's own environment rather than bare_env, which would turn thinking off.
+        return ask(prompt, MODEL, system_prompt=CHAT_SYSTEM, timeout=timeout, cwd=str(DATA), env={**os.environ})
+    except RuntimeError:
+        raise Refused("Claude didn't answer. Try again in a moment.") from None
 
 
 def _json_object(text):
@@ -956,7 +941,6 @@ def chat(rid, message):
 
 
 if __name__ == "__main__":
-    import sys
     if len(sys.argv) > 2 and sys.argv[1] == "log":
         print("\n".join(log_tail(sys.argv[2]) or []))
     elif len(sys.argv) > 2 and sys.argv[1] == "run":

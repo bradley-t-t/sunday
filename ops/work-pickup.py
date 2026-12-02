@@ -3,24 +3,18 @@
 
 Installed at ~/bin/work-pickup.py on the Pi and fired by cron:
 
-    # The work pickup. Every two minutes, picks back up any of Sunday's jobs that a restart or
-    # a crash cut off, starts any that are due, sends again any job's answer that never reached
-    # him, and releases saved work.
     */2 * * * *   flock -n /home/sunday/routine-logs/work-pickup.lock /usr/bin/python3 /home/sunday/bin/work-pickup.py
 
-It asks the voice server, which holds the job list (/jobs/sweep on 127.0.0.1, what
-`jobs.py pickup` calls). The server also picks its cut-off jobs back up every time it starts;
-this catches what goes missing between starts: a job whose session died with no word, one
-held for the usage limit whose time has come, and a finished job's answer that was never
-said. A server that doesn't answer is tried three times, twenty seconds apart (it may be
-starting), then the run is marked failed; systemd restarts a server that died, and its start
-picks the work back up.
+It asks the voice server's /jobs/sweep (what `jobs.py pickup` calls) to pick back up any job a
+restart or a crash cut off, start any that are due, and send again any finished job's answer that
+never reached him. The server does the same on every start; this catches what goes missing between
+starts. A server that doesn't answer is tried three times, twenty seconds apart.
 
-It also puts Sunday's saved work live. Work landed on develop and never released was the other
-way requests went unfinished: the Pi runs main, so a fix parked on develop never reached him.
-When develop holds work main doesn't, nothing is already on its way into main, and develop has
-been still for two minutes (so a session landing several pieces finishes first), develop is
-released into main; the autodeploy picks it up within a minute.
+It also releases saved work: the Pi runs main, so work landed on develop reaches him only once it
+is released. When develop holds work main doesn't, no release is already on its way, and develop has
+been still for two minutes (so a session landing several pieces finishes first), it opens a pull
+request from develop into main and merges it; one left open for fifteen minutes is merged too. The
+autodeploy puts it live within a minute.
 
 Every run writes ~/routine-logs/work-pickup.status.json for the Routines list, and a run that
 found something adds one line to ~/routine-logs/work-pickup.log.
@@ -68,8 +62,7 @@ def release() -> tuple:
         if open_.returncode:
             return False, f"couldn't list the releases on their way ({open_.stderr.strip()[:120]})"
         if waiting := json.loads(open_.stdout or "[]"):
-            # One already on its way is left to whoever opened it, unless it has sat for fifteen
-            # minutes: then nobody is coming back for it, and it is merged here.
+            # One already on its way is left to whoever opened it, unless it has sat fifteen minutes.
             stale = [p for p in waiting if p.get("headRefName") == "develop" and time.time() - calendar.timegm(
                 time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) > 900]
             if not stale:

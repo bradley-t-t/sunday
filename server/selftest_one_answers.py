@@ -1,12 +1,7 @@
 """One question, one answer: a device already listening to him keeps what he says, and the other
-stands down rather than answering it a second time.
-
-On 2026-11-03 the cube woke on "Sunday" and he asked the time 4.4 s later. The Mac woke on the
-question, went ahead because the cube had woken more than EAR_CUBE_BEFORE earlier, and both
-answered; the cube's answer was then dropped as a repeat of the Mac's, so the cube chimed and
-said nothing. Here a Mac wake arrives while a cube listens, and a cube wake while the Mac
-listens, and each must leave the question to whichever device is meant to have it. Run from
-the voice-assistant directory:
+stands down rather than answering it a second time. A Mac wake arrives while a cube listens, and
+a cube wake while the Mac listens, and each must leave the question to whichever device is meant
+to have it. Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/one-answers-test venv/bin/python selftest_one_answers.py
 """
@@ -86,7 +81,7 @@ async def main():
 
     # The Mac's wake, with the cube as it is.
     check("Mac wake, cube not listening", await mac_wake(lambda c: None), "go")
-    check("Mac wake 4.4 s after the cube heard its name and is still waiting for his words (2026-11-03)",
+    check("Mac wake 4.4 s after the cube heard its name and is still waiting for his words",
           await mac_wake(lambda c: listening(c, 4.4, named=True)), "standdown")
     check("Mac wake while the cube takes down words it has cleared, 20 s in",
           await mac_wake(lambda c: listening(c, 20.0, words=True)), "standdown")

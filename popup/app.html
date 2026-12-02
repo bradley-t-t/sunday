@@ -11,7 +11,7 @@
   <!-- The popup: all of Sunday on a computer, opened from its mark in the menu bar (the Mac) or the
        notification area (Windows). A header that names the page, the pages Sunday has as a row of
        tabs, the page itself, and on Home the field to ask in. -->
-  <section class="pop" id="pop">
+  <section class="pop">
     <header class="p-head">
       <button class="round back" id="pBack" type="button" title="Back" aria-label="Back" hidden></button>
       <span class="mark" id="aMark"></span>
@@ -26,7 +26,7 @@
 
     <main class="views">
       <div class="view" data-view="home">
-        <div class="scroller page" id="homePage">
+        <div class="scroller page">
           <div class="now" id="aNow">
             <div class="now-top"><span class="pill" id="aPill"></span><span class="meta" id="aMeta"></span><button class="pillbtn stop-now" id="aStop" type="button" hidden>Stop</button></div>
             <div class="asked" id="aAsked"></div>
@@ -59,7 +59,6 @@
                 <input id="cSearch" type="search" placeholder="Search conversations" spellcheck="false" autocomplete="off" aria-label="Search conversations">
                 <kbd>/</kbd>
               </label>
-              <div class="seg" id="cFilter" role="tablist" aria-label="Show"></div>
             </div>
             <div class="cl-body scroller" id="cList" role="listbox" aria-label="Conversations" tabindex="0"></div>
             <div class="cl-foot" id="cFoot"></div>
@@ -130,6 +129,7 @@
 
   <script src="vendor/markdown-it.min.js"></script>
   <script src="vendor/purify.min.js"></script>
+  <script src="ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
