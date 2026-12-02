@@ -15,7 +15,9 @@ A wake while it is talking doesn't cut the reply: it plays on, ducked, until the
 brain has decided from his words whether he wanted it to stop. While a reply plays it
 is already awake: the voice-processed mic goes to the brain the whole time, with no
 wake word and no ding, between {"type":"ear"} on and off, and the brain stops it only
-when he plainly wants it to.
+when he plainly wants it to. When the brain says {"type":"always","on":true}, the same open
+ear stays on while it is quiet too: the brain listens all the time and answers what was said
+to it.
 
 The audio, and the playback, are the ear-audio helper's job. It sends the microphone
 twice: through macOS voice processing, which cancels what this Mac plays, and plain.
@@ -295,6 +297,8 @@ class Ear:
         self.button = False            # the pending wake is the popup's mic button
         self.lock = threading.Lock()   # the state and the held audio, shared with the mic thread
         self.ear_on = False            # the mic is going to the brain while a reply plays, with no wake word
+        self.always = False            # the brain listens all the time through this Mac: the ear stays on while quiet
+        self.ear_batch = bytearray()   # open-ear audio gathered into 40 ms frames
         self.talked_at = 0.0           # the last moment a reply was playing
         self.recent = bytearray()      # the last WAKE_WORD_S of the mic, kept on the Mac
         self.wake_pcm = b""            # the wake word, as heard
@@ -397,7 +401,7 @@ class Ear:
             if talking:
                 self.talked_at = now
             ear = self.ws is not None and self.state == "idle" and not self.voice_muted \
-                and now - self.talked_at < EAR_HANG_S
+                and (self.always or now - self.talked_at < EAR_HANG_S)
             if ear != self.ear_on:
                 self.ear_on = ear
                 self.loop.call_soon_threadsafe(self.ear_state, ear)
@@ -561,17 +565,22 @@ class Ear:
 
     def ear_state(self, on: bool):
         """The open ear starts or stops: the brain reads the audio between as heard over its reply."""
+        self.ear_batch = bytearray()
         if on:
             self.ear_bytes = 0
         else:
-            log(f"open ear closed: {getattr(self, 'ear_bytes', 0)} bytes sent while the reply played")
+            log(f"open ear closed: {getattr(self, 'ear_bytes', 0)} bytes sent")
         if self.ws:
             asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "ear", "on": on}))))
 
     def forward_ear(self, pcm: bytes):
         if self.ws and self.ear_on:
-            self.ear_bytes = getattr(self, "ear_bytes", 0) + len(pcm)
-            asyncio.ensure_future(self._safe(self.ws.send(pcm)))
+            self.ear_batch += pcm
+            if len(self.ear_batch) < 4 * FRAME_BYTES:
+                return
+            data, self.ear_batch = bytes(self.ear_batch), bytearray()
+            self.ear_bytes = getattr(self, "ear_bytes", 0) + len(data)
+            asyncio.ensure_future(self._safe(self.ws.send(data)))
 
     async def _safe(self, coro):
         try:
@@ -634,6 +643,10 @@ class Ear:
         elif t == "duck":
             self.duck(bool(m.get("on")), "he is talking to another device" if m.get("on")
                       else "the brain says it carries on")
+        elif t == "always":
+            if bool(m.get("on")) != self.always:
+                log("always listening " + ("on: the ear stays open while quiet" if m.get("on") else "off"))
+            self.always = bool(m.get("on"))
         elif t == "mute":
             self.voice_muted = bool(m.get("muted"))
             log("voice mute", "on" if self.voice_muted else "off")
@@ -692,6 +705,7 @@ class Ear:
                 if delay == 1 or delay >= 30:
                     log("connection lost:", repr(e)[:120])
             self.ws = None
+            self.always = False
             if self.state != "idle":
                 self.standdown("disconnected")
             await asyncio.sleep(delay)

@@ -332,6 +332,7 @@ function endTask(id) {
 let muted = false;
 let elevenlabs = null;
 let talkMode = null;   // who holds the conversation: "local", "grok" or "elevenlabs" (server/talk.py)
+let alwaysOn = null;   // whether Sunday listens all the time, without its name (server/talk.py Always)
 let devices = null;
 
 function setMuted(on) { muted = !!on; dirty(); }
@@ -339,6 +340,8 @@ function setVoice(on) { elevenlabs = !!on; api.voice(elevenlabs); dirty(); }
 function toggleVoice() { if (elevenlabs != null) send({ type: "voice", elevenlabs: !elevenlabs }); }
 function setTalk(mode) { talkMode = mode || null; dirty(); }
 function pickTalk(mode) { if (talkMode != null && mode !== talkMode) send({ type: "talk", mode }); }
+function setAlways(on) { alwaysOn = on == null ? null : !!on; dirty(); }
+function toggleAlways() { if (alwaysOn != null) send({ type: "always", on: !alwaysOn }); }
 api.onToggleVoice?.(toggleVoice);
 
 // Each ear by what it is, never by brand: the laptop and the desktop; each cube is a speaker.
@@ -390,11 +393,12 @@ function letGoOfEverything() {
 // ---------------------------------------------------------------- server events
 
 function handle(e) {
-  if (e.type === "hello") { reconcile(e); setMuted(e.muted); setVoice(e.elevenlabs); setTalk(e.talk); api.light(!!e.light); return; }
+  if (e.type === "hello") { reconcile(e); setMuted(e.muted); setVoice(e.elevenlabs); setTalk(e.talk); setAlways(e.always); api.light(!!e.light); return; }
   if (e.type === "sync") { reconcile(e); return; }
   if (e.type === "light") { api.light(!!e.on); return; }
   if (e.type === "voice") { setVoice(e.elevenlabs); return; }
   if (e.type === "talk") { setTalk(e.mode); return; }
+  if (e.type === "always") { setAlways(e.on); return; }
   if (e.type === "mute") { setMuted(e.muted); return; }
   // "Sunday, overlay on" opens the popup here, and off closes it.
   if (e.type === "overlay") { api.overlay(!!e.on); return; }
@@ -823,7 +827,7 @@ function render() {
   renderThread();
   renderLiveTasks(running);
   headline();
-  const sKey = `${muted}:${elevenlabs}:${talkMode}:${connected}:${unreachableSaid}:${JSON.stringify(deviceList())}:${mind?.mood}:${JSON.stringify(mind?.attention || {})}`;
+  const sKey = `${muted}:${elevenlabs}:${talkMode}:${alwaysOn}:${connected}:${unreachableSaid}:${JSON.stringify(deviceList())}:${mind?.mood}:${JSON.stringify(mind?.attention || {})}`;
   if (page === "settings" && sKey !== settingsKey) { settingsKey = sKey; renderSettings(); }
 
   // The mark moves with the voice; the caption by it follows an exchange he started.
@@ -2092,6 +2096,7 @@ function renderSettings() {
   voice.append(group("Sunday", [
     switchItem({ lead: muted ? "micOff" : "mic", title: "Hearing", text: muted ? "Off. Sunday listens only for “unmute.”" : "On, everywhere Sunday can hear.", on: !muted, disabled: !connected, onClick: () => send({ type: muted ? "unmute" : "mute" }) }),
     switchItem({ lead: "voice", title: "Natural voice", text: elevenlabs ? "Sunday speaks in its natural voice." : "Sunday speaks in its core voice.", on: !!elevenlabs, disabled: !connected || elevenlabs == null, onClick: toggleVoice }),
+    switchItem({ lead: "activity", title: "Always listening", text: alwaysOn ? "Talk without its name. Sunday answers what’s meant for it." : "Sunday waits for its name.", on: !!alwaysOn, disabled: !connected || alwaysOn == null, onClick: toggleAlways }),
   ]));
   // Who holds the conversation, one of three; Sunday does the work in every one.
   const talking = el("div", "card-group");
