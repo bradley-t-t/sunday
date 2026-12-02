@@ -1,8 +1,6 @@
 "use strict";
 // The popup's Conversations page.
 
-// ---------------------------------------------------------------- the Conversations page
-
 // Every conversation he has had, everywhere, in one list: the live ones from the Core's list, the
 // last month of past sessions from every machine (the Core reads them on demand), and the chats
 // kept on claude.ai, read by this app with his own sign-in. The one picked opens over the list:

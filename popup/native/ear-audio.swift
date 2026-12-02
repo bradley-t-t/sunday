@@ -79,7 +79,7 @@ func defaultDevice(output: Bool) -> AudioDeviceID {
 // The built-in microphone with nothing done to it, through a capture session of its own
 // (as any recording app gets it): voice processing on the engine does not reach it. An
 // AVAudioEngine beside the voice-processing one shares the output device with it, and
-// the two kept stopping each other.
+// the two stop each other.
 final class PlainMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     let queue = DispatchQueue(label: "sunday.plain-mic", qos: .userInitiated)

@@ -39,7 +39,7 @@ compared word by word. One is said only when nothing else has been said since hi
 request and in the last two minutes: an answer, an announcement or another greeting has
 already told him Sunday is here.
 
-A refused line is silent: nothing about it is said aloud. voice_server.py writes it to the
+A refused line is silent: nothing about it is said aloud. speech_out.py writes it to the
 speech log as {"kind": "repeat"} with the earlier line it matched, and to the main log.
 
     repeat_guard.py selftest           # the deterministic cases, real lines among them
@@ -60,7 +60,7 @@ from collections import Counter
 import barge
 import claude_cli
 import mtoa_config
-from util import cli_pairs, clock
+from util import cli_pairs, clock, prompt_text
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")
@@ -342,13 +342,7 @@ class Guard:
 
 # ---------------------------------------------------------------- the judge, for restatements
 
-JUDGE_PROMPT = _render("""You stop a voice assistant, {assistant}, from telling {user} again something {he} has already heard. ALREADY SAID is what {assistant} has said aloud to {him}, oldest first. NEW is numbered sentences {assistant} is about to say.
-
-A NEW sentence is a REPEAT only when every fact in it is already in ALREADY SAID: every claim, figure, name, place, time, status, reason, plan and promise, in the same or different words. A figure that only works out what {he} already heard counts as heard (if {he} heard "about thirty in all" and "eight are already built", then "twenty two more" tells {him} nothing new).
-
-A NEW sentence is NEW when it tells {him} anything ALREADY SAID does not: a different subject or piece of work, a different number, name, place, time or result, a new reason, detail, explanation or next step. Sharing words, a topic, a device or a feature with an earlier line does not make it a repeat. A short ALREADY SAID line, a test phrase or a line that only names the topic can never make a longer NEW sentence a repeat: "Kitchen lights." does not repeat "The kitchen lights now turn off at eleven on weeknights and at midnight on Fridays". "I am fixing the wake word after I talk" is NEW after "I am fixing coughs waking me", and "plant 410 has no order" is NEW after "plant 401 has no order". When unsure, it is NEW.
-
-Reply with one JSON object and nothing else: {"repeats": [{"n": <NEW sentence number>, "of": ["<every ALREADY SAID line that together hold all of it, copied exactly>"]}]}, with an empty list when every sentence is NEW.""")
+JUDGE_PROMPT = _render(prompt_text("repeat_judge_prompt.md"))
 
 
 # Two spares, so two calls in a row never wait on a cold start.

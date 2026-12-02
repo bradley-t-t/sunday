@@ -28,6 +28,11 @@ def read_json(path, default=None):
     return value if isinstance(value, type(default)) else default
 
 
+def prompt_text(name: str) -> str:
+    """A prompt kept in its own file beside the code, without the newline that ends the file."""
+    return (Path(__file__).resolve().parent / name).read_text(encoding="utf-8").removesuffix("\n")
+
+
 def write_text_atomic(path, text, *, fsync=False, parents=False, encoding=None):
     """Write path whole: into a temporary beside it, then moved over it. fsync puts it on the disk
     before the move; parents makes the folders above it."""

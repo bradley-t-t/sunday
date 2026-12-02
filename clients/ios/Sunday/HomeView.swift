@@ -353,7 +353,6 @@ struct HomeView: View {
 
 // MARK: Pieces
 
-/// A titled section.
 private struct HomeSection<Content: View>: View {
     var title: String
     @ViewBuilder var content: Content

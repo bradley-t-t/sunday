@@ -15,7 +15,7 @@ const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
-// Where the voice server is: `host` in the owner's profile (tools/mtoa_config.py), read
+// Where the voice server is: `host` in the owner's profile (server/mtoa_config.py), read
 // from this machine's profile or, for a copy built elsewhere, the host.json `npm run host`
 // bakes in beside this file.
 function hostSettings() {

@@ -46,7 +46,7 @@ log = logging.getLogger("voice")
 
 RATE = 16000
 
-# The most it ever waits (voice_server's END_SILENCE), and the pause under which nobody can tell
+# The most it ever waits (voice_config's END_SILENCE), and the pause under which nobody can tell
 # a breath from an ending.
 CEILING_S = 1.8
 EARLIEST_S = 0.5

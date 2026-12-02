@@ -3,8 +3,7 @@
 
 Who the owner is, which GitHub owners count as theirs, where the host is, what
 the assistant is called: everything a tool, a guard, a host service or the voice
-server needs to know about the person running it is read from one JSON file, so
-the code carries no names of its own and installs anywhere.
+server needs to know about the person running it is read from one JSON file.
 
 The file is the first of these that exists:
 
