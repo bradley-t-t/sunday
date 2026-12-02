@@ -8,6 +8,13 @@
 set -u
 SRC=$HOME/voice-src
 STATE=$HOME/voice-assistant/data/autodeploy.sha
+# The release whose server/ is installed under ~/voice-assistant. STATE is only the release last
+# tried: it is written even when the deploy failed, so a broken commit isn't redeployed every run.
+# That makes STATE the wrong thing to compare the next release or a live file against. On
+# 2 December the deploy of the renamed layout failed, STATE went to it anyway, and the next release
+# - which touched no server file - read "server/ didn't move since STATE" and skipped the server
+# deploy, so the renamed tree was never installed and the ops jobs calling it broke.
+ISTATE=$HOME/voice-assistant/data/server-installed.sha
 LOG=$HOME/routine-logs/voice-autodeploy.log
 mkdir -p "$HOME/routine-logs"
 exec >>"$LOG" 2>&1
@@ -60,7 +67,8 @@ keep_drift() {   # path in the repo, the live file, its name in the log, the dif
   git show "$PREV:$1" | diff -u - "$2" > "$DRIFT/$4"
   echo "$(date -Is) drift: $3 was changed on the Pi outside a release; kept in $DRIFT/$4"
 }
-PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)
+PREV=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
+[ -n "$PREV" ] || PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)   # before ISTATE was first written
 if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   DRIFT=$HOME/voice-assistant/data/drift/$(date +%Y%m%d-%H%M%S)
   for f in $(cat "$HOME/voice-assistant/data/deployed.txt" 2>/dev/null) ; do
@@ -90,6 +98,7 @@ if [ -n "$server" ]; then
   if sh deploy/.autodeploy.sh; then
     installed=1
     echo "$WANT" > "$STATE"
+    echo "$WANT" > "$ISTATE"
     echo "$(date -Is) deployed $WANT"
     ( python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
         && echo "$(date -Is) judged replay passed for ${WANT%% *}" \
@@ -104,6 +113,7 @@ if [ -n "$server" ]; then
 else
   installed=1      # the running server already is this release's server/
   echo "$WANT" > "$STATE"
+  echo "$WANT" > "$ISTATE"
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
 fi
 # The car gateway (car/) runs from ~/sunday-car as sunday-car.service: deploy/deploy-car.sh copies
