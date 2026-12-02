@@ -1928,16 +1928,22 @@ async function setSetting(key, value) {
   dirty();
 }
 
-function switchItem({ lead, title, text, on, disabled, onClick }) {
+// A setting on or off, or (choice) one of several in its card, marked with a check like the
+// platform's own lists rather than a switch that reads as if each could be on alone.
+function switchItem({ lead, title, text, on, disabled, choice, onClick }) {
   const b = el("button", "item");
   b.type = "button";
   b.disabled = !!disabled;
+  b.setAttribute("role", choice ? "radio" : "switch");
+  b.setAttribute("aria-checked", String(!!on));
   const l = el("span", "lead");
   l.innerHTML = icon(lead);
   const body = el("div", "body");
   body.append(el("div", "title", title));
   if (text) body.append(el("div", "text", text));
-  b.append(l, body, el("span", `switch${on ? " on" : ""}`));
+  const mark = el("span", `${choice ? "pick" : "switch"}${on ? " on" : ""}`);
+  if (choice) mark.innerHTML = icon("check");
+  b.append(l, body, mark);
   b.addEventListener("click", onClick);
   return b;
 }
@@ -1968,12 +1974,15 @@ function renderSettings() {
   ]));
   // Who holds the conversation, one of three; Sunday does the work in every one.
   const talking = el("div", "card-group");
-  const talkRow = (mode, lead, title, text) => switchItem({ lead, title, text, on: talkMode === mode, disabled: !connected || talkMode == null, onClick: () => pickTalk(mode) });
+  const talkRow = (mode, lead, title, text) => switchItem({ lead, title, text, choice: true, on: talkMode === mode, disabled: !connected || talkMode == null, onClick: () => pickTalk(mode) });
   talking.append(group("Conversation", [
     talkRow("local", "core", "Core", "Sunday hears you, answers and speaks on its own."),
     talkRow("grok", "activity", "Realtime", "A realtime voice talks with you while Sunday does the work."),
     talkRow("elevenlabs", "voice", "Natural realtime", "Its natural voice talks with you while Sunday does the work."),
   ]));
+  const talkCard = talking.querySelector(".card");
+  talkCard.setAttribute("role", "radiogroup");
+  talkCard.setAttribute("aria-label", "Conversation");
   const about = el("div", "card-group");
   const h = health || {};
   const up = Number(h.uptime_s) || 0;
