@@ -18,7 +18,7 @@ is black, white and Liquid Glass (see `design/`).
 | `cube/` | the cube's agent: wake word, echo cancelling, audio in and out | the cube, `/data/sunday` |
 | `popup/` | the desktop app: one glass popup from Sunday's mark in the Mac's menu bar and the Windows notification area; `popup/services/ears/` is the Mac's wake word | the Mac and the PC |
 | `clients/ios/` | the iPhone app, its widgets and Control Center control | the iPhone |
-| `clients/mac_live.py` | the Mac's minute push of calendar, mail and presence to the Pi | the Mac (LaunchAgent) |
+| `clients/MacLive.py` | the Mac's minute push of calendar, mail and presence to the Pi | the Mac (LaunchAgent) |
 | `clients/desktop/services/ears/MicEarService.py` | any other computer's mic and speaker as one more ear | anywhere |
 | `car/` | the car gateway: the iPhone's way in from anywhere, the truck, the drive briefing, the truck routine | the Pi, `~/sunday-car` |
 | `ops/` | the cron jobs that keep Sunday deployed and healthy | the Pi, `~/bin` |
@@ -35,7 +35,7 @@ Windows popup ── tailnet ─────────────────
 other ears ───── websocket :8794 ──────────┘          ▲  (chats, desk relay, Mac jobs)
                                                       │ HTTP on 127.0.0.1
 iPhone app, shortcuts ── HTTPS, Tailscale Funnel /car ──> car gateway (Pi 127.0.0.1:8795) ──> TruckService.py ──> Uconnect
-Mac LaunchAgent (mac_live.py) ── SSH push ──> ~/voice-assistant/data/live-mac.json
+Mac LaunchAgent (MacLive.py) ── SSH push ──> ~/voice-assistant/data/live-mac.json
 ```
 
 - **Cube and ears.** One websocket each to the voice server. The device sends 16 kHz mono s16le
@@ -61,16 +61,16 @@ Mac LaunchAgent (mac_live.py) ── SSH push ──> ~/voice-assistant/data/liv
 
 ## The voice server
 
-`server/voice_server.py` listens on port 8794. In order, an utterance goes through:
+`server/VoiceServer.py` listens on port 8794. In order, an utterance goes through:
 
 - **Hearing.** Silero VAD finds speech, `TurnEndService.py` decides he has finished (the transcript
   reads finished and Smart Turn v3 hears a sentence's end, or 1.8 s of silence), and Parakeet TDT
-  0.6B (int8, sherpa-onnx) transcribes it. `SpeakerIdService.py` scores the voice against his TitaNet-small
+  0.6B (int8, sherpa-onnx) transcribes it. `SpeakerIDService.py` scores the voice against his TitaNet-small
   voiceprint and `NonspeechService.py` drops coughs and clicks.
 - **Answering.** `InstantAnswerService.py` answers from code what has one right answer (the time, a sum, a
   unit, the weather at home, a timer). `LivePictureService.py` keeps what's true now in `data/live.json` (weather,
   the truck's last status from the gateway's files, sites down, the Mac's push), so most "what's"
-  questions need no lookup. Model processes are started ahead of time (`ClaudeCliService.py`), and
+  questions need no lookup. Model processes are started ahead of time (`ClaudeCLIService.py`), and
   `FastAnswerService.py`'s quick voice answers settled knowledge while the full agent starts; `SplitService.py` answers a request that is really several
   separate things as parts side by side. Claude Code on the Pi answers the rest, with the recent
   conversation from `memory.sqlite3` (`HistoryService.py`).
@@ -100,17 +100,18 @@ every routine on the Pi and in Claude; `RhythmService.py` what Sunday looks into
 exchanges; `TranscriptService.py` indexes Claude Code transcripts (`transcripts-sync.timer`, every five
 minutes); `FactService.py` maps each kind of information to where it lives; `SpeechAuditService.py` reads the
 speech log hourly for repeats; `MemoryService.py` folds quiet sessions into long-term notes; `OutboxService.py`
-keeps each device's recent sentences so a dropped link resumes where it left off; `ClaudeCliService.py`
-and `commonHelpers.py` are the helpers the rest share.
+keeps each device's recent sentences so a dropped link resumes where it left off; `ClaudeCLIService.py`
+and the utility files (`FileUtility.py`, `TextUtility.py`, `CommandUtility.py`,
+`EnvironmentUtility.py`) with `ServerConstants.py` are the helpers the rest share.
 
 Voices: Kokoro by default (`deploy/voice.conf`), a Piper voice if set there, or ElevenLabs
-(`ElevenTtsService.py`; `/voice/elevenlabs`, `/voice/local`, or by voice), whose key comes from the credential store at
+(`ElevenTTSService.py`; `/voice/elevenlabs`, `/voice/local`, or by voice), whose key comes from the credential store at
 start (`deploy/voice-start.sh`). The personality is `server/constants/prompts/system_prompt.md`.
 
 ## The iPhone
 
 `clients/ios` is a personal SwiftUI app, not on the App Store. It keeps the mic open for "Sunday"
-and has four tabs: Home (the live feed from `car/services/home_feeds/HomeFeedService.py`), Chat, Truck and Routines. A typed
+and has four tabs: Home (the live feed from `car/services/feeds/HomeFeedService.py`), Chat, Truck and Routines. A typed
 question is answered as a chat reply and never said aloud; a spoken one is answered aloud. Anything
 that took longer than its question could wait comes back as a follow-up (`/car/followups`). Its
 README has the build steps.
@@ -131,7 +132,7 @@ Work lands on `develop`; `main` is what the Pi runs.
   `deploy/deploy-server.sh` on the Pi if `server/` or `deploy/` moved, runs `deploy/deploy-car.sh`
   to copy changed `car/` files into `~/sunday-car` at the same paths and restarts `sunday-car`, and refreshes the `ops/` jobs in `~/bin`. A file
   changed on the Pi outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
-- **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/voice_server.test.py replay` passes, then copies
+- **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/VoiceServer.test.py replay` passes, then copies
   the `server/` folder tree as it is into `~/voice-assistant` (old flat files left there are cleared), checks the desk and the database are reachable, installs Python packages and
   models, and runs the Mac wake replay, the one-answer check, the phone check, the fast path
   tests and the action check on the Pi before it restarts the server. After the restart it
@@ -150,7 +151,7 @@ Work lands on `develop`; `main` is what the Pi runs.
 ## Configuration
 
 - **The profile** holds every machine name: `~/.claude/profile/mtoa.json`,
-  `~/.config/mtoa/mtoa.json`, or the file `MTOA_CONFIG` names (`server/constants/profiles/mtoaConfig.py get <key>`).
+  `~/.config/mtoa/mtoa.json`, or the file `MTOA_CONFIG` names (`server/constants/profiles/MTOAConfig.py get <key>`).
   It sets `host.ssh`, `host.user`, `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh`,
   `pc.ssh`, `voice.home_ssid`, `voice.home_gateways` and the rest.
 - **Secrets** stay in the credential store and reach one process's environment through
@@ -159,7 +160,7 @@ Work lands on `develop`; `main` is what the Pi runs.
 - **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
   the car gateway and the popups all use it.
 - **Voice settings** are environment variables in `deploy/voice.conf`; the rest of the server's
-  knobs are in `server/constants/voices/voiceConfig.py`.
+  knobs are in `server/constants/voices/VoiceConfig.py`.
 
 | Variable | What it does |
 | --- | --- |
@@ -176,7 +177,7 @@ deploy/deploy-server.sh                        # deploy the voice server to the 
 deploy/deploy-cube.sh                          # deploy the cube's agent and restart it
 tools/ask "What's the weather like on Mars?"   # ask the voice server as a stand-in cube, from the Mac
 cd popup && npm run dist:mac                   # build the Mac app (npm run dist:win for Windows)
-python3 clients/mac_live.py install            # install the Mac's live push
+python3 clients/MacLive.py install            # install the Mac's live push
 ```
 
 The Mac build is signed with the Mac's Apple Development certificate (`popup/services/builds/MacSignService.js`),
@@ -196,7 +197,7 @@ controller until a power cycle.
 ## Checks
 
 ```sh
-python3 server/__tests__/voice_server.test.py replay --offline
+python3 server/__tests__/VoiceServer.test.py replay --offline
 ```
 
 Most server modules have their own test in a `__tests__` folder beside them

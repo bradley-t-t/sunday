@@ -18,10 +18,10 @@ import websockets
 
 
 def _host_lan():
-    """The voice host's LAN address from the owner's profile (server/constants/profiles/mtoaConfig.py)."""
+    """The voice host's LAN address from the owner's profile (server/constants/profiles/MTOAConfig.py)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        "mtoa_config", str(Path(__file__).resolve().parents[3] / "server" / "constants" / "profiles" / "mtoaConfig.py"))
+        "mtoa_config", str(Path(__file__).resolve().parents[3] / "server" / "constants" / "profiles" / "MTOAConfig.py"))
     cfg = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cfg)
     return cfg.get("host.lan_ip") or cfg.get("host.lan_name") or "localhost", cfg.get("host.voice_port", 8794)

@@ -267,8 +267,8 @@ function endTask(id) {
 
 let muted = false;
 let elevenlabs = null;
-let talkMode = null;   // who holds the conversation: "local", "grok" or "elevenlabs" (server/services/talk_modes/TalkModeService.py)
-let alwaysOn = null;   // whether Sunday listens all the time, without its name (server/services/talk_modes/TalkModeService.py Always)
+let talkMode = null;   // who holds the conversation: "local", "grok" or "elevenlabs" (server/services/modes/TalkModeService.py)
+let alwaysOn = null;   // whether Sunday listens all the time, without its name (server/services/modes/TalkModeService.py Always)
 let devices = null;
 
 function setMuted(on) { muted = !!on; dirty(); }

@@ -152,7 +152,7 @@ def _hook_cases() -> list:
         (bash("curl -s https://taylorurl.com | head"), "t0", True, ""),
         (bash('~/voice-assistant/services/relays/RelayService.py ask desk "what emails do I have"'), "t0", True, ""),
         (bash('~/voice-assistant/services/relays/RelayService.py send desk "hold the emails"'), "t0", True, ""),
-        (bash("~/voice-assistant/services/live_pictures/LivePictureService.py weather"), "t0", True, ""),
+        (bash("~/voice-assistant/services/pictures/LivePictureService.py weather"), "t0", True, ""),
         (bash("git status && git log --oneline -5"), "t0", True, ""),
         (bash("git diff HEAD~1 -- server/"), "t0", True, ""),
         (bash("gh pr list --state open"), "t0", True, ""),

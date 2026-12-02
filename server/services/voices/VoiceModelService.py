@@ -9,14 +9,14 @@ from utils.replies import BrevityUtility as brevity
 from services.canvases import CanvasService as canvases
 from services.memories import MemoryService as memory
 from services.utterances import NonspeechService as nonspeech
-from services.speakers import SpeakerIdService as speaker_id
-from services.talk_modes import TalkModeService as talk
-from utils.common.commonHelpers import env_flag, env_float
-from constants.voices.voiceConfig import (
+from services.speakers import SpeakerIDService as speaker_id
+from services.modes import TalkModeService as talk
+from utils.environments.EnvironmentUtility import env_flag, env_float
+from constants.voices.VoiceConfig import (
     DATA, END_SILENCE, KOKORO, log, MAX_UTTERANCE, MODELS, NOTES_MODEL, OUT_RATE, RATE, TTS_CLAUSES, TTS_THREADS,
     VAD_THRESHOLD, VOICE, VOICE_SID, VOICE_SPEED)
 
-# voice_server has already tried this one and logged it if it is missing: here it is read, or left out.
+# VoiceServer has already tried this one and logged it if it is missing: here it is read, or left out.
 try:
     from services.utterances import TurnEndService as turn_end
 except Exception:

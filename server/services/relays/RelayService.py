@@ -47,10 +47,13 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from constants.profiles import mtoaConfig as mtoa_config  # the owner's names and hosts; see mtoaConfig.py
+from constants.profiles import MTOAConfig as mtoa_config  # the owner's names and hosts; see MTOAConfig.py
 from services.transcripts import TranscriptService as transcripts
 from services.transcripts.TranscriptService import working
-from utils.common.commonHelpers import VOICE_PORT_DEFAULT, env_float, env_int, machine_env, read_json, ssh_argv, write_json
+from constants.servers.ServerConstants import VOICE_PORT_DEFAULT
+from utils.files.FileUtility import read_json, write_json
+from utils.commands.CommandUtility import ssh_argv
+from utils.environments.EnvironmentUtility import env_float, env_int, machine_env
 
 _render = mtoa_config.render
 
@@ -425,7 +428,7 @@ def save(key: str, st: dict):
 
 def asked_from() -> str:
     """Where the question this lookup serves was asked: "phone" when the voice session running
-    it (SUNDAY_THREAD) is answering one from the phone, read from the turn file voice_server
+    it (SUNDAY_THREAD) is answering one from the phone, read from the turn file VoiceServer
     writes for it. A late answer to a phone question goes to the phone alone."""
     thread = os.environ.get("SUNDAY_THREAD", "")
     if not re.fullmatch(r"[\w-]+", thread):

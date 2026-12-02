@@ -1,4 +1,4 @@
-"""The cube's audio and its line to the brain, for sunday_cube.py (both are copied to /data/sunday by
+"""The cube's audio and its line to the brain, for SundayCube.py (both are copied to /data/sunday by
 deploy/deploy-cube.sh): the echo canceller, what its own speaker sounds like in the room, the
 speaker, and a minimal websocket client.
 """

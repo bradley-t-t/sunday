@@ -5,11 +5,11 @@ import base64
 import re
 import time
 import numpy as np
-from services.claude_sessions import ClaudeCliService as claude_cli
+from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.conversations import HistoryService as history
-from services.talk_modes import TalkModeService as talk
-from utils.common.commonHelpers import prompt_text
-from constants.voices.voiceConfig import (
+from services.modes import TalkModeService as talk
+from utils.files.FileUtility import prompt_text
+from constants.voices.VoiceConfig import (
     AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
     SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
 from services.voices.VoiceModelService import HEAVY, notes, voiceprint

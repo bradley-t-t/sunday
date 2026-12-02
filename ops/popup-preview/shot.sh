@@ -26,7 +26,7 @@ sed -e '/Content-Security-Policy/d' \
     -e "s#<script src=\"../../components/drawings/DrawingParts.js\"></script>#<script src=\"file://$P/components/drawings/DrawingParts.js\"></script>#" \
     -e "s#<script src=\"PopupView.js\"></script>#<script src=\"file://$H/mock.js\"></script><script src=\"file://$V/PopupView.js\"></script>#" \
     -e "s#<script src=\"\(\.\./[a-z]*/[A-Za-z]*View\.js\)\"></script>#<script src=\"file://$V/\1\"></script>#" \
-    -e "s#<script src=\"parts/popupStartHelpers.js\"></script>#<script src=\"file://$V/parts/popupStartHelpers.js\"></script><script src=\"file://$H/after.js\"></script>#" \
+    -e "s#<script src=\"parts/PopupStart.js\"></script>#<script src=\"file://$V/parts/PopupStart.js\"></script><script src=\"file://$H/after.js\"></script>#" \
     "$V/PopupView.html" > "$OUT/harness.html"
 THEME=${5:-dark}
 # Dark is forced, not assumed: Chromium on a machine with no desktop starts light. Light needs

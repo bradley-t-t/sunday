@@ -40,9 +40,12 @@ import time
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from services.claude_sessions import ClaudeCliService as claude_cli
-from constants.profiles import mtoaConfig as mtoa_config
-from utils.common.commonHelpers import LOG_FORMAT, cli_pairs, prompt_text, sentences
+from services.claude_sessions import ClaudeCLIService as claude_cli
+from constants.profiles import MTOAConfig as mtoa_config
+from constants.servers.ServerConstants import LOG_FORMAT
+from utils.files.FileUtility import prompt_text
+from utils.texts.TextUtility import sentences
+from utils.commands.CommandUtility import cli_pairs
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")

@@ -7,8 +7,8 @@ import os
 import sqlite3
 import time
 
-from services.claude_sessions import ClaudeCliService as claude_cli
-from utils.common.commonHelpers import prompt_text
+from services.claude_sessions import ClaudeCLIService as claude_cli
+from utils.files.FileUtility import prompt_text
 
 log = logging.getLogger("voice")
 

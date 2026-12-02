@@ -31,7 +31,7 @@ import sys
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from constants.profiles import mtoaConfig as mtoa_config
+from constants.profiles import MTOAConfig as mtoa_config
 from utils.spoken_forms.SpokenFormUtility import cap
 
 I = re.I

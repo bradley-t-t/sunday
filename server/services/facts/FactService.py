@@ -32,9 +32,9 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 try:
-    from constants.profiles import mtoaConfig as mtoa_config  # the owner's names and hosts; see mtoaConfig.py
+    from constants.profiles import MTOAConfig as mtoa_config  # the owner's names and hosts; see MTOAConfig.py
 except ImportError:  # run with -I (see main), which leaves this directory off sys.path
-    _spec = importlib.util.spec_from_file_location("mtoa_config", str(HERE / "constants" / "profiles" / "mtoaConfig.py"))
+    _spec = importlib.util.spec_from_file_location("mtoa_config", str(HERE / "constants" / "profiles" / "MTOAConfig.py"))
     mtoa_config = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(mtoa_config)
 

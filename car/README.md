@@ -1,18 +1,18 @@
 # Sunday car gateway
 
 Sunday from the iPhone anywhere, the truck (a Ram 1500) included. Tailscale Funnel carries
-`https://sunday.tail1f78d7.ts.net/car` to `car_gateway.py` on 127.0.0.1:8795, so the phone reaches
+`https://sunday.tail1f78d7.ts.net/car` to `CarGateway.py` on 127.0.0.1:8795, so the phone reaches
 it on cellular with no VPN. Every route but `/car/health` needs the voice server's phone key in
 `X-Sunday-Key`.
 
 | File | What it is |
 | --- | --- |
-| `car_gateway.py` | the HTTP server: the phone's questions, the truck, the briefing, the app's screens |
+| `CarGateway.py` | the HTTP server: the phone's questions, the truck, the briefing, the app's screens |
 | `services/trucks/TruckService.py` | one truck command or status read through Uconnect ([py-uconnect](https://github.com/hass-uconnect/py-uconnect)); prints one JSON line |
 | `services/briefings/BriefingService.py` | the spoken drive briefing, built with no model |
-| `routine.py` | the morning and evening truck routine, on the Pi's clock |
-| `services/home_feeds/HomeFeedService.py` | the live feed behind the app's Home tab |
-| `services/cars/carHelpers.py` | helpers they share (paths, JSON files, the log, clock times, running `TruckService.py`) |
+| `CarRoutine.py` | the morning and evening truck routine, on the Pi's clock |
+| `services/feeds/HomeFeedService.py` | the live feed behind the app's Home tab |
+| `utils/cars/CarUtility.py` | helpers they share (paths, JSON files, the log, clock times, running `TruckService.py`) |
 
 ## Questions
 
@@ -69,10 +69,10 @@ do, on the phone:
 
 ## Truck routine
 
-`routine.py` starts the truck, then unlocks it once the truck confirms it's running:
+`CarRoutine.py` starts the truck, then unlocks it once the truck confirms it's running:
 
-    25 6 * * 1-5   python3 ~/sunday-car/routine.py run morning
-    55 16 * * *    python3 ~/sunday-car/routine.py run evening
+    25 6 * * 1-5   python3 ~/sunday-car/CarRoutine.py run morning
+    55 16 * * *    python3 ~/sunday-car/CarRoutine.py run evening
 
 - **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July, Labor
   Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (a weekend one is observed on
@@ -106,10 +106,10 @@ change.
 ## On the Pi
 
     ~/sunday-car/          this folder, plus venv/ (pip install -r requirements.txt) and state/
-    deploy/sunday-car.service  runs car_gateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
+    deploy/sunday-car.service  runs CarGateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
 
     ./services/trucks/TruckService.py status                    one live read of the truck
-    python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
+    python3 CarRoutine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
 Log: `~/sunday-car/car-gateway.log`.

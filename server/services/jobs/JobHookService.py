@@ -1,6 +1,6 @@
 """The hook that keeps spoken turns short: it runs before each tool call of the voice sessions
 and refuses real work, and in a job session refuses a change to the running copy. JobService.py's
-docstring says what it refuses and why. It imports only the standard library and commonHelpers.py.
+docstring says what it refuses and why. It imports only the standard library, ServerConstants.py, FileUtility.py and EnvironmentUtility.py.
 JobService.py imports this; it imports nothing from JobService.py."""
 
 import json
@@ -11,7 +11,9 @@ import sys
 import time
 from pathlib import Path
 
-from utils.common.commonHelpers import TURN_FRESH, env_float, read_json
+from constants.servers.ServerConstants import TURN_FRESH
+from utils.files.FileUtility import read_json
+from utils.environments.EnvironmentUtility import env_float
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 JOBS_FILE = HERE / "services" / "jobs" / "JobService.py"
