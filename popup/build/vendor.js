@@ -1,10 +1,10 @@
 // Copies the pages' libraries out of node_modules into vendor/, which ships with the app,
 // so the popup and the details sheet draw everything offline and load nothing from the network.
-//   node vendor.js
+//   node build/vendor.js
 const fs = require("fs");
 const path = require("path");
-const nm = (p) => path.join(__dirname, "node_modules", p);
-const out = (p) => path.join(__dirname, "vendor", p);
+const nm = (p) => path.join(__dirname, "..", "node_modules", p);
+const out = (p) => path.join(__dirname, "..", "vendor", p);
 const files = [
   ["markdown-it/dist/browser/markdown-it.umd.min.js", "markdown-it.min.js"],
   ["dompurify/dist/purify.min.js", "purify.min.js"],

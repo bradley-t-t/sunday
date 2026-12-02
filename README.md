@@ -143,7 +143,7 @@ Work lands on `develop`; `main` is what the Pi runs.
   Windows app's `app.asar` with the changed files.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
   init script, installs `config.json` only when missing (the volume buttons write to it), retires
-  the factory software (`deploy/retire-factory.sh`) and restarts it.
+  the factory software (`cube/retire-factory.sh`) and restarts it.
 - **Design.** `ops/design-upkeep-run.sh` makes one design improvement a day and lands it on
   `develop`.
 
