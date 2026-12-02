@@ -31,6 +31,7 @@
       "live.html",
       "live.js",
       "menubar.js",
+      "ui.js",
       "vendor/**"
     ],
     "mac": {
@@ -60,6 +61,7 @@
           "to": "ear",
           "filter": [
             "mac_ear.py",
+            "mac_presence.py",
             "wake/**"
           ]
         },

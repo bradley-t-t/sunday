@@ -39,8 +39,6 @@ struct WidgetFaceView: View {
         }
     }
 
-    static func time(_ d: Date?) -> String { d.map { $0.formatted(date: .omitted, time: .shortened) } ?? "" }
-
     private var answer: String { status.lastAnswer ?? "Say “Sunday” and ask anything." }
     private var onlineWord: String { status.piOnline ? "Online" : "Offline" }
 
@@ -89,7 +87,7 @@ struct WidgetFaceView: View {
                 statusDot
             }
             Spacer(minLength: 6)
-            Text(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Sunday")
+            Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Sunday")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -111,7 +109,7 @@ struct WidgetFaceView: View {
                     statusDot.padding(.leading, 4)
                 }
                 Spacer(minLength: 6)
-                Text(status.lastAnswerAt.map { "Last answer · " + Self.time($0) } ?? "Last answer")
+                Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Last answer")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(answer)
@@ -167,19 +165,21 @@ struct WidgetFaceView: View {
     }
 
     private var inline: some View {
-        Label(status.lastAnswerAt.map { "Sunday · " + Self.time($0) } ?? "Sunday · \(onlineWord)", systemImage: "sun.max.fill")
+        Label(status.lastAnswerAt.map { "Sunday · " + $0.shortTime } ?? "Sunday · \(onlineWord)", systemImage: "sun.max.fill")
     }
 }
 
-/// The Live Activity on the Lock Screen while the mic is open: the sun mark, what the voice is
-/// doing in its words, and its mark.
+/// The Live Activity while the mic is open, on the Lock Screen and in the expanded Dynamic
+/// Island: the sun mark, what the voice is doing in its words, and its mark.
 struct LiveActivityFace: View {
     var mood: Mood
     var line: String
+    var discSize: CGFloat = 44
+    var markSize: CGFloat = 20
 
     var body: some View {
         HStack(spacing: 12) {
-            SunDisc(size: 44)
+            SunDisc(size: discSize)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Sunday")
                     .font(.caption.weight(.semibold))
@@ -191,7 +191,7 @@ struct LiveActivityFace: View {
                     .minimumScaleFactor(0.85)
             }
             Spacer(minLength: 8)
-            VoiceMark(mood: mood == .off ? .idle : mood, level: 0.7, still: true, size: 20)
+            VoiceMark(mood: mood, size: markSize)
         }
     }
 }
@@ -213,8 +213,8 @@ struct SunDisc: View {
     }
 }
 
-/// The Dynamic Island's pieces, shared with the design check. The island is always black, so
-/// the sun and the bars are white.
+/// The compact Dynamic Island's pieces, shared with the design check. The island is always
+/// black, so the sun and the bars are white.
 enum Island {
     struct Leading: View {
         var body: some View {
@@ -231,26 +231,6 @@ enum Island {
             case .listening, .speaking: LevelBars(level: 0.7, color: .white, height: 14)
             case .thinking: Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary)
             default: Image(systemName: "ear").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    struct Expanded: View {
-        var mood: Mood
-        var line: String
-        var body: some View {
-            HStack(spacing: 12) {
-                SunDisc(size: 40)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Sunday").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(line)
-                        .font(.headline)
-                        .foregroundStyle(mood.active ? mood.color : Color.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                Spacer(minLength: 8)
-                VoiceMark(mood: mood == .off ? .idle : mood, level: 0.7, still: true, size: 18)
             }
         }
     }

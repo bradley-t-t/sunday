@@ -1,48 +1,36 @@
 #!/usr/bin/env python3
-"""A short spoken briefing for when he gets in the truck.
+"""The short spoken briefing for when he gets in the truck, built with no model: weather for
+Springfield, today's remaining calendar events on the Mac, pipeline follow-ups due or overdue, a new
+email from a lead or a partner, and the truck only when a tire is low or range is short.
 
-The Sunday Briefing shortcut (sunday-voice, tools/phone_shortcut.py --briefing)
-asks GET /car/briefing with the phone key and plays the WAV. The words are built
-here from live sources, with no model and no xAI key: weather for Springfield,
-today's remaining calendar events on the Mac, pipeline follow-ups that are due
-or overdue, a notable truck reading (low tire or short range), and a new email
-only when it looks like a real person, not a newsletter.
+CarPlay often connects while he is still walking up after a remote start, so that only arms the
+briefing (/car/briefing/arm). Driving Focus, set to detect motion, asks /car/briefing, and it is
+spoken only while that arm is fresh (ARM_WINDOW_S), at most once per DEBOUNCE_S. Uconnect's
+status lags and can't tell a remote start from a driver pressing Start, so the truck's ignition
+plays no part.
 
-CarPlay often connects while he is still walking up, after a remote start, so
-that is not when this speaks. The Sunday Briefing Arm shortcut asks
-GET /car/briefing/arm when CarPlay connects (no sound). The Sunday Briefing
-shortcut asks /car/briefing when Driving Focus turns on, which should be set
-to detect motion, and this only speaks if a CarPlay arm is still fresh. That
-way a passenger ride does not get a briefing, and he is actually in the truck
-and moving before it talks. Debounced to once per 30 minutes. Uconnect's
-status lags by minutes to hours and does not distinguish a remote start from
-a driver pressing Start, so this does not wait on the truck's ignition.
+    briefing.py [--force]     print what the briefing would say now
+    briefing.py --selftest    offline checks
 """
 import datetime
 import json
-import os
 import re
 import struct
 import subprocess
+import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-HOME = Path.home()
-HERE = Path(__file__).resolve().parent
-STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
-DEBOUNCE_FILE = Path(os.environ.get("SUNDAY_BRIEFING_STATE", str(STATE / "briefing.json")))
-LEADS = Path(os.environ.get("SUNDAY_LEADS", str(HOME / "pipeline" / "leads.json")))
-MAC = os.environ.get("PIPELINE_MAC", "trenton-mac")
-TRUCK = [os.environ.get("SUNDAY_TRUCK_PY", str(HERE / "truck.py"))]
-if not Path(TRUCK[0]).is_file():
-    TRUCK = ["python3", str(HERE / "truck.py")]
-else:
-    TRUCK = ["python3", TRUCK[0]]
+from car_common import BRIEFING_FILE, HOME, ask_truck, read_json, write_json
 
-DEBOUNCE_S = int(os.environ.get("SUNDAY_BRIEFING_DEBOUNCE_S", str(30 * 60)))
-ARM_WINDOW_S = int(os.environ.get("SUNDAY_BRIEFING_ARM_S", str(20 * 60)))
+DEBOUNCE_FILE = BRIEFING_FILE
+LEADS = HOME / "pipeline" / "leads.json"
+MAC = "trenton-mac"
+
+DEBOUNCE_S = 30 * 60
+ARM_WINDOW_S = 20 * 60
 TOWN = (29.7355, -94.9774)
 RANGE_LOW_MILES = 50
 MAIL_HOURS = 36
@@ -54,13 +42,6 @@ WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
 
 # Calendars worth saying out loud. Holidays and Siri suggestions stay off the list.
 CALENDARS = ["Home", "Work", "Work Schedule", "Scheduled Reminders", "Birthdays"]
-SKIP_MAIL_LOCAL = re.compile(
-    r"^(no-?reply|do-?not-?reply|noreply|notifications?|notify|newsletter|news|mailer-daemon|"
-    r"postmaster|dmarc|alerts?|automated?|marketing|hello|info|offers?|support|billing|"
-    r"receipts?|updates?|team|hi)(\+.*)?$", re.I)
-SKIP_MAIL_DOMAIN = re.compile(
-    r"(^|\.)(chess\.com|loox\.io|facebookmail\.com|linkedin\.com|googlegroups\.com|"
-    r"email\.[a-z0-9-]+\.com|mail\.|[a-z0-9-]+marketing[a-z0-9-]*\.)", re.I)
 PARTNER = re.compile(r"\b(owner)\b", re.I)
 
 WMO = {
@@ -113,7 +94,7 @@ set minutes of startOfDay to 0
 set seconds of startOfDay to 0
 set untilWhen to startOfDay + (@DAYS@ * days)
 set res to ""
-set names to {%s}
+set names to {@NAMES@}
 tell application "Calendar"
   repeat with cn in names
     try
@@ -126,7 +107,7 @@ tell application "Calendar"
 end tell
 return res
 '''
-CAL_SCRIPT = CAL_TEMPLATE.replace("@DAYS@", "1").replace("%s", ", ".join('"%s"' % c for c in CALENDARS))
+CAL_SCRIPT = CAL_TEMPLATE.replace("@NAMES@", ", ".join('"%s"' % c for c in CALENDARS))
 
 
 def _parse_mac_date(s):
@@ -141,8 +122,8 @@ def _parse_mac_date(s):
 
 
 def calendar_events(days=1):
-    script = CAL_SCRIPT if days == 1 else CAL_SCRIPT.replace("(1 * days)", "(%d * days)" % days)
-    r = _ssh(["osascript", "-"], timeout=10, inp=script)
+    """The Mac's events from the start of today for `days` days, all-day ones last."""
+    r = _ssh(["osascript", "-"], timeout=10, inp=CAL_SCRIPT.replace("@DAYS@", str(int(days))))
     if r.returncode != 0:
         return []
     out = []
@@ -161,12 +142,8 @@ def calendar_events(days=1):
 
 def due_leads(today=None):
     today = today or datetime.date.today()
-    try:
-        doc = json.loads(LEADS.read_text())
-    except (OSError, ValueError):
-        return []
     out = []
-    for lead in doc.get("leads") or []:
+    for lead in read_json(LEADS).get("leads") or []:
         nxt = (lead.get("next_followup") or {}).get("date")
         if not nxt:
             continue
@@ -187,11 +164,7 @@ def due_leads(today=None):
 
 
 def truck_snapshot():
-    p = subprocess.run(TRUCK + ["status"], capture_output=True, text=True, timeout=12)
-    try:
-        return json.loads(p.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return None
+    return ask_truck("status", 12)
 
 
 MAIL_SCRIPT = r'''
@@ -228,16 +201,8 @@ def _parse_sender(s):
     return name, email
 
 
-def _mail_is_noise(name, email):
-    local, _, domain = email.partition("@")
-    if not domain or SKIP_MAIL_LOCAL.match(local) or SKIP_MAIL_DOMAIN.search(domain):
-        return True
-    if local.startswith("noreply") or local.endswith("noreply"):
-        return True
-    return False
-
-
 def important_mail(leads=None):
+    """Up to two unread emails from the last MAIL_HOURS sent by a lead or a partner."""
     r = _ssh(["osascript", "-"], timeout=10, inp=MAIL_SCRIPT)
     if r.returncode != 0:
         return []
@@ -255,15 +220,10 @@ def important_mail(leads=None):
         if not email:
             continue
         blob = (name + " " + email + " " + subject).lower()
-        from_lead = email in lead_emails or any(w and w.lower() in blob for w in lead_words if w and len(w) >= 4)
-        from_partner = bool(PARTNER.search(name) or PARTNER.search(email))
-        if from_lead or from_partner or not _mail_is_noise(name, email):
-            if _mail_is_noise(name, email) and not from_lead and not from_partner:
-                continue
-            out.append({"name": name or email, "email": email, "subject": subject,
-                        "important": from_lead or from_partner})
-    # Only people we know (a lead or a partner). Newsletters stay quiet.
-    return [m for m in out if m["important"]][:2]
+        from_lead = email in lead_emails or any(w in blob for w in lead_words if len(w) >= 4)
+        if from_lead or PARTNER.search(name) or PARTNER.search(email):
+            out.append({"name": name or email, "email": email, "subject": subject, "important": True})
+    return out[:2]
 
 
 def _deg(value):
@@ -325,7 +285,7 @@ def _when(dt, now):
 
 
 def _in_progress_or_next(events, now):
-    """Events still worth saying: in progress (started in the last 2 hours) or later today."""
+    """The first two events still worth saying: all-day, started in the last 20 minutes, or later."""
     soon = []
     grace = now - datetime.timedelta(minutes=20)
     for e in events or []:
@@ -452,20 +412,11 @@ def compose(now=None, weather_data=None, events=None, leads=None, mail=None, tru
 
 
 def _load_state():
-    try:
-        data = json.loads(DEBOUNCE_FILE.read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError, TypeError):
-        return {}
+    return read_json(DEBOUNCE_FILE)
 
 
 def _save_state(payload):
-    STATE.mkdir(parents=True, exist_ok=True)
-    tmp = str(DEBOUNCE_FILE) + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(payload, f)
-        f.write("\n")
-    os.replace(tmp, str(DEBOUNCE_FILE))
+    write_json(DEBOUNCE_FILE, payload)
 
 
 def last_briefing():
@@ -522,17 +473,13 @@ def gather(now=None):
     """Live sources in parallel. A source that fails or times out is just left out."""
     now = now or datetime.datetime.now()
     got = {"weather_data": None, "events": [], "leads": [], "mail": [], "truck": None}
-    jobs = {
-        "weather_data": (weather, 6),
-        "events": (calendar_events, 10),
-        "leads": (lambda: due_leads(now.date()), 3),
-        "truck": (truck_snapshot, 12),
-    }
+    jobs = {"weather_data": weather, "events": calendar_events, "leads": lambda: due_leads(now.date()),
+            "truck": truck_snapshot}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        fut = {pool.submit(fn): (name, limit) for name, (fn, limit) in jobs.items()}
+        fut = {pool.submit(fn): name for name, fn in jobs.items()}
         try:
             for f in as_completed(fut, timeout=14):
-                name, _ = fut[f]
+                name = fut[f]
                 try:
                     got[name] = f.result()
                 except Exception:
@@ -657,8 +604,8 @@ def selftest(verbose=True):
     check("silent wav is a wave file", wav[:4] == b"RIFF" and wav[8:12] == b"WAVE", True)
     check("nothing at all still has a sentence", compose(now=now), "Nothing special to report.")
 
-    # Debounce and arm: a play without CarPlay arm stays quiet; force bypasses
-    # both; a briefing just spoken is not repeated for 30 minutes.
+    # A play without a CarPlay arm stays quiet; force bypasses both the arm and the debounce;
+    # a briefing just spoken is not repeated for DEBOUNCE_S.
     here = Path("/tmp/sunday-briefing-selftest.json")
     global DEBOUNCE_FILE, truck_snapshot
     saved, DEBOUNCE_FILE = DEBOUNCE_FILE, here
@@ -693,7 +640,6 @@ def selftest(verbose=True):
 
 
 if __name__ == "__main__":
-    import sys
     if sys.argv[1:2] == ["--selftest"]:
         sys.exit(selftest())
     print(build_briefing(force="--force" in sys.argv).get("said", ""))

@@ -24,7 +24,6 @@ import calendar
 import contextlib
 import json
 import os
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -43,6 +42,7 @@ except ImportError:  # run from another directory
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parent / "data" / "transcripts.sqlite3"))
 MAC = mtoa_config.get("desk.ssh", "")
+PORT = int(os.environ.get("VOICE_PORT", "8794"))   # the voice server whose popup queue shows the work
 
 EXTRACT = r'''
 import json, os, re, sys, time
@@ -141,11 +141,8 @@ def sync(args):
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
-        if cmd[0] == "ssh":
-            cmd = cmd + [str(since)]
-            p = subprocess.run(cmd, input=EXTRACT, capture_output=True, text=True, timeout=600)
-        else:
-            p = subprocess.run(cmd + [str(since)], capture_output=True, text=True, timeout=600)
+        p = subprocess.run(cmd + [str(since)], input=EXTRACT if cmd[0] == "ssh" else None, capture_output=True,
+                           text=True, timeout=600)
         if p.returncode != 0:
             print(f"{machine}: unreachable ({p.stderr.strip()[:120]})")
             continue
@@ -173,14 +170,15 @@ def ago(iso: str) -> str:
 # Sessions that are machinery rather than work: the stop-check and speech-gate judges,
 # the relay's own delivery runs, the news and barge checks, test benches. Their titles
 # echo the work they judged ("Garden Club end-to-end check and fix"), so a title search
-# finds them, but they never did any of it; resumed and asked for status, they answer
-# from the brief they judged, which is how a judge said "not shipped" about shipped work.
+# finds them, but they never did any of it: resumed and asked for status, they answer
+# from the brief they judged.
 MACHINERY_CWDS = ("/gate-test", "/barge-test", "/voice-assistant/data")
 MACHINERY_OPENERS = (
     "Call ListAgents.", "You are the second stage of a stop-check", "You check one", "Reply with JSON only",
     "Sunday is a voice assistant. Below is", "SUNDAY WAS ANSWERING:", "HIS QUESTION:", "RULES TO JUDGE:",
     "This is an announcement:", "This is an late answer:", "The assistant just said:",
     "Transcript:", "You enforce four rules", "You screen what",
+    "EARLIER EXCHANGES", "HIS NEW QUESTION", "(Context only.", "(The conversation so far",
 )
 
 
@@ -198,7 +196,7 @@ def machinery(c: sqlite3.Connection, sid: str, cwd: str) -> bool:
     first = opener(c, sid)
     if first.startswith("[") and "] " in first[:40] and not first.startswith(("[SCHEDULED", "[ROUTINE")):
         first = first.split("] ", 1)[1]     # the brain's own "[Monday 7:50 PM] ..." turns
-    return first.startswith(MACHINERY_OPENERS) or first.startswith(("EARLIER EXCHANGES", "HIS NEW QUESTION", "(Context only.", "(The conversation so far"))
+    return first.startswith(MACHINERY_OPENERS)
 
 
 # The standing chat on the Mac that takes voice work. It is found by its session id, set in the
@@ -308,7 +306,7 @@ def working(kind: str, label: str, status: str = "Working"):
 
     def tell(**q):
         try:
-            urllib.request.urlopen("http://127.0.0.1:8794/activity?" + urllib.parse.urlencode(q), timeout=2).read()
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/activity?" + urllib.parse.urlencode(q), timeout=2).read()
         except OSError:
             pass
 

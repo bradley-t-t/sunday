@@ -20,7 +20,6 @@ const POP_MAX_H = 640;
 const CAPTION_W = 380;
 const GAP = 6;                       // from the menu bar or the taskbar
 const RADIUS = { pop: 22, caption: 20 };
-const ANIMATED = new Set(["listening", "thinking", "speaking"]);
 const TRUCK_ACTIONS = new Set(["start", "stop", "lock", "unlock", "horn", "status"]);
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
@@ -59,8 +58,36 @@ module.exports = function startMenuBar(ctx) {
     ? { transparent: true, backgroundColor: "#00000000" }
     : { backgroundMaterial: "acrylic", backgroundColor: "#00000000", roundedCorners: true };
 
-  function everySpace(w, on) {
-    if (isMac) w.setVisibleOnAllWorkspaces(on, { visibleOnFullScreen: on, skipTransformProcessType: true });
+  // Nothing Sunday shows navigates away or opens a window of its own.
+  function stayPut(contents) {
+    contents.on("will-navigate", (e) => e.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  }
+
+  // The popup and the caption: frameless and fixed, on the platform's glass, over everything on
+  // every space.
+  function glassWindow(bounds, radius, extra) {
+    const w = new BrowserWindow({
+      ...bounds,
+      show: false,
+      frame: false,
+      ...surface,
+      hasShadow: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      acceptFirstMouse: true,
+      ...extra,
+      webPreferences: { preload: path.join(__dirname, "app-preload.js"), backgroundThrottling: false, spellcheck: false },
+    });
+    material(w, radius);
+    w.setAlwaysOnTop(true, "pop-up-menu");
+    ctx.allSpaces(w);
+    stayPut(w.webContents);
+    return w;
   }
 
   // ------------------------------------------------------------------ the mark
@@ -78,7 +105,7 @@ module.exports = function startMenuBar(ctx) {
     trayTimer = null;
     trayFrame = 0;
     tray.setImage(ctx.sunImage(k, 0));
-    if (ANIMATED.has(k) && !reducedMotion()) {
+    if (ctx.moving.has(k) && !reducedMotion()) {
       trayTimer = setInterval(() => { if (tray && !tray.isDestroyed()) tray.setImage(ctx.sunImage(k, ++trayFrame)); }, 80);
     }
     tray.setToolTip(k === "offline" ? "Sunday: not connected" : k === "muted" ? "Sunday: microphone off" : "Sunday");
@@ -114,27 +141,7 @@ module.exports = function startMenuBar(ctx) {
   // ------------------------------------------------------------------ the popup
 
   function createWindow() {
-    win = new BrowserWindow({
-      ...popBounds(),
-      show: false,
-      frame: false,
-      ...surface,
-      hasShadow: true,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      acceptFirstMouse: true,
-      title: "Sunday",
-      webPreferences: { preload: path.join(__dirname, "app-preload.js"), backgroundThrottling: false, spellcheck: false },
-    });
-    material(win, RADIUS.pop);
-    win.setAlwaysOnTop(true, "pop-up-menu");
-    everySpace(win, true);
-    win.webContents.on("will-navigate", (e) => e.preventDefault());
-    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win = glassWindow(popBounds(), RADIUS.pop, { title: "Sunday" });
     win.webContents.on("render-process-gone", () => setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 1000));
     win.webContents.on("did-finish-load", () => send("computer-audio", ctx.audioPlaying()));
     // Clicking anywhere else closes it, unless it opened by itself for the details of an answer
@@ -204,27 +211,7 @@ module.exports = function startMenuBar(ctx) {
   // ------------------------------------------------------------------ the live caption
 
   function createCaption() {
-    cap = new BrowserWindow({
-      ...byMark(CAPTION_W, capH),
-      show: false,
-      frame: false,
-      ...surface,
-      hasShadow: true,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      focusable: false,
-      skipTaskbar: true,
-      acceptFirstMouse: true,
-      webPreferences: { preload: path.join(__dirname, "app-preload.js"), backgroundThrottling: false, spellcheck: false },
-    });
-    material(cap, RADIUS.caption);
-    cap.setAlwaysOnTop(true, "pop-up-menu");
-    everySpace(cap, true);
-    cap.webContents.on("will-navigate", (e) => e.preventDefault());
-    cap.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    cap = glassWindow(byMark(CAPTION_W, capH), RADIUS.caption, { focusable: false });
     cap.webContents.on("did-finish-load", () => { if (caption) cap.webContents.send("mb:caption", caption); });
     cap.loadFile("live.html");
   }
@@ -252,9 +239,8 @@ module.exports = function startMenuBar(ctx) {
     view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "canvas-preload.js"), spellcheck: false } });
     view.setBackgroundColor("#00000000");
     view.setVisible(false);
-    view.webContents.on("will-navigate", (e) => e.preventDefault());
-    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    view.webContents.loadFile(path.join(__dirname, "canvas.html"), { query: { embedded: "1" } });
+    stayPut(view.webContents);
+    view.webContents.loadFile(path.join(__dirname, "canvas.html"));
     view.webContents.on("focus", () => { autoDetails = false; });
     win.contentView.addChildView(view);
   }

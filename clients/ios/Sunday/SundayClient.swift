@@ -1,10 +1,10 @@
 import CoreLocation
 import Foundation
 
-/// The Pi's car gateway, the same door the Sunday shortcut uses (sunday-car/car_gateway.py).
+/// The Pi's car gateway (car/car_gateway.py), the same door the Sunday shortcut uses.
 struct SundayClient {
     enum Failure: LocalizedError {
-        case wrongKey, shutOut, missing, server(Int), notAudio(String), refused(String)
+        case wrongKey, shutOut, missing, server(Int), unexpected(String), refused(String)
         var errorDescription: String? {
             switch self {
             case .wrongKey: return "The Core refused the key."
@@ -12,13 +12,25 @@ struct SundayClient {
             case .missing: return "The Core doesn't know this yet. It needs an update."
             case .refused(let why): return why
             case .server(let code): return "Sunday failed (HTTP \(code))."
-            case .notAudio(let text): return "Unexpected reply: \(text)"
+            case .unexpected(let text): return "Unexpected reply: \(text)"
             }
+        }
+
+        /// The Pi's reason for an answer of `"ok": false`.
+        static func refused(_ json: [String: Any], or fallback: String) -> Failure {
+            .refused(Loose.string(json["reason"]) ?? fallback)
         }
     }
 
-    var endpoint = Settings.endpoint
-    var key = Settings.key
+    /// What went wrong, in words for a screen.
+    static func message(_ error: Error) -> String {
+        if let e = error as? LocalizedError, let d = e.errorDescription { return d }
+        if (error as? URLError)?.code == .timedOut { return "The Core didn't answer in time." }
+        if error is URLError { return "Can't reach the Core." }
+        return error.localizedDescription
+    }
+
+    let key = Settings.key
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -28,23 +40,33 @@ struct SundayClient {
         return URLSession(configuration: config)
     }()
 
-    private func url(_ path: String, _ items: [URLQueryItem]) -> URL {
-        var parts = URLComponents(string: endpoint.trimmingCharacters(in: .whitespaces))!
-        parts.path = "/car" + path
-        parts.queryItems = items.isEmpty ? nil : items
-        return parts.url!
-    }
+    private struct Reply {
+        var data: Data
+        var kind: String
+        /// The answer's words (X-Sunday-Said), when the Pi sends them.
+        var said: String?
 
-    private func get(_ path: String, _ items: [URLQueryItem] = []) async throws -> (Data, String) {
-        let (data, kind, _) = try await fetch(path, items)
-        return (data, kind)
+        var isAudio: Bool { kind.hasPrefix("audio") }
+
+        func audio() throws -> Data {
+            guard isAudio else { throw unexpected }
+            return data
+        }
+
+        func object() throws -> [String: Any] {
+            guard let json = Loose.object(data) else { throw unexpected }
+            return json
+        }
+
+        /// A reply that isn't what was asked for, with its start to show.
+        private var unexpected: Failure { .unexpected(String(decoding: data.prefix(80), as: UTF8.self)) }
     }
 
     private func fetch(_ path: String, _ items: [URLQueryItem] = [],
-                       headers: [String: String] = [:], timeout: TimeInterval? = nil) async throws -> (Data, String, String?) {
-        var request = URLRequest(url: url(path, items))
-        if let timeout { request.timeoutInterval = timeout }
-        request.setValue(key, forHTTPHeaderField: "X-Sunday-Key")
+                       headers: [String: String] = [:], timeout: TimeInterval? = nil) async throws -> Reply {
+        guard var request = SharedStore.request("/car" + path, items, key: key, timeout: timeout) else {
+            throw URLError(.badURL)
+        }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await Self.session.data(for: request)
         let http = response as? HTTPURLResponse
@@ -56,24 +78,24 @@ struct SundayClient {
         case let code: throw Failure.server(code)
         }
         let said = http?.value(forHTTPHeaderField: "X-Sunday-Said")?.removingPercentEncoding
-        return (data, http?.value(forHTTPHeaderField: "Content-Type") ?? "", said?.isEmpty == false ? said : nil)
+        return Reply(data: data, kind: http?.value(forHTTPHeaderField: "Content-Type") ?? "",
+                     said: said?.isEmpty == false ? said : nil)
     }
 
     /// Starts an answer and returns its first spoken piece, with the answer's words when the
-    /// Pi sends them (X-Sunday-Said). A typed question (`chat`) is answered as a chat reply,
-    /// Markdown and four sentences at most, and its one piece is silence.
+    /// Pi sends them. A typed question (`chat`) is answered as a chat reply, Markdown and four
+    /// sentences at most, and its one piece is silence.
     func start(_ sid: String, text: String, chat: Bool = false) async throws -> (Data, String?) {
         var query: [URLQueryItem] = [.init(name: "sid", value: sid), .init(name: "text", value: text)]
         if chat { query.append(.init(name: "chat", value: "1")) }
-        let (data, kind, said) = try await fetch("/phone/stream", query)
-        guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        return (data, said)
+        let reply = try await fetch("/phone/stream", query)
+        return (try reply.audio(), reply.said)
     }
 
     /// The next spoken piece, or nil once the answer is finished.
     func next(_ sid: String) async throws -> Data? {
-        let (data, kind) = try await get("/phone/next", [.init(name: "sid", value: sid)])
-        return kind.hasPrefix("audio") ? data : nil
+        let reply = try await fetch("/phone/next", [.init(name: "sid", value: sid)])
+        return reply.isAudio ? reply.data : nil
     }
 
     struct FollowUps: Decodable {
@@ -84,22 +106,19 @@ struct SundayClient {
     /// What took longer than its question could wait, newer than `after`. The Pi holds the
     /// request open up to `wait` seconds for one to land, so it comes as soon as it's in.
     func followUps(after: Int, wait: Int) async throws -> FollowUps {
-        let (data, _) = try await get("/followups", [.init(name: "after", value: String(after)),
-                                                     .init(name: "wait", value: String(wait))])
-        return try JSONDecoder().decode(FollowUps.self, from: data)
+        let reply = try await fetch("/followups", [.init(name: "after", value: String(after)),
+                                                   .init(name: "wait", value: String(wait))])
+        return try JSONDecoder().decode(FollowUps.self, from: reply.data)
     }
 
     /// A follow-up's words as sound, to say it in the app.
     func followUpAudio(_ n: Int) async throws -> Data {
-        let (data, kind) = try await get("/followups/audio", [.init(name: "n", value: String(n))])
-        guard kind.hasPrefix("audio") else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        return data
+        try await fetch("/followups/audio", [.init(name: "n", value: String(n))]).audio()
     }
 
-    /// One run of the truck routine as the Pi tells it (sunday-car/routine.py).
+    /// One run of the truck routine as the Pi tells it (car/routine.py).
     struct RoutineRun: Decodable {
         let id: String
-        let stage: String?
         let done: Bool
         let title: String
         let body: String
@@ -115,14 +134,14 @@ struct SundayClient {
             headers["X-Sunday-Lat"] = String(format: "%.6f", place.latitude)
             headers["X-Sunday-Lon"] = String(format: "%.6f", place.longitude)
         }
-        let (data, _, _) = try await fetch("/routine", items, headers: headers)
-        return try JSONDecoder().decode(RoutineRun.self, from: data)
+        let reply = try await fetch("/routine", items, headers: headers)
+        return try JSONDecoder().decode(RoutineRun.self, from: reply.data)
     }
 
     /// That run once it's finished, waiting up to `wait` seconds.
     func routineResult(_ id: String, wait: Int) async throws -> RoutineRun {
-        let (data, _) = try await get("/routine/result", [.init(name: "id", value: id), .init(name: "wait", value: String(wait))])
-        return try JSONDecoder().decode(RoutineRun.self, from: data)
+        let reply = try await fetch("/routine/result", [.init(name: "id", value: id), .init(name: "wait", value: String(wait))])
+        return try JSONDecoder().decode(RoutineRun.self, from: reply.data)
     }
 
     // MARK: The Truck screen
@@ -132,38 +151,32 @@ struct SundayClient {
     struct TruckReply {
         var ok: Bool
         var say: String
-        var action: String?
         var status: StatusSnapshot?
     }
 
     /// Runs it on the truck (`GET /car/truck?do=`). It really goes to the truck and can take up
     /// to a minute, so it waits up to 75 seconds.
     func truck(_ action: TruckAction) async throws -> TruckReply {
-        let (data, _, _) = try await fetch("/truck", [.init(name: "do", value: action.rawValue)], timeout: 75)
-        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
+        let json = try await fetch("/truck", [.init(name: "do", value: action.rawValue)], timeout: 75).object()
         let ok = Loose.bool(json["ok"]) ?? false
         let status = (json["status"] as? [String: Any]).map { StatusSnapshot.parse(json: $0, keeping: SharedStore.snapshot) }
         return TruckReply(ok: ok,
                           say: Loose.string(json["say"]) ?? (ok ? "Done." : "The truck didn't answer."),
-                          action: Loose.string(json["action"]),
                           status: status)
     }
 
     /// The truck routine's slots, its latest runs and the holidays it skips (`/car/routine/status`).
     func routineStatus() async throws -> RoutineStatus {
-        let (data, _, _) = try await fetch("/routine/status", timeout: 20)
-        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        return RoutineStatus(json: json)
+        RoutineStatus(json: try await fetch("/routine/status", timeout: 20).object())
     }
 
     // MARK: The Routines screen
 
     /// Every routine on the Core and in the cloud (`/car/routines`).
     func routines() async throws -> RoutineList {
-        let (data, _, _) = try await fetch("/routines", timeout: 30)
-        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
+        let json = try await fetch("/routines", timeout: 30).object()
         if Loose.bool(json["ok"]) == false, json["core"] == nil {
-            throw Failure.refused(Loose.string(json["reason"]) ?? "The routines didn't answer.")
+            throw Failure.refused(json, or: "The routines didn't answer.")
         }
         return RoutineList(json: json)
     }
@@ -183,11 +196,9 @@ struct SundayClient {
         var thread: [RoutineMessage]
     }
 
-    private func routineChatReply(_ data: Data) throws -> RoutineChatReply {
-        guard let json = Loose.object(data) else { throw Failure.notAudio(String(decoding: data.prefix(80), as: UTF8.self)) }
-        if Loose.bool(json["ok"]) == false {
-            throw Failure.refused(Loose.string(json["reason"]) ?? "That didn't work.")
-        }
+    private func routineChatReply(_ reply: Reply) throws -> RoutineChatReply {
+        let json = try reply.object()
+        if Loose.bool(json["ok"]) == false { throw Failure.refused(json, or: "That didn't work.") }
         let thread = Loose.list(json["thread"]).compactMap { m -> RoutineMessage? in
             guard let text = Loose.string(m["text"]) else { return nil }
             return RoutineMessage(mine: Loose.string(m["role"]) == "user", text: text)
@@ -199,22 +210,20 @@ struct SundayClient {
     func routineThread(_ id: String, reset: Bool = false) async throws -> [RoutineMessage] {
         var items: [URLQueryItem] = [.init(name: "id", value: id)]
         if reset { items.append(.init(name: "reset", value: "1")) }
-        let (data, _, _) = try await fetch("/routines/chat", items, timeout: 20)
-        return try routineChatReply(data).thread
+        return try routineChatReply(await fetch("/routines/chat", items, timeout: 20)).thread
     }
 
     /// Sends one message about a routine. Claude answers, and makes the change once he has agreed
     /// to it, which can take a while.
     func routineChat(_ id: String, text: String) async throws -> RoutineChatReply {
-        let (data, _, _) = try await fetch("/routines/chat", [.init(name: "id", value: id), .init(name: "text", value: text)], timeout: 175)
-        return try routineChatReply(data)
+        try routineChatReply(await fetch("/routines/chat", [.init(name: "id", value: id), .init(name: "text", value: text)], timeout: 175))
     }
 
     /// Deletes a routine from the Core's crontab (`/car/routines/delete`).
     func routineDelete(_ id: String) async throws {
-        let (data, _, _) = try await fetch("/routines/delete", [.init(name: "id", value: id)], timeout: 40)
-        if let json = Loose.object(data), Loose.bool(json["ok"]) == false {
-            throw Failure.refused(Loose.string(json["reason"]) ?? "That didn't work.")
+        let reply = try await fetch("/routines/delete", [.init(name: "id", value: id)], timeout: 40)
+        if let json = Loose.object(reply.data), Loose.bool(json["ok"]) == false {
+            throw Failure.refused(json, or: "That didn't work.")
         }
     }
 }

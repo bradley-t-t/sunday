@@ -30,7 +30,7 @@ struct ContentView: View {
     }
 }
 
-/// The top-left button on every tab's first screen: takes him to the home screen, the Home tab.
+/// The top-left button on every other tab's first screen: goes to the Home tab.
 struct HomeButton: View {
     @EnvironmentObject var model: SundayModel
 
@@ -41,47 +41,5 @@ struct HomeButton: View {
             Image(systemName: "house")
         }
         .accessibilityLabel("Home")
-    }
-}
-
-extension Date {
-    /// "Today", "Yesterday", or "Wednesday, November 19".
-    var dayName: String {
-        let cal = Calendar.current
-        if cal.isDateInToday(self) { return "Today" }
-        if cal.isDateInYesterday(self) { return "Yesterday" }
-        if cal.isDate(self, equalTo: Date(), toGranularity: .year) {
-            return formatted(.dateTime.weekday(.wide).month(.wide).day())
-        }
-        return formatted(date: .complete, time: .omitted)
-    }
-
-    /// "Today 4:55 PM", "Tomorrow 6:25 AM", or "Mon 6:25 AM".
-    var nextName: String {
-        let cal = Calendar.current
-        let time = formatted(date: .omitted, time: .shortened)
-        if cal.isDateInToday(self) { return "Today " + time }
-        if cal.isDateInTomorrow(self) { return "Tomorrow " + time }
-        if abs(timeIntervalSinceNow) < 6 * 86400 { return formatted(.dateTime.weekday(.abbreviated)) + " " + time }
-        return formatted(.dateTime.month(.abbreviated).day()) + " " + time
-    }
-
-    /// "5 minutes ago", "yesterday".
-    var relativeName: String {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .full
-        f.dateTimeStyle = .named
-        if abs(timeIntervalSinceNow) < 45 { return "just now" }
-        return f.localizedString(for: self, relativeTo: Date())
-    }
-}
-
-extension TimeInterval {
-    /// "4m 10s", "1h 5m".
-    var shortDuration: String {
-        let s = Int(max(0, self))
-        if s < 60 { return "\(s)s" }
-        if s < 3600 { return "\(s / 60)m \(s % 60)s" }
-        return "\(s / 3600)h \((s % 3600) / 60)m"
     }
 }

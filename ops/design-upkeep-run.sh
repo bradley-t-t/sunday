@@ -1,29 +1,19 @@
 #!/usr/bin/env bash
-# The design upkeep routine: one careful improvement a day to Sunday's design system and the
-# apps built on it - the popup on the Mac and Windows (popup/), the iPhone app and its
-# widgets (clients/ios/) and the design system itself (design/) - landed on develop.
-#
-# Installed at /home/sunday/bin/design-upkeep-run.sh from ops/ in bradley-t-t/Sunday, and fired
-# by cron at 4:30, an hour with no other Claude routine starting:
+# The design upkeep routine: one careful improvement a day to Sunday's design system (design/) and
+# the apps built on it (popup/, clients/ios/), landed on develop. Installed at
+# /home/sunday/bin/design-upkeep-run.sh and fired by cron:
 #
 #   30 4 * * *  flock -n /home/sunday/routine-logs/design-upkeep.lock /home/sunday/bin/design-upkeep-run.sh
 #
-# It works in its own clone at /home/sunday/work/sunday-design, reset to develop at the start of
-# every run, so nothing a person is doing is ever in its way, and it installs itself again from
-# that develop, so a change to ops/ reaches the Core with the next run.
+# It works in its own clone at /home/sunday/work/sunday-design, reset to develop every run, and
+# installs itself again from that develop. One Claude turn follows ops/design-upkeep.prompt.md,
+# makes one change, checks it in popup/preview/, writes the commit's subject and body to
+# .design-upkeep/commit.txt and ends on a ROUTINE-STATUS line; it never commits. This script keeps
+# the change to the folders the routine owns (OWNED), checks the code still parses, and lands it on
+# develop: a branch, a pull request, a squash merge.
 #
-# One Claude turn reads ops/design-upkeep.prompt.md with the last two weeks of this routine and
-# of design changes on develop, picks one thing, makes it, and checks it by eye in the preview
-# (popup/preview/shot.sh renders the app with sample data in Chromium). It never commits: it
-# writes the commit's subject and body to .design-upkeep/commit.txt and ends on a ROUTINE-STATUS
-# line. This script then keeps the change to the folders the routine owns, checks that the code
-# still parses, and lands it on develop the way /commit does: a branch, a pull request into
-# develop, a squash merge, the branch deleted. The PC takes develop on its next device check;
-# the Mac and the iPhone get it with the next release and install.
-#
-# The status file (routine-logs/design-upkeep.status.json) carries the outcome for the morning
-# report and Sunday's Routines page; routine-deliver.py hears only about a run that failed or
-# said it needs a person. One line per run goes to routine-logs/design-upkeep-history.log.
+# The outcome goes to routine-logs/design-upkeep.status.json, one line per run to
+# design-upkeep-history.log, and routine-deliver.py hears of a run that failed or needs a person.
 set -uo pipefail
 
 ID=design-upkeep
@@ -39,7 +29,7 @@ MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
-OWNED="popup/app.css popup/app.html popup/app.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
+OWNED="popup/app.css popup/app.html popup/app.js popup/ui.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -116,8 +106,6 @@ fi
 
 START_EPOCH=$(date +%s)
 export ROUTINE_LIMIT="$LIMIT" ROUTINE_START_EPOCH="$START_EPOCH" ROUTINE_DEADLINE_EPOCH=$(( START_EPOCH + LIMIT ))
-# The preview finds Chromium on its own; the turn's screenshots stay in the clone, which is
-# reset next run.
 say "turn starting ($MODEL, limit ${LIMIT}s)"
 timeout "$LIMIT" "$CLAUDE" -p --model "$MODEL" --dangerously-skip-permissions \
   < "$LOGS/$ID.prompt" >> "$LOG" 2>&1
@@ -170,7 +158,7 @@ fi
 # The code still parses: every script of the app, every JSON file of the design system, and every
 # Swift file the turn touched at least balances its braces (there is no Swift compiler here).
 BROKE=
-for f in popup/app.js popup/preview/mock.js popup/preview/after.js; do
+for f in popup/app.js popup/ui.js popup/preview/mock.js popup/preview/after.js; do
   [ -f "$f" ] && ! node --check "$f" >> "$LOG" 2>&1 && BROKE="$BROKE $f"
 done
 while read -r f; do
@@ -215,7 +203,7 @@ URL=$(gh pr create --repo "$REPO" --base develop --head "$BRANCH" --title "$SUBJ
 
 From the daily design upkeep on the Core." 2>> "$LOG") || finish 1 attention "the pull request for $BRANCH could not be opened"
 say "opened $URL"
-# Checks, where the repository has any, are waited on; it has none today.
+# Checks are waited on where the repository has any.
 gh pr checks "$URL" --watch >> "$LOG" 2>&1 || true
 if ! gh pr merge "$URL" --squash --delete-branch >> "$LOG" 2>&1; then
   finish 0 attention "the design change is open as $URL but could not be merged"

@@ -1,32 +1,25 @@
 #!/usr/bin/env python3
-"""Build the iPhone's Sunday shortcut, signed so the phone will import it.
+"""Build the iPhone's Sunday shortcuts, signed so the phone will import them. Run on a Mac signed in
+to iCloud, since signing goes through Apple.
 
-The shortcut dictates his question, asks the voice server's /phone with the key the server
-made (data/phone_key on the host, read over ssh and never printed), and plays the WAV that
-comes back. A Vocal Shortcut that hears "Sunday" runs it. Run on a Mac signed in to iCloud,
-since signing goes through Apple:
+    tools/phone_shortcut.py [--stream] [--briefing] [--arm] [--unsigned] [out.shortcut] [base URL]
 
-    tools/phone_shortcut.py [--stream] [--briefing] [--arm] [--unsigned] [out.shortcut] [http://<host>:8794]
+Plain, it builds the Sunday shortcut: dictate the question, ask <base>/phone with the voice
+server's phone key (read from data/phone_key on the host, never printed), and play the WAV. The
+base defaults to http://<host.lan_ip>:<host.voice_port> from the profile, the file to
+Sunday.shortcut in iCloud Drive. Pass the car gateway's address (https://<pi>.ts.net/car) to use
+it away from home.
 
-The file defaults to Sunday.shortcut in iCloud Drive, where the phone's Files app finds it,
-and the address to host.lan_ip and host.voice_port from the profile.
+--stream builds the shortcut that starts talking after the first sentence, for the car gateway:
+it asks /phone/stream under a random number of its own and plays the first sentence, then asks
+/phone/next and plays each piece until the piece, read as text, is "done".
 
---stream builds the shortcut that starts talking after the first sentence, for the truck
-gateway (intelligence, services/sunday-car), whose address it takes, e.g.
-https://<pi>.ts.net/car. Shortcuts can't play audio while it downloads, so it asks
-/phone/stream for the first sentence under a random number of its own, plays it, then asks
-/phone/next for each piece after it and plays that, until the piece, read as text, is "done".
+--briefing builds Sunday Briefing (asks /briefing and plays it) and --arm Sunday Briefing Arm
+(asks /briefing/arm and plays nothing), for CarPlay and Driving Focus automations made on the
+phone. Their base defaults to the car gateway's Funnel address, their files to ~/Documents/Shortcuts
+(or iCloud Drive if that folder is missing).
 
---briefing builds the Sunday Briefing shortcut, which asks /briefing on that same gateway
-and plays the short spoken summary. --arm builds Sunday Briefing Arm, which asks
-/briefing/arm and does not play anything: CarPlay often connects while he is still
-walking up after a remote start, so that only arms the briefing. Driving Focus, set
-to detect motion, then runs the briefing shortcut, and the Pi only speaks if the arm
-is still fresh. The address defaults to https://sunday.tail1f78d7.ts.net/car. The files
-default to Sunday Briefing.shortcut and Sunday Briefing Arm.shortcut in
-~/Documents/Shortcuts, or in iCloud Drive if that folder is missing. Personal
-Automations cannot be created from here. --unsigned writes the shortcut plist
-without signing, so the Pi can build it and a Mac can sign it.
+--unsigned writes the plist without signing, so the Pi can build it and a Mac can sign it.
 """
 import importlib.util
 import plistlib
@@ -65,6 +58,7 @@ else:
     base = args[1] if len(args) > 1 else "http://%s:%s" % (
         cfg.get("host.lan_ip") or cfg.get("host.lan_name"), cfg.get("host.voice_port", 8794))
 
+
 def read_key() -> str:
     """The voice server's phone key, never printed. Prefer the local file on the Pi."""
     local = Path.home() / "voice-assistant" / "data" / "phone_key"
@@ -73,6 +67,7 @@ def read_key() -> str:
     got = subprocess.run(["ssh", cfg.get("host.ssh"), "cat ~/voice-assistant/data/phone_key"],
                          capture_output=True, text=True, check=True)
     return got.stdout.strip()
+
 
 key = read_key()
 if not key:
@@ -116,18 +111,33 @@ def play(uid: str) -> dict:
                                                        "WFSerializationType": "WFTextTokenAttachment"}}}
 
 
-def streaming() -> list:
-    """Dictate, pick a random number for this answer, play /phone/stream's first sentence, then
-    play each /phone/next piece until the server says "done" (at most 40 pieces)."""
-    dictated, encoded, sid, first, piece, piece_text = (new_id() for _ in range(6))
-    loop, check = new_id(), new_id()
-    root = base.rstrip("/")
+def dictate(dictated: str, encoded: str) -> list:
+    """Dictate the question (action `dictated`), then URL-encode it (action `encoded`)."""
     return [
         {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
          "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
         {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
          "WFWorkflowActionParameters": {"UUID": encoded, "WFEncodeMode": "Encode",
                                         "WFInput": text("￼", {"{0, 1}": output(dictated, "Dictated Text")})}},
+    ]
+
+
+def plain() -> list:
+    """Dictate, ask /phone, play the answer."""
+    dictated, encoded, fetched = (new_id() for _ in range(3))
+    return dictate(dictated, encoded) + [
+        fetch(fetched, base.rstrip("/") + "/phone?text=￼", [(encoded, "URL Encoded Text")]),
+        play(fetched),
+    ]
+
+
+def streaming() -> list:
+    """Dictate, pick a random number for this answer, play /phone/stream's first sentence, then
+    play each /phone/next piece until the server says "done" (at most 40 pieces)."""
+    dictated, encoded, sid, first, piece, piece_text = (new_id() for _ in range(6))
+    loop, check = new_id(), new_id()
+    root = base.rstrip("/")
+    return dictate(dictated, encoded) + [
         {"WFWorkflowActionIdentifier": "is.workflow.actions.number.random",
          "WFWorkflowActionParameters": {"UUID": sid, "WFRandomNumberMinimum": 100000000,
                                         "WFRandomNumberMaximum": 999999999}},
@@ -137,9 +147,8 @@ def streaming() -> list:
         {"WFWorkflowActionIdentifier": "is.workflow.actions.repeat.count",
          "WFWorkflowActionParameters": {"GroupingIdentifier": loop, "WFControlFlowMode": 0, "WFRepeatCount": 40}},
         fetch(piece, root + "/phone/next?sid=￼", [(sid, "Random Number")]),
-        # If can only compare text to "done", and Contents of URL is a file: compared directly, the
-        # phone drops the "done" on import and the step is left without a value. So the piece is
-        # read as text first (Get Text from Input) and that is compared.
+        # If compares only text, and compared directly with Contents of URL (a file) the phone
+        # drops "done" on import; so the piece is read as text first (Get Text from Input).
         {"WFWorkflowActionIdentifier": "is.workflow.actions.detect.text",
          "WFWorkflowActionParameters": {"UUID": piece_text,
                                         "WFInput": {"Value": output(piece, "Contents of URL"),
@@ -170,25 +179,7 @@ def briefing_actions() -> list:
     return [fetch(fetched, root + "/briefing", []), play(fetched)]
 
 
-dictated, encoded, fetched = (str(uuid.uuid4()).upper() for _ in range(3))
-url = base.rstrip("/") + "/phone?text="
-actions = briefing_actions() if (briefing or arm) else streaming() if stream else [
-    {"WFWorkflowActionIdentifier": "is.workflow.actions.dictatetext",
-     "WFWorkflowActionParameters": {"UUID": dictated, "WFDictateTextStopListening": "After Pause"}},
-    {"WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
-     "WFWorkflowActionParameters": {"UUID": encoded, "WFEncodeMode": "Encode",
-                                    "WFInput": text("￼", {"{0, 1}": output(dictated, "Dictated Text")})}},
-    {"WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
-     "WFWorkflowActionParameters": {
-         "UUID": fetched, "WFHTTPMethod": "GET", "ShowHeaders": True,
-         "WFURL": text(url + "￼", {"{%d, 1}" % len(url): output(encoded, "URL Encoded Text")}),
-         "WFHTTPHeaders": {"Value": {"WFDictionaryFieldValueItems": [
-             {"WFItemType": 0, "WFKey": text("X-Sunday-Key"), "WFValue": text(key)}]},
-             "WFSerializationType": "WFDictionaryFieldValue"}}},
-    {"WFWorkflowActionIdentifier": "is.workflow.actions.playsound",
-     "WFWorkflowActionParameters": {"WFInput": {"Value": output(fetched, "Contents of URL"),
-                                                "WFSerializationType": "WFTextTokenAttachment"}}},
-]
+actions = briefing_actions() if (briefing or arm) else streaming() if stream else plain()
 workflow = {
     "WFWorkflowActions": actions,
     "WFWorkflowClientVersion": "2302.0.4",

@@ -21,9 +21,10 @@ is taken out: the echo canceller leaves enough of its voice for the recognizer t
 down, and its own sentences must never be taken as his. Both sides are compared in one
 spoken form ("28" is "twenty eight", "7 o'clock" is "seven o clock", "3:47" is "three forty
 seven"). A transcript that is mostly that, or whose leftover is a few words it said, is
-dropped whole (own_voice): never answered, never acknowledged. A regex then decides the clear cases at no cost. The rest goes to a Haiku judge started
-ahead of time, isolated the same way as the speech gate's. A judge that fails or times
-out falls back to "continue": Sunday keeps talking unless he obviously asked it not to.
+dropped whole (own_voice): never answered, never acknowledged. A regex then decides the
+clear cases at no cost, and the rest goes to a Haiku judge started ahead of time. A judge
+that fails or times out falls back to "continue": Sunday keeps talking unless he obviously
+asked it not to.
 
     barge.py check "<his words>" [--saying "<what Sunday was saying>"] [--question "<what it was answering>"]
     barge.py selftest       # the regex cases; add --judge to run the unclear ones through Haiku
@@ -38,19 +39,10 @@ import re
 import sys
 import time
 
-try:
-    import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("mtoa_config", str(__import__("pathlib").Path(__file__).resolve().parent / "mtoa_config.py"))
-    mtoa_config = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+import claude_cli
+import mtoa_config
+
 _render = mtoa_config.render
-
-
-def _render_all(table):
-    return {key: _render(value) for key, value in table.items()}
-
 log = logging.getLogger("voice")
 
 JUDGE_MODEL = os.environ.get("VOICE_BARGE_MODEL", "claude-haiku-4-5-20251001")
@@ -283,8 +275,24 @@ def canon(text: str) -> list:
     return [w for _, ws, _, _ in _tokens(text) for w in ws]
 
 
-def _words(text: str) -> list:
-    return canon(text)
+def compared_words(text: str) -> list:
+    """The words of a text in the compared form, each number as one word however it was
+    written or said ("3:47" and "three forty seven" are both 347), ordinal marks left out."""
+    out = []
+    for _, ws, _, _ in _tokens(text):
+        run = ""
+        for w in ws:
+            if w.isdigit():
+                run += w
+                continue
+            if run:
+                out.append(run)
+                run = ""
+            if w != ORDINAL_MARK:
+                out.append(w)
+        if run:
+            out.append(run)
+    return out
 
 
 def word_count(text: str) -> int:
@@ -417,13 +425,13 @@ _COMMON = set("a an the is are was were be been to of in on at for and or but it
 
 # ---- its own voice, misheard
 #
-# The recognizer can write Sunday's own sentence back as different words that sound like it:
-# "Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop" came back on
-# 2026-10-06 18:28 as "Both commanders now has client manager access and client forward too",
-# and own_voice, which matches words exactly, kept it. So what was heard is also aligned
-# against every stretch of what it was saying, word by word, with words counting as the same
-# when they sound alike (spelled alike, or alike once the vowels are gone: "client" and
-# "plant", "commanders" and "Jimenez", "too" and "tools"; numbers when all but one digit agree).
+# The recognizer can write Sunday's own sentence back as different words that sound like it
+# ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop" as "Both commanders
+# now has client manager access and client forward too"), which own_voice, matching words
+# exactly, keeps. So what was heard is also aligned against every stretch of what it was
+# saying, word by word, with words counting as the same when they sound alike (spelled alike,
+# or alike once the vowels are gone: "client" and "plant", "commanders" and "Jimenez", "too"
+# and "tools"; numbers when all but one digit agree).
 # The share of what was heard that lines up that way is the match. A real question about the
 # same thing reuses its words too ("Who is the plant manager at 406?" lines up as well as the
 # mishearing does), so a match never drops a question or a request, and never makes a stop or
@@ -451,27 +459,6 @@ def _alike(a: str, b: str) -> bool:
     return r >= 0.6
 
 
-def _sound_words(text: str) -> list:
-    """Words in the compared form, each number as one word."""
-    out = []
-    for _, ws, ns, lead in _tokens(text):
-        if lead is not None:
-            continue
-        cur = ""
-        for w in ws:
-            if w.isdigit():
-                cur += w
-            else:
-                if cur:
-                    out.append(cur)
-                    cur = ""
-                if w != ORDINAL_MARK:
-                    out.append(w)
-        if cur:
-            out.append(cur)
-    return out
-
-
 def _aligned(alike: list, a: int, b: int) -> int:
     """How many heard words line up, in order, with words a..b of what was said that sound
     like them. alike[k][j]: heard word k sounds like said word j."""
@@ -487,7 +474,7 @@ def _aligned(alike: list, a: int, b: int) -> int:
 def sounds_like_said(heard: str, saying: str) -> tuple[float, str]:
     """(share of what was heard that lines up with some stretch of what Sunday was saying no
     longer than 1.4 times it, that stretch). 0 when too short to tell."""
-    h, s = _sound_words(heard)[:40], _sound_words(saying)[-400:]
+    h, s = compared_words(heard)[:40], compared_words(saying)[-400:]
     n = len(h)
     if n < FUZZY_MIN or not s:
         return 0.0, ""
@@ -520,8 +507,8 @@ def his_words(heard: str, around: str) -> list:
     match a word it was saying around then. The recognizer writes its residual voice back
     approximately ("here's" for "here is", "fitting" as "fitted"), so the match is loose,
     and words too common to tell apart never count as his."""
-    pool = sorted({_root(w) for w in _words(around)})
-    return [w for w in (_root(w) for w in _words(heard)) if w and w not in _COMMON and not _said(w, pool)]
+    pool = sorted({_root(w) for w in canon(around)})
+    return [w for w in (_root(w) for w in canon(heard)) if w and w not in _COMMON and not _said(w, pool)]
 
 
 def _said(w: str, pool: list) -> bool:
@@ -537,7 +524,7 @@ def _said(w: str, pool: list) -> bool:
 def his_tail(sentence: str, around: str) -> str:
     """The words at the end of a sentence that are his, back to the last one that is its own:
     the recognizer runs a short "stop" into the sentence of its own voice around it."""
-    pool = sorted({_root(w) for w in _words(around)})
+    pool = sorted({_root(w) for w in canon(around)})
     toks = [(raw, ws) for raw, ws, _, lead in _tokens(re.sub(r"[^\w\s'\u2019$%:.,-]", " ", sentence))
             if ws or lead is not None]
     i = len(toks)
@@ -594,89 +581,11 @@ UNADDRESSED = ("HE DID NOT SAY SUNDAY'S NAME. Its mic picked this up while it wa
                "say what Sunday got wrong.")
 
 
-class Judge:
-    """Haiku processes started ahead of time and used once each, isolated like the speech
-    gate's: no settings, no MCP servers, no tools, no thinking."""
-
-    def __init__(self):
-        self.spares: list = []
-        self.filling = None
-
-    async def _spawn(self):
-        proc = await asyncio.create_subprocess_exec(
-            "claude", "-p", "--model", JUDGE_MODEL,
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--setting-sources", "", "--strict-mcp-config", "--allowed-tools", "", "--tools", "",
-            "--system-prompt", JUDGE_PROMPT,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            cwd="/tmp", limit=1 << 22,
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})
-        return (time.monotonic(), proc)
-
-    async def fill(self):
-        now = time.monotonic()
-        for born, proc in [s for s in self.spares if now - s[0] > JUDGE_SPARE_AGE or s[1].returncode is not None]:
-            self.spares.remove((born, proc))
-            if proc.returncode is None:
-                proc.kill()
-        while len(self.spares) < JUDGE_SPARES:
-            self.spares.append(await self._spawn())
-
-    def refill(self):
-        if not self.filling or self.filling.done():
-            self.filling = asyncio.get_running_loop().create_task(self.fill())
-
-    async def keep(self):
-        while True:
-            try:
-                await self.fill()
-            except Exception as e:
-                log.warning("barge judge: could not start one: %s", e)
-            await asyncio.sleep(60)
-
-    async def ask(self, case: str) -> str:
-        proc = None
-        while self.spares:
-            _, p = self.spares.pop(0)
-            if p.returncode is None:
-                proc = p
-                break
-        if proc is None:
-            _, proc = await self._spawn()
-        self.refill()
-        try:
-            msg = {"type": "user", "message": {"role": "user", "content": case}}
-            proc.stdin.write((json.dumps(msg) + "\n").encode())
-            await proc.stdin.drain()
-            proc.stdin.close()
-            while True:
-                line = await proc.stdout.readline()
-                if not line:
-                    raise RuntimeError("judge exited without a decision")
-                m = json.loads(line)
-                if m.get("type") == "result":
-                    if m.get("is_error"):
-                        raise RuntimeError(str(m.get("result"))[:200])
-                    return m.get("result") or ""
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-
-    def close(self):
-        for _, p in self.spares:
-            if p.returncode is None:
-                p.kill()
-        self.spares = []
-
-
-judge = Judge()
+judge = claude_cli.Spares.judge(JUDGE_MODEL, JUDGE_PROMPT, count=JUDGE_SPARES, max_age=JUDGE_SPARE_AGE)
 
 
 def _parse(out: str) -> dict:
-    start = out.find("{")
-    if start < 0:
-        raise ValueError(f"no JSON in {out[:120]!r}")
-    v, _ = json.JSONDecoder().raw_decode(out[start:])
+    v = claude_cli.first_json(out)
     decision = str(v.get("decision", "")).lower()
     if decision not in ("stop", "redirect", "continue"):
         raise ValueError(f"bad decision {decision!r}")
@@ -712,7 +621,7 @@ async def _decide(heard: str, saying: str, question: str, t0: float, addressed: 
     mine, echoed = strip_echo(heard, saying)
     own = own_voice(heard, " ".join(x for x in (recent, saying) if x))
     # "Sunday" left once its own words are out, when it was not saying its name, is him calling
-    # it right after a line it woke on itself (2026-10-07: "One more time. Sunday."), not echo.
+    # it right after a line it woke on itself ("One more time. Sunday."), not echo.
     called = bool(_NAME.search(mine)) and not _NAME.search(f"{recent} {saying}")
     if not called and (own or (echoed and word_count(mine) < ECHO_LEFT and not STOP.match(" ".join(mine.split())))):
         why = own["why"] if own else f"{echoed} words"
@@ -723,7 +632,7 @@ async def _decide(heard: str, saying: str, question: str, t0: float, addressed: 
             or REDIRECT.search(plain)):
         share, like = sounds_like_said(heard, " ".join(x for x in (recent, saying) if x))
         if share >= FUZZY_ECHO:
-            if not is_request(plain) and not called and len(_sound_words(heard)) >= FUZZY_DROP_MIN:
+            if not is_request(plain) and not called and len(compared_words(heard)) >= FUZZY_DROP_MIN:
                 return {"decision": "continue", "by": "echo", "ms": 0, "text": "", "echo": word_count(heard),
                         "reason": f"only its own voice, misheard: {share:.0%} of it sounds like {like!r}"}
             return {"decision": "continue", "by": "regex", "ms": 0, "text": mine, "echo": echoed,
@@ -856,7 +765,7 @@ async def selftest(use_judge: bool) -> int:
         got = " ".join(canon(raw))
         bad += got != expect
         print(f"{'PASS' if got == expect else 'FAIL'}  spoken form {raw!r} -> {got!r}")
-    # The cube's announcement on 2026-10-06 16:08, and what the mics wrote down of it.
+    # An announcement, and what the mics wrote down of it.
     letters = ("Thirty eight preview letters have gone out today, each with its own site built and live first. Ten went "
                "out with the seven o clock run this morning, and the other twenty eight came from the half hourly runs "
                "this afternoon, the latest at three forty seven.")
@@ -879,14 +788,13 @@ async def selftest(use_judge: bool) -> int:
         got = own_voice(heard, said) is not None
         bad += got != expect
         print(f"{'PASS' if got == expect else 'FAIL'}  own voice {expect!s:<5} {heard[:70]}")
-    # What was left of it on 2026-10-06 was "o'clock 28 47.", which was answered.
+    # Taking its runs out of the whole echo leaves nothing.
     full = ("Letters have gone out today, each with its own site built and live first. 10 went out with the 7 o'clock "
             "run this morning, and the other 28 came from the half-hourly runs this afternoon, the latest at 3:47.")
     got = strip_echo(full, letters)
     bad += got[0] != ""
     print(f"{'PASS' if got[0] == '' else 'FAIL'}  strip echo leaves {got[0]!r} ({got[1]} words its own)")
-    # 2026-10-06 18:28: the cube woke on its own announcement and the judge redirected on the
-    # recognizer's mishearing of it, cutting the announcement. Never again: continue, no cut.
+    # The cube wakes on its own announcement, misheard: continue, never a cut.
     plant = ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop, on the account he signed up "
              "with, and I checked it in the database. I have not messaged Armando or Abel. One thing to know: there "
              "is a second account for an Abiel Jiminez as Plant Manager at Plant 406 from September, which may be "
@@ -918,10 +826,10 @@ async def selftest(use_judge: bool) -> int:
             if heard.startswith("Who is"):
                 ok = ok and v["by"] != "echo"     # a question about the same thing is his, and answered
             bad += not ok
-            print(f"{'PASS' if ok else 'FAIL'}  18:28 {kw or ''} expect {expect:<8} got {v['decision']:<8} by "
+            print(f"{'PASS' if ok else 'FAIL'}  misheard {kw or ''} expect {expect:<8} got {v['decision']:<8} by "
                   f"{v['by']:<6} {heard[:50]}  ({v['reason'][:70]})")
-        # 2026-10-07: the cube woke on its own line, and his "Sunday" right after it was left
-        # over once its words were out. His, and answered; its own name coming back is not.
+        # His "Sunday" right after a line it woke on is left over once its words are out: his,
+        # and answered. Its own name coming back is not.
         for heard, said, expect_text in (
                 ("One more time. Sunday.", "Testing the speaker one more time.", "Sunday."),
                 ("And the yard is quiet. Sunday.", "The front gate is latched and the yard is quiet.", "Sunday."),

@@ -1,34 +1,26 @@
 #!/usr/bin/env python3
-"""The Mac's share of Sunday's live picture of now, pushed to the Pi every minute.
-
-server/live.py keeps a file on the Pi fresh so Sunday can answer "what's on my calendar
-tomorrow" or "any new mail" without stopping to look. Some of what it needs lives only on this
-Mac, so a LaunchAgent runs this once a minute and pushes it to the Pi as DATA/live-mac.json:
+"""The Mac's share of Sunday's live picture (server/live.py), pushed to the Pi every minute by a
+LaunchAgent as DATA/live-mac.json:
 
   calendar  the next day and a half of events, and at least to the end of tomorrow, read from
             the Calendar store iCloud syncs into (Calendar.sqlitedb), whose occurrence cache
             already has repeating events laid out. Suggested events ("Found in Mail") and
             declined or cancelled ones are left out. Nothing launches Calendar.
   mail      unread mail in Apple Mail's inboxes (its Envelope Index): how many, and the newest
-            five by sender and subject. Apple Mail holds his iCloud mail. His Microsoft 365 mail
-            lives in the new Outlook, whose store (HxStore.hxd) is a closed format with no
-            scripting to ask it through, so that mail is left out and the push says so.
-  presence  the app in front (lsappinfo), how long since he last typed or pointed (CoreGraphics,
-            asked the way the Mac ear asks), whether the screen is locked, and whether the Mac
-            is on the home network (the profile's voice.home_ssid or voice.home_gateways, decided
-            the way the ear decides it).
+            five by sender and subject. The new Outlook's store is a closed format, so its mail
+            is left out and the push says so ("not_read").
+  presence  the app in front (lsappinfo), how long since he last typed or pointed, whether the
+            screen is locked, and whether the Mac is on the home network (null when the profile
+            names no home). The idle time and home come from popup/ear/mac_presence.py, which the
+            Mac ear uses too.
 
-Both stores sit behind macOS privacy: only a process with Full Disk Access may open them, and
-the python a LaunchAgent starts has none (EventKit gives it only write access, too). This Mac's
-own ssh server does have it, so when this process can't open the stores it reads them through
-the Pi and back, ssh sunday "ssh trenton-mac mac_live.py read", the way the Pi already reaches
-the Mac; that costs about half a second. Should python ever be given Full Disk Access, the
-stores are read here and the hop is skipped. Whether access is there is asked of the privacy
-database's own file, which answers yes or no without ever putting up a prompt.
+Both stores need Full Disk Access, which the python a LaunchAgent starts doesn't have; this
+Mac's own ssh server does. So when this process can't open them it reads them through the Pi and
+back (ssh sunday "ssh trenton-mac mac_live.py read"). Access is tested on the privacy database's
+own file, which never puts up a prompt.
 
-The push is ssh sunday 'cat > <path>.tmp && mv <path>.tmp <path>', so the Pi never reads half
-a file. When the Pi can't be reached the run ends quietly. A Mac asleep or away simply stops
-pushing, and live.py stops trusting what it sent once it is ten minutes old.
+The push writes <path>.tmp on the Pi and moves it over <path>, so the Pi never reads half a file.
+When the Pi can't be reached the run ends quietly; live.py stops trusting a push ten minutes old.
 
     mac_live.py [push] [--dest PATH]    collect and push (what the LaunchAgent runs)
     mac_live.py print                   collect and print the JSON; push nothing
@@ -41,8 +33,6 @@ pushing, and live.py stops trusting what it sent once it is ten minutes old.
 voice-assistant/data/live-mac.json. This runs on the python that ships with macOS (3.9), so
 it keeps to the standard library and to what that python can parse.
 """
-import ctypes
-import ctypes.util
 import glob
 import json
 import os
@@ -59,6 +49,9 @@ from pathlib import Path
 
 HOME = Path.home()
 HERE = Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parent.parent / "popup" / "ear"))
+import mac_presence  # noqa: E402
+
 LABEL = "com.sunday.live"
 PLIST = HOME / "Library" / "LaunchAgents" / (LABEL + ".plist")
 LOG = HOME / "Library" / "Logs" / "sunday-live.log"
@@ -77,29 +70,9 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliv
        "-o", "ServerAliveCountMax=2"]
 # The python every Mac has at the same path, for the hop's far end.
 SYSTEM_PYTHON = "/usr/bin/python3"
-
-
-def _profile() -> dict:
-    """The owner's profile (server/mtoa_config.py's file), read directly: this runs alone."""
-    explicit = os.environ.get("MTOA_CONFIG")
-    for p in ([Path(explicit)] if explicit else
-              [HOME / ".claude" / "profile" / "mtoa.json", HOME / ".config" / "mtoa" / "mtoa.json"]):
-        try:
-            data = json.loads(p.read_text())
-            if isinstance(data, dict):
-                return data
-        except (OSError, ValueError):
-            continue
-    return {}
-
-
-PROFILE = _profile()
+PROFILE = mac_presence.PROFILE
 PI = os.environ.get("SUNDAY_LIVE_PI") or (PROFILE.get("host") or {}).get("ssh") or "sunday"
 DESK = os.environ.get("SUNDAY_LIVE_DESK") or (PROFILE.get("desk") or {}).get("ssh") or "trenton-mac"
-VOICE = PROFILE.get("voice") or {}
-HOME_SSID = os.environ.get("SUNDAY_HOME_SSID", VOICE.get("home_ssid") or "")
-HOME_GATEWAYS = {g for g in os.environ.get("SUNDAY_HOME_GATEWAYS", ",".join(VOICE.get("home_gateways") or []))
-                 .lower().split(",") if g}
 
 
 def _iso(t) -> str:
@@ -113,31 +86,11 @@ def _ro(path):
 
 # ---- presence ------------------------------------------------------------------------------
 
-try:
-    _cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
-    _cg.CGEventSourceSecondsSinceLastEventType.restype = ctypes.c_double
-    _cg.CGEventSourceSecondsSinceLastEventType.argtypes = [ctypes.c_int, ctypes.c_uint32]
-except (OSError, AttributeError, TypeError):
-    _cg = None
-
-
 def _run(argv, timeout=3) -> str:
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
-
-
-def idle_seconds():
-    """Seconds since the last key or pointer event: CoreGraphics, which needs no permission, else
-    the HID system's own count."""
-    if _cg is not None:
-        try:
-            return round(_cg.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF), 1)
-        except (OSError, ValueError):
-            pass
-    m = re.search(r'"HIDIdleTime" = (\d+)', _run(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-d", "4"]))
-    return round(int(m.group(1)) / 1e9, 1) if m else None
 
 
 def front_app():
@@ -158,28 +111,11 @@ def screen_locked():
     return any(bool(u.get("CGSSessionScreenIsLocked")) for u in users if isinstance(u, dict))
 
 
-def at_home():
-    """On the home network, decided as the Mac ear decides it: the Wi-Fi's name where macOS
-    shows it, else its router's hardware address. None where the profile names no home."""
-    if not HOME_SSID and not HOME_GATEWAYS:
-        return None
-    m = re.search(r"^\s*SSID : (.+)$", _run(["/usr/sbin/ipconfig", "getsummary", "en0"]), re.M)
-    if m and m.group(1).strip() != "<redacted>" and HOME_SSID:
-        return m.group(1).strip() == HOME_SSID
-    gw = _run(["/usr/sbin/ipconfig", "getoption", "en0", "router"]).strip()
-    if not gw:
-        return False
-    mac = re.search(r" at ([0-9a-f:]+) ", _run(["/usr/sbin/arp", "-n", gw]))
-    if not mac:
-        return False
-    norm = lambda s: ":".join(p.zfill(2) for p in s.lower().split(":"))
-    return norm(mac.group(1)) in {norm(g) for g in HOME_GATEWAYS}
-
-
 def presence(now) -> dict:
     locked = screen_locked()
-    return {"at": now, "idle_s": idle_seconds(), "front_app": None if locked else front_app(),
-            "locked": locked, "home": at_home()}
+    named = mac_presence.HOME_SSID or mac_presence.HOME_GATEWAYS
+    return {"at": now, "idle_s": mac_presence.idle_seconds(), "front_app": None if locked else front_app(),
+            "locked": locked, "home": mac_presence.at_home() if named else None}
 
 
 # ---- the two stores ------------------------------------------------------------------------
@@ -222,7 +158,7 @@ def calendar(now) -> dict:
 
 
 def _mail_db():
-    """The newest version of Apple Mail's envelope index (V10 on this macOS)."""
+    """The newest version of Apple Mail's envelope index (~/Library/Mail/V<n>)."""
     found = glob.glob(str(HOME / "Library" / "Mail" / "V*" / "MailData" / "Envelope Index"))
     found.sort(key=lambda p: int(re.search(r"/V(\d+)/", p).group(1)) if re.search(r"/V(\d+)/", p) else 0)
     if not found:
@@ -347,7 +283,7 @@ def _last() -> dict:
 
 def run_push(dest=None) -> int:
     """One run: collect, push, and note how it went. A line reaches the log only when the outcome
-    changes, so a Pi that is down for a day writes two lines, not fourteen hundred."""
+    changes."""
     began = time.monotonic()
     doc = collect()
     error = None

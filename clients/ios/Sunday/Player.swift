@@ -8,8 +8,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     var onChange: ((Bool) -> Void)?
 
-    var isPlaying: Bool { current != nil }
-
     /// One session for listening and talking. It always mixes with other audio, so opening
     /// the app never interrupts music or moves it to another speaker: no default-to-speaker
     /// option, and no output override at launch. Music ducks only while Sunday talks. The
@@ -28,14 +26,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         if ducking, s.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
             try? s.overrideOutputAudioPort(.speaker)
         }
-    }
-
-    /// How loud the current piece is, 0...1, for the orb.
-    var level: Double {
-        guard let p = current else { return 0 }
-        p.updateMeters()
-        let db = p.averagePower(forChannel: 0)
-        return Double(max(0, min(1, (db + 45) / 45)))
     }
 
     func enqueue(_ wav: Data) {
@@ -62,7 +52,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             Self.activateSession(ducking: true)
             if let p = try? AVAudioPlayer(data: wav) {
                 p.delegate = self
-                p.isMeteringEnabled = true
                 if p.play() {
                     current = p
                     onChange?(true)

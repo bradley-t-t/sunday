@@ -3,8 +3,7 @@
 
 The mark is a plain sun: a round core and eight short rounded rays, white on a black glass
 tile (black at the bottom to a soft graphite at the top, with a sheen across its upper half and a
-thin light rim), the black, white and glass look Sunday has everywhere since 2026-11-29. It
-replaced the blue tile of 2026-11-21.
+thin light rim).
 
     popup/build/icons.py
 

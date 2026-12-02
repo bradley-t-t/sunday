@@ -1,200 +1,29 @@
 #!/usr/bin/env python3
 """What lets Sunday make its first useful sound quickly without dropping a check.
 
-Three pieces, each kept out of voice_server.py so it can be tested on its own:
+Kept out of voice_server.py so each piece can be tested on its own:
 
-- Spares: model processes started ahead of time and used once each, the way the speech gate's
-  judges are. A cold `claude -p` on the Pi spends one to three seconds starting before it
-  reads a word; a spare has already done that.
 - Responder: a quick voice that answers what needs no lookup (settled knowledge, the
-  conversation, the live picture of now) in about a second, while the full agent starts on
-  the same question beside it. It answers PASS for everything else, and code drops anything
-  it says that promises work, so it can never stand in for the agent on a request.
+  conversation, the live picture of now) while the full agent starts on the same question
+  beside it. It answers PASS for everything else, and code drops anything it says that
+  promises work, so it can never stand in for the agent on a request.
+- QuickCheck: the quick voice's own short rule-E judge, so its answer isn't held for the full
+  speech gate's.
 - waiting_line: what Sunday says while a lookup runs, named from the command that is actually
-  running ("Checking your calendar."), so it is true by construction and tells him something.
-  An unrecognised command gets no line at all: silence beats "One sec."
+  running ("Checking your calendar."), so it is true by construction. An unrecognised command
+  gets no line at all.
 
     fast.py selftest       the waiting lines and the responder's filters, no model calls
     fast.py line "<tool>"  the waiting line for one tool entry ("Bash: <command>")
 """
 
 import asyncio
-import contextlib
-import json
 import os
 import re
 import sys
-import tempfile
 import time
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-
-
-# ---------------------------------------------------------------- spares
-
-# Starting a spare is a second or two of a core's time, and doing it while a question is being
-# answered slows that answer: every refill waits until no spare has been answering for a moment
-# (at most REFILL_WAIT), so a replacement does not start in the middle of the answer it replaces.
-REFILL_QUIET, REFILL_WAIT = 0.5, 1.5
-_busy = {"running": 0, "ended": 0.0}
-
-
-async def _quiet():
-    began = time.monotonic()
-    while time.monotonic() - began < REFILL_WAIT:
-        if not _busy["running"] and time.monotonic() - _busy["ended"] >= REFILL_QUIET:
-            return
-        await asyncio.sleep(0.2)
-
-
-class Spares:
-    """Processes started ahead of time, so no verdict or answer waits on a cold start. Each is
-    used `reuse` times at most (once by default, so every verdict is made fresh): starting one
-    costs a core a second or two on the Pi, and a small model asked a few self-contained
-    questions in a row answers each as well as a fresh one would. argv() and env() are called
-    at each spawn, so a changed prompt is picked up by the next spare."""
-
-    def __init__(self, argv, env=None, count: int = 1, max_age: float = 1200.0, cwd: str | None = None,
-                 reuse: int = 1, warm: str = ""):
-        self.argv, self.env = argv, env
-        self.count, self.max_age, self.reuse = count, max_age, max(1, reuse)
-        # A process's first turn streams its answer about twice as slowly as the turns after it
-        # (a one-sentence answer: a second against six tenths on the Pi). A reusable spare is
-        # asked `warm` once as it is kept, so the turn he waits on is never its first.
-        self.warm = warm if self.reuse > 1 else ""
-        self.cwd = cwd or tempfile.gettempdir()
-        self.spares: list = []       # (born, proc, uses)
-        self.filling = None
-
-    async def _spawn(self, warm: bool = False):
-        proc = await asyncio.create_subprocess_exec(
-            *self.argv(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL, cwd=self.cwd, limit=1 << 22,
-            env=self.env() if self.env else None)
-        if warm and self.warm:
-            try:
-                msg = {"type": "user", "message": {"role": "user", "content": self.warm}}
-                proc.stdin.write((json.dumps(msg) + "\n").encode())
-                await proc.stdin.drain()
-                await asyncio.wait_for(self._to_result(proc), 30)
-            except BaseException:
-                if proc.returncode is None:
-                    proc.kill()
-                raise
-        return (time.monotonic(), proc, 0)
-
-    async def fill(self):
-        now = time.monotonic()
-        for s in [s for s in self.spares if now - s[0] > self.max_age or s[1].returncode is not None]:
-            self.spares.remove(s)
-            if s[1].returncode is None:
-                s[1].kill()
-        while len(self.spares) < self.count:
-            self.spares.append(await self._spawn(warm=True))
-
-    def refill(self):
-        if not self.filling or self.filling.done():
-            async def later():
-                await _quiet()
-                await self.fill()
-            self.filling = asyncio.get_running_loop().create_task(later())
-
-    async def keep(self, log=None):
-        while True:
-            try:
-                await self.fill()
-            except Exception as e:
-                if log:
-                    log.warning("could not start a spare: %s", e)
-            await asyncio.sleep(60)
-
-    async def take(self):
-        while self.spares:
-            s = self.spares.pop(0)
-            if s[1].returncode is None:
-                self.refill()
-                return s
-        self.refill()
-        return await self._spawn()
-
-    def _give_back(self, spare, uses: int):
-        """A process that answered whole goes back for another question while it has uses left
-        and the pool has room; otherwise it ends."""
-        born, proc, _ = spare
-        if proc.returncode is None and uses < self.reuse and len(self.spares) < self.count \
-                and time.monotonic() - born < self.max_age:
-            self.spares.insert(0, (born, proc, uses))
-        elif proc.returncode is None:
-            proc.kill()
-
-    async def run(self, content: str, on_text=None) -> dict:
-        """One message through a spare: {"text", "result"} where result is the final result
-        line. on_text(text_so_far) is called as text streams; returning True from it ends the
-        run there, with "stopped": True (a reusable process finishes its turn in the background
-        first and goes back; any other is killed)."""
-        _busy["running"] += 1
-        try:
-            return await self._run(content, on_text)
-        finally:
-            _busy["running"] -= 1
-            _busy["ended"] = time.monotonic()
-
-    @staticmethod
-    async def _to_result(proc) -> dict:
-        while True:
-            line = await proc.stdout.readline()
-            if not line:
-                raise RuntimeError("the model exited without an answer")
-            m = json.loads(line)
-            if m.get("type") == "result":
-                return m
-
-    async def _run(self, content: str, on_text=None) -> dict:
-        spare = await self.take()
-        proc, uses = spare[1], spare[2] + 1
-        keep = self.reuse > 1
-        text, out = "", {"text": "", "result": None, "stopped": False}
-        handed = False
-        try:
-            msg = {"type": "user", "message": {"role": "user", "content": content}}
-            proc.stdin.write((json.dumps(msg) + "\n").encode())
-            await proc.stdin.drain()
-            if not keep:
-                proc.stdin.close()
-            while True:
-                line = await proc.stdout.readline()
-                if not line:
-                    raise RuntimeError("the model exited without an answer")
-                m = json.loads(line)
-                if m.get("type") == "stream_event":
-                    ev = m.get("event") or {}
-                    if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
-                        text += ev["delta"]["text"]
-                        if on_text is not None and on_text(text):
-                            out.update(text=text, stopped=True)
-                            if keep:
-                                async def finish():
-                                    try:
-                                        await asyncio.wait_for(self._to_result(proc), 20)
-                                        self._give_back(spare, uses)
-                                    except BaseException:
-                                        if proc.returncode is None:
-                                            proc.kill()
-                                asyncio.ensure_future(finish())
-                                handed = True
-                            return out
-                elif m.get("type") == "result":
-                    if m.get("is_error"):
-                        raise RuntimeError(str(m.get("result"))[:200])
-                    out.update(text=text or (m.get("result") or ""), result=m)
-                    if keep:
-                        self._give_back(spare, uses)
-                        handed = True
-                    return out
-        finally:
-            if not handed and proc.returncode is None:
-                proc.kill()
+import claude_cli
 
 
 # ---------------------------------------------------------------- the quick voice
@@ -256,17 +85,9 @@ class Responder:
     """The quick voice: a spare small model with no tools, its prompt rendered once per spare."""
 
     def __init__(self, model: str, prompt_fn, count: int = 2, reuse: int = 1):
-        self.model, self.prompt_fn = model, prompt_fn
         # Its warm-up is a request, which it answers PASS: nothing it could repeat later.
-        self.spares = Spares(self._argv, lambda: {**os.environ, "MAX_THINKING_TOKENS": "0"}, count=count, max_age=900,
-                             reuse=reuse, warm="Turn the kitchen lights off.")
-
-    def _argv(self) -> list:
-        return ["claude", "-p", "--model", self.model,
-                "--input-format", "stream-json", "--output-format", "stream-json",
-                "--include-partial-messages", "--verbose",
-                "--setting-sources", "", "--strict-mcp-config", "--tools", "",
-                "--system-prompt", self.prompt_fn()]
+        self.spares = claude_cli.Spares.judge(model, prompt_fn, count=count, max_age=900, reuse=reuse,
+                                              warm="Turn the kitchen lights off.")
 
     async def answer(self, message: str, timeout: float = 6.0) -> dict:
         """{"text": the answer or "", "ms", "why"}. PASS is seen on its first word and ends the run."""
@@ -286,11 +107,9 @@ class Responder:
 
 # ---------------------------------------------------------------- the quick voice's own check
 
-# The speech gate's judge reads a long prompt and takes about two seconds, longer than the
-# quick voice itself. What can go wrong with an answer written with no tools is narrower: it
-# states something that changes as if it knew it. The code prefilter still clears rules A to D
-# and F; this short judge, on its own spare, answers rule E for the quick voice in under a
-# second, and anything it doubts goes to the agent.
+# What can go wrong with an answer written with no tools is narrow: it states something that
+# changes as if it knew it. The code prefilter still clears rules A to D and F; this short judge,
+# on its own spare, answers rule E for the quick voice, and anything it doubts goes to the agent.
 QUICK_CHECK_PROMPT = """You check one short answer a voice assistant is about to say aloud. It was written by a model with no tools that could look nothing up. Reply with exactly one word: OK or NO.
 
 OK when everything it states is one of these:
@@ -306,17 +125,18 @@ def quick_case(question: str, answer: str) -> str:
     return f"MESSAGE (the question as the quick voice got it):\n{question}\n\nANSWER IT WROTE:\n{answer}"
 
 
-# The quick judge answers in about half a second; one that has not by then is asked again on
-# the other spare, and the first word back is kept.
+# A quick judge that has not answered by then is asked again on the other spare, and the first
+# word back is kept.
 QUICK_HEDGE = float(os.environ.get("VOICE_QUICK_HEDGE", "0.7"))
 
 
-async def hedged(make, after: float):
+async def hedged(make, after: float, finish_losers: bool = True):
     """make() once, and once more when the first has not answered within `after` seconds; the
-    first answer back is kept. A try that lost is left to finish, so a reusable process goes
-    back to its pool (and is stopped after 20 s if it never does); when nothing answers, or
-    this is cancelled, every try still running is stopped. A try that fails before `after` is
-    not hedged: its failure is the caller's."""
+    first answer back is kept. With finish_losers, a try that lost is left to finish, so a
+    reusable process goes back to its pool (and is stopped after 20 s if it never does);
+    otherwise it is stopped at once. When nothing answers, or this is cancelled, every try still
+    running is stopped. A try that fails before `after` is not hedged: its failure is the
+    caller's."""
     tasks = [asyncio.ensure_future(make())]
     won = False
     try:
@@ -338,7 +158,7 @@ async def hedged(make, after: float):
         for t in tasks:
             if t.done():
                 continue
-            if won:
+            if won and finish_losers:
                 t.add_done_callback(lambda f: f.cancelled() or f.exception())
                 loop.call_later(20, t.cancel)
             else:
@@ -351,16 +171,8 @@ class QuickCheck:
     then the caller asks the full speech gate."""
 
     def __init__(self, model: str, count: int = 1, reuse: int = 1):
-        self.model = model
-        self.spares = Spares(self._argv, lambda: {**os.environ, "MAX_THINKING_TOKENS": "0"}, count=count, max_age=900,
-                             reuse=reuse, warm=quick_case("What's two plus two?", "Four."))
-
-    def _argv(self) -> list:
-        return ["claude", "-p", "--model", self.model,
-                "--input-format", "stream-json", "--output-format", "stream-json",
-                "--include-partial-messages", "--verbose",
-                "--setting-sources", "", "--strict-mcp-config", "--tools", "",
-                "--system-prompt", QUICK_CHECK_PROMPT]
+        self.spares = claude_cli.Spares.judge(model, QUICK_CHECK_PROMPT, count=count, max_age=900, reuse=reuse,
+                                              warm=quick_case("What's two plus two?", "Four."))
 
     async def verdict(self, question: str, answer: str, timeout: float = 2.5, hedge: float = QUICK_HEDGE) -> dict:
         t0 = time.monotonic()
@@ -406,9 +218,9 @@ def _domain(cmd: str) -> str:
     return host
 
 
-# "Start a job: ..." said in so many words: the job's waiting line is said from his words, at
-# the moment a lookup's would be, rather than once the agent has got as far as starting it
-# (two to four seconds on a busy Pi). The agent still starts it, through the action check.
+# "Start a job: ..." said in so many words: the job's waiting line is said from his words at
+# once, rather than once the agent has got as far as starting it. The agent still starts it,
+# through the action check.
 _ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|could you\s+)?"
                        r"(?:start|run|kick off|spin up)\s+(?:a|the|another)\s+(?:background\s+)?job\b", re.I)
 

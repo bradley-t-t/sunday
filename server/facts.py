@@ -25,7 +25,6 @@ import importlib.util
 import os
 import subprocess
 import sys
-import time
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -34,7 +33,7 @@ from zoneinfo import ZoneInfo
 HERE = Path(__file__).resolve().parent
 try:
     import mtoa_config  # the owner's names and hosts; see mtoa_config.py
-except ImportError:  # run from another directory
+except ImportError:  # run with -I (see main), which leaves this directory off sys.path
     _spec = importlib.util.spec_from_file_location("mtoa_config", str(HERE / "mtoa_config.py"))
     mtoa_config = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(mtoa_config)
@@ -224,7 +223,7 @@ def main(argv):
     if name not in NO_KEY and not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
         # The key is fetched for this one run and put in its environment; it is never printed.
         # Asked once: when the vault can't give it, with-credential.py runs this without it, and
-        # asking again from there nested another wrapper every few minutes, without end.
+        # asking again from there would wrap it again without end.
         if os.environ.get("FACTS_VAULT_ASKED"):
             sys.exit("couldn't read the database key from the vault, so the database wasn't read")
         os.environ["FACTS_VAULT_ASKED"] = "1"

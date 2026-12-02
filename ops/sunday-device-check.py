@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Keeps Sunday good on every device it runs on, on its own, every 3 minutes (cron, under flock).
+"""Keeps Sunday working on every device, every 3 minutes (cron, under flock).
 
-    Pi        the voice server (voice-assistant) and the phone gateway (sunday-car) are up,
-              port 8794 is listening, and the public /car/health the iPhone uses answers.
-              A stopped service is restarted.
-    Windows   Sunday.exe is running and connected to the Pi, and its app code matches
-              Sunday develop. Not running: started through its "Sunday" task. Running
-              but not connected two checks in a row: restarted. Code behind develop: the
-              changed files are packed into its app.asar (old one kept as app.asar.bak-<time>)
-              and the app is restarted.
-    Mac       Sunday.app is running and its tunnel to the Pi answers. Not running: opened.
-              Tunnel down two checks in a row: the app is restarted. Code behind develop: the
-              Mac builds develop in a throwaway worktree, signs it with its Apple Development
-              certificate (one stable signature, so macOS keeps its microphone permission across
-              updates, where an ad hoc one asked again after every rebuild), swaps it into
+    Pi        the voice server (voice-assistant) and the car gateway (sunday-car) are up, port
+              8794 is listening, and the public /car/health the iPhone uses answers. A stopped
+              service is restarted.
+    Windows   Sunday.exe is running, connected to the Pi, and its app code matches develop. Not
+              running: started through its "Sunday" task. Not connected two checks in a row:
+              restarted. Behind develop: the changed files are packed into its app.asar (the old
+              one kept as app.asar.bak-<time>) and the app is restarted.
+    Mac       Sunday.app is running and its tunnel to the Pi answers. Not running: opened. Tunnel
+              down two checks in a row: restarted. Behind develop: the Mac builds develop in a
+              throwaway worktree, signs it with its Apple Development certificate (a stable
+              signature keeps macOS's microphone permission across updates), swaps it into
               /Applications and opens it; the old app comes back if the new one won't start.
-              On 2026-12-01 he asked for updates to reach every device faster: the Mac app was
-              only reported as behind, and the PC was checked every 15 minutes.
     Cube      the speaker is connected to the voice server.
 
 A machine that is off (the Mac or the PC asleep) is reported as offline, not as broken.
@@ -44,12 +40,11 @@ LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/develop"
 APP_FILES = ["main.js", "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
-             "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js"]
+             "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js", "ui.js"]
 WIN_RES = ["audio-playing.ps1"]
 # The Mac's ear runs outside the app's code: its Python as shipped, and the audio helper's source,
-# shipped beside the binary so a change to either is seen (2026-12-01: an ear fix sat on develop
-# while the Mac kept the old one, since only the files above were compared).
-MAC_RES = {"ear/mac_ear.py": "ear/mac_ear.py", "ear-audio.swift": "native/ear-audio.swift"}
+# shipped beside the binary so a change to either is seen.
+MAC_RES = {"ear/mac_ear.py": "ear/mac_ear.py", "ear/mac_presence.py": "ear/mac_presence.py", "ear-audio.swift": "native/ear-audio.swift"}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
@@ -366,8 +361,8 @@ else
 fi
 npm run -s dist:mac >/dev/null 2>&1
 APP=$(ls -d dist/mac*/Sunday.app | head -1)
-# Never ad hoc: an ad hoc signature is new on every build, and macOS asked for the microphone and
-# the system audio again after each one (2026-12-01). No certificate, no update.
+# Never ad hoc: an ad hoc signature is new on every build, and macOS asks for the microphone and
+# the system audio again after each one. No certificate, no update.
 ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 [ -n "$ID" ] || { echo "no Apple Development certificate in the keychain"; exit 1; }
 codesign --force --deep --sign "$ID" "$APP"
@@ -421,7 +416,7 @@ def main():
     STATE.write_text(json.dumps(state, indent=1))
 
     stamp = now().strftime("%b %-d, %Y %-I:%M %p CT")
-    lines = [f"# Sunday on every device", "", f"Last check: {stamp} (every 3 minutes; develop popup {(tree or '?')[:7]})", ""]
+    lines = ["# Sunday on every device", "", f"Last check: {stamp} (every 3 minutes; develop popup {(tree or '?')[:7]})", ""]
     for r in results:
         if not r["online"]:
             status = "offline"

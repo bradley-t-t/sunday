@@ -8,8 +8,6 @@ contextBridge.exposeInMainWorld("canvasHost", {
   onState: (fn) => ipcRenderer.on("state", (_e, state) => fn(state)),
   closing: (by) => ipcRenderer.send("canvas-closing", String(by || "")),
   closed: () => ipcRenderer.send("canvas-closed"),
-  height: (h) => ipcRenderer.send("canvas-height", Number(h) || 0),
   copy: (text) => ipcRenderer.send("canvas-copy", String(text).slice(0, 200000)),
   ready: () => ipcRenderer.send("canvas-ready"),
-  isMac: process.platform === "darwin",
 });

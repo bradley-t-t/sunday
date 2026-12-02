@@ -1,162 +1,118 @@
 # Sunday car gateway
 
-Sunday from the iPhone anywhere, the truck (2026 Ram 1500 Laramie) included.
+Sunday from the iPhone anywhere, the truck (a Ram 1500) included. Tailscale Funnel carries
+`https://sunday.tail1f78d7.ts.net/car` to `car_gateway.py` on 127.0.0.1:8795, so the phone reaches
+it on cellular with no VPN. Every route but `/car/health` needs the voice server's phone key in
+`X-Sunday-Key`.
 
-The Sunday shortcut (`tools/phone_shortcut.py` in this repo), run by the Action button or by
-the Vocal Shortcut that hears "Sunday", dictates the question and asks
-`https://sunday.tail1f78d7.ts.net/car/phone?text=...` with the voice server's phone key in
-`X-Sunday-Key`, then plays the WAV that comes back. Tailscale Funnel carries `/car` to
-`car_gateway.py` on 127.0.0.1:8795, so it works on cellular with no VPN on the phone.
+| File | What it is |
+| --- | --- |
+| `car_gateway.py` | the HTTP server: the phone's questions, the truck, the briefing, the app's screens |
+| `truck.py` | one truck command or status read through Uconnect ([py-uconnect](https://github.com/hass-uconnect/py-uconnect)); prints one JSON line |
+| `briefing.py` | the spoken drive briefing, built with no model |
+| `routine.py` | the morning and evening truck routine, on the Pi's clock |
+| `home_feed.py` | the live feed behind the app's Home tab |
+| `car_common.py` | helpers they share (paths, JSON files, the log, clock times, running `truck.py`) |
 
-- Truck commands (start, stop, lock, unlock, horn, status) run `truck.py`, which uses
-  [py-uconnect](https://github.com/hass-uconnect/py-uconnect) (`RAM_US`), with no model involved.
-  A status read will ask the truck for a live update when it supports one (`DEEPREFRESH`
-  or `VF`). This Ram does not: those are the official app's refresh commands, and `VF`
-  is rejected with HTTP 403. The official app's pull-to-refresh only re-reads the same
-  cached endpoints `Client.refresh()` already uses. Confirmed start, stop, lock and
-  unlock also do not update that remote-status snapshot.
+## Questions
 
-  When that snapshot is stale, `status` uses confirmed remote commands (ones we sent,
-  and ones in Uconnect notifications, including the official app) plus the drive
-  briefing's CarPlay arm and Driving Focus play times. A remote start is treated as
-  running for 15 minutes unless he takes over; a briefing play in the last five
-  minutes means he is driving. It always names the source and time, and never states
-  running or locked as current unless the evidence still is. Range and tyres are only
-  treated as current when their own report is less than two hours old and he has not
-  started driving since then.
-- Other questions go to the voice server's `/phone`. While Claude's usage limit is hit, Sunday
-  says so plainly, and when it resets; no other model answers in Claude's place.
+    GET /car/phone?text=...                 the answer as one WAV
+    GET /car/phone/stream?sid=<n>&text=...  the first sentence's WAV, its words in X-Sunday-Said
+    GET /car/phone/next?sid=<n>             each later piece's WAV, then the text "done"
 
-## Streaming
+A truck command ("start the truck", "lock the truck", "is the truck locked", "how much gas") runs
+`truck.py` with no model, and the exchange is noted in Sunday's conversation through the voice
+server's `/phone/note`. Anything else goes to the voice server's `/phone` (or `/phone/text` for the
+streaming routes); the gateway voices the words through the voice server's localhost-only `/speak`.
 
-Shortcuts can't play audio as it downloads, so the streaming shortcut asks for the answer a
-piece at a time and plays each piece as it comes:
+Shortcuts can't play audio as it downloads, so the streaming shortcut fetches the answer a piece at
+a time. Every piece is voiced at once as soon as the words are in, at 24 kHz, so the first sentence
+plays without waiting on the rest. `&chat=1` marks a question typed in the Sunday app: it is
+answered as a chat reply and never voiced, and its words come back in X-Sunday-Said.
 
-    GET /car/phone/stream?sid=<random>&text=...   the first sentence's WAV
-    GET /car/phone/next?sid=<random>              each later piece's WAV, then the text "done"
+## The truck
 
-All the pieces are voiced at once as soon as the answer's words are in, so the first sentence
-plays without waiting for the rest to be voiced or downloaded. They are 24 kHz, half the size
-of `/phone`'s WAV. `/phone` itself is unchanged for the older shortcut. The answer's words still
-arrive whole (Claude's speech gate checks the full answer), so streaming saves the time spent
-voicing and downloading the rest, not the time the model takes.
+    GET /car/truck?do=start|stop|lock|unlock|horn|status    {"ok", "say", "action", "status"}
+    GET /car/status                                         the widgets' JSON
 
-## On the Pi
+`truck.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`, `uconnect-pin`)
+through `~/bin/with-credential.py` and runs under `venv/`. Uconnect's remote-status snapshot can sit
+stale for days and this truck supports no live refresh, so a status read also weighs confirmed
+remote commands (Sunday's, kept in `state/truck-events.json`, and the official app's from Uconnect's
+notifications) and the briefing's CarPlay arm and Driving Focus play times. A remote start counts as
+running for its 15-minute cycle, a briefing play in the last five minutes means he is driving, and
+range and tires are current only while their report is under two hours old and he hasn't driven
+since. Every answer names its source and time.
 
-    ~/sunday-car/                 car_gateway.py, truck.py, venv/ (pip install -r requirements.txt)
-    CryptoFort                    uconnect-email, uconnect-password, uconnect-pin, read by truck.py
-                                  through ~/bin/with-credential.py (never a file on disk)
-    sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
-
-    python3 car_gateway.py --selftest    offline checks, including the briefing
-    ./truck.py status                    one live read of the truck (Claude runs it the same way)
-    python3 briefing.py --selftest       the briefing's words, with no network
+`/car/status` answers from files only and never wakes the truck: the last status read
+(`state/truck-status.json`), the last command, the last briefing's words and the last answer's words
+(`state/last-answer.json`).
 
 ## Briefing
 
-CarPlay often connects while he is still walking up, after a remote start, so
-that is not when the briefing speaks.
+    GET /car/briefing/arm      CarPlay connected: arm it and prepare the words (no sound)
+    GET /car/briefing          the WAV, only while the arm is fresh (20 minutes); ?force=1 skips the checks
+    GET /car/briefing/text     {"ok", "said", "skipped"}
 
-When CarPlay connects, the Sunday Briefing Arm shortcut (this repo,
-`tools/phone_shortcut.py --arm`) asks `https://sunday.tail1f78d7.ts.net/car/briefing/arm`.
-The Pi remembers that and prepares the words. No sound is played.
+CarPlay often connects while he is still walking up after a remote start, so it only arms the
+briefing. Driving Focus, set to turn on when the iPhone detects driving, plays it. A passenger ride
+gets nothing, since there was no arm. The words: the weather in Springfield, today's remaining calendar
+events, any pipeline follow-up due or overdue, a new email from a lead or a partner, and the truck
+only when a tire is low or range is under about 50 miles. Once per 30 minutes at most.
 
-When Driving Focus turns on, the Sunday Briefing shortcut
-(`tools/phone_shortcut.py --briefing`) asks `/car/briefing` and plays the WAV, but
-only if that CarPlay arm is still fresh (20 minutes). Driving Focus must be set
-to turn on automatically when iPhone detects driving (motion), not when CarPlay
-or the truck's Bluetooth connects. That is when he is actually in the truck and
-moving, after he has pressed Start. A passenger ride does not get a briefing,
-because there was no arm.
+`tools/phone_shortcut.py --arm` and `--briefing` build the two shortcuts. The steps a script can't
+do, on the phone:
 
-The spoken summary is the weather in Springfield, today's remaining calendar events,
-any pipeline follow-up that is due or overdue, a new email only when it is from
-a lead or a partner, and the truck only when a tire is low or range is under
-about 50 miles. There is no model on this path, and no xAI key. It is debounced
-to once per 30 minutes.
-
-Uconnect's status lags by minutes to hours and has no flag that distinguishes a
-remote start from the driver pressing Start, so the Pi does not wait on the
-truck's ignition. Shortcuts also cannot sit and poll for long without timing out.
-
-The iPhone cannot create a Personal Automation from here. After the signed
-shortcuts are in `~/Documents/Shortcuts/` on the Mac, the steps left on the phone
-are:
-
-1. Add Sunday Briefing and Sunday Briefing Arm if they are not already in Shortcuts
-   (Files → the two .shortcut files).
-2. If a Personal Automation already runs Sunday Briefing when CarPlay connects,
-   change it to run Sunday Briefing Arm instead, with Ask Before Running and
-   Notify When Run both off.
-3. Shortcuts → Automation → New → When Driving Focus Turns On → Run Shortcut
-   "Sunday Briefing", with Ask Before Running and Notify When Run both off.
-4. Settings → Focus → Driving → While Driving → Automatically (when iPhone
-   detects you might be driving). Not CarPlay, and not the truck's Bluetooth.
-
-    GET /car/briefing/arm        prepare the words when CarPlay connects
-    GET /car/briefing            the WAV, only if armed
-    GET /car/briefing/text       {"ok", "said", "skipped"} for a live check
-    GET /car/briefing/text?force=1   skip the arm and the debounce
+1. Shortcuts, Automation: when CarPlay connects, run Sunday Briefing Arm.
+2. When Driving Focus turns on, run Sunday Briefing. Ask Before Running and Notify When Run off for both.
+3. Settings, Focus, Driving, While Driving: Automatically (motion), not CarPlay or Bluetooth.
 
 ## Truck routine
 
-`routine.py` starts the truck, then unlocks it once the truck confirms it's running, at two
-times, on the Pi's own clock (nothing on the phone has to fire):
+`routine.py` starts the truck, then unlocks it once the truck confirms it's running:
 
     25 6 * * 1-5   python3 ~/sunday-car/routine.py run morning
     55 16 * * *    python3 ~/sunday-car/routine.py run evening
 
-- **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July,
-  Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (and the weekday one
-  is observed on when it falls on a weekend), and unless Ram's service last saw the truck within
-  400 m of home.
-- **Evening**, every day at 4:55pm: only when Ram's service last saw the truck parked at work, or,
-  when it can't say, when the phone is at work.
+- **Morning**, weekdays at 6:25: skipped on New Year's Day, Memorial Day, the Fourth of July, Labor
+  Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (a weekend one is observed on
+  a weekday), and unless Ram's service last saw the truck within 400 m of home.
+- **Evening**, every day at 4:55 PM: only when Ram's service last saw the truck at work, or, when it
+  can't say, the phone is at work.
 
-Home and work are in `state/places.json` on the Pi only (taken from his saved Maps places,
-never sent to any map service). Ram's service failing is tried again for about two minutes.
-Each slot runs once a day. `test=1` makes every check and sends nothing to the truck.
+Home and work are in `state/places.json` on the Pi only. A failing Ram service is tried again for
+about two minutes. Each slot runs once a day. A run on the Pi's clock sends what it did to the phone
+as a follow-up (a skip is only in the list). The app's Run Truck Routine action asks the same way,
+with where the phone is:
 
     GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
     GET /car/routine/result?id=<run>&wait=20
+    GET /car/routine/status    the slots, when each runs next, the latest runs, the next holidays
+
+`test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`.
+
+## The app's other screens
+
+    GET /car/home, /car/home/stream     the Home feed, as JSON or server-sent events
+    GET /car/followups?after=<n>&wait=<s>, /car/followups/audio?n=<n>
+    GET /car/jobs, /car/jobs/stop?id=<job>
+    GET /car/routines, /car/routines/log?id=, /car/routines/chat?id=<id|new>[&text=][&reset=1], /car/routines/delete?id=
+
+The jobs, the routines and the follow-ups come from the voice server's `/jobs`, `/routines` and
+`data/followups.json`; its job routes and routine changes answer only on the Pi itself, so the
+gateway passes them on. A routine chat waits up to almost three minutes, since Claude answers it and then makes the
+change.
+
+## On the Pi
+
+    ~/sunday-car/          this folder, plus venv/ (pip install -r requirements.txt) and state/
+    sunday-car.service     runs car_gateway.py; ops/voice-autodeploy.sh copies changed files and restarts it
+    sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
+
+    python3 car_gateway.py --selftest    offline checks, the briefing's included
+    python3 briefing.py --selftest       the briefing's words, with no network
+    python3 truck.py --selftest          the status reasoning, with no network
+    ./truck.py status                    one live read of the truck
     python3 routine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
-Runs are in `state/routine.json` and the gateway log. A run on the Pi's clock sends what it did to
-the phone as a follow-up (a skip is only in the list). The Sunday app's Run Truck Routine action
-asks `/car/routine` with where the phone is, for a run by hand; a result it didn't collect goes
-to the phone as a follow-up too.
-
-    GET /car/routine/status    the two slots with when each runs next, the latest runs and the
-                               next mornings skipped for a holiday, for the app's Truck screen
-    python3 routine.py status  the same, on the Pi
-
-## The app's Truck and Routines screens
-
-    GET /car/truck?do=start|stop|lock|unlock|horn|status   runs it on the truck through truck.py
-                                                           (up to a minute) and answers
-                                                           {"ok", "say", "action", "status"}, status
-                                                           being what /car/status says after
-    GET /car/jobs                                          the voice server's background jobs
-    GET /car/jobs/stop?id=<job>                            stop one
-    GET /car/routines                                      every routine on the Core and in the cloud
-    GET /car/routines/log?id=<id>                          the end of one Core routine's latest log
-    GET /car/routines/chat?id=<id|new>[&text=][&reset=1]   a message about a routine, or about the one
-                                                           being made, answered by Claude, which makes
-                                                           the change once he has agreed to it; with no
-                                                           text, the conversation so far
-    GET /car/routines/delete?id=<id>                       take one crontab routine off the Core
-
-The buttons ask before they start, stop, unlock or honk the truck. The jobs and the routines come
-from the voice server's own `/jobs` and `/routines`, which answer only on the Pi itself, so the
-gateway passes them on. A chat message goes the same way, and the gateway waits almost three minutes
-on it, since Claude answers it and then makes the change.
-
-## Status for the phone's widgets
-
-    GET /car/status        header X-Sunday-Key: <phone key>
-
-JSON from files already on the Pi, for the Sunday app's widgets: the last truck status read
-(state/truck-status.json, written by truck.py whenever a status read succeeds), the last
-command Sunday sent (state/truck-events.json), the last briefing words, the last answer's words
-(state/last-answer.json), and whether Claude is out of usage. /car/phone/stream also sends
-the answer's words, URL-encoded, in an X-Sunday-Said header, for the app's captions. It never runs truck.py, so it never contacts Uconnect or wakes the truck.
+Log: `~/sunday-car/car-gateway.log`.

@@ -6,7 +6,7 @@ answer that the Pi can work out in well under a millisecond: the clock says what
 is, the calendar says how many days are left until Thanksgiving, arithmetic and the legal
 size of a cup say how many tablespoons are in a quarter of one, and live.json (written by
 live.py) holds the weather outside. answer() takes what he said and gives back the line to
-speak, or None, and None sends the question to the model as before.
+speak, or None, which leaves the question to the model.
 
 It is conservative on purpose. A wrong instant answer is worse than a slow right one, so
 the whole utterance has to be one of these questions, said one of the ways listed below,
@@ -589,7 +589,7 @@ class _Sum:
         return t
 
     def run(self):
-        # "fifteen percent of eighty plus five" is as unsure: a percent of one number, alone.
+        # "fifteen percent of eighty plus five" is ambiguous, so a percent is only taken alone.
         if "%" in self.toks and sum(t in ("+", "-", "*", "/", "^", "sqrt", "cbrt", "sq", "cu") for t in self.toks) > 1:
             raise _Bad
         value = self.expr()
@@ -1432,13 +1432,11 @@ def answer(heard: str, now: float | None = None, data_dir: str | Path | None = N
     return None
 
 
-
 # --- the conversation itself ------------------------------------------------------------
 #
 # "What did you say?" and "Did you get my last message?" are answered from the conversation's
-# own record (the turns table, history.py's rows), which is the source for what was said. A
-# model asked them goes looking through transcripts and his accounts for something the record
-# already holds.
+# own record (the turns table, history.py's rows), which holds what was said: a model asked
+# them goes looking through transcripts and his accounts instead.
 
 _REPEAT = re.compile(r"^(?:sorry |huh |what |pardon )?(?:what did you (?:just )?say|what was it you (?:just )?said|"
                      r"say that again|say it again|repeat that|repeat it|repeat that again|come again)(?: please)?$")
@@ -1491,6 +1489,7 @@ def about_talk(heard: str, rows, now: float | None = None) -> dict | None:
     except Exception:  # only saves time; anything odd goes to the model
         return None
     return None
+
 
 # --- selftest -------------------------------------------------------------------------
 

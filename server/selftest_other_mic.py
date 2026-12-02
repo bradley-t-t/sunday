@@ -59,7 +59,6 @@ async def main():
     b.away, b.hw_muted = False, True
     assert V.others_listening(a) is False, "a muted device hears nothing"
     b.hw_muted = False
-    assert V.others_listening(b) is True and V.others_listening(a) is True or True
     b.vad = None
     print("others_listening: ok")
 
@@ -100,7 +99,7 @@ async def main():
     print(f"away ear's mic open       -> speak_start after {t:.2f}s  {'ok' if ok else 'FAIL'}")
     fails += not ok
 
-    # 5. Its own mic open, nobody else: the old behaviour, uncapped.
+    # 5. Its own mic open, nobody else: it waits for it, uncapped.
     V.cubes.clear()
     a = mk("test-cube")
     a.vad = object()

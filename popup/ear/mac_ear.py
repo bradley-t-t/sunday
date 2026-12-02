@@ -1,40 +1,31 @@
 #!/usr/bin/env python3
 """The Mac's ear for Sunday.
 
-Listens for "sunday" on the Mac's built-in microphone with the same microWakeWord
-model as the cube. Audio stays on the Mac until a wake has been cleared by the
-brain. The cube has priority: a wake heard here is only reported, and the brain
-waits a moment for the cube. If the cube heard it too, this side drops it without
-a sound. If the cube did not (it is muted, unreachable, or he is away from home),
-the brain says "go", and only then does the Mac chime and send the wake word itself (for
-the brain's check of whose voice it is) and what he said since the wake, held here
-meanwhile, followed by the live stream. The reply plays here. When the brain is enforcing
-that check, "go" says hold, and the ding waits for the brain's "speech": a voice that is
-not his gets no ding at all.
-A wake while it is talking doesn't cut the reply: it plays on, ducked, until the
-brain has decided from his words whether he wanted it to stop. While a reply plays it
-is already awake: the voice-processed mic goes to the brain the whole time, with no
-wake word and no ding, between {"type":"ear"} on and off, and the brain stops it only
-when he plainly wants it to. When the brain says {"type":"always","on":true}, the same open
-ear stays on while it is quiet too: the brain listens all the time and answers what was said
-to it.
+Listens for "sunday" on the Mac's built-in microphone with the same microWakeWord model as the
+cube. Audio stays on the Mac until the brain clears a wake. The cube has priority: a wake heard
+here is only reported, and the brain waits a moment for the cube. If the cube heard it too, the
+brain says "standdown" and nothing is sent. If not (the cube is muted, unreachable, or he is away
+from home), the brain says "go", and the Mac chimes and sends the wake word (for the brain's
+check of whose voice it is), what it held since the wake, then the live stream. With "hold" in
+the "go", the ding waits for the brain's "speech", so a voice that is not his gets none. The
+reply plays here; a wake during it ducks the reply until the brain decides from his words
+whether to stop it.
 
-The audio, and the playback, are the ear-audio helper's job. It sends the microphone
-twice: through macOS voice processing, which cancels what this Mac plays, and plain.
-Voice processing also strips his voice from across the room to scraps nothing can read
-(2026-10-13: three "Sunday, what time is it?" from his usual spot, none woke it, while the
-plain microphone heard every word), so the ear listens to the plain microphone, turned up,
-and to the voice-processed one only while sound plays here: Sunday's reply and a second
-after it, or anything else this Mac plays.
+While a reply plays, and while quiet too when the brain says {"type":"always","on":true}, the
+ear is open: the mic goes to the brain with no wake word and no ding, between {"type":"ear"} on
+and off, and the brain decides what was said to it.
+
+The ear-audio helper (popup/native/ear-audio.swift) does the audio and the playback. It sends
+the microphone twice: through macOS voice processing, which cancels what this Mac plays, and
+plain. Voice processing also reduces his voice from across the room to scraps nothing can read,
+so the ear listens to the plain microphone, turned up, and to the voice-processed one only while
+sound plays here: Sunday's reply and a second after it, or anything else this Mac plays.
 
 Sunday.app starts this at login:  mac_ear.py <ear-audio helper> <wake model dir>
 """
 
 import asyncio
 import base64
-import ctypes
-import ctypes.util
-import ipaddress
 import json
 import os
 import re
@@ -51,6 +42,8 @@ import numpy as np
 import websockets
 from pymicro_wakeword import MicroWakeWord, MicroWakeWordFeatures
 
+from mac_presence import at_home, idle_seconds
+
 HELPER = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).parent.parent / "native" / "ear-audio")
 WAKE_DIR = Path(sys.argv[2] if len(sys.argv) > 2 else Path(__file__).parent / "wake")
 SERVER = os.environ.get("SUNDAY_EAR_SERVER", "ws://127.0.0.1:18794")   # Sunday.app's tunnel to the Pi
@@ -62,9 +55,8 @@ RATE = 16000
 FRAME_BYTES = 320            # 10 ms
 OUT_RATE = 48000
 WAKE_CUTOFF = float(os.environ.get("SUNDAY_EAR_CUTOFF", "0.6"))
-# While a computer plays sound. His own "Sunday" at the Mac scores 0.62 to 0.88, so a higher bar
-# here leaves him unheard whenever the desktop plays a game or a video; what that sound wakes it
-# with the brain keeps silent until his words are heard (README, Words, not sounds).
+# While a computer plays sound. No higher than the usual bar: his own "Sunday" scores as low as
+# 0.62, and the brain keeps silent on whatever the sound itself wakes until it hears words.
 PLAYING_CUTOFF = float(os.environ.get("SUNDAY_EAR_PLAYING_CUTOFF", "0.6"))
 SPEAKING_CUTOFF = float(os.environ.get("SUNDAY_EAR_SPEAKING_CUTOFF", "0.85"))  # while it plays a reply
 SURE_WAKE = float(os.environ.get("SUNDAY_EAR_SURE", "0.95"))
@@ -74,54 +66,28 @@ DUCK_LIMIT_S = 45            # ducked with no word from the brain this long afte
 PREROLL_S = 6.0              # held while a wake waits for its verdict
 WAKE_WORD_S = 1.5            # the wake word itself, sent once cleared for the brain's check of whose voice it is
 # What it heard before the wake word fired, sent at the head of what follows it: "Sunday, what
-# time is it?" said in one breath across the room is at "is it" when the wake word fires, and
-# the brain skips the first 0.2 s it is sent as the click of a mic opening.
+# time is it?" said in one breath is at "is it" when the wake word fires, and the brain skips
+# the first 0.2 s it is sent as the click of a mic opening.
 LEAD_S = 0.8
 EAR_HANG_S = 1.0             # the open ear stays open this long after a reply ends, for a sentence he began over it
 FOLLOWUP_WAIT_S = 6.0        # a listen still open when a reply ends: its follow-up window waits this long for it to close
-# The plain microphone: his "Sunday, what time is it?" from across the room peaks 20 to 25 dB
-# over the room, about -40 dBFS, under what the brain's speech detector reliably calls speech.
+# The plain microphone: his voice from across the room peaks about -40 dBFS, under what the
+# brain's speech detector reliably calls speech.
 PLAIN_GAIN = 10 ** (float(os.environ.get("SUNDAY_EAR_PLAIN_GAIN_DB", "12")) / 20)
 PLAIN_CEILING = 0.5          # -6 dBFS: louder than this is turned down for the moment, not clipped
 PLAIN_RELEASE = 10 ** (6 / 20 / 50)   # and back up at 6 dB a second
 PLAIN_HANG_S = 1.0           # voice-processed until this long after a reply ends: the room's echo of it
-PLAIN_STALE_S = 0.5          # no plain audio this long: the voice-processed one, as before
+PLAIN_STALE_S = 0.5          # no plain audio this long: the voice-processed one
 # Its own ding reads as this Mac playing sound for about two seconds (the meter cannot leave out
 # an afplay started after it), which would put the rest of what he says through voice processing.
 DING_HOLD_S = 3.0
 # The wake word hears the plain microphone turned down until the room sits this low. The model
-# knows the cube's feed, denoised and quiet between words; with the room at the plain
-# microphone's own -65 dBFS, his three "Sunday, what time is it?" from across the room
-# (2026-10-13 12:41) woke it none of the times, and with the room put at -92 all three. His
-# coughs and two televisions, run the same way, woke it 14 times in 20 against 10: each is one
-# the brain drops without a sound. Set from the room's level, not fixed, so a new input volume
-# moves both alike.
+# knows the cube's feed, denoised and quiet between words, and misses his voice from across the
+# room at the plain microphone's own room level (about -65 dBFS). It wakes on more coughs and
+# televisions this way; the brain drops those without a sound. Set from the room's level, not
+# fixed, so a new input volume moves both alike.
 WAKE_ROOM_DB = float(os.environ.get("SUNDAY_EAR_WAKE_ROOM_DB", "-92"))
 TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
-
-
-def _profile_voice() -> dict:
-    """The `voice` block of the owner's profile (tools/mtoa_config.py), read directly:
-    this file ships inside Sunday.app without the reader beside it."""
-    home = Path.home()
-    explicit = os.environ.get("MTOA_CONFIG")
-    for p in ([Path(explicit)] if explicit else
-              [home / ".claude" / "profile" / "mtoa.json", home / ".config" / "mtoa" / "mtoa.json"]):
-        try:
-            return json.loads(p.read_text()).get("voice") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-    return {}
-
-
-# Home is the network the profile names (voice.home_ssid, voice.home_gateways). macOS
-# hides the network name from processes without Location access, so the router's
-# address is the test, with the name used whenever it is readable. With neither set,
-# the Mac counts as home, and the cube, if there is one, keeps its priority.
-_VOICE = _profile_voice()
-HOME_SSID = os.environ.get("SUNDAY_HOME_SSID", _VOICE.get("home_ssid") or "")
-HOME_GATEWAYS = {g for g in os.environ.get("SUNDAY_HOME_GATEWAYS",
-                                           ",".join(_VOICE.get("home_gateways") or [])).lower().split(",") if g}
 
 
 def log(*a):
@@ -142,8 +108,8 @@ dinged_at = 0.0
 
 
 def ding():
-    """The listening ding, played with afplay. Through the voice-processing output it
-    was too quiet to hear. The computer-audio meter hears it anyway (DING_HOLD_S)."""
+    """The listening ding, played with afplay: through the voice-processing output it is too
+    quiet to hear. The computer-audio meter hears it (DING_HOLD_S)."""
     global dinged_at
     dinged_at = time.monotonic()
     try:
@@ -159,77 +125,6 @@ def ding():
         subprocess.Popen(["afplay", DING], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         log("ding failed:", e)
-
-
-# How long since he last typed, clicked or moved the pointer on this Mac. The brain says what
-# comes back on its own (an announcement, a late answer) on the computer he is at, and this is
-# how it knows he is at this one. CoreGraphics answers it without any permission.
-try:
-    _cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
-    _cg.CGEventSourceSecondsSinceLastEventType.restype = ctypes.c_double
-    _cg.CGEventSourceSecondsSinceLastEventType.argtypes = [ctypes.c_int, ctypes.c_uint32]
-except (OSError, AttributeError):
-    _cg = None
-
-
-def idle_seconds():
-    """Seconds since the last keyboard or pointer event, or None when it cannot be read."""
-    if _cg is None:
-        return None
-    # kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
-    return round(_cg.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF), 1)
-
-
-IPCONFIG, ARP = "/usr/sbin/ipconfig", "/usr/sbin/arp"   # the app's PATH may not hold /usr/sbin
-
-
-def _norm_mac(s: str) -> str:
-    # arp drops leading zeros ("2c:cf:67:be:68:4"); compare normalized.
-    return ":".join(p.zfill(2) for p in s.lower().split(":"))
-
-
-def _eui64_mac(addr: str):
-    """The hardware address an IPv6 link-local address was made from
-    (fe80::200:5eff:fe00:5301 -> 00:00:5e:00:53:01), or None."""
-    try:
-        b = ipaddress.IPv6Address(addr.split("%")[0]).packed[8:]
-    except ValueError:
-        return None
-    if b[3:5] != b"\xff\xfe":
-        return None
-    return ":".join(f"{x:02x}" for x in (b[0] ^ 2, b[1], b[2], b[5], b[6], b[7]))
-
-
-def router_macs(summary: str) -> set:
-    """The Wi-Fi router's hardware address, every way the Mac sees it without a permission: its
-    DHCPv6 server id, the source of its router advertisements, and ARP for its IPv4 address. The
-    Wi-Fi's own router, from en0's summary, not the default route, which a VPN takes over."""
-    found = {_norm_mac(m) for m in re.findall(r"SERVERID .*?DUID LLT? HW \d+ (?:Time \d+ )?Addr ([0-9a-f:]+)", summary)}
-    found |= {m for a in re.findall(r"RouterAdvertisement : from (fe80::[0-9a-f:]+)", summary) if (m := _eui64_mac(a))}
-    gw = re.search(r"^\s*Router : ([0-9.]+)\s*$", summary, re.M)
-    if gw:
-        arp = subprocess.run([ARP, "-n", gw.group(1)], capture_output=True, text=True, timeout=3).stdout
-        if m := re.search(r" at ([0-9a-f:]+) ", arp):
-            found.add(_norm_mac(m.group(1)))
-    return found
-
-
-def at_home() -> bool:
-    """On the home network. Read every quarter minute; cheap and needs no permission. By the
-    Wi-Fi's name where macOS still shows it; it hides it from an app without Location ("<redacted>"),
-    so mostly by the home router's own hardware address (router_macs). Until 2026-12-01 that was
-    ARP alone, whose entry for the router comes and goes: the Mac read as away at home for two
-    days, so its wakes never waited for the cube and the cube was never the one listening."""
-    if not HOME_SSID and not HOME_GATEWAYS:
-        return True
-    try:
-        out = subprocess.run([IPCONFIG, "getsummary", "en0"], capture_output=True, text=True, timeout=3).stdout
-        m = re.search(r"^\s*SSID : (.+)$", out, re.M)
-        if m and m.group(1).strip() != "<redacted>":
-            return m.group(1).strip() == HOME_SSID
-        return bool(router_macs(out) & {_norm_mac(g) for g in HOME_GATEWAYS})
-    except (OSError, subprocess.SubprocessError):
-        return False
 
 
 class Audio:
@@ -290,10 +185,9 @@ class Ear:
     def __init__(self):
         self.wake = MicroWakeWord.from_config(WAKE_DIR / "sunday.json")
         self.wake.probability_cutoff = WAKE_CUTOFF
-        # One front end per microphone, each fed every frame of its own: the front end learns its
-        # stream's room level, and one that had learned the plain microphone's room at -92 dBFS
-        # took the voice-processed residual of Sunday's own reply for speech and woke on it (four
-        # times in one minute, 2026-10-13 12:50).
+        # One front end per microphone, each fed every frame of its own: a front end learns its
+        # stream's room level, and one set to the plain microphone's quiet room takes the
+        # voice-processed residual of Sunday's own reply for speech and wakes on it.
         self.features = MicroWakeWordFeatures()
         self.vp_features = MicroWakeWordFeatures()
         self.loop = None
@@ -315,8 +209,6 @@ class Ear:
         self.floor = -60.0
         self.away = None
         self.sent_bytes = 0            # mic audio that has left the Mac, for the log
-        self.drained = asyncio.Event()
-        self.drained.set()
         self.listen_since = 0.0
         self.ducked = False
         self.duck_since = 0.0
@@ -324,9 +216,10 @@ class Ear:
         self.audio = None
         self.button = False            # the pending wake is the popup's mic button
         self.lock = threading.Lock()   # the state and the held audio, shared with the mic thread
-        self.ear_on = False            # the mic is going to the brain while a reply plays, with no wake word
+        self.ear_on = False            # the open ear: the mic is going to the brain with no wake word
         self.always = False            # the brain listens all the time through this Mac: the ear stays on while quiet
         self.ear_batch = bytearray()   # open-ear audio gathered into 40 ms frames
+        self.ear_bytes = 0             # open-ear audio sent since it opened, for the log
         self.talked_at = 0.0           # the last moment a reply was playing
         self.reply_bytes = 0           # reply audio handed to the speaker since it last went quiet
         self.recent = bytearray()      # the last WAKE_WORD_S of the mic, kept on the Mac
@@ -451,7 +344,6 @@ class Ear:
     def on_helper_event(self, ev: dict):
         kind = ev.get("event")
         if kind == "drained":
-            self.loop.call_soon_threadsafe(self.drained.set)
             self.loop.call_soon_threadsafe(self.reply_played, bool(ev.get("stopped")))
         elif kind in ("started", "restarted", "recovering", "plain started", "asking", "error"):
             log("audio:", json.dumps(ev))
@@ -600,12 +492,12 @@ class Ear:
             asyncio.ensure_future(self._safe(self.ws.send(pcm)))
 
     def ear_state(self, on: bool):
-        """The open ear starts or stops: the brain reads the audio between as heard over its reply."""
+        """The open ear starts or stops: the brain reads the audio between as heard with no wake word."""
         self.ear_batch = bytearray()
         if on:
             self.ear_bytes = 0
         else:
-            log(f"open ear closed: {getattr(self, 'ear_bytes', 0)} bytes sent")
+            log(f"open ear closed: {self.ear_bytes} bytes sent")
         if self.ws:
             asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "ear", "on": on}))))
 
@@ -615,7 +507,7 @@ class Ear:
             if len(self.ear_batch) < 4 * FRAME_BYTES:
                 return
             data, self.ear_batch = bytes(self.ear_batch), bytearray()
-            self.ear_bytes = getattr(self, "ear_bytes", 0) + len(data)
+            self.ear_bytes += len(data)
             asyncio.ensure_future(self._safe(self.ws.send(data)))
 
     async def _safe(self, coro):
@@ -626,14 +518,7 @@ class Ear:
 
     # ---- playback
 
-    def play_local(self, pcm: bytes):
-        self.drained.clear()
-        self.audio.play(pcm)
-        self.audio.finish()
-        self.playing_until = max(time.monotonic(), self.playing_until) + len(pcm) / (OUT_RATE * 2)
-
     def queue_reply(self, pcm: bytes):
-        self.drained.clear()
         self.audio.play(pcm)
         self.reply_bytes += len(pcm)
         start = max(time.monotonic(), self.playing_until)
@@ -716,7 +601,8 @@ class Ear:
     # ---- connection
 
     async def presence(self):
-        # Where it is, and how long since he last used this Mac, every quarter minute.
+        """Where it is, and how long since he last used this Mac, every quarter minute: the brain
+        says what comes back on its own on the computer he is at."""
         while True:
             away = not await asyncio.to_thread(at_home)
             if away != self.away:

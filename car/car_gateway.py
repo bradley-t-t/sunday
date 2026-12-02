@@ -1,93 +1,39 @@
 #!/usr/bin/env python3
-"""Sunday from the iPhone anywhere, the truck included: the one door the Sunday shortcut
-knocks on, reachable over the internet through Tailscale Funnel.
+"""The car gateway: Sunday from the iPhone anywhere, the truck included. Tailscale Funnel carries
+https://<pi>.ts.net/car to 127.0.0.1:8795 here.
 
-The Sunday shortcut (sunday-voice, tools/phone_shortcut.py), run by the Action button or
-by the Vocal Shortcut that hears "Sunday", dictates his question and asks
+Every route but /health needs the voice server's phone key (~/voice-assistant/data/phone_key) in
+X-Sunday-Key. Funnel hands every request over from 127.0.0.1, so the address is never trusted, and
+an address that sends a wrong key BAD_KEYS times is shut out for SHUT_OUT_S. A truck command
+("start the truck", "is the truck locked") runs truck.py with no model; any other question goes to
+the voice server's /phone. Every route may also be asked without the /car prefix.
 
-    GET https://<pi>.ts.net/car/phone?text=<question>      header X-Sunday-Key: <phone key>
+    GET /phone?text=<q>                    the answer as one WAV (the Sunday shortcut)
+    GET /phone/stream?sid=<n>&text=<q>     the first sentence's WAV, words in X-Sunday-Said; &chat=1
+                                           is a typed question: answered as a chat reply, never voiced
+    GET /phone/next?sid=<n>                the next piece's WAV, or the text "done" once there is none
+    GET /briefing/arm                      CarPlay connected: arm the briefing and prepare its words
+    GET /briefing                          the briefing as a WAV (silence unless armed); ?force=1
+    GET /briefing/text                     the same words as JSON {said, skipped}
+    GET /status                            the widgets' JSON, from files on the Pi only
+    GET /home, /home/stream                the app's Home feed, as JSON or server-sent events
+    GET /followups?after=<n>&wait=<s>      follow-ups newer than n, waiting up to 25 s for one
+    GET /followups/audio?n=<n>             one follow-up's words as a WAV
+    GET /routine?slot=morning|evening&wait=<s>[&test=1]   a truck routine run (routine.py), with
+                                           the phone's place in X-Sunday-Lat and X-Sunday-Lon
+    GET /routine/result?id=<run>&wait=<s>, /routine/status
+    GET /truck?do=start|stop|lock|unlock|horn|status     {"ok", "say", "action", "status"}
+    GET /jobs, /jobs/stop?id=<job>         the voice server's background jobs
+    GET /routines, /routines/log?id=, /routines/chat?id=<id|new>[&text=][&reset=1], /routines/delete?id=
+    GET /health
 
-and plays the WAV that comes back. The key is the voice server's own phone key
-(~/voice-assistant/data/phone_key), so the shortcut carries one secret, as before. Here:
-
-  * a truck command ("start the truck", "lock the truck", "unlock the truck", "turn the
-    truck off", "honk the horn", "is the truck locked") runs truck.py and is answered
-    without any model, so it works whether or not Claude has usage left;
-  * any other question goes to the voice server's /phone, the same answer path, voice and
-    conversation the shortcut has always had. While Claude's usage limit is hit, the voice
-    server says so plainly, and when it resets; no other model answers in Claude's place.
-
-Funnel hands requests over from 127.0.0.1, so nothing here trusts the address: every
-request but /health needs the key, and an address that gets it wrong too often is shut out
-for a while. Log: ~/sunday-car/car-gateway.log
-
-The streaming shortcut asks for the same answer a piece at a time, so it starts talking
-once the first sentence is spoken instead of once the whole answer is, and downloads less
-before it does (Shortcuts can't play a stream, so it fetches and plays pieces in a loop):
-
-    GET /car/phone/stream?sid=<its random number>&text=<question>   the first sentence's WAV
-    GET /car/phone/next?sid=<the same number>                       the next piece's WAV, or the
-                                                                     text "done" once there is none
-
-The Sunday app asks the same way, with &chat=1 on a question he typed: that one is answered
-as a chat reply (Markdown, four sentences at most) and never voiced, and its words come back
-in the X-Sunday-Said header.
-
-Every sentence after the first is voiced at once, beside the first, so each piece is
-waiting by the time the one before it has played. The pieces are 24 kHz, half the
-download of /phone's WAV and the same sound.
-
-The Sunday Briefing Arm shortcut asks /car/briefing/arm when CarPlay connects
-(no sound; CarPlay often connects while he is still walking up after a remote
-start). The Sunday Briefing shortcut asks /car/briefing when Driving Focus turns
-on (set to detect motion, not CarPlay) and plays the WAV, but only if a CarPlay
-arm is still fresh:
-
-    GET /car/briefing/arm        remember CarPlay connected, prepare the words
-    GET /car/briefing            the briefing as a WAV (silence if not armed, or one was just read)
-    GET /car/briefing/text       the same words as JSON, {said, skipped}
-
-The words come from briefing.py (weather, calendar, due follow-ups, notable truck
-status, a new email only when it looks like a real person), with no model. It
-debounces to once per 30 minutes. ?force=1 reads it again anyway, without an arm.
-
-The Sunday app follows up on anything that took longer than its question could wait (the
-voice server's followups.py keeps them: a late answer, a job's result, a phone question
-the phone stopped waiting for):
-
-    GET /car/followups?after=<n>&wait=<s>   JSON {"items": [...], "latest": n}: those newer
-                                            than n, waiting up to s seconds (25 at most) for one
-    GET /car/followups/audio?n=<n>          that one's words as a WAV, to say in the app
-
-The truck routine (routine.py) starts, then unlocks, the truck on weekday mornings at home
-and evenings at work, asked by the app's Run Truck Routine action from his automations:
-
-    GET /car/routine?slot=morning|evening&wait=s[&test=1]   start or find today's run, with where the
-                                                            phone is in X-Sunday-Lat and X-Sunday-Lon
-    GET /car/routine/result?id=<run>&wait=s                 that run, once it's finished
-    GET /car/routine/status                                 the slots, when each runs next, the
-                                                            latest runs and the next holidays skipped
-
-The Sunday app's Truck and Activity screens:
-
-    GET /car/truck?do=start|stop|lock|unlock|horn|status    runs it on the truck (truck.py, up to a
-                                                            minute): {"ok", "say", "action", "status"},
-                                                            status being what /car/status answers after
-    GET /car/jobs                                           the voice server's background jobs
-    GET /car/jobs/stop?id=<job>                             stop one
-    GET /car/routines                                       every routine on the Core and in Claude
-    GET /car/routines/log?id=<id>                           the end of one routine's latest log
-    GET /car/routines/chat?id=<id|new>[&text=..][&reset=1]  a chat message about a routine (or a new one), answered
-                                                            by Claude, which makes the change once he agrees; with
-                                                            no text, the conversation so far
-    GET /car/routines/delete?id=<id>                        delete a crontab routine
+    car_gateway.py                 serve
+    car_gateway.py --selftest      offline checks, the briefing's included
 """
 import hmac
 import json
-import os
 import queue
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -95,23 +41,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import briefing
 import home_feed
 import routine
+from car_common import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS, VOICE,
+                    VOICE_DATA, ask_truck, log, read_json, write_json)
 
-HOME = Path.home()
-HERE = Path(__file__).resolve().parent
-PORT = int(os.environ.get("SUNDAY_CAR_PORT", "8795"))
-VOICE = os.environ.get("SUNDAY_VOICE_URL", "http://127.0.0.1:8794")
-PHONE_KEY = Path(os.environ.get("SUNDAY_PHONE_KEY", str(HOME / "voice-assistant" / "data" / "phone_key")))
-TRUCK = [sys.executable, str(HERE / "truck.py")]   # it fetches its login and venv itself
-STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
-LOG = Path(os.environ.get("SUNDAY_CAR_LOG", str(HERE / "car-gateway.log")))
-
-VOICE_DATA = Path(os.environ.get("SUNDAY_VOICE_DATA", str(HOME / "voice-assistant" / "data")))
-FOLLOWUPS = VOICE_DATA / "followups.json"      # followups.py writes it, the app reads it here
+PORT = 8795
+PHONE_KEY = VOICE_DATA / "phone_key"
+FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's followups.py writes it
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
 
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
@@ -119,10 +58,11 @@ BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
 
 TRUCK_WORD = r"(?:truck|ram|car|pickup)"
-# Words that come before a command without changing it. "Also start my truck" on 2026-11-18 had
-# no command at its head, so it went to Claude and took a minute instead of being run at once.
+# Words that come before a command without changing it ("also start my truck").
 LEAD = re.compile(r"^(?:(?:hey|ok|okay|sunday|please|also|and|then|now|oh|can you|could you|would you|go ahead and|"
                   r"i need you to|i want you to)[\s,]+)+", re.I)
+# Each command, the status check included, must be the whole question's head: a sentence that
+# only mentions the truck's status goes to Claude.
 COMMANDS = [
     ("unlock", re.compile(r"^unlock\b.*\b(?:%s|doors?)\b" % TRUCK_WORD, re.I)),
     ("lock", re.compile(r"^lock\b.*\b(?:%s|doors?)\b" % TRUCK_WORD, re.I)),
@@ -132,10 +72,6 @@ COMMANDS = [
                          r"|^remote start\b|^turn (?:the |my )?%s on\b" % (TRUCK_WORD, TRUCK_WORD), re.I)),
     ("horn", re.compile(r"^(?:honk|sound|beep|flash)\b.*\b(?:horn|lights|%s)\b|^find my %s\b"
                         % (TRUCK_WORD, TRUCK_WORD), re.I)),
-    # A status check has to be the question itself, like every command above. On 2026-11-30
-    # "You need to build a system better aimed at tracking my truck status/variables. You seem to
-    # always be guessing." held "truck status" mid-sentence, so it was answered with a truck
-    # reading instead of going to Claude.
     ("status", re.compile(r"^(?:is|are)\b.*\b(?:%s|doors?)\b.*\b(?:locked|unlocked|running|on|off)\b"
                           r"|^did i lock\b.*\b(?:%s|doors?)\b"
                           r"|^(?:(?:what(?:'s| is)|how(?:'s| is)|check|get|give me|tell me|read me)\s+)?"
@@ -152,14 +88,7 @@ PIECE_MIN = 60          # a sentence shorter than this goes with the next, so sh
 lock = threading.Lock()
 strikes: dict = {}
 NO_ANSWER = "Sorry, I couldn't get you an answer just now."
-
-
-def log(text):
-    try:
-        with open(LOG, "a") as f:
-            f.write("%s  %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), text))
-    except OSError:
-        pass
+NO_TRUCK = "I couldn't reach the truck."
 
 
 def phone_key():
@@ -167,19 +96,6 @@ def phone_key():
         return PHONE_KEY.read_text().strip()
     except OSError:
         return ""
-
-
-def _read_json(path):
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError, TypeError):
-        return {}
-
-
-# A confirmed Ram remote start runs a 15-minute cycle, then shuts off unless he drives it.
-REMOTE_START_S = 15 * 60
-# A briefing play (Driving Focus) this recent means he is still driving.
-DRIVE_RECENT_S = 5 * 60
 
 
 def widget_command(cmd, brief, now=None):
@@ -203,15 +119,13 @@ def cached_status():
     """What the phone's widgets show: only files already on the Pi. It never runs truck.py,
     so it never asks Uconnect or wakes the truck; the truck part is the last status read and
     the last command Sunday sent, each with its time."""
-    truck = _read_json(STATE / "truck-status.json")
-    events = (_read_json(STATE / "truck-events.json").get("events") or [])
-    last_cmd = events[-1] if events else None
-    brief = _read_json(STATE / "briefing.json")
-    last_cmd = widget_command(last_cmd, brief)
+    truck = read_json(TRUCK_STATUS)
+    events = read_json(TRUCK_EVENTS).get("events") or []
+    brief = read_json(BRIEFING_FILE)
+    last_cmd = widget_command(events[-1] if events else None, brief)
     keep = ("say", "locked", "ignition_on", "range_miles", "low_tires", "at", "hours_old")
     shown = {k: truck.get(k) for k in keep} if truck else None
-    # "Running" is only true for a while: a remote start shuts off after 15 minutes, so a read
-    # older than that can't say the engine is on now, and its spoken line goes with it.
+    # A read older than a remote start's cycle can't say the engine is on now.
     if shown and shown.get("ignition_on") and time.time() - float(shown.get("at") or 0) > REMOTE_START_S:
         shown["ignition_on"] = None
         shown["say"] = ""
@@ -221,7 +135,7 @@ def cached_status():
         "truck": shown,
         "last_command": last_cmd,
         "briefing": {"said": brief.get("said") or "", "at": brief.get("last") or 0} if brief else None,
-        "last_answer": _read_json(STATE / "last-answer.json") or None,
+        "last_answer": read_json(STATE / "last-answer.json") or None,
     }
 
 
@@ -264,17 +178,13 @@ def voice_text(heard, chat=False):
 
 def truck_out(action):
     """truck.py's whole answer to one action."""
-    try:
-        p = subprocess.run(TRUCK + [action], capture_output=True, text=True, timeout=55)
-        out = json.loads(p.stdout.strip().splitlines()[-1])
-    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
-        out = {"ok": False, "say": "I couldn't reach the truck."}
+    out = ask_truck(action, 55) or {"ok": False, "say": NO_TRUCK}
     log("truck %s -> ok=%s %s" % (action, out.get("ok"), out.get("error", "")))
     return out
 
 
 def run_truck(action):
-    return truck_out(action).get("say") or "I couldn't reach the truck."
+    return truck_out(action).get("say") or NO_TRUCK
 
 
 TRUCK_BUTTONS = ("start", "stop", "lock", "unlock", "horn", "status")
@@ -312,11 +222,9 @@ def voice_get(path, what, timeout=15):
 
 
 def noted(heard, said):
-    """`said`, once the exchange is in Sunday's conversation (the voice server's /phone/note).
-    A phone question the gateway answers itself (the truck) never
-    reached the voice server, so the next question, on the phone or anywhere else, was answered
-    as if it had never been asked: on 2026-11-30 "I didn't ask for a current reading" got "You're
-    right, I jumped in with weather and truck numbers", about a reading it had no record of."""
+    """`said`, once the exchange is in Sunday's conversation (the voice server's /phone/note): a
+    question answered here never reached the voice server, which would answer the next one as if
+    it had never been asked."""
     if heard and said:
         q = urllib.parse.urlencode({"heard": heard, "said": said})
         try:
@@ -386,7 +294,7 @@ def pieces(text):
     return out
 
 
-streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "sent", "done", "at"}
+streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "count", "sent", "done", "at", "said"}
 
 
 def stream_start(sid, heard, chat=False):
@@ -394,19 +302,11 @@ def stream_start(sid, heard, chat=False):
     piece at a time, every piece at once, each kept in order as soon as it is ready. A question
     typed in the app (`chat`) is answered as a chat reply and never voiced: its one piece is a
     moment of silence, and the words go to the app in X-Sunday-Said."""
-    job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time(),
-           "how": "", "first": None}
+    job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time()}
     with lock:
         for old in [k for k, v in streams.items() if time.time() - v["at"] > STREAM_KEEP_S]:
             streams.pop(old, None)
         streams[sid] = job
-
-    def put(i, wav):
-        with job["cond"]:
-            while len(job["wavs"]) < i + 1:
-                job["wavs"].append(None)
-            job["wavs"][i] = wav
-            job["cond"].notify_all()
 
     def voice(i, text):
         try:
@@ -414,7 +314,9 @@ def stream_start(sid, heard, chat=False):
         except Exception as e:
             log("stream %s: piece %d not voiced: %s" % (sid, i, e))
             wav = b""
-        put(i, wav)
+        with job["cond"]:
+            job["wavs"][i] = wav
+            job["cond"].notify_all()
 
     def work():
         started = time.time()
@@ -423,7 +325,6 @@ def stream_start(sid, heard, chat=False):
         except Exception as e:
             log("stream failed: %s: %s" % (type(e).__name__, e))
             how, said = "failed", NO_ANSWER
-        job["how"] = how
         job["said"] = said
         remember_answer(heard, said, how)
         parts = [""] if chat else pieces(said)
@@ -447,7 +348,7 @@ def followups_after(after, wait=0.0):
     """(the follow-ups newer than `after`, the newest n), waiting up to `wait` seconds for one."""
     end = time.time() + min(max(wait, 0.0), FOLLOWUP_WAIT_S)
     while True:
-        items = _read_json(FOLLOWUPS).get("items") or []
+        items = read_json(FOLLOWUPS).get("items") or []
         newer = [i for i in items if isinstance(i, dict) and int(i.get("n", 0)) > after]
         latest = int(items[-1].get("n", 0)) if items else 0
         if newer or time.time() >= end:
@@ -456,7 +357,7 @@ def followups_after(after, wait=0.0):
 
 
 def followup_text(n):
-    for i in _read_json(FOLLOWUPS).get("items") or []:
+    for i in read_json(FOLLOWUPS).get("items") or []:
         if isinstance(i, dict) and int(i.get("n", 0)) == n:
             return i.get("text") or ""
     return ""
@@ -465,10 +366,7 @@ def followup_text(n):
 def remember_answer(heard, said, how):
     """The last answer's words, for the phone's widgets (/car/status)."""
     try:
-        STATE.mkdir(parents=True, exist_ok=True)
-        tmp = STATE / "last-answer.json.tmp"
-        tmp.write_text(json.dumps({"heard": heard, "said": said, "how": how, "at": time.time()}))
-        tmp.replace(STATE / "last-answer.json")
+        write_json(STATE / "last-answer.json", {"heard": heard, "said": said, "how": how, "at": time.time()})
     except OSError:
         pass
 
@@ -621,6 +519,7 @@ class Handler(BaseHTTPRequestHandler):
                 return float(one(name))
             except ValueError:
                 return default
+
         def header(name):
             try:
                 return float(self.headers.get(name, ""))
@@ -645,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, json.dumps({"ok": False, "say": "That isn't something the truck does."}).encode(),
                              "application/json")
         out = truck_out(action)
-        body = {"ok": bool(out.get("ok")), "say": out.get("say") or "I couldn't reach the truck.", "action": action,
+        body = {"ok": bool(out.get("ok")), "say": out.get("say") or NO_TRUCK, "action": action,
                 "status": cached_status()}
         return self.send(200, json.dumps(body).encode(), "application/json")
 
@@ -733,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
             if not wav:
                 # The shortcut plays this one whatever it is, so it is always sound.
                 try:
-                    wav = speak("Sorry, I couldn't get you an answer just now.", STREAM_RATE)
+                    wav = speak(NO_ANSWER, STREAM_RATE)
                 except OSError as e:
                     log("stream %s: no first piece: %s" % (sid, e))
                     return self.send(502, b"sunday failed\n")
@@ -783,8 +682,8 @@ def selftest():
         ("It costs $3.50 at Dr. Smith's. That's all.", ["It costs $3.50 at Dr. Smith's.", "That's all."]),
     ]:
         check("pieces of %r" % text[:40], pieces(text), want)
-    # A streaming answer: the first sentence comes alone and first, even when it takes longest to
-    # voice, the rest after it in order, then nothing.
+    # The first sentence comes alone and first, even when it takes longest to voice, the rest
+    # after it in order, then nothing.
     global answer_text, speak, remember_answer
     saved_answer, saved_speak, saved_remember = answer_text, speak, remember_answer
     remember_answer = lambda *a: None   # a test answer is not his last answer

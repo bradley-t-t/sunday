@@ -1,11 +1,7 @@
-"""The iPhone's question, answered in time, late, or not at all.
-
-On 2026-11-03 the phone played "Sorry, I couldn't get you an answer just now." whenever an answer
-took over PHONE_ANSWER_S, and the answer was dropped with it; the popups never showed a phone
-question at all. Here the answer comes back at once, after the phone has stopped waiting, and
-not at all. Each time the popups must show the question and what the phone said, and a late
-answer must go on to the phone as a late answer. A shortcut set off by accident, hearing nothing,
-must end in silence. Run from the voice-assistant directory:
+"""The iPhone's question, answered in time, late (after PHONE_ANSWER_S), or not at all. Each time
+the popups must show the question and what the phone said, and a late answer must go on to the
+phone as a late answer. A shortcut set off by accident, hearing nothing, must end in silence.
+Run from the voice-assistant directory:
 
     VOICE_DATA=/tmp/phone-test venv/bin/python selftest_phone.py
 """

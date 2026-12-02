@@ -155,10 +155,7 @@ struct TruckView: View {
                 Button("Try again") { Task { await pi.loadRoutine() } }
                     .rowButton()
             } else {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Loading").foregroundStyle(.secondary)
-                }
+                LoadingRow()
             }
         }
     }
@@ -229,7 +226,7 @@ private struct TruckButton: View {
             .contentShape(.rect(cornerRadius: Theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(!running && !dimmed), in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
+        .glassPane(interactive: !running && !dimmed)
         .disabled(running || dimmed)
         .accessibilityLabel(action.title)
         .accessibilityValue(running ? "Waiting on the truck" : "")
@@ -323,7 +320,7 @@ private struct RunRow: View {
     private var meta: String {
         var bits: [String] = []
         if !run.slot.isEmpty { bits.append(run.slot == "evening" ? "Evening" : run.slot == "morning" ? "Morning" : run.slot.capitalized) }
-        if let at = run.finished { bits.append(at.formatted(date: .omitted, time: .shortened)) }
+        if let at = run.finished { bits.append(at.shortTime) }
         return bits.joined(separator: " · ")
     }
 
