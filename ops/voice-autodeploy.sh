@@ -88,6 +88,7 @@ if [ -n "$server" ]; then
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
   if sh deploy/.autodeploy.sh; then
+    installed=1
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deployed $WANT"
     ( python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
@@ -95,11 +96,13 @@ if [ -n "$server" ]; then
         || echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
   else
     # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
+    installed=
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
   fi
   rm -f deploy/.autodeploy.sh
 else
+  installed=1      # the running server already is this release's server/
   echo "$WANT" > "$STATE"
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
 fi
@@ -111,10 +114,20 @@ if [ -f deploy/deploy-car.sh ]; then
 fi
 # This script, the work pickup, the device check and the speech audit run from copies in ~/bin. Each
 # new copy is moved in, so the running copy of this script finishes on the old file.
+# They call the server's code by path, so they are only moved in when this release's server/ was
+# installed. A deploy that failed left the old server/ running, and copying this release's jobs over
+# it points them at files that aren't there: that is how the hourly speech audit crashed every run
+# from 1:20pm on 2 December, after the deploy of the renamed layout failed at its gate and the job
+# was refreshed anyway. On a failed deploy the jobs stay on the last release that was installed,
+# and the next deploy that goes through brings them and server/ forward together.
 # design-upkeep-run.sh installs itself from develop.
-for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh; do
-  [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
-  cmp -s "ops/$f" "$HOME/bin/$f" && continue
-  cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f" \
-    && echo "$(date -Is) updated ~/bin/$f" || echo "$(date -Is) update of ~/bin/$f failed"
-done
+if [ -n "$installed" ]; then
+  for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh; do
+    [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
+    cmp -s "ops/$f" "$HOME/bin/$f" && continue
+    cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f" \
+      && echo "$(date -Is) updated ~/bin/$f" || echo "$(date -Is) update of ~/bin/$f failed"
+  done
+else
+  echo "$(date -Is) the ~/bin jobs stay on the last installed release, since this deploy installed no server/"
+fi
