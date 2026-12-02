@@ -40,7 +40,7 @@ LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/develop"
 APP_FILES = ["main.js", "canvas.html", "canvas.css", "canvas.js", "canvas-preload.js",
-             "menubar.js", "app.html", "app.css", "app.js", "app-preload.js", "live.html", "live.js", "ui.js"]
+             "menubar.js", "app.html", "app.css", "app.js", "app-home.js", "app-convos.js", "app-routines.js", "app-work.js", "app-settings.js", "app-start.js", "app-preload.js", "live.html", "live.js", "ui.js"]
 WIN_RES = ["audio-playing.ps1"]
 # The Mac's ear runs outside the app's code: its Python as shipped, and the audio helper's source,
 # shipped beside the binary so a change to either is seen.
