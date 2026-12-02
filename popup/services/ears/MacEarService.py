@@ -4,11 +4,11 @@
 Listens for "sunday" on the Mac's built-in microphone with the same microWakeWord model as the
 cube. Audio stays on the Mac until the brain clears a wake. The cube has priority: a wake heard
 here is only reported, and the brain waits a moment for the cube. If the cube heard it too, the
-brain says "standdown" and nothing is sent. If not (the cube is muted, unreachable, or he is away
-from home), the brain says "go", and the Mac chimes and sends the wake word (for the brain's
+brain says "standdown" and nothing is sent. If not (the cube is muted, unreachable, or the speaker
+is away from home), the brain says "go", and the Mac chimes and sends the wake word (for the brain's
 check of whose voice it is), what it held since the wake, then the live stream. With "hold" in
-the "go", the ding waits for the brain's "speech", so a voice that is not his gets none. The
-reply plays here; a wake during it ducks the reply until the brain decides from his words
+the "go", the ding waits for the brain's "speech", so a voice that is not the owner's gets none. The
+reply plays here; a wake during it ducks the reply until the brain decides from the speaker's words
 whether to stop it.
 
 While a reply plays, and while quiet too when the brain says {"type":"always","on":true}, the
@@ -17,7 +17,7 @@ and off, and the brain decides what was said to it.
 
 The ear-audio helper (popup/services/ears/EarAudioService.swift) does the audio and the playback. It sends
 the microphone twice: through macOS voice processing, which cancels what this Mac plays, and
-plain. Voice processing also reduces his voice from across the room to scraps nothing can read,
+plain. Voice processing also reduces a voice from across the room to scraps nothing can read,
 so the ear listens to the plain microphone, turned up, and to the voice-processed one only while
 sound plays here: Sunday's reply and a second after it, or anything else this Mac plays.
 
@@ -60,23 +60,23 @@ RATE = 16000
 FRAME_BYTES = 320            # 10 ms
 OUT_RATE = 48000
 WAKE_CUTOFF = float(os.environ.get("SUNDAY_EAR_CUTOFF", "0.6"))
-# While a computer plays sound. No higher than the usual bar: his own "Sunday" scores as low as
+# While a computer plays sound. No higher than the usual bar: the owner's own "Sunday" scores as low as
 # 0.62, and the brain keeps silent on whatever the sound itself wakes until it hears words.
 PLAYING_CUTOFF = float(os.environ.get("SUNDAY_EAR_PLAYING_CUTOFF", "0.6"))
 SPEAKING_CUTOFF = float(os.environ.get("SUNDAY_EAR_SPEAKING_CUTOFF", "0.85"))  # while it plays a reply
 SURE_WAKE = float(os.environ.get("SUNDAY_EAR_SURE", "0.95"))
 PENDING_LIMIT = 4.0          # a reported wake with no verdict by then is dropped
-DUCK_VOLUME = float(os.environ.get("SUNDAY_EAR_DUCK", "0.35"))   # its reply while he talks over it
-DUCK_LIMIT_S = 45            # ducked with no word from the brain this long after he stopped: full volume again
+DUCK_VOLUME = float(os.environ.get("SUNDAY_EAR_DUCK", "0.35"))   # its reply while the speaker talks over it
+DUCK_LIMIT_S = 45            # ducked with no word from the brain this long after the speaker stopped: full volume again
 PREROLL_S = 6.0              # held while a wake waits for its verdict
 WAKE_WORD_S = 1.5            # the wake word itself, sent once cleared for the brain's check of whose voice it is
 # What it heard before the wake word fired, sent at the head of what follows it: "Sunday, what
 # time is it?" said in one breath is at "is it" when the wake word fires, and the brain skips
 # the first 0.2 s it is sent as the click of a mic opening.
 LEAD_S = 0.8
-EAR_HANG_S = 1.0             # the open ear stays open this long after a reply ends, for a sentence he began over it
+EAR_HANG_S = 1.0             # the open ear stays open this long after a reply ends, for a sentence the speaker began over it
 FOLLOWUP_WAIT_S = 6.0        # a listen still open when a reply ends: its follow-up window waits this long for it to close
-# The plain microphone: his voice from across the room peaks about -40 dBFS, under what the
+# The plain microphone: a voice from across the room peaks about -40 dBFS, under what the
 # brain's speech detector reliably calls speech.
 PLAIN_GAIN = 10 ** (float(os.environ.get("SUNDAY_EAR_PLAIN_GAIN_DB", "12")) / 20)
 PLAIN_CEILING = 0.5          # -6 dBFS: louder than this is turned down for the moment, not clipped
@@ -84,10 +84,10 @@ PLAIN_RELEASE = 10 ** (6 / 20 / 50)   # and back up at 6 dB a second
 PLAIN_HANG_S = 1.0           # voice-processed until this long after a reply ends: the room's echo of it
 PLAIN_STALE_S = 0.5          # no plain audio this long: the voice-processed one
 # Its own ding reads as this Mac playing sound for about two seconds (the meter cannot leave out
-# an afplay started after it), which would put the rest of what he says through voice processing.
+# an afplay started after it), which would put the rest of what the speaker says through voice processing.
 DING_HOLD_S = 3.0
 # The wake word hears the plain microphone turned down until the room sits this low. The model
-# knows the cube's feed, denoised and quiet between words, and misses his voice from across the
+# knows the cube's feed, denoised and quiet between words, and misses a voice from across the
 # room at the plain microphone's own room level (about -65 dBFS). It wakes on more coughs and
 # televisions this way; the brain drops those without a sound. Set from the room's level, not
 # fixed, so a new input volume moves both alike.
@@ -237,7 +237,7 @@ class Ear:
         self.listen_since = 0.0
         self.ducked = False
         self.duck_since = 0.0
-        self.followup_gen = 0          # bumped by a wake while quiet, his words taken, or a stop: a follow-up window still waiting is dropped
+        self.followup_gen = 0          # bumped by a wake while quiet, the speaker's words taken, or a stop: a follow-up window still waiting is dropped
         self.audio = None
         self.button = False            # the pending wake is the popup's mic button
         self.lock = threading.Lock()   # the state and the held audio, shared with the mic thread
@@ -254,8 +254,6 @@ class Ear:
         self.plain_gain = PLAIN_GAIN
         self.on_plain = None           # which microphone it listens to, for the log
         self.room = None               # the plain microphone's room level, dBFS, for the wake word
-
-    # ---- the microphone (reader thread)
 
     def plain_wanted(self, now: float) -> str:
         """Why the voice-processed microphone is the one to hear now, or "" for the plain one."""
@@ -342,7 +340,7 @@ class Ear:
             elif self.state == "listening":
                 self.loop.call_soon_threadsafe(self.forward, pcm)
             # While a reply plays it is already awake: the mic goes to the brain, which
-            # decides whether he said anything that needs it to stop.
+            # decides whether the speaker said anything that needs it to stop.
             now = time.monotonic()
             if talking:
                 self.talked_at = now
@@ -380,8 +378,6 @@ class Ear:
         if self.reply_bytes:
             log(f"reply {'stopped after' if stopped else 'played:'} {self.reply_bytes / (OUT_RATE * 2):.1f} s")
         self.reply_bytes = 0
-
-    # ---- wakes
 
     def on_wake_word(self, p: float, level: float):
         self.sure = p >= SURE_WAKE
@@ -431,19 +427,19 @@ class Ear:
 
     async def go(self, hold: bool = False):
         """The brain cleared the wake: chime, then send what was held and keep streaming.
-        hold: the brain checks whose voice it is first, and says "speech" once it is his;
-        the ding waits for that, and a voice that isn't his never gets one."""
+        hold: the brain checks whose voice it is first, and says "speech" once it is the owner's;
+        the ding waits for that, and a voice that isn't the owner's never gets one."""
         if self.state != "pending":
             return
         waited = time.monotonic() - self.pending_since
         if self.speaking or time.monotonic() < self.playing_until:
-            # Talking: carry on, quieter, while he speaks. The brain decides from his words. The
-            # follow-up window after the reply stays, unless his words are taken ("speech") or
+            # Talking: carry on, quieter, while the speaker talks. The brain decides from the words. The
+            # follow-up window after the reply stays, unless the words are taken ("speech") or
             # the reply is stopped: most wakes here are its own voice, which the brain lets go.
             self.duck(True, "listening over its own reply")
         else:
             self.followup_gen += 1
-        # The mic button dings at once: he pressed it, so there is no voice to check first.
+        # The mic button dings at once: it was pressed, so there is no voice to check first.
         button, self.button = self.button, False
         self.chime_pending = (not self.sure or hold) and not self.voice_muted and not button
         if (button or (self.sure and not hold)) and not self.voice_muted:
@@ -543,8 +539,6 @@ class Ear:
         except Exception as e:
             log("send failed:", repr(e))
 
-    # ---- playback
-
     def queue_reply(self, pcm: bytes):
         self.audio.play(pcm)
         self.reply_bytes += len(pcm)
@@ -553,8 +547,6 @@ class Ear:
         if self.tag:
             # Its own "Sunday" is cancelled by voice processing, but not perfectly: keep a margin.
             self.self_trigger_until = self.playing_until + 0.9
-
-    # ---- server messages
 
     async def handle(self, msg):
         if isinstance(msg, bytes):
@@ -570,7 +562,7 @@ class Ear:
             if self.chime_pending and self.state == "listening" and not self.voice_muted:
                 ding()
             self.chime_pending = False
-            self.followup_gen += 1     # his words were taken: their answer brings its own window
+            self.followup_gen += 1     # the speaker's words were taken: their answer brings its own window
         elif t == "stop_listening":
             if self.state == "listening":
                 log(f"mic closed: {self.sent_bytes} bytes sent")
@@ -625,11 +617,9 @@ class Ear:
             return
         self.start_followup()
 
-    # ---- connection
-
     async def presence(self):
-        """Where it is, and how long since he last used this Mac, every quarter minute: the brain
-        says what comes back on its own on the computer he is at."""
+        """Where it is, and how long since the user last used this Mac, every quarter minute: the brain
+        says what comes back on its own on the computer the user is at."""
         while True:
             away = not await asyncio.to_thread(at_home)
             if away != self.away:

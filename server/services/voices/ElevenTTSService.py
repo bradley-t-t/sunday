@@ -138,8 +138,7 @@ class ElevenLabs:
                 e.started = started
                 raise
 
-    # ---- a minimal HTTP/1.1 client, so a clause starts playing on the first bytes
-
+    # A minimal HTTP/1.1 client of its own, so a clause starts playing on the first bytes.
     async def _open(self, method: str, path: str, body: bytes = b""):
         if self._ssl is None:
             self._ssl = ssl.create_default_context()

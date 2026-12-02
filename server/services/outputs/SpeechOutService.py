@@ -19,7 +19,7 @@ from services.voices.VoiceModelService import notes, speakable
 from services.devices.CubeRegistryService import cubes, speakers, viewers
 
 # Who holds the conversation (TalkModeService.py): Sunday's own answer path ("local"), Grok, or an
-# ElevenLabs agent; and whether he and Sunday are in the middle of talking.
+# ElevenLabs agent; and whether the speaker and Sunday are in the middle of talking.
 talk_mode = talk.Mode(DATA / "talk_mode.json", log)
 talk_brains = {
     "grok": talk.Grok([sys.executable, str(HERE / "services" / "modes" / "TalkModeService.py"), "grok-token"], log,
@@ -33,8 +33,8 @@ def open_ears() -> list:
 
 
 def he_is_away() -> bool:
-    """Away from home: the computer he used last is off the home network (its ear says, by the
-    home router's address). With no ear connected, a cube means he is home."""
+    """Away from home: the computer used last is off the home network (its ear says, by the
+    home router's address). With no ear connected, a cube means home."""
     ears = open_ears()
     return bool(ears) and max(ears, key=lambda e: e.used_at).away
 
@@ -69,10 +69,10 @@ def speech_log(record: dict):
     except OSError as e:
         log.warning("speech log: %s", e)
     if record.get("kind") == "heard" and not record.get("discarded") and not record.get("command"):
-        # Words of his that are answered: the repeat guard keys what may be said again on them.
+        # Heard words that are answered: the repeat guard keys what may be said again on them.
         guard.heard(record.get("at") or time.time(), record.get("text") or "")
     if record.get("kind") == "heard" and not record.get("discarded") and record.get("device"):
-        # Where he is: a late answer is said on the device he last spoke to.
+        # Where the speaker is: a late answer is said on the device last spoken to.
         heard_on[record["device"]] = record.get("at") or time.time()
 
 
@@ -136,7 +136,7 @@ def queued(utt: dict, text: str) -> asyncio.Queue:
 
 def log_said(utt: dict, cause: str = "", unheard: bool = False):
     """Write the utterance once: what was meant, what played, and where and why it stopped.
-    unheard: a late answer turned down or cut off for him, so none of it reached him and none
+    unheard: a late answer turned down or cut off, so none of it reached the listener and none
     of it counts as said, however much of it finished playing."""
     if utt.get("logged"):
         return
@@ -172,9 +172,9 @@ recorded: dict = {}      # announcements already written into the conversation: 
 
 
 #
-# Nothing goes out of a speaker that repeats or restates what he has already heard since he
-# last asked for it: RepeatGuardService.py holds the rule, and CubeSession.speak puts every line
-# through vet_line, whichever path produced it. The guard learns what he asked from the
+# Nothing goes out of a speaker that repeats or restates what the listener has already heard since
+# last asking for it: RepeatGuardService.py holds the rule, and CubeSession.speak puts every line
+# through vet_line, whichever path produced it. The guard learns what was asked from the
 # speech log (speech_log above) and what was said from speak itself.
 
 guard = repeats.Guard()
@@ -237,7 +237,7 @@ async def precheck(text: str, since: float, qid: str, source: str, use_judge: bo
                    quiet: bool = False) -> tuple:
     """(what of an announcement or late answer may be said, the verdicts on what may not),
     sentence by sentence and before any speaker is sent it, so the caller learns what reached
-    him. Every speaker checks each line again as it goes out. quiet: refusals are not logged."""
+    the listener. Every speaker checks each line again as it goes out. quiet: refusals are not logged."""
     now = time.time()
     parts = sentences(text)
     lines = [repeats.Line(speakable(p), now, qid, "", "greeting" if repeats.is_greeting(p) else "content", source)
@@ -258,15 +258,15 @@ async def precheck(text: str, since: float, qid: str, source: str, use_judge: bo
 #
 # An answer that comes back after its question was answered - a lookup's reply handed on by
 # RelayService.py (/late), or a chat reading its answer out through /say?answer=1 - waits here until
-# he can hear it: no mic open for him on any device, nothing talking, his newer question
-# answered, then LATE_QUIET of quiet. It is said on the device he last spoke to, and counts as
-# said only once the last of it has played at full volume. Turned down for him, cut off or
-# lost on the way, none of it counts, and it is said again in full once he is done. The same
+# the listener can hear it: no mic open on any device, nothing talking, any newer question
+# answered, then LATE_QUIET of quiet. It is said on the device last spoken to, and counts as
+# said only once the last of it has played at full volume. Turned down, cut off or
+# lost on the way, none of it counts, and it is said again in full once the speaker is done. The same
 # answer arriving both ways is one late answer, said once. A stop or mute while it plays ends it.
 
 TURNS_DOWN = {"duck": "turned down for him", "speech": "turned down while it listened to him",
               "go": "turned down while it listened to him", "stop_audio": "stopped"}
-heard_on: dict = {}        # device -> when words of his were last answered there
+heard_on: dict = {}        # device -> when heard words were last answered there
 
 
 class LateItem:
@@ -296,7 +296,7 @@ def late_same(a: str, b: str) -> bool:
 
 def late_find(*texts: str):
     """The late answer these texts are a copy of: one still to be said or being said, or one
-    he stopped lately."""
+    stopped lately."""
     now = time.time()
     for item in late_items:
         if item.state in ("waiting", "playing") or item.state == "stopped" and now - item.done_at < LATE_KEEP:
@@ -324,8 +324,8 @@ def late_add(item: LateItem):
 
 
 def late_busy(since: float) -> str:
-    """Why he cannot hear a late answer now, leaving aside what is playing: a mic open for him,
-    a follow-up window about to open, or his newer question still being answered (waited on
+    """Why the listener cannot hear a late answer now, leaving aside what is playing: an open mic,
+    a follow-up window about to open, or a newer question still being answered (waited on
     for LATE_TURN_WAIT from `since`)."""
     now = time.monotonic()
     devs = list(cubes)
@@ -343,7 +343,7 @@ def late_busy(since: float) -> str:
 
 
 def late_hold(since: float) -> str:
-    """Why a late answer cannot start now, or "" when he can hear it."""
+    """Why a late answer cannot start now, or "" when the listener can hear it."""
     if why := late_busy(since):
         return why
     for c in list(cubes):
@@ -354,9 +354,9 @@ def late_hold(since: float) -> str:
 
 def late_targets() -> list:
     """Where something that comes back on its own is said (a late answer, an announcement):
-    where he was last - the device he last spoke to within LATE_HERE (a cube only while he is
-    at home), or the computer he typed or pointed at within AT_COMPUTER, whichever was later -
-    or else the cubes, and the Mac only when he is away from home."""
+    where the listener was last - the device last spoken to within LATE_HERE (a cube only while
+    at home), or the computer last typed or pointed at within AT_COMPUTER, whichever was later -
+    or else the cubes, and the Mac only when away from home."""
     devs = [c for c in speakers() if c.is_open()]
     away = he_is_away()
     now = time.time()
@@ -372,7 +372,7 @@ def late_targets() -> list:
 
 
 async def late_moment(item: LateItem) -> list:
-    """Wait for a moment he can hear a late answer in; then the devices to say it on."""
+    """Wait for a moment the listener can hear a late answer in; then the devices to say it on."""
     began = time.monotonic()
     quiet_at, told = None, None
     while True:
@@ -428,7 +428,7 @@ async def late_play(item: LateItem, targets: list):
 
 
 async def late_worker():
-    """Say the late answers in the order they came, one at a time, each once he can hear it."""
+    """Say the late answers in the order they came, one at a time, each once the listener can hear it."""
     while True:
         item = next((x for x in late_items if x.state == "waiting"), None)
         if item is None:

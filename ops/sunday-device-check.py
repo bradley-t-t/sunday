@@ -162,8 +162,6 @@ def sha(b):
     return hashlib.sha256(b).hexdigest().upper()
 
 
-# ------------------------------------------------------------------------- Pi
-
 def check_pi():
     out = {"name": "Pi", "online": True, "problems": [], "fixed": []}
     for svc in ("voice-assistant", "sunday-car"):
@@ -192,8 +190,6 @@ def clients_on_8794():
     rc, st = run(["ss", "-tn", "state", "established", "( sport = :8794 )"])
     return st
 
-
-# -------------------------------------------------------------------- Windows
 
 WIN_PROBE = r"""
 $ErrorActionPreference = 'SilentlyContinue'
@@ -340,8 +336,6 @@ def deploy_windows(files, res, app_changed, res_changed, app_gone):
     return True, f"backup {res_json.get('backup')}"
 
 
-# ------------------------------------------------------------------------ Mac
-
 MAC_PROBE = r"""
 pgrep -qx Sunday && echo running=1 || echo running=0
 nc -z -G 3 127.0.0.1 18794 >/dev/null 2>&1 && echo tunnel=1 || echo tunnel=0
@@ -459,8 +453,6 @@ def deploy_mac():
         return True, "updated the app to develop and restarted it"
     return False, (txt.strip()[-300:] or f"exit {rc}")
 
-
-# ----------------------------------------------------------------------- Cube
 
 def check_cube(conns):
     out = {"name": "Cube (speaker)", "online": True, "problems": [], "fixed": []}

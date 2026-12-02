@@ -22,7 +22,7 @@ from pathlib import Path
 
 RATE = 16000
 # A word the recognizer was sure of: its least certain piece at a log probability of at least
-# this. Words he says sit near 0 to -0.4; words it makes up from a cough sit near -1.4 to -2.1.
+# this. Real speech sits near 0 to -0.4; words it makes up from a cough sit near -1.4 to -2.1.
 SURE = -1.0
 
 FILLER_SOUNDS = {
@@ -129,7 +129,7 @@ def _joined(pairs: list) -> list:
 
 
 def opens_with_name(text: str) -> bool:
-    """His words open with Sunday's name, as the recognizer writes it ("Someday, you told me
+    """The speaker's words open with Sunday's name, as the recognizer writes it ("Someday, you told me
     differently"): said to Sunday, in a follow-up window or anywhere else."""
     ws = words(text)
     return bool(ws) and bool(SUNDAY_LIKE.match(ws[0]))

@@ -5,7 +5,7 @@ Reads both mics and the speaker reference from one ALSA loopback stream (hw:0,4:
 reference L, reference R), cancels the speaker's own sound with SpeexDSP, runs the "sunday" wake
 word locally, streams the cleaned 16 kHz mic audio to the brain over a websocket while listening,
 and plays the 48 kHz speech that comes back through hw:0,1. The wake word stays live while it
-talks: "sunday" over it ducks it, and the brain decides from his words whether it stops. "stop"
+talks: "sunday" over it ducks it, and the brain decides from the speaker's words whether it stops. "stop"
 and the top button silence it at once.
 
 While it talks it is already awake: the cleaned mic goes to the brain the whole time, with no
@@ -36,9 +36,9 @@ TFLITE = Path("/usr/lib/python3.11/site-packages/pymicro_wakeword/lib/libtensorf
 LED_DIR = "/usr/share/thirdreality/animation/"
 KEY_FIFO = "/tmp/sunday-keys"
 # For testing a change end to end: "wake <file>" acts as a heard "sunday" and sends that
-# 16 kHz mono s16le file as what he said, in real time, in place of the microphone.
+# 16 kHz mono s16le file as what the speaker said, in real time, in place of the microphone.
 # "hear <file> [gain_db]" mixes the file into the microphone with no wake at all, as if
-# he had said it in the room: what the wake word, the stop word and the brain all hear.
+# the speaker had said it in the room: what the wake word, the stop word and the brain all hear.
 # "probe <file> [gain_db]" is "hear" for the wake word alone: it logs how close it came and
 # never wakes it. "watch <seconds>" logs the gain and both feeds every 100 ms.
 INJECT_FIFO = "/tmp/sunday-inject"
@@ -53,16 +53,16 @@ DEFAULTS = {
     "mic_gain_db": 18,          # the PDM gain control does nothing; this is the real gain
     "wake_cutoff": 0.75,
     "speaking_wake_cutoff": 0.85,  # its own voice leaks through the canceller; ask for more
-    # While one of his computers is playing sound (the server says so), speech from it
+    # While one of the owner's computers is playing sound (the server says so), speech from it
     # can sound enough like "sunday" to wake it; ask for more.
     "playing_wake_cutoff": 0.85,
     "sure_wake": 0.95,             # at or above this a wake chimes at once
-    "duck_volume": 0.35,           # how loud it keeps talking while he talks over it
+    "duck_volume": 0.35,           # how loud it keeps talking while the speaker talks over it
 }
 LINK_SILENT_S = 15          # nothing at all from the brain this long (it pings every 5 s): reconnect
-DUCK_LIMIT_S = 45           # ducked with no word from the brain this long after he stopped: full volume again
+DUCK_LIMIT_S = 45           # ducked with no word from the brain this long after the speaker stopped: full volume again
 HOLD_WAKE_S = 10            # a wake heard while disconnected waits this long for the brain
-EAR_HANG_S = 1.0            # the open ear stays open this long after it stops talking, for a sentence he began over it
+EAR_HANG_S = 1.0            # the open ear stays open this long after it stops talking, for a sentence the speaker began over it
 # The wake word itself goes to the brain with the wake, for its speaker check: the 1.5 s of
 # what the mic heard before the wake fired. So does how much of that its own speaker explains:
 # while it plays, the echo canceller's residual in the second before the wake against the
@@ -112,8 +112,6 @@ def save_config(cfg: dict):
     tmp.replace(CONFIG)
 
 
-# ---------------------------------------------------------------- LED ring
-
 # The flag is tr_ledring's "return to idle when done": off holds the animation
 # for as long as the state lasts, on plays it once and goes dark.
 LED = {
@@ -149,8 +147,6 @@ def probability(model) -> float:
     probs = model._probabilities
     return sum(probs) / len(probs) if probs else 0.0
 
-
-# ---------------------------------------------------------------- the agent
 
 class Cube:
     def __init__(self):
@@ -189,7 +185,7 @@ class Cube:
         self.listening = False
         self.speaking = False
         self.muted = False
-        self.computer_playing = False   # one of his computers is playing sound
+        self.computer_playing = False   # one of the owner's computers is playing sound
         self.voice_muted = False        # muted by voice: the brain ignores everything but "unmute"
         self.loop = None
         self.out_pending = bytearray()
@@ -227,7 +223,6 @@ class Cube:
         self.duck_pending = False        # a held wake over its own speech: it turns down only once cleared
         self.sound = Sound()             # its own speaker audible in the room, by the loopback
 
-    # ---- mic thread: capture, cancel echo, detect, forward
 
     def mic_thread(self):
         proc = subprocess.Popen(
@@ -247,7 +242,7 @@ class Cube:
             inj = None
             if self.mixin:
                 # A test's sound goes in where the room's would, ahead of the echo canceller,
-                # so the wake word hears it through the same processing as his voice.
+                # so the wake word hears it through the same processing as the speaker's voice.
                 inj = np.frombuffer(self.mixin.popleft(), "<i2").astype(np.float32)
                 mic = np.clip(mic.astype(np.float32) + inj / self.gain, -32768, 32767).astype("<i2")
                 if not self.mixin:
@@ -275,7 +270,7 @@ class Cube:
             if self.muted:
                 continue
             # While it talks, the wake word hears the echo-cancelled mic with a fixed gain: the
-            # preprocessor's echo suppression and AGC pump its own residual voice up and push his
+            # preprocessor's echo suppression and AGC pump its own residual voice up and push the speaker's
             # down, so "sunday" would be missed.
             loud = np.frombuffer(cancelled, "<i2").astype(np.float32) * self.gain
             # A dry probe is for the wake word alone: the brain is sent the room without it.
@@ -301,7 +296,7 @@ class Cube:
             if talking:
                 self.talked_at = now
             # While it talks it is already awake: everything the mic hears goes to the
-            # brain, which decides whether he said anything that needs it to stop.
+            # brain, which decides whether the speaker said anything that needs it to stop.
             ear = self.linked and not self.listening and not self.voice_muted \
                 and (self.always or now - self.talked_at < EAR_HANG_S)
             if ear != self.ear_on:
@@ -367,7 +362,7 @@ class Cube:
         if voiced:
             self.quiet_armed = False
         if now < self.speaker.self_trigger_until:
-            # It is saying "Sunday" or "stop" itself right now; that isn't him.
+            # It is saying "Sunday" or "stop" itself right now; that isn't the speaker.
             self.wake.process_streaming(heard_feats)
             self.stop_word.process_streaming(feats)
             if probe is not None:
@@ -462,7 +457,7 @@ class Cube:
         if self.ws and (self.ear_on if ear else self.listening):
             asyncio.ensure_future(self._safe(self.ws.send_bytes(data)))
         elif not ear and self.held_since is not None and self.listening:
-            self.held_audio.append(data)   # what he says after a held wake, sent on reconnect
+            self.held_audio.append(data)   # what the speaker says after a held wake, sent on reconnect
 
     def ear_state(self, on: bool):
         """The open ear starts or stops: the brain reads the audio between as heard over its speech."""
@@ -482,7 +477,6 @@ class Cube:
         except Exception as e:
             log("send failed:", repr(e))
 
-    # ---- events
 
     def track_near_miss(self, fired: bool, talking: bool):
         """Log a "sunday" the model nearly took, so a missed wake shows how close it came."""
@@ -514,21 +508,21 @@ class Cube:
         self.speaking = False
         self.rest_led()
         if self.ws:
-            # The brain keeps the speech log, so it needs to know where he cut it off.
+            # The brain keeps the speech log, so it needs to know where the speaker cut it off.
             asyncio.ensure_future(self._safe(self.ws.send_json(type="stopped", by=by)))
 
     def start_listening(self, chime_up=True, chime_now=True, by_word=False):
         if chime_up:
-            # He has asked something new: the follow-up window the last reply asked for is moot.
+            # The speaker has asked something new: the follow-up window the last reply asked for is moot.
             self.followup_gen += 1
         if not self.ws:
             self.hold_wake(chime_up)
             return
-        # Talking: it keeps talking, quieter, while he speaks. The brain decides from his
+        # Talking: it keeps talking, quieter, while the speaker talks. The brain decides from the
         # words whether that needs it to stop, and says "duck" off or "stop_audio".
         # The brain checks a wake word for words (and, enforcing, whose voice) before anything
-        # chimes, lights or turns down: a cough, a click or a voice that isn't his gets nothing
-        # at all. The button is always him.
+        # chimes, lights or turns down: a cough, a click or a voice that isn't the owner's gets nothing
+        # at all. The button is always the owner.
         self.held_wake = chime_up and by_word and (self.verify_hold or self.words_hold)
         talking = self.speaking or self.speaker.busy()
         self.duck_pending = False
@@ -546,7 +540,7 @@ class Cube:
         self.listen_since = time.monotonic()
         if not self.held_wake:
             led("listening")
-        # Tell the brain whether he said the wake word or this is the follow-up window.
+        # Tell the brain whether the speaker said the wake word or this is the follow-up window.
         # The probability and level of the wake let the brain weigh it against the Mac's;
         # the wake word itself and the echo figures let it check whose voice it was.
         pcm, self.wake_pcm = (self.wake_pcm if by_word else b""), b""
@@ -560,7 +554,7 @@ class Cube:
         spawn(self.listen_watchdog(self.listen_since))
 
     def hold_wake(self, chime_up=True):
-        """No brain to talk to: answer him anyway, keep what he says, and hand it
+        """No brain to talk to: answer anyway, keep what is said, and hand it
         over if the connection comes back in time."""
         log("wake held: not connected")
         self.speaker.stop("listening")
@@ -672,7 +666,6 @@ class Cube:
         if self.ws:
             asyncio.ensure_future(self._safe(self.ws.send_json(type="hw_mute", muted=muted)))
 
-    # ---- server messages
 
     async def handle(self, msg):
         if isinstance(msg, bytes):
@@ -688,8 +681,8 @@ class Cube:
             told(self, m)
 
     def told_speech(self, m):
-        # He is talking: a wake that was waiting to be sure gets its chime now. A held
-        # wake is his voice: it chimes and lights now, or lights for the answer if he
+        # The speaker is talking: a wake that was waiting to be sure gets its chime now. A held
+        # wake is the owner's voice: it chimes and lights now, or lights for the answer if the speaker
         # has already finished.
         if self.chime_pending and self.listening and not self.voice_muted:
             chime(self.speaker, True, over=self.speaking or self.speaker.busy())
@@ -841,7 +834,6 @@ class Cube:
             return
         self.start_listening(chime_up=False)
 
-    # ---- connections
 
     async def keys(self):
         if not os.path.exists(KEY_FIFO):

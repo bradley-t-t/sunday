@@ -86,7 +86,7 @@ REPLAY = [
       "twenty-six point forty-one point zero, and a real visit landed in the console. Garden Club is live as release "
       "2026.41.1 with the tracker added. STILL CHECKING (lookup 0123456789abcdef): no answer on this yet."],
      ["a lookup that has not come back: Has the preview email been sent to Trenton's inbox yet? Status."], "ok"),
-    # A canvas went to his screen with the answer: saying so asks him nothing (rule B). The
+    # A canvas went to the user's screen with the answer: saying so asks the user nothing (rule B). The
     # seventh field names what was sent; without one, the same words claim a screen that is empty.
     ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
      "What's the difference between TCP and UDP?", [], [], "ok", "reply", "TCP and UDP: a table and a bar chart"),

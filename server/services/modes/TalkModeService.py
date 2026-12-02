@@ -93,7 +93,6 @@ EL_DONE_QUIET = 0.9          # after its words are in, this long with no audio i
 BILLING = re.compile(r"credit|spending limit|past.?due|payment|quota|insufficient|subscription", re.I)
 BILLING_HOLD = 600.0
 
-# ---------------------------------------------------------------- what he says
 
 _PRE = r"^(?:hey )?(?:sunday[,.!]? )?(?:please |okay,? |ok,? |alright,? )?(?:can you |could you |let's |lets )?"
 _POST = r"(?:,? sunday)?(?: (?:now|instead|again|from now on|for now))?(?: please)?[.!?]?$"
@@ -124,13 +123,13 @@ GOODBYE = re.compile(
     r"(?:,? sunday)?(?:,? thanks?(?: you)?)?[.!]?$"
     r"|^(?:(?:okay|ok|alright|cool|great|perfect)[,.!]? )?(?:thanks?(?: you)?|cheers)(?: so much| a lot)?(?:,? sunday)?[.!]?$",
     re.I)
-# "Let's talk", "I want to chat": a conversation from the first word, with the long windows.
+# "Let's talk" and the phrases in TALK_SAID: a conversation from the first word, with the long windows.
 TALK_SAID = re.compile(_PRE + r"(?:talk|chat|have a (?:chat|conversation)|i want to (?:talk|chat)|"
                        r"i (?:need|wanna) (?:to )?(?:talk|chat)|can we (?:talk|chat))(?: for a (?:minute|bit|second))?"
                        r"(?: with me)?" + _POST, re.I)
 
-# "Always listen", "listen all the time", "stop listening all the time", "only listen when I say
-# your name": whether it listens without its name.
+# "Always listen", "listen all the time", "stop listening all the time": whether it listens
+# without its name.
 _ALWAYS = r"(?:always listen(?:ing)?|listen(?:ing)? all the time|listen(?:ing)? without (?:your|the) name)"
 ALWAYS_SAID = {
     True: re.compile(_PRE + r"(?:(?:turn on|start|go back to|switch (?:back )?to) )?" + _ALWAYS + r"(?: on)?(?: to me)?" + _POST, re.I),
@@ -173,7 +172,7 @@ def opens(text: str) -> bool:
 
 
 def switch_line(mode: str, changed: bool, why_not: str) -> str:
-    """What is said when he switches: a few words, in the brain it switched to when it can be had."""
+    """What is said on a switch: a few words, in the brain it switched to when it can be had."""
     if mode == "local":
         return "Okay, I'm answering on my own again." if changed else "I'm already answering on my own."
     name = NAMES[mode]
@@ -182,8 +181,6 @@ def switch_line(mode: str, changed: bool, why_not: str) -> str:
                 if changed else f"I'm set to {name}, but it isn't connecting yet, so I'm answering on my own.")
     return f"Okay, you're talking to {name} now." if changed else f"You're already talking to {name}."
 
-
-# ---------------------------------------------------------------- the settings
 
 def _keep(path: Path, log, what: str, **data):
     """Save a switched setting, with when and by whom; a failed save is logged, not raised."""
@@ -237,7 +234,7 @@ class Always:
 
 
 class Conversation:
-    """Whether he and Sunday are in the middle of talking: then a window after a reply stays
+    """Whether the speaker and Sunday are in the middle of talking: then a window after a reply stays
     open TALK_WINDOW seconds instead of the short one."""
 
     def __init__(self, log=None):
@@ -277,8 +274,6 @@ class Conversation:
                 "since": self.since or None, "window_s": TALK_WINDOW if self.active else None}
 
 
-# ---------------------------------------------------------------- what the talk brain is told
-
 INSTRUCTIONS = prompt_text("talk_prompt.md")
 
 TOOLS = [
@@ -302,8 +297,6 @@ def instructions(render, where: str, live: str, recent: str) -> str:
     return render(INSTRUCTIONS).replace("{where}", where).replace("{live}", live.strip() or "(nothing read)") \
         .replace("{recent}", recent.strip() or "(nothing yet)")
 
-
-# ---------------------------------------------------------------- one stretch of its speech
 
 class Said(str):
     """One stretch of the talk brain's own speech, put in the speaker's queue in place of a
@@ -380,8 +373,6 @@ def pcm_float(raw: bytes) -> np.ndarray:
     """s16le bytes as float32 samples, -1 to 1."""
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
 
-
-# ---------------------------------------------------------------- the talk brains
 
 class _Brain:
     """What Grok and Eleven share: one WebSocket at a time, its events read into a queue, and a
@@ -469,8 +460,6 @@ class _Brain:
         self.last_used = time.time()
 
 
-# ---------------------------------------------------------------- Grok
-
 class _GrokTurn:
     """Where one turn with Grok has got to."""
 
@@ -541,7 +530,7 @@ class Grok(_Brain):
         await self.ws.send(json.dumps(event))
 
     async def check(self) -> str:
-        """Whether it can be had now: "" or why not. Used when he switches to it."""
+        """Whether it can be had now: "" or why not. Used on a switch to it."""
         try:
             async with asyncio.timeout(20):
                 await self.connect()
@@ -563,7 +552,7 @@ class Grok(_Brain):
             self.log.info("%s: a note was not sent", self.label, exc_info=True)
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
-        """One answer to what he said: yields ("start",), ("audio", pcm48), ("text", delta),
+        """One answer to what the speaker said: yields ("start",), ("audio", pcm48), ("text", delta),
         ("tool", name, args) and ("end",) for each stretch of speech, running its tool calls
         through run_tool in between. Unavailable before anything is yielded means nothing was
         sent that it answered."""
@@ -599,7 +588,7 @@ class Grok(_Brain):
                     await self._answer_calls(t.calls, run_tool, wait_played)
                     t.item = None
             except BaseException:
-                # Cut off (he talked over it, or asked something newer): what it was saying stops
+                # Cut off (the speaker talked over it, or asked something newer): what it was saying stops
                 # there, and the record of it ends where the speaker did.
                 if self.is_open():
                     asyncio.get_running_loop().create_task(self._cut(t.item, t.played))
@@ -608,7 +597,7 @@ class Grok(_Brain):
                 self.last_used = time.time()
 
     async def _ask(self, audio: bytes | None, text: str, instructions: str):
-        """Sends what he said, as audio when there is any, and asks for one answer."""
+        """Sends what the speaker said, as audio when there is any, and asks for one answer."""
         await self._send({"type": "session.update", "session": {"instructions": instructions}})
         if audio:
             for i in range(0, len(audio), IN_RATE * 2):
@@ -720,10 +709,8 @@ def grok_token() -> int:
     return 0
 
 
-# ---------------------------------------------------------------- ElevenLabs
-
 class Eleven(_Brain):
-    """An ElevenLabs agent over its conversation WebSocket, given his words as text."""
+    """An ElevenLabs agent over its conversation WebSocket, given the speaker's words as text."""
 
     name = "elevenlabs"
     label = "elevenlabs agent"
@@ -852,7 +839,7 @@ class Eleven(_Brain):
                 self.log.info("%s: a note was not sent", self.label, exc_info=True)
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
-        """As Grok.turn, from his words as text."""
+        """As Grok.turn, from the speaker's words as text."""
         async with self.lock:
             await self._ready(20, instructions)
             live = instructions.split("The live picture", 1)[-1]
@@ -917,8 +904,6 @@ class Eleven(_Brain):
                 for piece in up.end():
                     yield piece
 
-
-# ---------------------------------------------------------------- the command line
 
 def main(argv: list) -> int:
     if argv[:1] == ["grok-token"]:

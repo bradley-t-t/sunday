@@ -7,10 +7,10 @@ Installed at ~/bin/work-pickup.py on the Pi and fired by cron:
 
 It asks the voice server's /jobs/sweep (what `services/jobs/JobService.py pickup` calls) to pick back up any job a
 restart or a crash cut off, start any that are due, and send again any finished job's answer that
-never reached him. The server does the same on every start; this catches what goes missing between
+never reached the listener. The server does the same on every start; this catches what goes missing between
 starts. A server that doesn't answer is tried three times, twenty seconds apart.
 
-It also releases saved work: the Pi runs main, so work landed on develop reaches him only once it
+It also releases saved work: the Pi runs main, so work landed on develop goes live only once it
 is released. When develop holds work main doesn't, no release is already on its way, and develop has
 been still for two minutes (so a session landing several pieces finishes first), it opens a pull
 request from develop into main and merges it; one left open for fifteen minutes is merged too. The

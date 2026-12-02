@@ -56,24 +56,24 @@ _TAIL = r"(?:[,.!]?\s+(?:it|that|this|there|now|please|sunday|for (?:a|one) (?:s
 _STOPS = (r"stop|stop it|quiet|be quiet|quiet down|shut up|hush|hold on|hold up|hang on|wait|wait up|pause|"
           r"never ?mind|nevermind|forget it|cancel|cancel that|enough|that's enough|that is enough|"
           r"mute|go mute|okay stop|ok stop|no stop|stop stop|"
-          # however he says it: "shut the fuck up", "stop fucking talking", "fuck off", "STFU"
+          # however it is said: "shut the fuck up", "stop fucking talking", "fuck off", "STFU"
           r"shut (?:the (?:fuck|hell|heck) |the f |your mouth )?up|shut it|shush|shh+|silence|zip it|"
           r"stop (?:fucking |the fuck |bloody )?(?:talking|speaking|it)|(?:just |please )?stop(?: (?:fucking|now))?|"
           r"fuck off|fucking stop|stfu|be quiet (?:already|now)|quiet (?:already|now)|go away|"
           r"(?:i said |i told you to )(?:stop|shut up|be quiet|shut the fuck up)")
 # The whole utterance is a stop: silence, nothing to answer.
 STOP = re.compile(_LEAD + r"(?:" + _STOPS + r")" + _TAIL, re.I)
-# Begins with a stop word and goes on: usually "hold on, what's ...", sometimes "cancel my
+# Begins with a stop word and goes on: usually "hold on, what's ...", sometimes "cancel the
 # 3 o'clock". Unclear, so the judge decides.
 STOP_LEAD = re.compile(_LEAD + r"(?:stop|quiet|shut up|hold on|hold up|hang on|wait|pause|never ?mind|nevermind|"
                        r"forget (?:it|that)|cancel|enough)\b", re.I)
-# A stop that is safe to act on from a partial transcript, before he has finished:
+# A stop that is safe to act on from a partial transcript, before the speaker has finished:
 # these words never begin a separate request.
 EARLY_STOP = re.compile(_LEAD + r"(?:stop|stop it|stop talking|quiet|be quiet|shut up|hush|hold on|hold up|"
                         r"hang on|wait|never ?mind|nevermind|enough|that's enough|"
                         r"shut (?:the (?:fuck|hell|heck) )?up|stop (?:fucking )?talking|fuck off|stfu|shush|silence)[.!]?$", re.I)
 # Safe to act on from a partial transcript of words heard with no wake word: none of these
-# begins something said to somebody else. "Wait" and "hold on" can, so they wait for him to finish.
+# begins something said to somebody else. "Wait" and "hold on" can, so they wait for the end.
 PLAIN_STOP = re.compile(_LEAD + r"(?:stop|stop it|stop talking|quiet|be quiet|shut up|hush|that's enough|"
                         r"shut (?:the (?:fuck|hell|heck) )?up|stop (?:fucking )?talking|fuck off|stfu|shush)[.!]?$", re.I)
 # Nothing but an acknowledgement or a noise: with no wake word, never worth asking the judge about.
@@ -89,7 +89,7 @@ REDIRECT = re.compile(
     r"that'?s (?:wrong|incorrect)|you'?re wrong|wrong (?:one|site|thing|file|email|person|place|project|day|time|"
     r"meeting|answer|person|number|name)|(?:the )?other one|instead|actually,? (?:i|no|not|the)|"
     r"you misheard|you heard (?:me )?wrong|that'?s not what)", re.I)
-# Words that can mean he is correcting rather than asking something new.
+# Words that can mean a correction rather than asking something new.
 CORRECTION_CUE = re.compile(r"\b(?:no|nope|not|wrong|meant|mean|instead|other|actually|rather|that one|didn'?t|"
                             r"said|incorrect|misheard|i asked|stop|wait|hold|cancel|never ?mind|enough|quiet)\b", re.I)
 # Plainly a new question or request.
@@ -101,18 +101,16 @@ NEW_ASK = re.compile(
     r"what about|how about|let me know|put|schedule|book|make|create|write|read)\b", re.I)
 
 
-ECHO_RUN = 3          # this many words in a row that Sunday is saying are its own voice, not his
-ECHO_LEFT = 2         # fewer of his own words than this left over: the whole thing was echo
+ECHO_RUN = 3          # this many words in a row that Sunday is saying are its own voice, not the speaker's
+ECHO_LEFT = 2         # fewer of the speaker's words than this left over: the whole thing was echo
 # A transcript that is mostly Sunday's own recent speech is dropped whole and never answered:
 # more than this share of its words in stretches of what it said (two or more words in a row,
 # in the same order), or a residue of fewer than ECHO_FRAGMENT words that are all words it said.
 ECHO_SHARE = 0.5
 ECHO_FRAGMENT = 4
-# Its name, which it cannot have said itself when it was not saying it: him calling it.
+# Its name, which it cannot have said itself when it was not saying it: the speaker calling it.
 _NAME = re.compile(r"\bsunday\b", re.I)
 
-# ---- the words both sides are compared in
-#
 # Sunday writes "seven o clock", "twenty eight" and "three forty seven"; the recognizer writes
 # what it hears back as "7 o'clock", "28" and "3:47", and as often runs numbers together:
 # "one twenty eight" comes back as "128", "twenty eight forty seven" as "2847", "twenty twenty
@@ -354,7 +352,7 @@ def _run_length(run: list, toks: list) -> int:
 
 
 def strip_echo(heard: str, saying: str) -> tuple[str, int]:
-    """His words with any run of Sunday's own words taken out, and how many tokens that was.
+    """The heard words with any run of Sunday's own words taken out, and how many tokens that was.
     Compared in one form, so "28" is "twenty eight" and "7 o'clock" is "seven o clock"."""
     toks = _tokens(heard)
     owner = [i for i, (_, ws, _, _) in enumerate(toks) for _ in ws]
@@ -366,22 +364,22 @@ def strip_echo(heard: str, saying: str) -> tuple[str, int]:
     return " ".join(keep), sum(len(toks[i][1]) for i in gone)
 
 
-# A short answer that is only "yes" or "no" is his, whatever Sunday said; so is a mute or unmute.
+# A short answer that is only "yes" or "no" is the speaker's, whatever Sunday said; so is a mute or unmute.
 _YES_NO = re.compile(r"^(?:yes|yeah|yep|yup|no|nope|nah)\b[\s,.!?]*(?:(?:sunday|please|thanks)[.!?]?)?$", re.I)
 _MUTE = re.compile(r"\b(?:un-?)?mute[ds]?\b", re.I)
 
 
 def own_voice(heard: str, recent: str) -> dict | None:
-    """Why this transcript is Sunday's own recent speech coming back, or None if it is his.
-    recent: what Sunday was saying around when he spoke, on every device. Dropped whole when:
+    """Why this transcript is Sunday's own recent speech coming back, or None if it is the speaker's.
+    recent: what Sunday was saying around when the speaker spoke, on every device. Dropped whole when:
       - more than ECHO_SHARE of its telling words (not those too common to tell its voice from
-        his) sit in stretches of what it said - two or more tokens in a row, in its order, at
+        the speaker's) sit in stretches of what it said - two or more tokens in a row, in its order, at
         least one of them telling - and either there are several such stretches (its voice
         written down badly keeps whole pieces of it in order: "7 o'clock one 28 hour we loans
         47") or the one stretch leaves nothing new beside it (a correction like "founded in
-        1950" against "founded in nineteen ninety one" adds something of his and is kept);
+        1950" against "founded in nineteen ninety one" adds something new and is kept);
         single shared words never count, so a question that reuses its words ("how many went
-        out at seven?") is his;
+        out at seven?") is the speaker's;
       - or what is left once runs of its words are taken out is under ECHO_FRAGMENT words, all
         of them things it said ("o'clock 28 47").
     A stop, a correction, a mute and a bare yes or no are never dropped."""
@@ -419,12 +417,10 @@ def own_voice(heard: str, recent: str) -> dict | None:
     return None
 
 
-# Words too common to tell his voice from its own.
+# Words too common to tell the speaker's voice from its own.
 _COMMON = set("a an the is are was were be been to of in on at for and or but it its this that these those i you he "
               "she we they me my your our so do does did not no as by with from".split()) | {ORDINAL_MARK}
 
-# ---- its own voice, misheard
-#
 # The recognizer can write Sunday's own sentence back as different words that sound like it
 # ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop" as "Both commanders
 # now has client manager access and client forward too"), which own_voice, matching words
@@ -506,7 +502,7 @@ def his_words(heard: str, around: str) -> list:
     """The words in what the mic heard that are not Sunday's own: each that does not closely
     match a word it was saying around then. The recognizer writes its residual voice back
     approximately ("here's" for "here is", "fitting" as "fitted"), so the match is loose,
-    and words too common to tell apart never count as his."""
+    and words too common to tell apart never count as the speaker's."""
     pool = sorted({_root(w) for w in canon(around)})
     return [w for w in (_root(w) for w in canon(heard)) if w and w not in _COMMON and not _said(w, pool)]
 
@@ -522,7 +518,7 @@ def _said(w: str, pool: list) -> bool:
 
 
 def his_tail(sentence: str, around: str) -> str:
-    """The words at the end of a sentence that are his, back to the last one that is its own:
+    """The words at the end of a sentence that are the speaker's, back to the last one that is its own:
     the recognizer runs a short "stop" into the sentence of its own voice around it."""
     pool = sorted({_root(w) for w in canon(around)})
     toks = [(raw, ws) for raw, ws, _, lead in _tokens(re.sub(r"[^\w\s'\u2019$%:.,-]", " ", sentence))
@@ -577,14 +573,14 @@ def _parse(out: str) -> dict:
 
 
 def has_cue(text: str) -> bool:
-    """Plain words of a correction: without one, nothing he said is taken as one."""
+    """Plain words of a correction: without one, nothing said is taken as one."""
     return bool(REDIRECT.search(text) or CORRECTION_CUE.search(text))
 
 
 async def decide(heard: str, saying: str = "", question: str = "", addressed: bool = True,
                  recent: str = "", strict: bool = False) -> dict:
     """{"decision": "stop"|"redirect"|"continue", "reason", "by": "echo"|"regex"|"judge"|"fallback", "ms",
-    "text": his words with Sunday's own taken out, "echo": how many words were its own}.
+    "text": the heard words with Sunday's own taken out, "echo": how many words were its own}.
     addressed=False: heard with no wake word, so only a plain stop or a plain correction counts.
     recent: everything Sunday said lately on any device, besides what it is saying now.
     strict: a device woke on its own speech while it was talking, which its own voice can do:
@@ -594,7 +590,7 @@ async def decide(heard: str, saying: str = "", question: str = "", addressed: bo
     v = await _decide(heard, saying, question, t0, addressed, recent, strict)
     if v["decision"] == "redirect" and v["by"] == "judge" and not has_cue(v.get("text") or heard):
         # A judge reads a statement that contradicts Sunday as a correction, and its own voice
-        # misheard is exactly that. A redirect needs his words to say so.
+        # misheard is exactly that. A redirect needs the words to say so.
         v = {**v, "decision": "continue", "by": "regex",
              "reason": f"no correction in the words (the judge said redirect: {v['reason']})"}
     return v
@@ -604,7 +600,7 @@ async def _decide(heard: str, saying: str, question: str, t0: float, addressed: 
                   recent: str = "", strict: bool = False) -> dict:
     mine, echoed = strip_echo(heard, saying)
     own = own_voice(heard, " ".join(x for x in (recent, saying) if x))
-    # "Sunday" left once its own words are out, when it was not saying its name, is him calling
+    # "Sunday" left once its own words are out, when it was not saying its name, is the speaker calling
     # it right after a line it woke on itself ("One more time. Sunday."), not echo.
     called = bool(_NAME.search(mine)) and not _NAME.search(f"{recent} {saying}")
     if not called and (own or (echoed and word_count(mine) < ECHO_LEFT and not STOP.match(" ".join(mine.split())))):

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds main's iPhone app on the Mac and installs it on his phone, in a throwaway worktree of
+# Builds main's iPhone app on the Mac and installs it on the owner's phone, in a throwaway worktree of
 # the Mac's checkout that is removed afterwards with its build folder. The Pi's autodeploy runs it
 # over ssh (`ssh trenton-mac 'zsh -s' < mac-install-main.sh`) whenever clients/ios moves on main;
 # signing needs the logged-in session, so the build runs through scripts/gui-run.sh.

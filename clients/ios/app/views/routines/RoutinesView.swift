@@ -4,7 +4,7 @@ import SwiftUI
 /// Claude app's scheduled tasks in the cloud, as one list grouped by what is happening and what
 /// runs next. Each opens to its schedule, its last run and what it does.
 struct RoutinesView: View {
-    @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var pi: PiContext
     @State private var path: [String] = []
     @State private var adding = false
 
@@ -124,13 +124,13 @@ private struct RoutineMarkView: View {
 
 /// Everything about one routine: how it runs, how its last run went and what it does.
 private struct RoutineDetail: View {
-    @EnvironmentObject var pi: PiStore
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var pi: PiContext
+    @EnvironmentObject var model: SundayContext
     var routine: RoutineList.Routine
     /// Leaves the detail once the routine is gone.
     var gone: () -> Void = {}
     @State private var showAll = false
-    @StateObject private var chat: RoutineChat
+    @StateObject private var chat: RoutineChatContext
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var deleteError: String?
@@ -138,7 +138,7 @@ private struct RoutineDetail: View {
     init(routine: RoutineList.Routine, gone: @escaping () -> Void = {}) {
         self.routine = routine
         self.gone = gone
-        _chat = StateObject(wrappedValue: RoutineChat(id: routine.id))
+        _chat = StateObject(wrappedValue: RoutineChatContext(id: routine.id))
     }
 
     var body: some View {
@@ -211,7 +211,7 @@ private struct RoutineDetail: View {
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await chat.load() }
-        // While this page is open, what he says or types anywhere in the app is about this
+        // While this page is open, whatever is said or typed anywhere in the app is about this
         // routine: it goes to this routine's own chat, by its id, not to the general one.
         .onAppear {
             guard routine.editable && !routine.protected else { return }
@@ -240,9 +240,9 @@ private struct RoutineDetail: View {
     }
 }
 
-/// The messages of the conversation: his on the right in ink, Sunday's on glass, three dots while it thinks.
+/// The messages of the conversation: the user's on the right in ink, Sunday's on glass, three dots while it thinks.
 private struct RoutineThread: View {
-    @ObservedObject var chat: RoutineChat
+    @ObservedObject var chat: RoutineChatContext
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -269,7 +269,7 @@ private struct RoutineThread: View {
 
 /// The field at the bottom of a routine (or the new-routine sheet) to message Sunday from.
 private struct RoutineComposer: View {
-    @ObservedObject var chat: RoutineChat
+    @ObservedObject var chat: RoutineChatContext
     var prompt: String
     /// Called when an answer made a change.
     var changed: () -> Void = {}
@@ -306,11 +306,11 @@ private struct RoutineComposer: View {
     }
 }
 
-/// The add button's sheet: a chat where Sunday helps make a new routine and adds it once he agrees.
+/// The add button's sheet: a chat where Sunday helps make a new routine and adds it once the user agrees.
 private struct NewRoutineSheet: View {
-    @EnvironmentObject var pi: PiStore
+    @EnvironmentObject var pi: PiContext
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var chat = RoutineChat(id: "new")
+    @StateObject private var chat = RoutineChatContext(id: "new")
 
     var body: some View {
         NavigationStack {

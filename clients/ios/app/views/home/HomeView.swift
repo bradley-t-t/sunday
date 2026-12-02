@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Home is what Sunday is working on and thinking about right now, and what needs him. The Pi keeps one
+// Home is what Sunday is working on and thinking about right now, and what needs the owner. The Pi keeps one
 // live picture of it (`car/services/feeds/HomeFeedService.py`) and sends it already shaped. The page draws the copy it kept
 // from the last visit, then asks for a fresh snapshot (`/car/home`) and holds a server-sent event
 // stream open (`/car/home/stream`); whatever arrives replaces the copy in place.
@@ -171,7 +171,7 @@ final class HomeStore: ObservableObject {
 // MARK: The page
 
 struct HomeView: View {
-    @EnvironmentObject var model: SundayModel
+    @EnvironmentObject var model: SundayContext
     @StateObject private var store = HomeStore()
     @Environment(\.scenePhase) private var phase
 

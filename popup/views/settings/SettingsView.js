@@ -84,7 +84,7 @@ function renderSettings() {
     kv("Awake for", up ? (up > 86400 ? `${Math.floor(up / 86400)} d ${Math.floor(up / 3600) % 24} h` : `${Math.floor(up / 3600)} h ${Math.floor(up / 60) % 60} min`) : ""),
     kv("Version", settings.version || ""),
   ]));
-  // What Sunday pays attention to on its own, as it stands: each pursuit's pull, which his
+  // What Sunday pays attention to on its own, as it stands: each pursuit's pull, which the owner's
   // reactions and what it keeps finding move over time.
   const attention = el("div", "card-group");
   const pulls = Object.entries(mind?.attention || {}).filter(([k]) => ATTENTION[k]);

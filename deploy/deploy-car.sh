@@ -17,7 +17,7 @@ for f in $(git ls-files car | sed 's|^car/||'); do
   echo "$(date -Is) car: updated $f"
   case $f in *.py) restart=1 ;; esac
 done
-# The old flat layout, before car/ moved into services/, and the names before CarGateway.py.
+# Files from older layouts that would otherwise sit beside the current code.
 for f in briefing.py car_common.py home_feed.py truck.py car_gateway.py routine.py; do
   [ -f "$DEST/$f" ] || continue
   rm -f "$DEST/$f" && echo "$(date -Is) car: removed old $f" && restart=1
@@ -44,7 +44,7 @@ if ! cmp -s "$unit" /etc/systemd/system/sunday-car.service; then
     && echo "$(date -Is) car: installed sunday-car.service" && restart=1
 fi
 rm -f "$unit"
-# The crontab's truck routine runs, moved from routine.py to CarRoutine.py.
+# A crontab that still runs routine.py, which is gone, is pointed at CarRoutine.py.
 if crontab -l 2>/dev/null | grep -q 'sunday-car/routine\.py'; then
   crontab -l | sed 's|sunday-car/routine\.py|sunday-car/CarRoutine.py|g' | crontab - \
     && echo "$(date -Is) car: crontab now runs CarRoutine.py"

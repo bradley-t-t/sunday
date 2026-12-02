@@ -1,6 +1,6 @@
 "use strict";
-// The live caption: a small glass strip by Sunday's mark while he talks to Sunday with the popup
-// closed. His words as they are heard, the step it is on while it works, then the answer for a
+// The live caption: a small glass strip by Sunday's mark while the speaker talks to Sunday with the popup
+// closed. The speaker's words as they are heard, the step it is on while it works, then the answer for a
 // moment. Clicking it opens the popup. PopupView.js decides what it says.
 const api = window.sunday;
 $("pill").innerHTML = pillHTML();

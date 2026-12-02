@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The short spoken briefing for when he gets in the truck, built with no model: weather for
+"""The short spoken briefing for when the owner gets in the truck, built with no model: weather for
 Springfield, today's remaining calendar events on the Mac, pipeline follow-ups due or overdue, a new
 email from a lead or a partner, and the truck only when a tire is low or range is short.
 
-CarPlay often connects while he is still walking up after a remote start, so that only arms the
+CarPlay often connects while the owner is still walking up after a remote start, so that only arms the
 briefing (/car/briefing/arm). Driving Focus, set to detect motion, asks /car/briefing, and it is
 spoken only while that arm is fresh (ARM_WINDOW_S), at most once per DEBOUNCE_S. Uconnect's
 status lags and can't tell a remote start from a driver pressing Start, so the truck's ignition
@@ -504,7 +504,7 @@ def gather(now=None):
 
 
 def silent_wav(ms=200, rate=24000):
-    """A short silent WAV so the shortcut has something to play when we skip."""
+    """A short silent WAV so the shortcut has something to play on a skip."""
     n = max(1, int(rate * ms / 1000))
     data = b"\x00\x00" * n
     hdr = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack(

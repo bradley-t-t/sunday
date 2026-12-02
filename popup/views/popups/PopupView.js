@@ -21,8 +21,6 @@ const UNREACHABLE_AFTER_MS = 4000;
 const JOBS_EVERY_MS = 10000;
 const TRUCK_FRESH_MS = 60000;
 
-// ---------------------------------------------------------------- drawing helpers
-
 // Sunday's mark: a solid sun with eight short rounded rays.
 const SUN = `<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${
   Array.from({ length: 8 }, (_, i) => `<path d="M12 2.4v2.2" transform="rotate(${i * 45} 12 12)"/>`).join("")
@@ -57,10 +55,8 @@ function toMs(v) {
   return Number.isFinite(t) ? t : null;
 }
 
-// ---------------------------------------------------------------- the exchange cards
-
 // Every question gets its own card, keyed by the id the server puts on each event about it: one
-// state at a time, his words as they were heard, one plain line of what is being done while it
+// state at a time, the user's words as they were heard, one plain line of what is being done while it
 // works, and the answer.
 const STATES = {
   listening: ["Listening", "listening"],
@@ -164,7 +160,7 @@ function finish(card, state) {
   dirty();
 }
 
-// A card he never said to Sunday (no final words, no reply) leaves instead of finishing.
+// A card never said to Sunday (no final words, no reply) leaves instead of finishing.
 // Ids dropped that way, so a late partial can't bring the words back (kept small).
 const dropped = new Set();
 function dropUnheard(card) {
@@ -183,8 +179,6 @@ function dirty() {
   flushQueued = true;
   queueMicrotask(() => { flushQueued = false; render(); });
 }
-
-// ---------------------------------------------------------------- what is live right now
 
 let lingerTimer = null;
 
@@ -236,8 +230,6 @@ function describe(state) {
   }
 }
 
-// ---------------------------------------------------------------- work in progress
-
 const tasks = new Map();            // id -> { id, label, status, started, ended }
 
 const visibleTasks = () => [...tasks.values()].filter((t) => !(t.id.startsWith("q-") && cards.has(t.id.slice(2))));
@@ -262,8 +254,6 @@ function endTask(id) {
   dirty();
   setTimeout(() => { tasks.delete(id); dirty(); }, TASK_DONE_MS);
 }
-
-// ---------------------------------------------------------------- muting, the voice, the devices
 
 let muted = false;
 let elevenlabs = null;
@@ -293,8 +283,6 @@ function deviceList() {
   });
   return list;
 }
-
-// ---------------------------------------------------------------- reconciling with the server
 
 function reconcile(e) {
   if (e.devices) devices = e.devices;
@@ -326,8 +314,6 @@ function letGoOfEverything() {
     if (card.audible) { card.audible = false; setState(card, card.endState); }
   }
 }
-
-// ---------------------------------------------------------------- server events
 
 // The events that aren't about one card, by type.
 const EVENTS = {
@@ -442,8 +428,6 @@ function handle(e) {
   if (Object.hasOwn(CARD_EVENTS, e.type)) CARD_EVENTS[e.type](e, id);
 }
 
-// ---------------------------------------------------------------- the connection
-
 let socket = null, machine = "mac", connected = false;
 let audioPlaying = false;
 let unreachableTimer = null, unreachableSaid = false, everConnected = false;
@@ -501,8 +485,6 @@ async function connect() {
   }, 5000);
 }
 
-// ---------------------------------------------------------------- the Pi, asked through main
-
 // Everything that isn't the live feed: asking in words, the truck, the jobs, stopping, the health.
 async function pi(kind, args) {
   try {
@@ -512,8 +494,6 @@ async function pi(kind, args) {
     return { ok: false, error: String(e?.message || e) };
   }
 }
-
-// ---------------------------------------------------------------- the popup and its pages
 
 // One window, opened from Sunday's mark: a row of tabs (Home, Conversations, Routines, Operations,
 // Truck) and, pushed over them with a way back, the dialogue, the settings and the details of an
@@ -548,7 +528,7 @@ api.onShown((visible) => {
   render();
 });
 
-// Where he is: a tab, or a page over it.
+// Where the user is: a tab, or a page over it.
 function showTab(t) {
   if (PAGES[t]) page = t;
   else if (TABS.some(([k]) => k === t)) { tab = t; page = null; }
@@ -595,7 +575,7 @@ function placePage() {
   if (on === "dialogue") scrollThread(true);
 }
 
-// The header names where he is, and says one thing about it.
+// The header names where the user is, and says one thing about it.
 function headline() {
   const on = page || tab;
   const title = page ? PAGES[page] : tab === "home" ? "Sunday" : TABS.find(([k]) => k === tab)[1];
@@ -624,8 +604,6 @@ function refreshTab() {
   if (on === "home") { loadTruck(false); if (Date.now() - jobsAt > 30000) loadJobs(); if (!routines) loadRoutines(); }
 }
 
-// ---------------------------------------------------------------- building the static parts
-
 $("aMark").innerHTML = SUN;
 $("aQuiet").querySelector(".quiet-mark").innerHTML = SUN;
 $("pBack").innerHTML = icon("back", "sm");
@@ -649,7 +627,7 @@ for (const [key, label, ic] of TABS) {
   b.append(el("span", "label", label), badge);
   b.addEventListener("click", () => {
     if (tab === key && !page) {
-      // Again on the tab he's on: back to its list.
+      // Again on the tab already open: back to its list.
       if (key === "conversations" && convoOpen) { convoOpen = false; placePage(); renderConvos(true); }
       if (key === "routines" && routineOpen) { routineOpen = false; placePage(); renderRoutines(true); }
       return;
@@ -666,8 +644,6 @@ async function stopTalking() {
   const r = await pi("stop");
   if (!r.ok) console.warn("stop failed", r.error);
 }
-
-// ---------------------------------------------------------------- asking in words
 
 function wireAsk(form, input, note) {
   const update = () => form.classList.toggle("ready", !!input.value.trim());
@@ -694,7 +670,7 @@ function wireAsk(form, input, note) {
 }
 wireAsk($("aAsk"), $("aAskText"), $("aAskNote"));
 
-// The mic beside the field starts a listen here, as if he had said "Sunday". Only a computer that
+// The mic beside the field starts a listen here, as if the user had said "Sunday". Only a computer that
 // listens for "Sunday" itself has one: the Mac.
 const talk = $("aTalk");
 talk.innerHTML = icon("mic", "sm");
@@ -711,8 +687,6 @@ talk.addEventListener("click", async () => {
   talk.classList.add("on");
   setTimeout(() => talk.classList.remove("on"), 1500);
 });
-
-// ---------------------------------------------------------------- rendering
 
 function renderNow(view, state) {
   setPill($("aPill"), view);
@@ -759,7 +733,7 @@ function render() {
   const talking = ["speaking", "thinking"].includes(state.kind);
   $("aStop").hidden = !connected || !talking;
 
-  // The tabs carry what needs him: conversations waiting, operations going, routines failing.
+  // The tabs carry what needs the user: conversations waiting, operations going, routines failing.
   const waiting = chats.filter((c) => c.status === "waiting").length;
   const failing = routines ? allRoutines().filter((r) => r.result === "failed").length : 0;
   const busy = running.length + activeJobs();
@@ -779,7 +753,7 @@ function render() {
   const sKey = `${muted}:${elevenlabs}:${talkMode}:${alwaysOn}:${connected}:${unreachableSaid}:${JSON.stringify(deviceList())}:${mind?.mood}:${JSON.stringify(mind?.attention || {})}`;
   if (page === "settings" && sKey !== settingsKey) { settingsKey = sKey; renderSettings(); }
 
-  // The mark moves with the voice; the caption by it follows an exchange he started.
+  // The mark moves with the voice; the caption by it follows an exchange the user started.
   const trayKind = state.kind === "answered" || state.kind === "error" ? "idle" : state.kind;
   if (trayKind !== lastTray) { lastTray = trayKind; api.tray(trayKind); }
   const caption = captionFor();
@@ -807,7 +781,7 @@ function workLine() {
   return running ? `${plural(running, "thing", "things")} in progress` : jobsLine();
 }
 
-// The caption by the mark: only for an exchange he started, never an announcement.
+// The caption by the mark: only for an exchange the user started, never an announcement.
 const EXCHANGE = new Set(["listening", "thinking", "speaking", "answered", "error"]);
 function captionFor() {
   const state = liveState(CAPTION_LINGER_MS);
@@ -818,8 +792,6 @@ function captionFor() {
     step: !!step, said: view.said || "", partial: !!view.partial, quiet: !!view.quiet, at: timeOf(state.card.at) };
 }
 
-// ---------------------------------------------------------------- the conversations
-
 // Every Claude session running on the Pi, the Mac and the PC, as one list from the Pi (ChatService.py),
 // called conversations on screen. Which machine one is on is never shown.
 let chats = [];
@@ -829,8 +801,6 @@ function setChats(list) {
   chats = (list || []).filter((c) => c && c.id);
   dirty();
 }
-
-// ---------------------------------------------------------------- the lists
 
 // Conversations and Routines are each a searchable list, rows under headings with a count, and
 // the one picked opened over the list with its state pill, facts and sections.
@@ -950,8 +920,6 @@ function listKeys(name, search, list, { query, clear, isOpen, picked, pick, ente
     if (next) pick(next.dataset.id);
   }, true);
 }
-
-// ---------------------------------------------------------------- the details of an answer
 
 // The detail of an answer (tables, steps, code, charts) opens over the popup as Details, the popup
 // widening for it, drawn by DetailsView.html in a view MenuBarService.js lays over the slot here.

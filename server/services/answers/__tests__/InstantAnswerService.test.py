@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of serve
 
 from utils.answers.InstantAnswerUtility import HOME, spoken
 
-# --- cases -------------------------------------------------------------------------
 
 def _at(y, mo, d, h, mi):
     return datetime(y, mo, d, h, mi, tzinfo=HOME).timestamp()
@@ -44,10 +43,10 @@ def _fixture(now: float, age: float = 300) -> dict:
             "truck": {"at": at}, "calendar": {"at": at}, "presence": {"at": at}}
 
 
-# (what he said, the kind, the line said, and for a timer its seconds and ringing line).
+# (what the speaker said, the kind, the line said, and for a timer its seconds and ringing line).
 # Each is answered at NOW unless a clock is named, against _fixture(NOW) unless the data is
 # named: "stale" (read 25 minutes ago), "hot" (feels much hotter), "raining", "springfield" (the
-# forecast's town is not the one he names), "yesterday" (read before midnight), "none" (no file).
+# forecast's town is not the one the speaker names), "yesterday" (read before midnight), "none" (no file).
 CASES = [
     # the time
     ("What time is it?", "time", "It's eight forty-four."),

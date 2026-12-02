@@ -31,8 +31,6 @@ from utils.environments.EnvironmentUtility import env_float
 log = logging.getLogger("voice")
 
 
-# ---------------------------------------------------------------- the quick voice
-
 RESPONDER_PROMPT = prompt_text("quick_voice_prompt.md")
 
 # What the quick voice may never say: work promised, work claimed, a lookup described. Any of
@@ -42,7 +40,7 @@ _PROMISES = re.compile(
     r"(?:I'?m|I am) (?:on it|checking|looking|working|sending|setting|starting|opening|pulling|finding)|on it\b|"
     r"done\b|sent\b|set up\b|all set\b|started\b|checking\b|look(?:ing)? (?:it|that) up|"
     r"pass\b)", re.I)
-# What reads as a question he wants answered, as opposed to something he wants done. The quick
+# What reads as a question to answer, as opposed to something to do. The quick
 # voice races only on these.
 _ASKS = re.compile(
     r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:what(?:'s| is| are| was| were| do| does| did|s)?|who|whom|whose|when|where|why|how|"
@@ -106,8 +104,6 @@ class Responder:
         return {"text": text, "ms": int((time.monotonic() - t0) * 1000),
                 "why": "" if text else ("pass" if re.match(r"^\W*PASS\b", raw.strip(), re.I) else f"dropped: {raw[:120]!r}")}
 
-
-# ---------------------------------------------------------------- the quick voice's own check
 
 # What can go wrong with an answer written with no tools is narrow: it states something that
 # changes as if it knew it. The code prefilter still clears rules A to D and F; this short judge,
@@ -185,8 +181,6 @@ class QuickCheck:
         return {"ok": ok, "ms": int((time.monotonic() - t0) * 1000), "why": out["text"].strip()[:80]}
 
 
-# ---------------------------------------------------------------- waiting lines
-
 _DESK = [
     (r"calendar|meeting|schedule|appointment|event|busy|free (?:at|on|this|tomorrow)", "Checking your calendar."),
     (r"\bmail\b|e-?mails?|inbox|outlook|replied|wrote back", "Checking your mail."),
@@ -214,7 +208,7 @@ def _domain(cmd: str) -> str:
     return host
 
 
-# "Start a job: ..." said in so many words: the job's waiting line is said from his words at
+# "Start a job: ..." said in so many words: the job's waiting line is said from the speaker's words at
 # once, rather than once the agent has got as far as starting it. The agent still starts it,
 # through the action check.
 _ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|could you\s+)?"
@@ -270,8 +264,6 @@ def waiting_line(entry: str) -> str | None:
     if re.search(r"\bgh\s+(?:issue|pr|run|api)\b", low):
         return "Checking GitHub."
     return None
-
-
 
 
 if __name__ == "__main__":

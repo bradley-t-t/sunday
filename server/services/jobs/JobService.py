@@ -213,7 +213,6 @@ class JobRunner(JobSession):
         except RuntimeError:
             pass        # booted by the first call made from inside the loop
 
-    # ------------------------------------------------------------ the record
 
     def _row(self, n: int):
         return self.db.execute("select * from jobs where n = ?", (n,)).fetchone()
@@ -283,7 +282,6 @@ class JobRunner(JobSession):
     def describe(self) -> str:
         return describe_jobs(self.status())
 
-    # ------------------------------------------------------------ starting
 
     def _spawn(self, coro):
         t = asyncio.get_running_loop().create_task(coro)
@@ -434,7 +432,6 @@ class JobRunner(JobSession):
             log.exception("job %s failed to run", row["id"])
             self._finish(n, "failed", error=f"error: {type(e).__name__}: {e}")
 
-    # ------------------------------------------------------------ stopping, changing, news
 
     def stop(self, which: str = "latest", tell: bool = False) -> dict:
         """Stop a job: a waiting one never starts, a running one is ended now. Said only with
@@ -456,7 +453,7 @@ class JobRunner(JobSession):
         return self._rec(self._row(n))
 
     def change(self, which: str, words_: str, thread: str = "") -> dict:
-        """Hand his words to a job: a waiting one gets them in its task, a running one is told."""
+        """Hand the speaker's words to a job: a waiting one gets them in its task, a running one is told."""
         self._ensure_boot()
         words_ = (words_ or "").strip()
         if not words_:
@@ -469,7 +466,7 @@ class JobRunner(JobSession):
         live = self.live.get(n)
         if row["status"] != "running" or (live and (live.closing or live.stopping)):
             raise ValueError(f"{row['id']} has already finished, so nothing was passed on; start a new job for that")
-        # His newer words stand behind what the job does from here, for the gate too.
+        # The speaker's newer words stand behind what the job does from here, for the gate too.
         new = self._turn_of(thread)
         if new:
             try:
@@ -494,7 +491,7 @@ class JobRunner(JobSession):
         return self._rec(self._row(n))
 
     def news(self, which: str, text: str) -> dict:
-        """A job's one word to him before it is done."""
+        """A job's one word to the listener before it is done."""
         self._ensure_boot()
         text = " ".join((text or "").split())[:400]
         if not text:
@@ -543,7 +540,6 @@ class JobRunner(JobSession):
         log.info("job %s %s: %s", row["id"], status, (said or "")[:160])
         self._pump()
 
-    # ------------------------------------------------------------ reports, batched
 
     def _queue_report(self, n: int, kind: str, text: str):
         row = self._row(n)
@@ -597,11 +593,10 @@ class JobRunner(JobSession):
             self._flusher = self._spawn(self._flush_later())
             await self._flusher
 
-    # ------------------------------------------------------------ picking work back up
 
     def _requeue(self, n: int, why: str, delay: float = 0.0, count: bool = True, pump: bool = True) -> bool:
         """Put a job that was cut off partway back on the list, to be picked up where it stopped
-        on its own session. Nothing is said: what he hears is the job's end. False when it has
+        on its own session. Nothing is said: what the listener hears is the job's end. False when it has
         been picked back up RESUMES times already, so the caller settles it as failed."""
         if self._closed:
             return True         # the server is going down: its next start picks the job up
@@ -647,7 +642,7 @@ class JobRunner(JobSession):
     def sweep(self) -> dict:
         """The work pickup, every two minutes (ops/work-pickup.py) and whenever it is asked:
         a job still marked running whose work has gone is picked back up, a waiting one whose
-        time has come starts, and a finished one whose end never reached him is said again."""
+        time has come starts, and a finished one whose end never reached the listener is said again."""
         self._ensure_boot()
         now = time.time()
         picked, failed, resent = [], [], []
@@ -682,8 +677,8 @@ class JobRunner(JobSession):
                 "running": running}
 
     def resume(self, which: str = "latest", words_: str = "") -> dict:
-        """Pick a job back up on his word: one that failed or was stopped carries on where it
-        stopped, on its own session, with his words if he gave any. "latest" is the job that
+        """Pick a job back up on the speaker's word: one that failed or was stopped carries on where it
+        stopped, on its own session, with the speaker's words if any were given. "latest" is the job that
         ended last that way."""
         self._ensure_boot()
         w = (which or "latest").strip().lower()
@@ -764,7 +759,6 @@ class JobRunner(JobSession):
                         pass
         self.live.clear()
 
-    # ------------------------------------------------------------ HTTP
 
     def started_line(self, rec: dict) -> str:
         where = "on the Pi" if rec["where"] == "pi" else "on your Mac"

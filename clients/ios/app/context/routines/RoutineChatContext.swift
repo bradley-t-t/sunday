@@ -2,7 +2,7 @@ import Foundation
 
 /// The conversation about one routine (or "new", the one being made), kept on the Pi.
 @MainActor
-final class RoutineChat: ObservableObject {
+final class RoutineChatContext: ObservableObject {
     let id: String
     @Published var messages: [SundayClient.RoutineMessage] = []
     @Published var sending = false

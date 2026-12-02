@@ -1,4 +1,4 @@
-"""Whether he is at this Mac and whether the Mac is at home, for the Mac ear (services/ears/MacEarService.py, shipped beside
+"""Whether the owner is at this Mac and whether the Mac is at home, for the Mac ear (services/ears/MacEarService.py, shipped beside
 this file in Sunday.app) and the Mac's live push (clients/MacLive.py, from the repo). Standard
 library only, and kept parseable by macOS's own python (3.9), which runs MacLive.py.
 

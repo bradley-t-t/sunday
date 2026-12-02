@@ -1,8 +1,8 @@
 // Sunday on a computer: its mark in the menu bar (the Mac) or the notification area (Windows), and
 // the popup that opens from it with everything Sunday in it (views/popups/PopupView.html). The popup sits by the mark,
-// over everything, and goes when he clicks elsewhere; it widens for the details of an answer
+// over everything, and goes on a click elsewhere; it widens for the details of an answer
 // (views/details/DetailsView.html, in a view laid over its Details page). A second small window is the live caption
-// by the mark while he talks to Sunday with the popup closed. There is no other window, no Dock
+// by the mark while the speaker talks to Sunday with the popup closed. There is no other window, no Dock
 // icon and no hotkey.
 //
 // The page owns the connection to Sunday. This side places the windows, draws the mark, and asks
@@ -90,8 +90,6 @@ module.exports = function startMenuBar(ctx) {
     return w;
   }
 
-  // ------------------------------------------------------------------ the mark
-
   // It moves with the voice: the rays pulse while Sunday hears or speaks and turn while it thinks.
   // It is hollow while the Core can't be reached and struck through while the microphone is off.
   let trayKind = "idle";
@@ -138,14 +136,12 @@ module.exports = function startMenuBar(ctx) {
 
   const popBounds = () => byMark(wide ? WIDE_W : POP_W, POP_MAX_H);
 
-  // ------------------------------------------------------------------ the popup
-
   function createWindow() {
     win = glassWindow(popBounds(), RADIUS.pop, { title: "Sunday" });
     win.webContents.on("render-process-gone", () => setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 1000));
     win.webContents.on("did-finish-load", () => send("computer-audio", ctx.audioPlaying()));
     // Clicking anywhere else closes it, unless it opened by itself for the details of an answer
-    // and he hasn't been to it.
+    // and the user hasn't been to it.
     win.on("blur", () => {
       if (win.isVisible() && !autoDetails) { blurHidAt = Date.now(); hide(); }
     });
@@ -208,8 +204,6 @@ module.exports = function startMenuBar(ctx) {
     if (win.isVisible()) win.setBounds(popBounds(), isMac && !reducedMotion());
   }
 
-  // ------------------------------------------------------------------ the live caption
-
   function createCaption() {
     cap = glassWindow(byMark(CAPTION_W, capH), RADIUS.caption, { focusable: false });
     cap.webContents.on("did-finish-load", () => { if (caption) cap.webContents.send("mb:caption", caption); });
@@ -224,14 +218,12 @@ module.exports = function startMenuBar(ctx) {
     if (!cap.isVisible()) { fadeIn(cap); cap.showInactive(); }
   }
 
-  // ------------------------------------------------------------------ the details of an answer
-
   let view = null;
   let viewReady = false;
   let viewQueue = [];
   let shownDetails = null;           // the payload on screen, while it is
   let detailsRect = null;
-  let autoDetails = false;           // the popup opened by itself for these, and he hasn't been to it
+  let autoDetails = false;           // the popup opened by itself for these, and the user hasn't been to it
   let detailsTimer = null;
 
   function ensureView() {
@@ -320,8 +312,6 @@ module.exports = function startMenuBar(ctx) {
   });
   ipcMain.on("mb:details-close", () => closeDetails("button", true));
 
-  // ------------------------------------------------------------------ the Pi
-
   const host = ctx.host;
   const VOICE = ctx.voice;
   const CAR = ctx.car;
@@ -398,12 +388,10 @@ module.exports = function startMenuBar(ctx) {
     return out;
   });
 
-  // ------------------------------------------------------------------ the chats on claude.ai
-
-  // The chats he has in the Claude app's chat (not the Code sessions, which the Core reads off
-  // each machine) live on claude.ai, so Sunday reads their list there with his own sign-in, made
+  // The chats in the Claude app's chat (not the Code sessions, which the Core reads off
+  // each machine) live on claude.ai, so Sunday reads their list there with the owner's sign-in, made
   // once in a window of its own and kept in its own cookie jar. Nothing is read but the list and,
-  // for the one he opens on the Conversations page, the whole of it.
+  // for the one the user opens on the Conversations page, the whole of it.
   const CLAUDE = "https://claude.ai";
   const PART = "persist:sunday-chats";
   let chatJar = null;
@@ -456,7 +444,7 @@ module.exports = function startMenuBar(ctx) {
     }
   });
 
-  // The last thing he asked in one chat and the last thing said back, for the page's detail.
+  // The last question in one chat and the last thing said back, for the page's detail.
   // Only a message's text blocks are words: claude.ai's flattened text stands a fenced "This block
   // is not supported on your current device yet." in for every tool call, artifact or widget, and
   // a reply made of those read as a wall of that line.
@@ -588,8 +576,6 @@ module.exports = function startMenuBar(ctx) {
     }
   });
 
-  // ------------------------------------------------------------------ settings
-
   function current() {
     const s = settings();
     return {
@@ -612,8 +598,6 @@ module.exports = function startMenuBar(ctx) {
     return current();
   });
 
-  // ------------------------------------------------------------------ from the page
-
   ipcMain.handle("mb:listen", () => ctx.earListen?.() || false);
   ipcMain.on("mb:wide", (_e, on) => setWide(!!on));
   ipcMain.on("mb:hide", () => hide());
@@ -632,10 +616,8 @@ module.exports = function startMenuBar(ctx) {
     if (cap.isVisible()) cap.setBounds(byMark(CAPTION_W, capH));
   });
   ipcMain.on("mb:caption-click", () => open(null, false));
-  // He clicked or typed in the popup: it is his now, and stays when the details go.
+  // A click or keystroke in the popup: it belongs to the user now, and stays when the details go.
   ipcMain.on("mb:touched", () => { autoDetails = false; });
-
-  // ------------------------------------------------------------------ the app's menu
 
   // On the Mac, Sunday's own menu (for Quit and Command-W) and editing, for the keys in its
   // fields. The tabs have their keys in the page. Windows has no app menu.
@@ -650,8 +632,6 @@ module.exports = function startMenuBar(ctx) {
     ] },
     { role: "editMenu" },
   ]) : null);
-
-  // ------------------------------------------------------------------ start
 
   tray = new Tray(ctx.sunImage("offline", 0));
   tray.setIgnoreDoubleClickEvents(true);

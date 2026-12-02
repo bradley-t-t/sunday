@@ -3,13 +3,13 @@
 
 Every row is (when, role, text). The roles:
 
-    user       his words that were answered
+    user       the speaker's words that were answered
     assistant  the reply they got, as it was spoken
     late       a lookup that came back after its question: "<about> -> <what was said>"
-    said       something said on its own, not in answer to him: an announcement, a finished
+    said       something said on its own, not in answer to the speaker: an announcement, a finished
                piece of work, an error report. Written when it plays (log_said), so nothing
                reaches a speaker without entering the record
-    dropped    his words heard and set aside as not said to Sunday
+    dropped    the speaker's words heard and set aside as not said to Sunday
 
 `context` builds what goes in front of each question; `just_before` the short version the
 speech gate judges with. Nothing here is a source for a fact: it is what was said.
@@ -23,15 +23,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of serve
 from utils.texts.TextUtility import clock
 
 KEEP = 6            # exchanges carried in front of a question
-DROPPED_FOR = 600   # how long a line set aside stays in front of him
-WITHIN = 6 * 3600   # how far back those exchanges may go: long enough that a thread he comes back
+DROPPED_FOR = 600   # how long a line set aside stays in front of the speaker
+WITHIN = 6 * 3600   # how far back those exchanges may go: long enough that a thread the speaker comes back
                     # to an hour on still reaches Sunday with what was said in it
 STAMP_AFTER = 600   # an exchange older than this shows its time, so a gap reads as one
 
 
 def items(rows, heard: str) -> tuple:
-    """(exchanges, lines set aside): each exchange a (his words or None, what was said, when)
-    triple, oldest first. A line of his that never got a reply is left out, so nothing older reads
+    """(exchanges, lines set aside): each exchange a (the speaker's words or None, what was said, when)
+    triple, oldest first. A line of the speaker's that never got a reply is left out, so nothing older reads
     as a question still waiting."""
     pairs, dropped, asked = [], [], None
     for at, role, text in rows:
@@ -68,7 +68,7 @@ def render(pairs, now: float | None = None) -> str:
 
 
 def context(rows, heard: str, pending=(), now: float | None = None) -> str:
-    """His new question, after what has been heard and said, so each copy of Sunday follows
+    """The speaker's new question, after what has been heard and said, so each copy of Sunday follows
     the whole conversation."""
     now = time.time() if now is None else now
     pairs, dropped = items(rows, heard)
@@ -92,7 +92,7 @@ def context(rows, heard: str, pending=(), now: float | None = None) -> str:
 
 
 def just_before(rows, heard: str, n: int = 2) -> str:
-    """The last exchanges before this question, for the speech gate: what he was asking about."""
+    """The last exchanges before this question, for the speech gate: what the speaker was asking about."""
     pairs, _ = items(rows, heard)
     return render(pairs[-n:])
 

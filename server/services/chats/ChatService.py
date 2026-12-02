@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Every Claude chat running on his machines, as one list.
+"""Every Claude chat running on the owner's machines, as one list.
 
-A chat is a Claude Code session he is having: one in the Claude app's Code tab or one in a
+A chat is a Claude Code session the owner is having: one in the Claude app's Code tab or one in a
 terminal, on the Pi, the Mac or the PC. A chat open in the app but between turns, with no process
 of its own, still counts while it is not archived and was active in the last day. Each running
 session leaves a record in ~/.claude/sessions (its process id, its name, and whether it is busy
 or idle); SCAN (the text of ChatScanService.py, read in at import) reads those on one machine, keeps
 the ones whose process is alive and that a person is driving (not the `claude -p` runs Sunday and
 its checks start), and works out from the end of each transcript and the Claude app's own record
-whether the chat is waiting on him.
+whether the chat is waiting on the owner.
 The Pi runs SCAN here and, over ssh, on the Mac (desk.ssh) and the PC (pc.ssh); the voice server
 merges the three with the background jobs it is running into one list, sends it to every popup
 and serves it at /chats.
 
 Each chat: {"id", "title", "status", "since", "at", "created", "summary", "project", "link",
-"turns", "asked", "said", "on"}. status is "waiting" (it asked him something and is stopped until
-he answers), "working", "error" (its last turn failed), "idle" (its turn is done) or, in the
+"turns", "asked", "said", "on"}. status is "waiting" (it asked the owner something and is stopped until
+the owner answers), "working", "error" (its last turn failed), "idle" (its turn is done) or, in the
 history, "closed" (archived, or a terminal session that ended). since is when it went into that
 status, at its last activity and created its start, all in ms. summary is the app's own line on
 where it stands, project the folder it works in, link the claude:// address that opens it in the
-Claude app, turns how many turns it has had, and asked and said the last thing he asked and the
+Claude app, turns how many turns it has had, and asked and said the last thing the owner asked and the
 last thing said back. on is the machine it is on ("core", "desk" or "pc"): never shown, only
 used to know whether a link opens where the popup runs.
 
@@ -52,7 +52,7 @@ SSH = {"connect_timeout": 6, "alive": 15,
 
 
 def ordered(rows: list) -> list:
-    """Waiting on him first, then working, then failed, then done; newest first in each."""
+    """Waiting on the owner first, then working, then failed, then done; newest first in each."""
     return sorted(rows, key=lambda c: (ORDER.get(c.get("status"), 9), -(c.get("at") or 0)))
 
 
@@ -91,7 +91,7 @@ class Chats:
 
     @staticmethod
     def role(host: dict | None) -> str:
-        """Which of his machines a row came from, kept out of sight: "core" (here), "desk" or
+        """Which of the owner's machines a row came from, kept out of sight: "core" (here), "desk" or
         "pc". The popups only use it to know whether a chat can be opened where they run."""
         return "core" if host is None else host.get("role") or "desk"
 
