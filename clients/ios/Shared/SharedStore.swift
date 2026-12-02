@@ -215,6 +215,7 @@ enum StatusFetch {
             SharedStore.snapshot = s
             return s
         } catch {
+            Log.failed("reading the status", error)
             return offline(old)
         }
     }
@@ -262,9 +263,12 @@ enum Keychain {
         var add = base(account, group)
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess, group != nil {
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status != errSecSuccess, group != nil {
             // No shared group on this build: keep it in the app's own item.
             write(account, value, group: nil)
+        } else if status != errSecSuccess {
+            Log.failed("saving to the keychain", "status \(status)")
         }
     }
 }

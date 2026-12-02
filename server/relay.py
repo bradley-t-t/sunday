@@ -336,7 +336,9 @@ def _run_new(folder: str, task: str):
         reply = "That's been going for four hours, so I've stopped it."
     except (ValueError, IndexError):
         reply = "I lost track of how that one finished."
-    subprocess.run([sys.executable, str(HERE / "transcripts.py"), "sync"], capture_output=True)
+    synced = subprocess.run([sys.executable, str(HERE / "transcripts.py"), "sync"], capture_output=True)
+    if synced.returncode != 0:
+        log("transcripts sync failed, exit", synced.returncode, "|", synced.stderr.decode(errors="replace").strip()[-500:])
     return reply
 
 

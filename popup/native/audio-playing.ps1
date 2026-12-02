@@ -44,9 +44,14 @@ public static class OutputMeter {
 $threshold = 0.01
 $holdMs = 1500          # speech has gaps; stay "playing" across them
 $last = $null
+$failing = $false
 $lastSound = [DateTime]::MinValue
 while ($true) {
-  try { $peak = [OutputMeter]::Peak() } catch { $peak = 0 }
+  try { $peak = [OutputMeter]::Peak(); $failing = $false } catch {
+    $peak = 0
+    if (-not $failing) { [Console]::Error.WriteLine("audio-playing: reading the output meter failed: $_") }
+    $failing = $true
+  }
   if ($peak -gt $threshold) { $lastSound = Get-Date }
   $now = ((Get-Date) - $lastSound).TotalMilliseconds -lt $holdMs
   if ($now -ne $last) {
