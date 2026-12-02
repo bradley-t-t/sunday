@@ -14,11 +14,8 @@ and plays the WAV that comes back. The key is the voice server's own phone key
     truck off", "honk the horn", "is the truck locked") runs truck.py and is answered
     without any model, so it works whether or not Claude has usage left;
   * any other question goes to the voice server's /phone, the same answer path, voice and
-    conversation the shortcut has always had, while Claude has usage;
-  * while Claude's usage limit is hit, the question goes through ~/bin/claude-fallback.py
-    to Grok Bot on Trenton's Grok Bot plan (a GitHub issue the "Pi Claude Fallback" routine
-    answers; never the xAI API). An answer that takes longer than the phone can wait is
-    kept, and "Sunday, what did you find" plays it.
+    conversation the shortcut has always had. While Claude's usage limit is hit, the voice
+    server says so plainly, and when it resets; no other model answers in Claude's place.
 
 Funnel hands requests over from 127.0.0.1, so nothing here trusts the address: every
 request but /health needs the key, and an address that gets it wrong too often is shut out
@@ -89,7 +86,6 @@ import hmac
 import json
 import os
 import queue
-import random
 import re
 import subprocess
 import sys
@@ -110,9 +106,6 @@ HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("SUNDAY_CAR_PORT", "8795"))
 VOICE = os.environ.get("SUNDAY_VOICE_URL", "http://127.0.0.1:8794")
 PHONE_KEY = Path(os.environ.get("SUNDAY_PHONE_KEY", str(HOME / "voice-assistant" / "data" / "phone_key")))
-FALLBACK = os.environ.get("SUNDAY_CLAUDE_FALLBACK", str(HOME / "bin" / "claude-fallback.py"))
-FALLBACK_LOG = Path(os.environ.get("SUNDAY_FALLBACK_LOG", str(HOME / "routine-logs" / "claude-fallback.log")))
-CLAUDE = os.environ.get("SUNDAY_CLAUDE", "/usr/bin/claude")
 TRUCK = [sys.executable, str(HERE / "truck.py")]   # it fetches its login and venv itself
 STATE = Path(os.environ.get("SUNDAY_CAR_STATE", str(HERE / "state")))
 LOG = Path(os.environ.get("SUNDAY_CAR_LOG", str(HERE / "car-gateway.log")))
@@ -121,32 +114,9 @@ VOICE_DATA = Path(os.environ.get("SUNDAY_VOICE_DATA", str(HOME / "voice-assistan
 FOLLOWUPS = VOICE_DATA / "followups.json"      # followups.py writes it, the app reads it here
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
 
-PHONE_WAIT_S = 15       # how long the phone waits before it hears the answer will follow
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
-# One sentence, worded differently from the last time (he asked for that on 2026-11-30; the
-# voice server's phone_working does the same and names what he asked).
-PHONE_WORKING = (
-    "This one needs a little longer, so I'll send the answer to your phone.",
-    "Still on it; the answer will come to your phone.",
-    "Give me a bit longer, and I'll send it to your phone.",
-    "I'll send that to your phone as soon as it's ready.",
-    "That one's taking some digging, so watch your phone for the answer.",
-)
-working_last = [""]
-
-
-def phone_working():
-    pick = random.choice([x for x in PHONE_WORKING if x != working_last[0]])
-    working_last[0] = pick
-    return pick
-GROK_WAIT_S = 4 * 3600  # how long a Grok Bot answer is still worth keeping for "what did you find"
-LIMIT_FRESH_S = 3600    # a limit refusal in the fallback log this recent means Claude is out
-PROBE_EVERY_S = 600     # with nothing that recent, one tiny claude turn decides, at most this often
 BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
-
-LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
-                   r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
 
 TRUCK_WORD = r"(?:truck|ram|car|pickup)"
 # Words that come before a command without changing it. "Also start my truck" on 2026-11-18 had
@@ -173,7 +143,6 @@ COMMANDS = [
                           r"|^(?:tell me )?how much (?:gas|fuel|range)\b.*\b%s\b"
                           % (TRUCK_WORD, TRUCK_WORD, TRUCK_WORD, TRUCK_WORD), re.I)),
 ]
-RECALL = re.compile(r"\bwhat did you find\b|\bwhat(?:'s| is| was) the answer\b|\bany answer\b|\bdid you find\b", re.I)
 
 STREAM_KEEP_S = 600     # how long an unfinished streaming answer is kept for its next pieces
 STREAM_RATE = 24000     # the pieces' rate: both voices are made at 24 kHz, so nothing is lost
@@ -182,8 +151,7 @@ PIECE_MIN = 60          # a sentence shorter than this goes with the next, so sh
 
 lock = threading.Lock()
 strikes: dict = {}
-claude_state = {"out": None, "at": 0.0, "why": ""}
-pending: dict = {}      # the latest Grok Bot question: {"heard", "asked", "answer", "done"}
+NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 
 
 def log(text):
@@ -250,7 +218,6 @@ def cached_status():
     return {
         "ok": True,
         "at": time.time(),
-        "claude_out": claude_state["out"],
         "truck": shown,
         "last_command": last_cmd,
         "briefing": {"said": brief.get("said") or "", "at": brief.get("last") or 0} if brief else None,
@@ -266,94 +233,6 @@ def truck_intent(heard):
         if pattern.search(text):
             return name
     return ""
-
-
-RESETS = re.compile(r"resets\s+(?:(?:at\s+)?([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?"
-                    r"(\d{1,2})(?::(\d\d))?\s*([ap]m)", re.I)
-MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
-
-
-def limit_reset(text, base):
-    """When the limit in a refusal ("... resets Nov 12, 6pm (America/Chicago)") ends, as a
-    timestamp, or None. base is when it was said; this Pi keeps Chicago time, as Claude says it."""
-    m = RESETS.search(text or "")
-    if not m:
-        return None
-    mon, day, hour, minute, half = m.groups()
-    hour = int(hour) % 12 + (12 if half.lower() == "pm" else 0)
-    t = time.localtime(base)
-    try:
-        if mon and mon.lower()[:3] in MONTHS:
-            year = t.tm_year
-            month = MONTHS.index(mon.lower()[:3]) + 1
-            at = time.mktime((year, month, int(day), hour, int(minute or 0), 0, 0, 0, -1))
-            if at < base - 180 * 86400:
-                at = time.mktime((year + 1, month, int(day), hour, int(minute or 0), 0, 0, 0, -1))
-        else:
-            at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hour, int(minute or 0), 0, 0, 0, -1))
-            if at <= base:
-                at += 86400
-    except (OverflowError, ValueError):
-        return None
-    return at
-
-
-def claude_out(now=None):
-    """Whether Claude's usage limit is hit, from the fallback log the Pi's jobs write
-    (newest line about Claude wins), else from one tiny probe turn, cached. A refusal
-    counts only until the reset time it names, so the morning the limit resets the
-    phone is back on Claude's warm session without waiting for some other job to try.
-    The sentence of the refusal is kept in claude_state["why"]."""
-    now = now or time.time()
-    try:
-        lines = FALLBACK_LOG.read_text(errors="replace").splitlines()[-400:]
-    except OSError:
-        lines = []
-    for line in reversed(lines):
-        stamp = line[:24].strip()
-        try:
-            at = time.mktime(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
-        except ValueError:
-            continue
-        if now - at > LIMIT_FRESH_S:
-            break
-        if "backend=claude exit=0" in line:
-            return False
-        if "(limit" in line or LIMIT.search(line):
-            # A handoff this gateway forced says nothing about Claude itself unless it
-            # carries the refusal it was forced by (see ask_grok), so only real refusals count.
-            reset = limit_reset(line, at)
-            if reset is not None and now >= reset:
-                break        # it named its reset, and that has passed: ask Claude again
-            m = re.search(r'reason="([^"]+)"', line)
-            with lock:
-                claude_state["why"] = m.group(1) if m else claude_state["why"]
-            return True
-    with lock:
-        if claude_state["out"] is not None and now - claude_state["at"] < PROBE_EVERY_S:
-            reset = limit_reset(claude_state["why"], claude_state["at"]) if claude_state["out"] else None
-            if reset is None or now < reset:
-                return claude_state["out"]
-    out, why = probe_claude()
-    with lock:
-        claude_state.update(out=out, at=now, why=why if out else "")
-    return out
-
-
-def probe_claude():
-    """(out, its refusal sentence) from one tiny turn."""
-    try:
-        p = subprocess.run([CLAUDE, "-p", "--model", "claude-haiku-4-5", "--tools", "", "--setting-sources", "",
-                            "Reply with the single word OK."], capture_output=True, text=True, timeout=40,
-                           cwd=str(HOME), stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return False, ""
-    said = ((p.stdout or "") + (p.stderr or ""))[-2000:]
-    m = LIMIT.search(said)
-    if not (p.returncode and m):
-        return False, ""
-    line = next((l for l in said.splitlines() if LIMIT.search(l)), m.group(0))
-    return True, " ".join(line.split())[:200]
 
 
 def speak(text, rate=None):
@@ -432,75 +311,9 @@ def voice_get(path, what, timeout=15):
         return {"ok": False, "reason": "Sunday's %s didn't answer." % what}
 
 
-GROK_PROMPT = """Trenton asked Sunday, his assistant, this out loud from his iPhone (he may be driving),
-and he is waiting to hear the answer:
-
-{heard}
-
-Answer him the way Sunday would aloud: plain words, no markdown, lists, links or emoji, and
-nothing about how the answer was made. Do the whole of what he asked. Reply with only the words to say."""
-
-
-def clean(answer):
-    lines = [l for l in answer.splitlines() if not l.strip().startswith("ROUTINE-STATUS")]
-    text = re.sub(r"[*_`#>]+", "", " ".join(" ".join(lines).split()))
-    return text.strip()
-
-
-def ask_grok(heard):
-    """The question through claude-fallback.py, which hands it to Grok Bot because Claude
-    is out (no xAI API anywhere on this path). Returns the spoken answer, or ''."""
-    env = dict(os.environ)
-    env.update(CLAUDE_FALLBACK_JOB="sunday-phone-%d" % int(time.time()),
-               CLAUDE_FALLBACK_FORCE_LIMIT=(claude_state["why"] or "Claude's usage limit") + " (seen by sunday-car)",
-               CLAUDE_FALLBACK_WAIT=str(GROK_WAIT_S))
-    env.pop("ROUTINE_LIMIT", None)
-    env.pop("XAI_API_KEY", None)
-    try:
-        p = subprocess.run([FALLBACK, "-p", "--dangerously-skip-permissions"], input=GROK_PROMPT.format(heard=heard),
-                           capture_output=True, text=True, timeout=GROK_WAIT_S + 120, cwd=str(HOME), env=env)
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    log("grok exit=%s %s" % (p.returncode, (p.stderr or "").strip()[-200:].replace("\n", " ")))
-    return clean(p.stdout) if p.returncode == 0 else ""
-
-
-def grok_answer(heard):
-    """Grok Bot's answer if it comes in time for the phone; otherwise it is kept for
-    "what did you find" and the phone hears that it's still coming."""
-    job = {"heard": heard, "asked": time.time(), "answer": "", "done": threading.Event()}
-    with lock:
-        pending.clear()
-        pending.update(job)
-
-    def work():
-        job["answer"] = ask_grok(heard)
-        job["done"].set()
-        if job.get("late") and job["answer"]:
-            tell_late(heard, job["answer"], job["asked"])
-    threading.Thread(target=work, daemon=True).start()
-    if job["done"].wait(PHONE_WAIT_S):
-        return job["answer"] or "Sorry, I couldn't get you an answer just now."
-    job["late"] = True
-    if job["done"].is_set() and job["answer"]:
-        tell_late(heard, job["answer"], job["asked"])     # it came in between the wait and the flag
-    return phone_working()
-
-
-def tell_late(heard, said, asked):
-    """An answer the phone stopped waiting for goes to the voice server's /late, which says it
-    in the house and sends it to the Sunday app (followups.py), as it does for its own."""
-    q = urllib.parse.urlencode({"about": heard, "text": said, "asked": "%.3f" % asked, "from": "phone"})
-    try:
-        with urllib.request.urlopen(VOICE + "/late?" + q, timeout=10) as r:
-            r.read()
-    except OSError as e:
-        log("late answer not passed on: %s" % e)
-
-
 def noted(heard, said):
     """`said`, once the exchange is in Sunday's conversation (the voice server's /phone/note).
-    A phone question the gateway answers itself (the truck, "what did you find", Grok Bot) never
+    A phone question the gateway answers itself (the truck) never
     reached the voice server, so the next question, on the phone or anywhere else, was answered
     as if it had never been asked: on 2026-11-30 "I didn't ask for a current reading" got "You're
     right, I jumped in with weather and truck numbers", about a reading it had no record of."""
@@ -515,16 +328,6 @@ def noted(heard, said):
     return said
 
 
-def recall():
-    with lock:
-        job = dict(pending)
-    if not job:
-        return "I don't have anything waiting."
-    if not job["done"].is_set():
-        return "Not yet, I'm still on it."
-    return job["answer"] or "Sorry, that one didn't come back."
-
-
 def answer(heard):
     """(how, WAV) for what he said."""
     if not re.search(r"\w", heard):
@@ -532,14 +335,11 @@ def answer(heard):
     action = truck_intent(heard)
     if action:
         return "truck:" + action, speak(noted(heard, run_truck(action)))
-    if RECALL.search(heard) and pending:
-        return "recall", speak(noted(heard, recall()))
-    if not claude_out():
-        try:
-            return "claude", voice_phone(heard)
-        except OSError as e:
-            log("voice server /phone failed: %s" % e)
-    return "grok", speak(noted(heard, grok_answer(heard)))
+    try:
+        return "claude", voice_phone(heard)
+    except OSError as e:
+        log("voice server /phone failed: %s" % e)
+    return "failed", speak(NO_ANSWER)
 
 
 def answer_text(heard, chat=False):
@@ -549,14 +349,11 @@ def answer_text(heard, chat=False):
     action = truck_intent(heard)
     if action:
         return "truck:" + action, noted(heard, run_truck(action))
-    if RECALL.search(heard) and pending:
-        return "recall", noted(heard, recall())
-    if not claude_out():
-        try:
-            return "claude", voice_text(heard, chat) or "Sorry, I couldn't get you an answer just now."
-        except (OSError, ValueError) as e:
-            log("voice server /phone/text failed: %s" % e)
-    return "grok", noted(heard, grok_answer(heard))
+    try:
+        return "claude", voice_text(heard, chat) or NO_ANSWER
+    except (OSError, ValueError) as e:
+        log("voice server /phone/text failed: %s" % e)
+    return "failed", NO_ANSWER
 
 
 ABBREVIATION = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|Mt|Ft|Ave|Inc|Co|approx|e\.g|i\.e|[A-Z])\.$")
@@ -625,7 +422,7 @@ def stream_start(sid, heard, chat=False):
             how, said = answer_text(heard, chat)
         except Exception as e:
             log("stream failed: %s: %s" % (type(e).__name__, e))
-            how, said = "failed", "Sorry, I couldn't get you an answer just now."
+            how, said = "failed", NO_ANSWER
         job["how"] = how
         job["said"] = said
         remember_answer(heard, said, how)
@@ -976,36 +773,6 @@ def selftest():
         ("Why does the truck status keep saying unknown", ""), ("I didn't ask for a current reading", ""),
     ]:
         check("intent of %r" % said, truck_intent(said), want)
-    global FALLBACK_LOG
-    import tempfile
-    saved = FALLBACK_LOG
-    with tempfile.TemporaryDirectory() as d:
-        FALLBACK_LOG = Path(d) / "log"
-        t = time.strftime("%Y-%m-%dT%H:%M:%S-0600")
-        FALLBACK_LOG.write_text("%s  backend=claude exit=1 cwd=/x (limit; answer turn, not sent to Grok Bot)\n" % t)
-        check("a fresh limit refusal means Claude is out", claude_out(), True)
-        FALLBACK_LOG.write_text(FALLBACK_LOG.read_text() + "%s  backend=claude exit=0 cwd=/x\n" % t)
-        check("a success after it means Claude is back", claude_out(), False)
-        FALLBACK_LOG.write_text("%s  backend=grokbot-start reason=\"Claude's usage limit (seen by sunday-car)\" cwd=/x\n"
-                                "%s  backend=grokbot exit=0 cwd=/x answer=/x seconds=30\n" % (t, t))
-        claude_state.update(out=False, at=time.time(), why="")
-        check("the gateway's own handoffs say nothing about Claude", claude_out(), False)
-        base = time.mktime((2026, 11, 10, 19, 0, 0, 0, 0, -1))
-        check("reset with a date", limit_reset("You've hit your weekly limit · resets Nov 12, 6pm (America/Chicago)", base),
-              time.mktime((2026, 11, 12, 18, 0, 0, 0, 0, -1)))
-        check("reset with 'at'", limit_reset("hit your weekly limit · resets Nov 12 at 6pm (America/Chicago)", base),
-              time.mktime((2026, 11, 12, 18, 0, 0, 0, 0, -1)))
-        check("reset with only a time", limit_reset("hit your limit · resets 3am", base),
-              time.mktime((2026, 11, 11, 3, 0, 0, 0, 0, -1)))
-        check("no reset named", limit_reset("hit your weekly limit", base), None)
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%S-0600", time.localtime(base))
-        FALLBACK_LOG.write_text('%s  backend=grokbot-start reason="You\'ve hit your weekly limit · resets Nov 12, 6pm '
-                                '(America/Chicago) (seen by sunday-car)" cwd=/x\n' % stamp)
-        check("a refusal holds until its reset", claude_out(base + 60), True)
-        check("and carries its sentence on", "resets Nov 12, 6pm" in claude_state["why"], True)
-        claude_state.update(out=False, at=base + 86400 * 3, why="")
-        check("past its reset, Claude is asked again", claude_out(time.mktime((2026, 11, 12, 18, 5, 0, 0, 0, -1))), False)
-    FALLBACK_LOG = saved
     for text, want in [
         ("It's Tuesday.", ["It's Tuesday."]),
         ("", [""]),
@@ -1030,8 +797,6 @@ def selftest():
           [b"Yes.", b"It's five o'clock and the truck is locked. Dinner is at six tonight, at the usual place.", None])
     answer_text, speak, remember_answer = saved_answer, saved_speak, saved_remember
     streams.clear()
-    check("markdown and status lines are not spoken", clean("**Yes.** It's 5 o'clock.\nROUTINE-STATUS: ok"),
-          "Yes. It's 5 o'clock.")
     print("all clear" if not fails else "%d failure(s)" % fails)
     return 1 if fails else 0
 

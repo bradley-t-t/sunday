@@ -36,6 +36,7 @@ HISTORY="$LOGS/$ID-history.log"
 CONFIG=/home/sunday/bin/mtoa_config.py
 MAIL_CRED=$(python3 "$CONFIG" get notify.mail_credential resend-api-key)
 MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
+CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 OWNED="popup/app.css popup/app.html popup/app.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
@@ -118,7 +119,7 @@ export ROUTINE_LIMIT="$LIMIT" ROUTINE_START_EPOCH="$START_EPOCH" ROUTINE_DEADLIN
 # The preview finds Chromium on its own; the turn's screenshots stay in the clone, which is
 # reset next run.
 say "turn starting ($MODEL, limit ${LIMIT}s)"
-timeout "$LIMIT" /home/sunday/bin/claude-fallback.py -p --model "$MODEL" --dangerously-skip-permissions \
+timeout "$LIMIT" "$CLAUDE" -p --model "$MODEL" --dangerously-skip-permissions \
   < "$LOGS/$ID.prompt" >> "$LOG" 2>&1
 STATUS=$?
 say "turn ended ($STATUS) after $(( $(date +%s) - START_EPOCH ))s"

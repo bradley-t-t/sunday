@@ -24,8 +24,8 @@ the Vocal Shortcut that hears "Sunday", dictates the question and asks
   running or locked as current unless the evidence still is. Range and tyres are only
   treated as current when their own report is less than two hours old and he has not
   started driving since then.
-- Other questions go to the voice server's `/phone` while Claude has usage, and to Grok Bot
-  through `~/bin/claude-fallback.py` while it doesn't. No xAI API key is used.
+- Other questions go to the voice server's `/phone`. While Claude's usage limit is hit, Sunday
+  says so plainly, and when it resets; no other model answers in Claude's place.
 
 ## Streaming
 
@@ -38,9 +38,8 @@ piece at a time and plays each piece as it comes:
 All the pieces are voiced at once as soon as the answer's words are in, so the first sentence
 plays without waiting for the rest to be voiced or downloaded. They are 24 kHz, half the size
 of `/phone`'s WAV. `/phone` itself is unchanged for the older shortcut. The answer's words still
-arrive whole (Claude's speech gate checks the full answer, and Grok Bot hands back a whole
-reply), so streaming saves the time spent voicing and downloading the rest, not the time the
-model takes.
+arrive whole (Claude's speech gate checks the full answer), so streaming saves the time spent
+voicing and downloading the rest, not the time the model takes.
 
 ## On the Pi
 
