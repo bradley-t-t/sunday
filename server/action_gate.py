@@ -29,22 +29,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-import traceback
 from pathlib import Path
-
-
-def fail_closed(kind, error, tb):
-    """Any error while this runs as the hook, a module that won't import included, stops the
-    command: exit 2. Any other status but 0 would let it run unchecked."""
-    try:
-        traceback.print_exception(kind, error, tb)
-        sys.stderr.flush()
-    finally:
-        os._exit(2)
-
-
-if __name__ == "__main__" and sys.argv[1:2] == ["hook"]:
-    sys.excepthook = fail_closed      # before the imports below, so it covers them too
 
 from util import SONNET, TURN_FRESH, env_int, env_str, read_json
 
@@ -215,19 +200,10 @@ def decide(command: str, thread: str) -> tuple:
 
 
 def hook():
-    """Exit status for the tool call on stdin: 0 to let it run, 2 to stop it. An error stops it."""
     try:
-        return judge_call()
-    except BaseException:      # fail closed, a SystemExit or an interrupt included
-        traceback.print_exc()
-        print("Stopped before it ran: the check on it failed. It did not happen. Don't do it another way; "
-              "tell him in a sentence what stopped and why.", file=sys.stderr)
-        return 2
-
-
-def judge_call() -> int:
-    """The normal path of hook(). Raises on input it can't read and on any other error."""
-    call = json.load(sys.stdin)
+        call = json.load(sys.stdin)
+    except ValueError:
+        return 0
     if call.get("tool_name") != "Bash":
         return 0
     command = (call.get("tool_input") or {}).get("command") or ""

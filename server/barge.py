@@ -660,8 +660,7 @@ async def _decide(heard: str, saying: str, question: str, t0: float, addressed: 
                 "ms": int((time.monotonic() - t0) * 1000), **base}
     except Exception as e:
         ms = int((time.monotonic() - t0) * 1000)
-        log.error("barge judge failed after %d ms (%s: %s); not stopping", ms, type(e).__name__, e,
-                  exc_info=not isinstance(e, (asyncio.TimeoutError, RuntimeError)))
+        log.error("barge judge failed after %d ms (%s: %s); not stopping", ms, type(e).__name__, e)
         return {"decision": "continue", "reason": f"judge failed ({type(e).__name__}), so not stopping",
                 "by": "fallback", "ms": ms, **base}
 

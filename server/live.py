@@ -542,7 +542,7 @@ class Live:
     def failed(self, name, err):
         msg = str(err) or type(err).__name__
         if self.errors.get(name) != msg:
-            log.warning("live: %s failed, keeping what it had: %s", name, msg, exc_info=err)
+            log.warning("live: %s failed, keeping what it had: %s", name, msg)
         self.errors[name] = msg
 
     def worked(self, name):

@@ -37,7 +37,6 @@ import re
 import sys
 import threading
 import time
-import traceback
 import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -298,7 +297,7 @@ def stream_start(sid, heard, chat=False):
         try:
             wav = speak(text, STREAM_RATE)
         except Exception as e:
-            log("stream %s: piece %d not voiced: %s\n%s" % (sid, i, e, traceback.format_exc()))
+            log("stream %s: piece %d not voiced: %s" % (sid, i, e))
             wav = b""
         with job["cond"]:
             job["wavs"][i] = wav
@@ -309,7 +308,7 @@ def stream_start(sid, heard, chat=False):
         try:
             how, said = answer_text(heard, chat)
         except Exception as e:
-            log("stream failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
+            log("stream failed: %s: %s" % (type(e).__name__, e))
             how, said = "failed", NO_ANSWER
         job["said"] = said
         remember_answer(heard, said, how)
@@ -450,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             how, wav = answer(heard)
         except Exception as e:
-            log("failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
+            log("failed: %s: %s" % (type(e).__name__, e))
             return self.send(502, b"sunday failed\n")
         log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
         self.send(200, wav, "audio/wav")
@@ -577,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 result = briefing.arm_briefing()
             except Exception as e:
-                log("briefing/arm failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
+                log("briefing/arm failed: %s: %s" % (type(e).__name__, e))
                 return self.send(502, b"sunday failed\n")
             said = result.get("said") or ""
             log("briefing/arm %d word(s) in %.1fs" % (len(said.split()), time.time() - started))
@@ -585,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             result = briefing.build_briefing(force=force)
         except Exception as e:
-            log("briefing failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
+            log("briefing failed: %s: %s" % (type(e).__name__, e))
             return self.send(502, b"sunday failed\n")
         said, skipped = result.get("said") or "", result.get("skipped") or ""
         if path == "/briefing/text":

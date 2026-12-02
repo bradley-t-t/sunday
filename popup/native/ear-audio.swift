@@ -117,10 +117,6 @@ final class PlainMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         session.addInput(input)
         session.addOutput(output)
         session.commitConfiguration()
-        NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: session, queue: nil) { note in
-            let why = note.userInfo?[AVCaptureSessionErrorKey].map { "\($0)" } ?? "unknown"
-            event(["event": "error", "text": "plain microphone: \(why)"])
-        }
         session.startRunning()
         return dev.localizedName
     }
@@ -149,7 +145,6 @@ final class Ear {
     var ending = false         // 'F' arrived: report "drained" when scheduled reaches 0
     var generation = 0         // bumped by a stop, so late completions of dropped audio are ignored
     var heardAt = Date()       // the last voice-processed microphone audio (under lock)
-    var convertFailedAt = Date.distantPast     // when a failed conversion was last reported
     var devicesAtStart: [AudioDeviceID] = []   // the default output and input the engine was built on
 
     func start() throws {
@@ -203,15 +198,11 @@ final class Ear {
         guard let out = AVAudioPCMBuffer(pcmFormat: micFormat, frameCapacity: cap) else { return }
         var fed = false
         var err: NSError?
-        let status = conv.convert(to: out, error: &err) { _, status in
+        conv.convert(to: out, error: &err) { _, status in
             if fed { status.pointee = .noDataNow; return nil }
             fed = true
             status.pointee = .haveData
             return one
-        }
-        if status == .error, Date().timeIntervalSince(convertFailedAt) > 60 {
-            convertFailedAt = Date()
-            event(["event": "error", "text": "converting the microphone audio failed: \(err.map { "\($0)" } ?? "unknown")"])
         }
         if out.frameLength > 0, let p = out.int16ChannelData {
             emit(UInt8(ascii: "A"), Data(bytes: p[0], count: Int(out.frameLength) * 2))

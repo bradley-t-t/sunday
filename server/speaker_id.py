@@ -36,7 +36,6 @@ threshold can be set again from what really happened.
 """
 
 import json
-import logging
 import os
 import sys
 import threading
@@ -46,8 +45,6 @@ from pathlib import Path
 import numpy as np
 
 from util import env_float, env_int, read_json, write_json
-
-log = logging.getLogger("voice")
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
@@ -126,7 +123,6 @@ class SpeakerCheck:
                 for r in rows:
                     r["emb"] = np.asarray(r["emb"], dtype=np.float32)
             except (KeyError, TypeError, ValueError):
-                log.warning("voiceprint: %s could not be read and was left out", name, exc_info=True)
                 continue
             setattr(self, attr, rows)
         self.state.update(read_json(self.dir / "state.json"))
@@ -383,11 +379,7 @@ class SpeakerCheck:
                 p.unlink(missing_ok=True)
                 p.with_suffix(".json").unlink(missing_ok=True)
             return stem.name
-        except (ImportError, OSError, RuntimeError, TypeError) as e:
-            log.warning("voiceprint: a wake was not kept: %s: %s", type(e).__name__, e)
-            return ""
         except Exception:
-            log.exception("voiceprint: a wake was not kept")
             return ""
 
     def status(self) -> dict:

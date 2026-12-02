@@ -18,15 +18,12 @@ Kept out of voice_server.py so each piece can be tested on its own:
 """
 
 import asyncio
-import logging
 import re
 import sys
 import time
 
 import claude_cli
 from util import env_float
-
-log = logging.getLogger("voice")
 
 
 # ---------------------------------------------------------------- the quick voice
@@ -105,8 +102,6 @@ class Responder:
         try:
             out = await asyncio.wait_for(self.spares.run(message, early), timeout)
         except Exception as e:
-            if not isinstance(e, (asyncio.TimeoutError, RuntimeError)):
-                log.exception("the quick voice failed")
             return {"text": "", "ms": int((time.monotonic() - t0) * 1000), "why": f"{type(e).__name__}: {e}"[:200]}
         raw = out["text"]
         text = usable(raw)
@@ -192,8 +187,6 @@ class QuickCheck:
         try:
             out = await asyncio.wait_for(hedged(lambda: self.spares.run(case, early), hedge), timeout)
         except Exception as e:
-            if not isinstance(e, (asyncio.TimeoutError, RuntimeError)):
-                log.exception("the quick voice's check failed")
             return {"ok": None, "ms": int((time.monotonic() - t0) * 1000), "why": f"{type(e).__name__}: {e}"[:200]}
         word = out["text"].strip()[:2].upper()
         ok = True if word == "OK" else False if word == "NO" else None

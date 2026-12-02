@@ -10,9 +10,7 @@ const files = process.env.MTOA_CONFIG ? [process.env.MTOA_CONFIG]
   : [path.join(home, ".claude", "profile", "mtoa.json"), path.join(home, ".config", "mtoa", "mtoa.json")];
 let host = {};
 for (const file of files) {
-  try { host = JSON.parse(fs.readFileSync(file, "utf8")).host || {}; break; } catch (e) {     // not there or not readable: the next one
-    if (e.code !== "ENOENT") console.warn(`couldn't read ${file}: ${e.message}`);
-  }
+  try { host = JSON.parse(fs.readFileSync(file, "utf8")).host || {}; break; } catch (_) { /* next */ }
 }
 const keep = {};
 for (const key of ["ssh", "url", "lan_ip", "tailnet_ip", "voice_port"]) if (host[key]) keep[key] = host[key];
