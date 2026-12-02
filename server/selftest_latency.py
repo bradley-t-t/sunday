@@ -307,21 +307,8 @@ def describe(path: str, doc: dict) -> str:
 
 # ---------------------------------------------------------------- report
 
-def cmd_report(a) -> int:
-    paths = a.files
-    docs = [load(p) for p in paths]
-    cats = categories(*docs)
-    rows_for = cats + [None]
-    names = [d.get("label") or pathlib.Path(p).stem for p, d in zip(paths, docs)]
-
-    if a.stt is not None:
-        stt, stt_note = a.stt, "given with --stt"
-    else:
-        stt, _, stt_note = stt_median(pathlib.Path(a.voice_log).expanduser(), a.stt_days)
-    for p, d in zip(paths, docs):
-        print(describe(p, d))
-    print()
-
+def _report_times(docs, names, rows_for):
+    """First lines and whole answers, by category."""
     for metric, title in (("fl", "first line (s)"), ("an", "whole answer (s)")):
         if len(docs) == 1:
             head = ["category", "n", "err", "p50", "p90", "max"]
@@ -340,6 +327,9 @@ def cmd_report(a) -> int:
         print(table(rows))
         print()
 
+
+def _report_estimate(a, docs, names, rows_for, stt, stt_note):
+    """The wait for the first useful sound, estimated."""
     print(f"estimated first useful sound (s) = end_wait {a.end_wait:.2f} + stt "
           f"{'?' if stt is None else f'{stt:.2f}'} + first line + tts {a.tts:.2f}")
     print(f"  stt: {stt_note}")
@@ -358,8 +348,9 @@ def cmd_report(a) -> int:
         print(table(rows))
     print()
 
-    steps_report(names, docs)
 
+def _report_slowest(docs, names):
+    """The ten slowest answers."""
     last, last_name = docs[-1], names[-1]
     other = {(r["category"], r["question"]): r for r in docs[0]["results"]} if len(docs) == 2 else {}
     slow = sorted(last["results"], key=lambda r: r["answer_s"], reverse=True)[:10]
@@ -376,6 +367,9 @@ def cmd_report(a) -> int:
     print(table(rows, left={0, 1, len(rows[0]) - 2, len(rows[0]) - 1}))
     print()
 
+
+def _report_errors(docs, names):
+    """What failed or came back empty."""
     for nm, d in zip(names, docs):
         errs = [r for r in d["results"] if r.get("error")]
         empty = [r for r in d["results"] if r.get("empty")]
@@ -385,6 +379,28 @@ def cmd_report(a) -> int:
         for r in empty:
             print(f"  empty  {r['category']:<9} {r['wall_s']:6.2f}s  {r['question']}")
     print()
+
+
+def cmd_report(a) -> int:
+    paths = a.files
+    docs = [load(p) for p in paths]
+    cats = categories(*docs)
+    rows_for = cats + [None]
+    names = [d.get("label") or pathlib.Path(p).stem for p, d in zip(paths, docs)]
+
+    if a.stt is not None:
+        stt, stt_note = a.stt, "given with --stt"
+    else:
+        stt, _, stt_note = stt_median(pathlib.Path(a.voice_log).expanduser(), a.stt_days)
+    for p, d in zip(paths, docs):
+        print(describe(p, d))
+    print()
+
+    _report_times(docs, names, rows_for)
+    _report_estimate(a, docs, names, rows_for, stt, stt_note)
+    steps_report(names, docs)
+    _report_slowest(docs, names)
+    _report_errors(docs, names)
 
     if a.check:
         return check(a, names[-1], docs[-1], cats)

@@ -165,281 +165,26 @@ instant, live, jobs, turn_end, split, followups, chats, rhythm, routines = map(
 
 _render = mtoa_config.render
 
-HERE = Path(__file__).resolve().parent
-MODELS = HERE / "models"
-DATA = Path(env_str("VOICE_DATA", str(HERE / "data")))
-DATA.mkdir(parents=True, exist_ok=True)
-
-MODEL = env_str("VOICE_MODEL", SONNET)
-NOTES_MODEL = env_str("VOICE_NOTES_MODEL", HAIKU)
-VOICE = env_str("VOICE_TTS", "vits-piper-en_US-hfc_female-medium")
-VOICE_SID = env_int("VOICE_TTS_SPEAKER", 0)
-VOICE_SPEED = env_float("VOICE_TTS_SPEED", 1.0)
-KOKORO = VOICE.startswith("kokoro")   # a sherpa-onnx Kokoro release; anything else is a Piper voice
-TTS_THREADS = env_int("VOICE_TTS_THREADS", 4)
-# Kokoro runs slower than real time on the Pi, so a long sentence is spoken a clause at a time:
-# the first clause plays while the rest is still being made.
-TTS_CLAUSES = env_flag("VOICE_TTS_CLAUSES", KOKORO)
-HOST = env_str("VOICE_HOST", "0.0.0.0")
-PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)
-# Trailing silence that ends his turn for certain: long enough that a pause to think mid-sentence
-# never cuts him off.
-END_SILENCE = env_float("VOICE_END_SILENCE", 1.8)
-VAD_THRESHOLD = env_float("VOICE_VAD_THRESHOLD", 0.5)
-NO_SPEECH_RETRY_DB = env_float("VOICE_NO_SPEECH_RETRY_DB", -38)   # sound this loud is transcribed even if the detector missed it
-NO_SPEECH_TIMEOUT = env_float("VOICE_NO_SPEECH_TIMEOUT", 6)
-PARTIAL_EVERY = env_float("VOICE_PARTIAL_EVERY", 0.6)
-SPOKEN_WORD_CAP = env_int("VOICE_SPOKEN_WORD_CAP", 60)
-DIRECTED_MODEL = env_str("VOICE_ACK_MODEL", HAIKU)   # the directed judge (Gatekeeper)
-FILLER_AFTER = env_float("VOICE_FILLER_AFTER", 1.2)
-# A spoken turn answers without thinking first; anything that needs thinking goes to a job.
-VOICE_THINKING = env_str("VOICE_THINKING_TOKENS", "0")
-# The quick voice (fast.Responder) races the agent on questions that need no lookup.
-RESPONDER = env_flag("VOICE_RESPONDER", True)
-QUICK_MODEL = env_str("VOICE_QUICK_MODEL", HAIKU_DATED)
-# The end of his turn: checked after this much silence (turn_end.py), and certain at END_SILENCE.
-TURN_CHECK = env_float("VOICE_TURN_CHECK", 0.5)
-# Words that read finished in a voice that sounded mid-thought: certain at this much silence.
-WORDS_DONE_S = env_float("VOICE_WORDS_DONE_S", 1.1)
-MIC_SETTLE = int(16000 * 0.2)   # skip the mic-open click
-MAX_UTTERANCE = env_float("VOICE_MAX_UTTERANCE", 45)
-SESSION_IDLE = env_float("VOICE_SESSION_IDLE", 1800)
-FOLLOWUP = env_flag("VOICE_FOLLOWUP", True)
-FOLLOWUP_WINDOW = env_float("VOICE_FOLLOWUP_WINDOW", 5.5)   # seconds to start talking after a reply
-# The open ear: while a device talks it streams its mic with no wake word, and what he says over
-# it is heard here. Only an obvious stop stops it, only an explicit correction cuts it to answer,
-# and words that start with its name are taken as a wake. Anything else is not for Sunday: it is
-# never answered and it never interrupts.
-OVER = env_flag("VOICE_OVER", True)
-OVER_END_SILENCE = env_float("VOICE_OVER_END_SILENCE", 0.7)   # a pause this long ends what he said
-OVER_PAD = 0.3              # seconds kept before the detector's start, which it finds a little late
-OVER_MAX = env_float("VOICE_OVER_MAX", 20)      # a stretch of speech longer than this is decided as it stands
-OVER_KEEP = OVER_MAX + 5
-OVER_WINDOW = (2.5, 0.5)    # what it was saying from this long before he started to this long after he stopped
-# Its own voice keeps the detector open for most of what it says, so a stop is caught from a
-# running transcript of the last OVER_TAIL seconds rather than waiting for a pause. The window is
-# short on purpose: given more of its own fluent speech around a short "stop", the recognizer
-# folds the word into it ("store"). Not while Kokoro is making speech: the recognizer beside it
-# slows Kokoro enough to leave a gap.
-OVER_PARTIAL_EVERY = env_float("VOICE_OVER_PARTIAL_EVERY", 0.6)
-OVER_TAIL = 1.2
-OVER_AUDIO_GATE = "computer audio playing"
-OVER_LOUD_HOLD = 2.5        # seconds a loud stretch keeps it turned down with nothing for Sunday in it
-OVER_CUE_HOLD = 4.0         # and its name, while what follows is still being decided
-# His voice over the cube's speech reaches the open ear under the level the detector reliably
-# calls speech, so what it hears is turned up first, for the detector only. Its own residual
-# voice then counts as speech too, which the running transcript sorts out.
-OVER_VAD_GAIN = 10 ** (env_float("VOICE_OVER_VAD_GAIN_DB", 18) / 20)
-# Speech this much louder than its own residual voice has been lately is him, close enough to
-# turn it down at once, so the rest of what he says is heard more clearly. If the running
-# transcript finds nothing of his soon after, the volume comes straight back.
-OVER_DUCK_DB = env_float("VOICE_OVER_DUCK_DB", 8)
-# While one of his computers reports sound playing, its audio can wake the cube and be taken
-# for him. Then: no follow-up window, and a transcript must name Sunday, or be at least
-# GATE_MIN_WORDS words that the directed judge reads as said to the assistant.
-AUDIO_GATE = env_flag("VOICE_AUDIO_GATE", True)
-GATE_MIN_WORDS = env_int("VOICE_GATE_MIN_WORDS", 3)
-GATE_CLASSIFY = env_flag("VOICE_GATE_CLASSIFY", True)
-FILLER = set(env_str("VOICE_FILLER_WORDS", "so um uh uhm hmm hm mm mhm oh ah er huh like well and the a but").split())
-# The Mac's ear defers to the cube, unless he is at the Mac (AT_IT_NOW), when the cube defers to
-# it the same way. A wake the Mac hears waits EAR_WAIT for the cube to report the same word
-# before the Mac is told to go ahead (the cube's report of one "Sunday" lands well within it); a
-# cube wake soon after the Mac was cleared is the same word heard late, and the cube stands down.
-EAR_WAIT = env_float("VOICE_EAR_WAIT", 0.4)
-EAR_CUBE_BEFORE = env_float("VOICE_EAR_CUBE_BEFORE", 1.5)   # a cube wake this long before the Mac's counts
-EAR_LATE_CUBE = env_float("VOICE_EAR_LATE_CUBE", 1.5)
-# A cube already listening to him holds a Mac wake off however long ago it woke: a listen his
-# words have cleared, or one its name opened less than this long ago and still waiting for them.
-# What the Mac heard is him going on, and the cube's open mic is taking it down too.
-EAR_CUBE_LISTENING = env_float("VOICE_EAR_CUBE_LISTENING", 8.0)
-# A Mac wake whose own second never held its name, and whose running transcripts have not turned
-# it up since, was a television or the room talking: the mic closes this soon rather than staying
-# open on that talk for a whole utterance, so the next "Sunday" finds it free.
-UNNAMED_CLOSE_S = env_float("VOICE_UNNAMED_CLOSE", 4.0)
-# A Mac listen that has heard its name and nothing after it ("Sunday." and a wait for the chime,
-# which waits for his words) stays open this long after he pauses, for what he wants.
-NAME_WAIT_S = env_float("VOICE_NAME_WAIT", 8.0)
-# While a home cube talks, its open ear hears him and its wake word stays live. A Mac wake then
-# stands down: the likeliest thing the Mac heard is the cube's own voice, which its voice
-# processing cannot cancel. That holds through the cube's ear tail after playback, with a margin
-# for its playback running behind the clock here.
-CUBE_EAR_TAIL = env_float("VOICE_CUBE_EAR_TAIL", 1.5)
-# A cube that reports when its speaker is heard in the room ("playing", from its loopback and the
-# echo tail it measures) holds a Mac wake off only while its voice could have been the word:
-# still audible, or audible until less than this long before the wake arrived. A wake word fires
-# a fraction of a second after the word ends, so a word he starts once the cube has gone quiet
-# arrives later than this, and is let through.
-EAR_FIRE_LAG = env_float("VOICE_EAR_FIRE_LAG", 0.4)
-# The wake word must be heard before anything chimes, lights or shows: the last second before the
-# wake fired, which holds all of "Sunday".
-WORD_CHECK_S = 1.0
-# A transcript is checked for Sunday's own voice coming back (barge.own_voice) against what any
-# device was playing while he spoke, from this long before he started: the cube's playback runs
-# behind the clock here by its jitter buffer, and its voice rings on briefly. No further back:
-# speech that had finished by then cannot be in what the mic heard, and his answer to an offer it
-# made a while ago repeats its words ("I can shorten the wait to five days" - "Shorten the wait to
-# five days").
-ECHO_LAG = env_float("VOICE_ECHO_LAG", 5)
-# A device woken while it was quiet cannot hear what it had finished saying, beyond this tail of
-# playback running behind the clock here.
-OWN_TAIL = env_float("VOICE_OWN_TAIL", 1.0)
-# Two devices in one room: speaking on one goes into the other's open mic and comes back
-# transcribed as a question. An answer waits this long for another device to stop listening,
-# then goes ahead rather than being swallowed by a stuck mic.
-OTHER_MIC_WAIT = env_float("VOICE_OTHER_MIC_WAIT", 10)
-# A late answer (a lookup's reply handed on by relay.py, or /say?answer=1) waits for a moment he
-# can hear it: no mic open for him, nobody talking, his newer question answered, and then this
-# much quiet. It plays on the device he last spoke to, if that was within LATE_HERE.
-LATE_QUIET = env_float("VOICE_LATE_QUIET", 1.5)
-LATE_TURN_WAIT = env_float("VOICE_LATE_TURN_WAIT", 180)   # his newer question is waited on this long
-LATE_HERE = env_float("VOICE_LATE_HERE", 900)
-# A computer whose ear reports him typing or pointing at it counts as where he is for this long.
-AT_COMPUTER = env_float("VOICE_AT_COMPUTER", 300)
-# Typed or pointed at within this, at home: he is at that computer now (at_it_now). Its ear
-# answers its own wake without waiting on the cube, a cube wake waits EAR_WAIT for it, and it is
-# the one listening all the time. Short, since a minute later he can be across the house; each
-# wake from an ear says how long it has been, so the reading is as fresh as the word.
-AT_IT_NOW = env_float("VOICE_AT_IT_NOW", 60)
-LATE_TRIES = env_int("VOICE_LATE_TRIES", 3)   # turned down or cut off this often, it is left unsaid
-LATE_LISTEN_GRACE = 2.0     # a reply asks for a follow-up window, which opens once its playback ends
-LATE_KEEP = 600             # a late answer is remembered this long, so a second copy of it is known
-# Whose voice it is (speaker_id.py). Every wake, follow-up window and stretch the open ear hears
-# is scored against his voiceprint and logged. In shadow mode nothing is blocked; enforcing, what
-# is plainly not him is ignored without a sound, a borderline score is settled by whether the
-# words were said to Sunday, and an obvious stop or mute over its speech acts whoever said it.
-# Enforcing, the devices hold a wake's chime, ring and overlay until the brain says it is him
-# ({"type":"verify","hold":true}): at once when the word itself scores as him, or once enough of
-# what follows does.
-SPEAKER = env_flag("VOICE_SPEAKER", True)
-SPEAKER_EARLY_S = env_float("VOICE_SPEAKER_EARLY", 0.8)   # heard after the wake, scored before the chime
-SPEAKER_BARGE_SLACK = 0.1     # over its own ducked voice his score drops: reject only this far under the line
-# Before anything chimes, lights, turns down or shows, the words that clear a listen must be his:
-# a voice scoring at least this is his, and his words show at once (a television or the room
-# scores well under it). Under it, the directed judge must read the words as said to Sunday,
-# which takes a second or two: a short question is often over first, and is decided when he stops.
-SPEAKER_HIS = env_float("VOICE_SPEAKER_HIS", 0.35)
-# Under the line is not the same as not him: his voice across the room, or through a computer's
-# voice processing, scores under a line set from the cube. Only a voice under this is dropped for
-# being someone else's; between it and the line his words decide (the directed judge), as for a
-# borderline score. A wake nothing cleared is dropped when he stops only when the judge reads the
-# whole of it as overheard and the voice scores under this too. The action check still goes by
-# the line (whose_voice).
-SPEAKER_NOT_HIS = env_float("VOICE_SPEAKER_NOT_HIS", 0.25)
-# At the computer he is using now, only a voice under this is someone else's: he is a foot from
-# its microphone, where the start of his words can score very low.
-SPEAKER_AT_IT = env_float("VOICE_SPEAKER_AT_IT", 0.10)
-FOLLOWED_UP = env_float("VOICE_SPEAKER_FOLLOWED_UP", 180)  # a turn followed this soon is his
-# The cube reports how much of what its mic heard at a wake its own speaker explains: its echo
-# canceller's residual in the wake against the residual of the seconds before. A wake while it
-# plays with no more residual than its own voice leaves, in a voice not plainly his, is its own
-# voice. Never on the residual alone: his voice from across the room is no louder than that.
-OWN_PLAYBACK_DB = env_float("VOICE_OWN_PLAYBACK_DB", 3)
-# Asked once (GET /enroll from this machine), when there is too little of his voice to go on.
-ENROLL_ASK = ("To make sure I only answer you, and not the TV or your phone, I need to learn your voice. "
-              "When I stop talking, tell me in a few sentences about your day.")
-THREADS = env_int("VOICE_THREADS", 3)   # questions that can be worked on at once
-RATE = 16000
-GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back this many times
-OUT_RATE = 48000             # the cube's speaker runs at 48 kHz; resample here, where CPU is cheap
-# The cube's link. A ping every PING_INTERVAL gives the cube something to hear while idle (it
-# reconnects after 15 s of silence); PING_TIMEOUT without a pong gives the link up, so a Wi-Fi
-# hiccup of a few seconds never kills a reply. Speech sent while the link is down waits in the
-# connection's outbox, and a cube that comes back within RESUME_WAIT is sent it again from the
-# first sentence it did not get whole, in the audio already made for it.
-PING_INTERVAL = env_float("VOICE_PING_INTERVAL", 5)
-PING_TIMEOUT = env_float("VOICE_PING_TIMEOUT", 30)
-RESUME_WAIT = env_float("VOICE_RESUME_WAIT", 240)
-WRITE_LIMIT = 1 << 22        # about 40 s of 48 kHz audio before a send waits on the network
-BOOT = str(int(time.time()))
-
-log = logging.getLogger("voice")
-started_at = time.time()
-last_turn = {"at": None, "latency_ms": None, "heard": None}
+from voice_config import (
+    _spawn_ended, AT_COMPUTER, AT_IT_NOW, AUDIO_GATE, BOOT, CUBE_EAR_TAIL, DATA, DIRECTED_MODEL, EAR_CUBE_BEFORE,
+    EAR_CUBE_LISTENING, EAR_FIRE_LAG, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE, ENROLL_ASK, FILLER,
+    FILLER_AFTER, FOLLOWED_UP, FOLLOWUP, FOLLOWUP_WINDOW, GATE_CLASSIFY, GATE_MIN_WORDS, GATE_RETRIES, HERE, HOST,
+    KOKORO, last_turn, LATE_HERE, LATE_KEEP, LATE_LISTEN_GRACE, LATE_QUIET, LATE_TRIES, LATE_TURN_WAIT, log,
+    MAX_UTTERANCE, MIC_SETTLE, MODEL, MODELS, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, NOTES_MODEL,
+    OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP,
+    OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_PLAYBACK_DB,
+    OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT,
+    SESSION_IDLE, spawn, spawned, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_EARLY_S, SPEAKER_HIS,
+    SPEAKER_NOT_HIS, SPOKEN_WORD_CAP, started_at, THREADS, TTS_CLAUSES, TTS_THREADS, TURN_CHECK, UNNAMED_CLOSE_S,
+    VAD_THRESHOLD, VOICE, VOICE_SID, VOICE_SPEED, VOICE_THINKING, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 
 
-spawned: set = set()     # every task spawn started that has not ended, so none is collected mid-run
-
-
-def spawn(coro) -> asyncio.Task:
-    """Start a background task. One that ends on an error is logged, with its traceback."""
-    t = asyncio.get_running_loop().create_task(coro)
-    spawned.add(t)
-    t.add_done_callback(_spawn_ended)
-    return t
-
-
-def _spawn_ended(t: asyncio.Task):
-    spawned.discard(t)
-    if not t.cancelled() and (e := t.exception()) is not None:
-        log.error("a background task failed: %s", t.get_coro(), exc_info=e)
-
-
-# ---------------------------------------------------------------- local models
-
-def load_asr():
-    d = MODELS / "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
-    return sherpa_onnx.OfflineRecognizer.from_transducer(
-        encoder=str(d / "encoder.int8.onnx"),
-        decoder=str(d / "decoder.int8.onnx"),
-        joiner=str(d / "joiner.int8.onnx"),
-        tokens=str(d / "tokens.txt"),
-        model_type="nemo_transducer",
-        num_threads=4,
-    )
-
-
-def load_tts():
-    d = MODELS / VOICE
-    onnx = next(d.glob("*.onnx"))
-    if KOKORO:
-        model = sherpa_onnx.OfflineTtsModelConfig(
-            kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
-                model=str(onnx), voices=str(d / "voices.bin"), tokens=str(d / "tokens.txt"),
-                data_dir=str(d / "espeak-ng-data"), lexicon=str(d / "lexicon-us-en.txt"), lang="en-us",
-            ),
-            num_threads=TTS_THREADS,
-        )
-    else:
-        model = sherpa_onnx.OfflineTtsModelConfig(
-            vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                model=str(onnx), tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data")
-            ),
-            num_threads=TTS_THREADS,
-        )
-    return sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
-
-
-def new_vad(silence: float = END_SILENCE, longest: float = MAX_UTTERANCE):
-    cfg = sherpa_onnx.VadModelConfig()
-    cfg.silero_vad.model = str(MODELS / "silero_vad.onnx")
-    # A lower bar keeps a soft trailing word counted as speech rather than silence.
-    cfg.silero_vad.threshold = VAD_THRESHOLD
-    cfg.silero_vad.min_silence_duration = silence
-    cfg.silero_vad.min_speech_duration = 0.15
-    # Past this the detector would split the utterance itself and end the turn early;
-    # the mic watchdog owns the time limit instead.
-    cfg.silero_vad.max_speech_duration = longest + 30
-    cfg.sample_rate = RATE
-    return sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=longest + 35)
-
-
-asr = load_asr()
-tts = load_tts()
-TTS_RATE = tts.sample_rate
-# Whether he has finished, read at a short pause (turn_end.py). Without it every listen waits
-# the full END_SILENCE.
-turn_ender = None
-if turn_end is not None and env_flag("VOICE_TURN_END", True):
-    try:
-        turn_ender = turn_end.TurnEnd(MODELS)
-    except Exception:
-        log.exception("the end-of-turn check could not start; every listen waits the full pause")
-voiceprint = speaker_id.SpeakerCheck(DATA / "voiceprint", MODELS / "speaker" / "nemo_en_titanet_small.onnx")
-
-
-# The recognizer and the voiceprint take the Pi's cores one at a time: side by side, each runs
-# about twice as slowly as alone, their threads spinning on the same cores.
-HEAVY = threading.Lock()
+from voice_models import (
+    ACK_OPENER, asr, chat_rules, clauses, decode, EMOJI, fold_notes, go_on, HEAVY, keep_heard, keep_heard_warned,
+    level, load_asr, load_tts, NARRATION, new_vad, notes, pause_between, PAUSE_CLAUSE, PAUSE_COMMA, PAUSE_SENTENCE,
+    QUIET, quiet_tail, SENTENCE_END, SESSION_LINE, speakable, STARTED_CHAT, synthesize, take_speakable, transcribe,
+    transcribe_scored, transcribe_timed, tts, TTS_GAIN, TTS_PEAK, TTS_RATE, turn_ender, voice_rules,
+    voiceprint)
 
 # Every model process (the sessions, the judges, the spares, the jobs) runs niced below the
 # server: starting one takes a core for a second or two, and his words are read first.
@@ -456,98 +201,17 @@ async def _below(program, *args, **kw):
 asyncio.create_subprocess_exec = _below
 
 
-def level(samples: np.ndarray) -> np.ndarray:
-    """The cube sends its mic level as-is: speech brought up to a steady level."""
-    samples = samples - samples.mean()
-    return samples * min(0.8 / (float(np.abs(samples).max()) or 1.0), 30.0)
-
-
-keep_heard_warned = False
-
-
-def keep_heard(samples: np.ndarray):
-    global keep_heard_warned
-    try:
-        import soundfile
-        soundfile.write(DATA / "last_heard.wav", samples, RATE)
-    except (ImportError, OSError, RuntimeError) as e:
-        if not keep_heard_warned:
-            keep_heard_warned = True
-            log.warning("the last audio heard could not be saved: %s: %s", type(e).__name__, e)
-    except Exception:
-        log.exception("the last audio heard could not be saved")
-
-
-def decode(samples: np.ndarray):
-    with HEAVY:
-        s = asr.create_stream()
-        s.accept_waveform(RATE, samples)
-        asr.decode_stream(s)
-    return s.result
-
-
-def transcribe(samples: np.ndarray, keep: bool = True) -> str:
-    samples = level(samples)
-    if keep:
-        keep_heard(samples)
-    return decode(samples).text.strip()
-
-
-def transcribe_timed(samples: np.ndarray) -> tuple:
-    """(text, [(sentence, start, end)]) with each sentence's place in seconds into the audio,
-    so what the open ear heard can be checked against what was playing at that moment."""
-    r = decode(level(samples))
-    spans, cur, start = [], "", None
-    for tok, t in zip(r.tokens, r.timestamps):
-        start = t if start is None else start
-        cur += tok
-        if tok.rstrip().endswith((".", "?", "!")):
-            spans.append((" ".join(cur.split()), start, t))
-            cur, start = "", None
-    if cur.strip():
-        spans.append((" ".join(cur.split()), start, r.timestamps[-1] if r.timestamps else 0.0))
-    return r.text.strip(), spans
-
-
-def transcribe_scored(samples: np.ndarray, keep: bool = True) -> tuple:
-    """(text, [(word, how sure)]): the transcript and how sure the recognizer was of each word,
-    for telling words from a cough it wrote down as one (nonspeech.py)."""
-    if samples is None or not len(samples):
-        return "", []
-    samples = level(samples)
-    if keep:
-        keep_heard(samples)
-    with HEAVY:
-        return nonspeech.recognize(asr, samples)
-
-
-# Kokoro speaks well under full scale, quiet beside anything else the speaker plays: turned up
-# this much, never past TTS_PEAK.
-TTS_GAIN = 10 ** (env_float("VOICE_TTS_GAIN_DB", 7) / 20)
-TTS_PEAK = 0.94
-
-
-def synthesize(text: str) -> bytes:
-    audio = tts.generate(text, sid=VOICE_SID, speed=VOICE_SPEED)
-    pcm = soxr.resample(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate, OUT_RATE)
-    peak = float(np.abs(pcm).max()) if len(pcm) else 0.0
-    gain = min(TTS_GAIN, TTS_PEAK / peak) if peak > 0 else TTS_GAIN
-    return talk.pcm16(pcm * gain)
-
-
 ElevenFail = eleven_tts.ElevenFail
 eleven = eleven_tts.ElevenLabs(DATA / "voice_mode.json", OUT_RATE, lambda on: broadcast(type="voice", elevenlabs=on))
 kokoro = {"busy": 0}     # clauses the local voice is making right now
 
-# Who holds the conversation (talk.py): Sunday's own answer path ("local"), Grok, or an
-# ElevenLabs agent; and whether he and Sunday are in the middle of talking.
-talk_mode = talk.Mode(DATA / "talk_mode.json", log)
+from speech_out import (
+    _qids, _send_viewer, _seqs, _turns, active, broadcast, gate_log, guard, he_is_away, heard_on, in_progress,
+    late_add, late_busy, late_find, late_hold, late_items, late_join, late_moment, late_play, late_ready, late_same,
+    late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, open_ears, precheck, queued, recorded,
+    REPEAT_LOCK, repeat_refused, REPLIES, SPEECH_LOG, speech_log, SPEECH_LOG_KEEP, SPEECH_LOG_MAX, talk_brains,
+    talk_mode, talk_note, TURNS_DOWN, utterance, vet_line)
 convo = talk.Conversation(log)
-talk_brains = {
-    "grok": talk.Grok([sys.executable, str(HERE / "talk.py"), "grok-token"], log,
-                      gain=env_float("VOICE_GROK_GAIN", 1.0)),
-    "elevenlabs": talk.Eleven(eleven_tts.KEY, DATA, eleven_tts.VOICE_ID, log, gain=eleven_tts.GAIN),
-}
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands
 
 # Always listening (talk.Always): one device keeps its mic open while it is quiet, as it does
@@ -561,21 +225,12 @@ ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anyth
 last_spoke_to = {"device": "", "at": 0.0}
 always_state = {"dev": None}
 
-
-def at_it_now(c) -> bool:
-    """He is at this computer now: its ear, at home, typed or pointed at within AT_IT_NOW."""
-    return bool(c.ear) and not c.away and c.is_open() and time.time() - c.used_at < AT_IT_NOW
-
-
-def open_ears() -> list:
-    return [c for c in list(cubes) if c.ear and c.is_open()]
-
-
-def he_is_away() -> bool:
-    """Away from home: the computer he used last is off the home network (its ear says, by the
-    home router's address). With no ear connected, a cube means he is home."""
-    ears = open_ears()
-    return bool(ears) and max(ears, key=lambda e: e.used_at).away
+from cube_registry import (
+    arb, Arbiter, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes,
+    keep_over, light_on, orphans, others_listening, others_saying_trigger, over_claim, over_claims, over_live,
+    OVER_SAVED, over_woken, overlay_line, overlays, playing_machines, said_around, said_lately, said_to_sunday,
+    set_computer_audio, set_overlay_state, sounding, speakers, SUNDAY_FIRST, tell_computer_audio, TRIGGER_SAID,
+    viewers, words_past_name)
 
 
 def always_device():
@@ -630,14 +285,6 @@ def set_always(on: bool, by: str) -> bool:
 def always_status() -> dict:
     dev = always_state["dev"]
     return {"on": listen_always.on, "device": dev.device if dev else None}
-
-
-def talk_note(text: str):
-    """Something Sunday said in its own voice (a job's end, an announcement), told to the talk
-    brain if one is open, so the conversation can carry on from it."""
-    brain = talk_brains.get(talk_mode.mode)
-    if brain is not None and brain.is_open() and text.strip():
-        spawn(brain.note(text.strip()[:1500]))
 
 
 async def talk_upkeep():
@@ -743,16 +390,6 @@ def first_said(answer: str, heard: str) -> str:
     lead, _ = take_speakable(text, True)
     chunk = voice_rules(lead, True)
     return spoken.form(speakable(chunk)) if chunk else ""
-
-
-# ---------------------------------------------------------------- memory
-
-notes = memory.Notes(DATA / "memory.sqlite3")
-
-
-async def fold_notes():
-    """Fold the turns of a retired session into the long-term notes."""
-    await notes.fold(NOTES_MODEL, DATA)
 
 
 # ---------------------------------------------------------------- Claude
@@ -1283,10 +920,10 @@ quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else N
 SPLIT = env_flag("VOICE_SPLIT", True)
 splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
 
-
-def stamped(question: str) -> str:
-    """A message as the sessions get it: the day and time in brackets in front."""
-    return f"[{time.strftime('%A %-I:%M %p')}] {question}"
+from whose_voice import (
+    decode_pcm, directed, directed_asked, followed_up, Gatekeeper, gatekeeper, just_before, keep_sample, last_asked,
+    last_said, mode_changed, not_for_sunday, not_his_line, own_playback, passive, speaker_action, speaker_last,
+    speaker_log, speaker_score, stamped, turns_since, words_decide)
 
 
 def live_now() -> str:
@@ -1567,13 +1204,16 @@ CHAT_NOTE = ("\n\n[This was typed in the Sunday app's chat and is read on a scre
              "Four sentences is a hard ceiling, and each list item counts as one. No canvas block.]")
 
 
-def chat_rules(text: str) -> str:
-    """A typed chat reply: Markdown kept, nothing that only the code reads (SKIP, a canvas tag),
-    and at most four sentences, a list item counting as one (brevity.enforce_chat)."""
-    if "canvas" in text.lower():
-        text = canvases.split(text)[0]
-    text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
-    return brevity.enforce_chat(EMOJI.sub("", text).strip())
+class Ask:
+    """One ask_text: what it has found so far, and when."""
+
+    def __init__(self, heard: str):
+        self.t0 = time.monotonic()
+        self.heard, self.qid = heard, ""
+        self.marks: dict = {}
+        self.tools: list = []
+        # What the split judge made of it, and what came of each part.
+        self.parts, self.part_outs, self.part_said, self.part_unsaid, self.first_part = [], [], [], [], {}
 
 
 async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None = None, timing: bool = False,
@@ -1585,10 +1225,8 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
     and given a qid, under the id the popups already show the question by. A whole request goes
     past the split judge as well (split.py), and several separate things are answered as parts
     side by side (answer_parts); whole=False is one of those parts."""
-    t0 = time.monotonic()
-    marks: dict = {}
-    started = {"n": 0}
-    parts, part_outs, part_said, part_unsaid, first_part = [], [], [], [], {}
+    ask = Ask(heard)
+    marks, started = ask.marks, {"n": 0}
     own = thread is None
     pooled = own and timing
     if pooled:
@@ -1602,13 +1240,14 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         # answers alone, the truck and instant answers, reads it from here, and so does the
         # action check for anything the answer starts.
         note_turn(qid, source="typed", heard=heard)
-    tools, uses = [], {}
+    ask.qid = qid
+    tools, uses = ask.tools, {}
 
     def follow(kind, delta, writing, answered):
         if kind == "tool":
             started["n"] += 1
         if kind == "tool" and "tool" not in marks:
-            marks["tool"] = time.monotonic() - t0
+            marks["tool"] = time.monotonic() - ask.t0
 
     async def again(prompt: str) -> str:
         return await brain(thread, prompt, qid, tools, uses, follow)
@@ -1623,54 +1262,19 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         quick_q = stamped(question)
         quick = asyncio.ensure_future(responder.answer(quick_q)) if may_race(heard) else None
         splitting = asyncio.ensure_future(splitter.judge(heard)) if whole and may_split(heard) else None
-        quick_said = ""
         try:
-            waiting = {collecting} | ({quick} if quick else set()) | ({splitting} if splitting else set())
-            while waiting - {collecting} and not collecting.done():
-                done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
-                if splitting is not None and splitting in done:
-                    waiting.discard(splitting)
-                    got = splitting.result()
-                    marks["split"] = got["ms"] / 1000
-                    why_not = split_refused(collecting, tools, started["n"], now_entry, False) if got["parts"] else ""
-                    split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
-                    if got["parts"] and not why_not:
-                        parts = got["parts"]
-                        break
-                if quick is not None and quick in done:
-                    waiting.discard(quick)
-                    got = quick.result()
-                    marks["quick"] = got["ms"] / 1000
-                    if got["text"] and qid not in by_code:
-                        quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], message=quick_q)
-                    if quick_said:
-                        break
+            quick_said = await ask_race(ask, collecting, quick, splitting, quick_q, started, now_entry)
             for t in (quick, splitting):
                 if t is not None and not t.done():
                     t.cancel()
-            if parts:
-                # Several separate things: the turn on the whole of it is let go, and each part
-                # is answered on its own, side by side.
-                collecting.cancel()
-
-                async def say(text, kind, unsaid):
-                    if not first_part:
-                        first_part.update(at=time.monotonic() - t0, text=voice_rules(text, True))
-                    if kind == "line" and not any(p["do"] == "work" for p in parts):
-                        return       # a line that covers the wait, not part of the answer
-                    part_said.append(text)
-                    if unsaid:
-                        part_unsaid.append(unsaid)
-                part_outs = await answer_parts(parts, heard, qid, ask_sessions, say)
-                answer, visual, marks["by"] = " ".join(part_said), None, "split"
-                for o in part_outs:
-                    tools.extend((o or {}).get("tools") or [])
+            if ask.parts:
+                answer, visual = await answer_split(ask, collecting)
             elif quick_said:
                 collecting.cancel()
                 answer, visual, marks["by"] = quick_said, None, "quick"
             else:
                 answer, visual = shown_part(await collecting, qid)
-                marks["brain"] = time.monotonic() - t0
+                marks["brain"] = time.monotonic() - ask.t0
                 answer, visual = await gated(answer, visual, heard, tools, qid, again)
                 marks["by"] = "code" if qid in by_code else "agent"
         except BaseException:
@@ -1686,36 +1290,90 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
             write_turn(thread.name, None)
         if pooled:
             asking.discard(thread)
-    answer_s = time.monotonic() - t0
-    if parts:
+    return ask_out(ask, answer, visual, timing, chat)
+
+
+async def ask_race(ask: Ask, collecting, quick, splitting, quick_q: str, started: dict, now_entry) -> str:
+    """The quick voice and the split judge beside the agent: the quick answer, "" when it has none.
+    What the judge split it into is left in ask.parts."""
+    heard, qid = ask.heard, ask.qid
+    quick_said = ""
+    waiting = {collecting} | ({quick} if quick else set()) | ({splitting} if splitting else set())
+    while waiting - {collecting} and not collecting.done():
+        done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+        if splitting is not None and splitting in done:
+            waiting.discard(splitting)
+            got = splitting.result()
+            ask.marks["split"] = got["ms"] / 1000
+            why_not = split_refused(collecting, ask.tools, started["n"], now_entry, False) if got["parts"] else ""
+            split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
+            if got["parts"] and not why_not:
+                ask.parts = got["parts"]
+                break
+        if quick is not None and quick in done:
+            waiting.discard(quick)
+            got = quick.result()
+            ask.marks["quick"] = got["ms"] / 1000
+            if got["text"] and qid not in by_code:
+                quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], message=quick_q)
+            if quick_said:
+                break
+    return quick_said
+
+
+async def answer_split(ask: Ask, collecting) -> tuple:
+    """(answer, visual) to several things asked at once."""
+    # Several separate things: the turn on the whole of it is let go, and each part
+    # is answered on its own, side by side.
+    collecting.cancel()
+
+    async def say(text, kind, unsaid):
+        if not ask.first_part:
+            ask.first_part.update(at=time.monotonic() - ask.t0, text=voice_rules(text, True))
+        if kind == "line" and not any(p["do"] == "work" for p in ask.parts):
+            return       # a line that covers the wait, not part of the answer
+        ask.part_said.append(text)
+        if unsaid:
+            ask.part_unsaid.append(unsaid)
+    ask.part_outs = await answer_parts(ask.parts, ask.heard, ask.qid, ask_sessions, say)
+    answer, visual, ask.marks["by"] = " ".join(ask.part_said), None, "split"
+    for o in ask.part_outs:
+        ask.tools.extend((o or {}).get("tools") or [])
+    return answer, visual
+
+
+def ask_out(ask: Ask, answer: str, visual, timing: bool, chat: bool) -> dict:
+    """What ask_text gives back."""
+    answer_s = time.monotonic() - ask.t0
+    if ask.parts:
         # Each part's answer was already cut and kept to the voice's rules by its own ask_text.
-        said, unsaid = answer.strip(), " ".join(part_unsaid)
+        said, unsaid = answer.strip(), " ".join(ask.part_unsaid)
     else:
-        said, unsaid = brief(answer.strip(), heard)
-    out = {"heard": heard, "said": chat_rules(said) if chat else voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
-           "canvas": (visual or {}).get("title"), "tools": tools}
-    if parts:
+        said, unsaid = brief(answer.strip(), ask.heard)
+    out = {"heard": ask.heard, "said": chat_rules(said) if chat else voice_rules(said, True), "unsaid": voice_rules(unsaid, False) if unsaid else "",
+           "canvas": (visual or {}).get("title"), "tools": ask.tools}
+    if ask.parts:
         out["parts"] = [{**p, "said": (o or {}).get("said", ""), "error": (o or {}).get("error")}
-                        for p, o in zip(parts, part_outs)]
-    if timing and parts:
-        out["timing"] = {"first_line_s": round(first_part.get("at", answer_s), 2), "answer_s": round(answer_s, 2),
-                         "first_line": first_part.get("text", out["said"]), "by": "split",
-                         "steps": {k: round(v, 2) for k, v in marks.items() if k != "by"},
-                         "parts": [((o or {}).get("timing") or {}) for o in part_outs]}
+                        for p, o in zip(ask.parts, ask.part_outs)]
+    if timing and ask.parts:
+        out["timing"] = {"first_line_s": round(ask.first_part.get("at", answer_s), 2), "answer_s": round(answer_s, 2),
+                         "first_line": ask.first_part.get("text", out["said"]), "by": "split",
+                         "steps": {k: round(v, 2) for k, v in ask.marks.items() if k != "by"},
+                         "parts": [((o or {}).get("timing") or {}) for o in ask.part_outs]}
     elif timing:
         # The first useful thing a spoken turn says: the answer, or the waiting line it says
         # FILLER_AFTER into a lookup when the answer isn't in by then (filler, in turn()).
         first_s, first = answer_s, out["said"]
-        if fast.asks_job(heard):
-            marks["tool"] = 0.0
-        if "tool" in marks:
-            line = "Getting that started." if fast.asks_job(heard) else \
-                next((x for e in tools if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
-            at = max(marks["tool"], FILLER_AFTER) + 0.1
+        if fast.asks_job(ask.heard):
+            ask.marks["tool"] = 0.0
+        if "tool" in ask.marks:
+            line = "Getting that started." if fast.asks_job(ask.heard) else \
+                next((x for e in ask.tools if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
+            at = max(ask.marks["tool"], FILLER_AFTER) + 0.1
             if line and at < answer_s:
                 first_s, first = at, line
         out["timing"] = {"first_line_s": round(first_s, 2), "answer_s": round(answer_s, 2), "first_line": first,
-                         "by": marks.get("by"), "steps": {k: round(v, 2) for k, v in marks.items() if k != "by"}}
+                         "by": ask.marks.get("by"), "steps": {k: round(v, 2) for k, v in ask.marks.items() if k != "by"}}
     return out
 
 
@@ -2155,76 +1813,10 @@ def phone_rate(q: dict) -> int:
     return rate if rate in PHONE_RATES else OUT_RATE
 
 
-def turns_since(seconds: float) -> list:
-    """The turns of the last `seconds`, oldest first, as (when, role, text)."""
-    return notes.since(seconds)
-
-
 def shared_context(heard: str) -> str:
     """His new question, after what the other threads have heard and said, so each one
     follows the whole conversation (history.context)."""
     return history.context(turns_since(history.WITHIN)[-24:], heard, list(inflight))
-
-
-def just_before(heard: str) -> str:
-    """The exchanges just before his question, for the speech gate."""
-    return history.just_before(turns_since(history.WITHIN)[-24:], heard)
-
-
-class Gatekeeper:
-    """The directed judge: whether a transcript was said to the assistant or picked up from the
-    room, while a computer is playing sound and before the words of a wake chime, light or show
-    anything. Every verdict is made fresh, on a spare process of its own."""
-
-    PROMPT = (
-        "You screen what a home voice assistant's microphone picked up: right after it spoke, or "
-        "while a nearby computer was playing audio (videos, stories, music, calls). Answer "
-        "DIRECTED if the transcript reads like a person talking to their assistant: a question, a "
-        "request, an instruction, an answer, or a correction in a conversation with it. A "
-        "question or an instruction put to \"you\" about work being done, how far along it is, or "
-        "what happens next is DIRECTED, however plain it sounds and with nothing shown before it: "
-        "the assistant is the one being asked. Answer OVERHEARD when the words have nobody in the "
-        "room to be said to, or are said to someone else: narration, lyrics, a broadcast, a "
-        "scripted line, the person talking to someone else in the room or on a call, or two other "
-        "people talking to each other. When you are shown what the assistant itself just said, "
-        "anything that answers it, accepts it, refuses it, repeats its own wording back or argues "
-        "with it is DIRECTED, however short and blunt it sounds. Only the one word."
-    )
-
-    IDLE = ("(The assistant listens all the time and has said nothing lately, so most of what it hears "
-            "is people talking to each other or on the phone. DIRECTED only when the words plainly ask it "
-            "something or tell it to do something nobody else there would be asked: they name it, or ask "
-            "for the time, the weather, a fact, a timer, his schedule or messages, a message sent, "
-            "something on his computer, in his business or his truck, or work done. A question or request "
-            "that fits a person in the room or on a call is OVERHEARD.)")
-
-    def __init__(self):
-        self.spares = claude_cli.Spares.judge(DIRECTED_MODEL, self.PROMPT, max_age=SESSION_IDLE, cwd=str(DATA))
-
-    async def start(self):
-        await self.spares.fill()
-
-    async def directed(self, text: str, said_last: str = "", idle: bool = False, his_last: str = ""):
-        """True, False, or None when it can't say. idle: heard by always listening, not in a
-        window it opened; his_last: what he last asked it, lately, for words that carry on from
-        it before it has answered."""
-        if not idle:
-            asked = f"The assistant just said: {said_last}\n\nTranscript: {text}" if said_last else f"Transcript: {text}"
-        elif said_last or his_last:
-            asked = "\n\n".join(([f"He asked the assistant a moment ago: {his_last}"] if his_last else [])
-                                 + ([f"The assistant just said: {said_last}"] if said_last else [])
-                                 + ["(It listens all the time. Words that carry on from that conversation are "
-                                    "DIRECTED, however short; anything else is judged as below.)", f"Transcript: {text}"])
-        else:
-            asked = f"{self.IDLE}\n\nTranscript: {text}"
-        out = await self.spares.ask(stamped(asked))
-        verdict = True if "OVERHEARD" not in out.upper() and "DIRECTED" in out.upper() else \
-            False if "OVERHEARD" in out.upper() else None
-        log.info("audio gate verdict %s (%r) for: %s", verdict, out.strip()[:40], text[:80])
-        return verdict
-
-
-gatekeeper = Gatekeeper()
 
 
 LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole
@@ -2343,327 +1935,417 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     late_add(LateItem(qid, line, answer, "late", asked, about, asked))
 
 
-def last_said(within: float = 150.0) -> str:
-    """Sunday's own last words, a reply or something said on its own, while they are recent
-    enough that the next thing the mic picks up is probably an answer to them. The gate
-    judges a lone transcript, and a short answer to a question Sunday asked reads like a
-    fragment without it."""
-    return history.last_said(turns_since(within))
-
-
-def last_asked(within: float = 120.0) -> str:
-    """What he last said to Sunday, while recent: always listening's judge reads words that
-    carry on from it as said to Sunday, even before Sunday has answered."""
-    for _, role, text in reversed(turns_since(within)):
-        if role == "user":
-            return (text or "")[-300:]
-    return ""
-
-
-async def not_for_sunday(heard: str, followup: bool, playing: bool) -> str:
-    """Why this transcript should be dropped rather than answered, or "" to answer it."""
-    words = re.findall(r"[a-z0-9']+", heard.lower())
-    if followup and words and all(w in FILLER for w in words):
-        return "filler in the follow-up window"
-    if not (AUDIO_GATE and playing):
-        return ""
-    if "sunday" in words:
-        return ""
-    if all(w in FILLER for w in words):
-        return "filler while computer audio playing"
-    if len(words) < GATE_MIN_WORDS:
-        return f"under {GATE_MIN_WORDS} words while computer audio playing"
-    if GATE_CLASSIFY:
-        try:
-            verdict = await asyncio.wait_for(gatekeeper.directed(heard, last_said()), 6)
-        except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-            log.info("audio gate check failed (%s); answering", e)
-            verdict = None
-        except Exception as e:
-            log.warning("audio gate check failed (%s); answering", e, exc_info=True)
-            verdict = None
-        if verdict is False:
-            return "not said to Sunday while computer audio playing"
-    return ""
-
-
-# ---------------------------------------------------------------- whose voice
-
-speaker_last: dict = {}        # the last decision, for /health
-passive: dict = {}             # his last answered turn, kept as a sample once he follows it up
-
-
-def decode_pcm(b64) -> np.ndarray | None:
-    """16 kHz s16le mono sent as base64, as float samples."""
-    if not b64:
-        return None
-    try:
-        raw = base64.b64decode(b64)
-        return talk.pcm_float(raw[: len(raw) // 2 * 2])
-    except (ValueError, TypeError):
-        return None
-
-
-def own_playback(info: dict | None) -> bool:
-    """The cube's echo report: it was playing, and what its mic heard at the wake left no more
-    residual after echo cancellation than its own voice does. Its own speaker said "Sunday"."""
-    e = (info or {}).get("echo") or {}
-    return bool(e.get("playing")) and e.get("excess_db") is not None and float(e["excess_db"]) < OWN_PLAYBACK_DB
-
-
-async def speaker_score(audio) -> dict:
-    """The speaker check on one stretch, off the event loop. Never raises."""
-    if not SPEAKER or audio is None or not len(audio):
-        return {"score": None, "verdict": "off", "speech_s": 0.0, "ms": 0, "emb": None}
-    try:
-        def check():
-            with HEAVY:
-                return voiceprint.check(audio)
-        return await asyncio.get_running_loop().run_in_executor(None, check)
-    except Exception as e:
-        log.exception("speaker check failed")
-        return {"score": None, "verdict": "error", "speech_s": 0.0, "ms": 0, "emb": None, "error": str(e)[:120]}
-
-
-def speaker_action(spk: dict, barge: bool = False, playback: bool = False) -> tuple:
-    """("pass" | "borderline" | "reject", why) for a scored stretch: what enforcing does with it.
-    Anything the check cannot score passes; too little speech is borderline, never a reject."""
-    v = spk.get("verdict")
-    st = voiceprint.state
-    if v == "accept":
-        return "pass", "his voice"
-    if playback and v in ("reject", "borderline", "short"):
-        # Never on its own: his voice from across the room is no louder than its own residual.
-        return "reject", "its own playback: no more than its own voice's residual, and not plainly his voice"
-    if v in ("off", "error", "unknown", None):
-        return "pass", f"no voiceprint verdict ({v})"
-    sc, rej, acc = spk["score"], st.get("reject"), st.get("accept")
-    if v == "short":
-        return "borderline", f"{spk.get('speech_s', 0):.1f} s of speech is too little to tell"
-    if v == "reject":
-        if barge and sc >= rej - SPEAKER_BARGE_SLACK:
-            return "borderline", f"{sc:.2f} under {rej:.2f}, heard over its own voice"
-        return "reject", f"{sc:.2f} under {rej:.2f}: not his voice"
-    return "borderline", f"{sc:.2f} between {rej:.2f} and {acc:.2f}"
-
-
-def not_his_line(dev=None) -> float:
-    """Under this a voice is plainly someone else's: SPEAKER_NOT_HIS, or SPEAKER_AT_IT on the
-    computer he is at now."""
-    return SPEAKER_AT_IT if dev is not None and at_it_now(dev) else SPEAKER_NOT_HIS
-
-
-def words_decide(spk: dict, dev=None) -> bool:
-    """A voice under the line that is not plainly someone else's (not_his_line): what was
-    said decides, as for a borderline score, rather than the voice alone."""
-    sc = spk.get("score")
-    return sc is not None and sc >= not_his_line(dev)
-
-
-def speaker_log(kind: str, device: str, qid, spk: dict, action: str, why: str, done: str, text: str = "",
-                extra: dict | None = None) -> dict:
-    """One line per decision, with the score, and the same as a dict for the speech log."""
-    rec = {"score": spk.get("score"), "verdict": spk.get("verdict"), "action": action, "why": why,
-           "mode": voiceprint.state.get("mode"), "reject_at": voiceprint.state.get("reject"),
-           "accept_at": voiceprint.state.get("accept"), "speech_s": spk.get("speech_s"), "ms": spk.get("ms"),
-           "done": done, **(extra or {})}
-    log.info("speaker check %s on %s: score %s, %s, %s (%s) -> %s [%s, %.1f s of speech, %d ms]%s", kind, device,
-             "none" if spk.get("score") is None else f"{spk['score']:.3f}", spk.get("verdict"), action, why, done,
-             rec["mode"], spk.get("speech_s") or 0.0, spk.get("ms") or 0,
-             f": {' '.join(text.split())[:90]}" if text else "")
-    speaker_last.clear()
-    speaker_last.update({"at": time.time(), "kind": kind, "device": device, "qid": qid, "text": text[:120], **rec})
-    return rec
-
-
-directed_asked: dict = {}     # the words lately put to the judge: when, and its verdict on them
-
-
-async def directed(heard: str, idle: bool = False) -> bool | None:
-    """The directed-or-overheard judge on a transcript: was it said to Sunday? The same words
-    asked again within half a minute (while he spoke, then once he stopped) are judged once.
-    idle: heard by always listening, with no wake word and no window opened for it."""
-    async def ask():
-        try:
-            return await asyncio.wait_for(gatekeeper.directed(heard, last_said(), idle, last_asked() if idle else ""), 6)
-        except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-            log.info("directed check failed (%s)", e)
-            return None
-        except Exception as e:
-            log.warning("directed check failed (%s)", e, exc_info=True)
-            return None
-    now, key = time.monotonic(), ("idle " if idle else "") + " ".join(heard.lower().split())
-    for k in [k for k, (at, _) in directed_asked.items() if now - at > 30]:
-        del directed_asked[k]
-    if key not in directed_asked:
-        directed_asked[key] = (now, asyncio.ensure_future(ask()))
-    return await asyncio.shield(directed_asked[key][1])
-
-
-def mode_changed(before: str):
-    """The voiceprint switched mode by itself: tell every device whether to hold its chime."""
-    now = voiceprint.state.get("mode")
-    if now == before:
-        return
-    st = voiceprint.state
-    log.info("speaker check: now %s (%s; reject under %s, accept from %s, %d samples)", now, st.get("why"),
-             st.get("reject"), st.get("accept"), len(voiceprint.samples))
-    for c in list(cubes):
-        spawn(c.send(type="verify", hold=voiceprint.enforcing and SPEAKER))
-
-
-def keep_sample(spk: dict, meta: dict, source: str):
-    before = voiceprint.state.get("mode")
-    try:
-        what = voiceprint.add_sample(spk.get("emb"), meta, source)
-    except Exception:
-        log.exception("could not keep a voice sample")
-        return
-    log.info("voiceprint: %s sample from %s (%s): %s", source, meta.get("device", "?"), meta.get("text", "")[:60], what)
-    mode_changed(before)
-
-
-def followed_up(heard_spk: dict):
-    """A new turn of his: the answered turn before it, if recent, was his, so it is kept."""
-    p = passive.pop("pending", None)
-    if not p or time.time() - p["answered_at"] > FOLLOWED_UP or heard_spk.get("verdict") == "reject":
-        return
-    keep_sample(p["spk"], p["meta"], "passive")
-
-
-# ---------------------------------------------------------------- sentence splitting
-
-SENTENCE_END = re.compile(r"[.!?;:](?:[\"')\]]*)\s+")
-
-
-def take_speakable(buf: str, first: bool) -> tuple[str, str]:
-    """Split off text that is safe to speak now. The first chunk goes out at the
-    earliest clause, because time to first audio is the latency people hear."""
-    buf = re.sub(r"([.!?])(?=[A-Z])", r"\1 ", buf)
-    m = SENTENCE_END.search(buf)
-    if m and (first or m.end() >= 30):
-        return buf[: m.end()], buf[m.end():]
-    if first and len(buf) > 50:
-        cut = buf.rfind(", ")
-        if cut > 15:
-            return buf[: cut + 2], buf[cut + 2:]
-    return "", buf
-
-
-ACK_OPENER = re.compile(
-    r"^\s*(?:got it|understood|will do|sure(?: thing)?|okay|ok|alright|all right|no problem|of course|"
-    r"absolutely|great|perfect|on it|sounds good|you bet)\b[\s,.!:;\u2014-]*", re.I)
-NARRATION = re.compile(
-    r"^\s*(?:let me|let's|i'll (?:now |just |go |quickly )?(?:check|look|search|try|update|find|pull|run|grab|"
-    r"see|ask|start|get|open|dig|read|fix|retry|verify|confirm)|i'm (?:going to|gonna|now |just )?(?:check|look|"
-    r"search|updat|tr[yi]|pull|run|fetch|grab|ask|start|dig|read|fix|verif|confirm)\w*|now,? (?:i'll|let me|i'm|"
-    r"\w+ing)|first,? (?:i'll|let me)|next,? (?:i'll|let me)|(?:checking|looking|searching|updating|retrying|"
-    r"trying|pulling|running|fetching|grabbing|asking|starting|digging|reading|fixing|verifying|confirming)\b)", re.I)
-STARTED_CHAT = re.compile(
-    r"[^.!?]*\bI(?:'ve| have| just)? (?:started|opened|kicked off|spun up|created|launched|begun|set up) "
-    r"(?:a |an |up a )?(?:new |fresh |separate )?(?:chat|session|conversation|thread)\b[^.!?]*[.!?]?", re.I)
-SESSION_LINE = "I'm on it, and I'll let you know."
-EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
-
-
-def voice_rules(text: str, first: bool) -> str:
-    """The spoken rules, enforced here rather than trusted to the prompt: no opening
-    acknowledgement, no narration of what is being done, the session wording for
-    handed-off work, and nothing that only makes sense written down."""
-    # A canvas is for his screen and never for the voice, whichever way it arrived.
-    if "canvas" in text.lower():
-        text = canvases.split(text)[0]
-    # SKIP is a word for the code, never for him: on its own it means say nothing.
-    text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
-    if not text:
-        return ""
-    text = re.sub(r"https?://(?:www\.)?([^/\s]+)\S*|www\.([^/\s]+)\S*",
-                  lambda m: (m.group(1) or m.group(2)).rstrip(".,"), text)             # a link becomes its site
-    text = re.sub(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@-]+/)*[\w.@-]+|`[^`]*`", "\x00", text)  # paths, code
-    text = re.sub(r"^\s*(?:[-*+\u2022]|\d+[.)])\s+(.*?)[.!?]?\s*$", r"\1.", text, flags=re.M)  # list -> sentences
-    text = re.sub(r"\*\*|__|##+", "", text)
-    text = EMOJI.sub("", text)
-    text = re.sub(r"([.!?])(?=[A-Z])", r"\1 ", text)                              # "there.Now" -> "there. Now"
-    text = STARTED_CHAT.sub(" " + SESSION_LINE + " ", text)
-    kept = []
-    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
-        if first and not kept:
-            while True:
-                stripped = ACK_OPENER.sub("", sentence, count=1)
-                if stripped == sentence:
-                    break
-                sentence = stripped[:1].upper() + stripped[1:]
-        if "\x00" in sentence:
-            # A path or code fragment can't be said; keep the sentence only if it stands without it.
-            rest = re.sub(r"\s*\x00\s*", " ", sentence)
-            if len(re.findall(r"[A-Za-z']+", rest)) < 7 or re.search(r"\b(?:in|at|to|for|and|from|see|run)\s*[.!?,]", rest):
-                continue
-            sentence = rest
-        sentence = re.sub(r"\s+([.!?,])", r"\1", sentence)
-        if not sentence.strip() or NARRATION.match(sentence):
-            continue
-        if sentence.strip() == SESSION_LINE and SESSION_LINE in " ".join(kept):
-            continue
-        kept.append(sentence)
-    return speakable(" ".join(kept))
-
-
-def speakable(text: str) -> str:
-    text = re.sub(r"[*_#`>|]+", "", text)
-    text = re.sub(r"\[[^\]]*\]\([^)]*\)", "", text)
-    return " ".join(text.split())
-
-
-# The pauses a person leaves: at a comma, at a colon, semicolon or dash, and between sentences.
-# Each voice ends a clip on about the same silence at a comma as at a full stop, so the silence
-# a clip already ends on is measured and only the rest is added.
-PAUSE_COMMA = env_float("VOICE_PAUSE_COMMA", 0.2)
-PAUSE_CLAUSE = env_float("VOICE_PAUSE_CLAUSE", 0.3)
-PAUSE_SENTENCE = env_float("VOICE_PAUSE_SENTENCE", 0.45)
-QUIET = 10 ** (-50 / 20) * 32768      # under -50 dBFS is silence
-
-
-def pause_between(piece: str, following: str) -> float:
-    """The pause between two pieces of one sentence."""
-    if re.match(r"[-\u2013\u2014]", following.lstrip()) or piece.rstrip().endswith((";", ":", "\u2026", "...")):
-        return PAUSE_CLAUSE
-    return PAUSE_COMMA
-
-
-def quiet_tail(pcm: bytes, tail: float) -> float:
-    """Seconds of silence at the end of a clip so far, given this chunk and the silence before it."""
-    x = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
-    step = OUT_RATE // 100
-    n = len(x) // step
-    if n:
-        level = np.sqrt((x[:n * step].reshape(n, step) ** 2).mean(axis=1))
-        loud = np.flatnonzero(level > QUIET)
-        if len(loud):
-            return (len(x) - (loud[-1] + 1) * step) / OUT_RATE
-    return tail + len(x) / OUT_RATE
-
-
-def clauses(text: str) -> list[str]:
-    """Split a sentence at commas, semicolons, colons and dashes into pieces of at
-    least three words, so a slow voice can start on the first one sooner."""
-    if not TTS_CLAUSES:
-        return [text]
-    pieces = [p for p in re.split(r"(?<=[,;:])\s+|\s+(?=[-–—]\s)", text) if p.strip()]
-    out: list[str] = []
-    for p in pieces:
-        if out and (len(out[-1].split()) < 3 or len(p.split()) < 3):
-            out[-1] += " " + p
-        else:
-            out.append(p)
-    return out or [text]
-
-
-def go_on(reason: str) -> dict:
-    """A barge-in decision made by code: what was being said goes on at full volume."""
-    return {"decision": "continue", "reason": reason, "by": "code", "ms": 0}
-
-
 # ---------------------------------------------------------------- one cube
+
+class Speaking:
+    """Where one run of CubeSession.speak has got to."""
+
+    def __init__(self, turn, qid: str | None, utt: dict | None):
+        self.turn, self.qid, self.utt = turn, qid, utt
+        self.holding = False     # the speaker is held
+        self.said = False        # some of it has been sent to play
+        self.before = ""         # the sentence said just before, in this answer
+        self.last_tail = 0.0     # the silence the last clip sent ended on
+
+
+class Overheard:
+    """What an open ear heard over its speech, read and scored."""
+
+    def __init__(self, seg: dict, heard: str, mine: str, his, tails: list, rec: dict, spk, action: str, enforce, spk_done):
+        self.seg, self.heard, self.mine, self.his, self.tails = seg, heard, mine, his, tails
+        self.rec, self.spk, self.action, self.enforce = rec, spk, action, enforce
+        self.spk_done = spk_done     # logs what came of the voice score
+
+
+class TalkAnswer:
+    """The talk brain's answer so far (CubeSession.talk_turn)."""
+
+    def __init__(self, qid: str, me, sentences: asyncio.Queue, utt: dict):
+        self.qid, self.me, self.sentences, self.utt = qid, me, sentences, utt
+        self.stretches: list = []          # talk.Said, one per stretch of its speech
+        self.current, self.t_ready = None, None
+
+    def close_all(self):
+        for st in self.stretches:
+            st.close()
+
+
+class HeardTurn:
+    """One turn as it was heard (CubeSession.hear_turn): his words, whose voice, and what they are."""
+
+    def __init__(self, cube, qid: str, followup: bool, barge: dict | None):
+        self.cube, self.qid, self.followup, self.barge = cube, qid, followup, barge
+
+    def spk_done(self, done: str) -> dict:
+        rec = speaker_log(self.kind, self.cube.device, self.qid, self.spk, self.action, self.spk_why, done,
+                          self.heard or "", self.spk_extra)
+        self.cube.archive(self.spk_audio, {"qid": self.qid, "device": self.cube.device, "text": self.heard, **rec,
+                                           "followup": self.followup, "barge": bool(self.barge)})
+        return rec
+
+
+class SpokenAnswer:
+    """Sunday's own answer to one turn, worked out and said (the last part of CubeSession.turn)."""
+
+    def __init__(self, cube, said: "HeardTurn", me, barge: dict | None, segment, playing: bool, redirect_note: str):
+        self.cube, self.said, self.me, self.barge, self.segment = cube, said, me, barge, segment
+        self.playing, self.redirect_note = playing, redirect_note
+        self.qid, self.heard, self.spk = said.qid, said.heard, said.spk
+        self.sentences, self.utt, self.speaker = cube.start_speaker(self.qid, self.heard, said.followup, me)
+        self.spoken = []
+        self.held = None         # what was written but not yet spoken, once a reply runs long
+        self.message = ""        # the assistant message being written now
+        self.looking = asyncio.Event()      # set once the agent goes to a tool: it is looking something up
+        self.tools, self.uses = [], {}      # every tool this turn ran, with what it was asked and what came back
+        self.started = {"n": 0}  # tools the agent has started, known or not yet
+        self.said_early, self.quick_said, self.parts = "", "", []
+
+    async def run(self):
+        self.hold = asyncio.create_task(self.filler())
+        try:
+            question = self.question()
+            self.thread = free_thread()
+            if self.now_entry:
+                self.tools.append(self.now_entry)
+            answer, visual = await self.work_out(question)
+            await self.finish(answer, visual)
+        except asyncio.CancelledError:
+            self.cut_off()
+            raise
+        except Exception as e:
+            await self.failed(e)
+
+    def question(self) -> str:
+        """What the agent is asked: his words, with what it needs to know in front."""
+        heard, qid, said, spk, redirect_note = self.heard, self.qid, self.said, self.spk, self.redirect_note
+        question = shared_context(heard)
+        if redirect_note:
+            question = redirect_note + "\n\n" + question
+        inflight[heard] = time.time()
+        if self.cube.unsaid:
+            question = (f"(Only this much of your last reply was spoken before asking if he wanted the rest: "
+                        f"\"{self.cube.unsaid}\" If he wants more, carry on from there in the same short way.) {question}")
+            self.cube.unsaid = None
+        question, self.now_entry = with_now(question)
+        # Whose words these were, for anything the answer sends, pays or deletes (action_gate).
+        note_turn(qid, source="voice", heard=heard, device=self.cube.device, score=spk.get("score"), why=said.spk_why,
+                  voice=whose_voice(spk, said.action))
+        return question
+
+    async def work_out(self, question: str) -> tuple:
+        """(the answer left to say, the canvas) to the question."""
+        heard, qid, tools = self.heard, self.qid, self.tools
+        # Once a canvas starts, the sentences before it are the whole spoken answer: they are
+        # checked and said while the rest is still being written, and the canvas fills in on
+        # his screen as it comes, so the detail never makes him wait for the answer.
+        early = self.early = {"text": None, "seen": asyncio.Event(), "last": 0.0, "sig": "", "sent": False}
+        collecting = asyncio.create_task(self.collect(question, early))
+        seen = asyncio.create_task(early["seen"].wait())
+        # The quick voice starts on the same question at the same moment (fast.Responder). A
+        # question that needs no lookup it answers at once, under the same gate, and the
+        # agent's turn is let go; anything else it passes on, and the agent answers.
+        quick_q = stamped(question)
+        quick = asyncio.create_task(responder.answer(quick_q)) if may_race(heard, self.redirect_note) else None
+        # The split judge reads the same words at the same moment (split.py). Several separate
+        # things are answered as parts side by side, but only while nothing has been said or
+        # done: the agent's turn has started nothing but reads, and no answer has begun.
+        splitting = asyncio.create_task(splitter.judge(heard)) if may_split(heard, self.redirect_note) else None
+        try:
+            await self.race(collecting, seen, quick, splitting, quick_q)
+            if splitting is not None and not splitting.done():
+                splitting.cancel()
+            if self.parts:
+                await self.say_parts(collecting, seen, quick)
+                answer, visual = "", None
+            elif self.quick_said:
+                # Said by the quick voice: the agent's turn on it is interrupted, not waited for.
+                self.hold.cancel()
+                seen.cancel()
+                collecting.cancel()
+                answer, visual = self.quick_said, None
+            else:
+                if quick is not None:
+                    quick.cancel()
+                seen.cancel()
+                await self.say_early(collecting)
+                answer, visual = shown_part(await collecting, qid)
+        except BaseException:
+            # Cut off, superseded or failed: the session's turn goes with it.
+            seen.cancel()
+            collecting.cancel()
+            for t in (quick, splitting):
+                if t is not None:
+                    t.cancel()
+            raise
+        if self.said_early:
+            answer = ""          # already said; the canvas below is all that is left
+            if not visual and early["sent"]:
+                log.warning("canvas %s: the last of it was not worth a screen; leaving what is up", qid)
+            elif not visual:
+                log.warning("canvas %s: said the detail was on his screen, but no canvas came: %r",
+                            qid, self.said_early[:160])
+        elif early["sent"] and not visual:
+            close_canvas("not part of the answer")
+        if not self.quick_said and not self.parts:       # those answers have already passed the gate
+            answer, visual = await gated(answer, visual, heard, tools, qid, self.collect, self.retrying, voice=True)
+        return answer, visual
+
+    async def race(self, collecting, seen, quick, splitting, quick_q: str):
+        """The agent, the quick voice and the split judge side by side, until one of them has it.
+        Left in self.parts or self.quick_said when it is not the agent."""
+        qid, heard, tools, spoken, early = self.qid, self.heard, self.tools, self.spoken, self.early
+        waiting = {collecting, seen} | ({quick} if quick else set()) | ({splitting} if splitting else set())
+        while True:
+            done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            if splitting is not None and splitting in done:
+                waiting.discard(splitting)
+                got = splitting.result()
+                why_not = split_refused(collecting, tools, self.started["n"], self.now_entry,
+                                        bool(spoken or early["text"])) if got["parts"] else ""
+                split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
+                if got["parts"] and not why_not:
+                    self.parts = got["parts"]
+                    break
+                if not done - {splitting}:
+                    continue
+            if quick is None or quick not in done:
+                break
+            waiting.discard(quick)
+            got = quick.result()
+            if got["text"] and not early["text"] and qid not in by_code:
+                self.quick_said = await quick_checked(got["text"], heard, self.now_entry, qid, got["ms"], voice=True,
+                                                      message=quick_q)
+                if self.quick_said:
+                    break
+            else:
+                log.info("quick voice on %s passed in %d ms (%s)", qid, got["ms"], got["why"] or "the agent answers")
+
+    async def say_parts(self, collecting, seen, quick):
+        """Answer the several things he asked for, each on its own."""
+        # Several separate things: the agent's turn on the whole of it is let go, and
+        # each part is answered on its own, side by side, said as it comes back.
+        self.hold.cancel()
+        seen.cancel()
+        collecting.cancel()
+        if quick is not None:
+            quick.cancel()
+        self.work = any(p["do"] == "work" for p in self.parts)
+        outs = await answer_parts(self.parts, self.heard, self.qid, his_sessions, self.say_part)
+        for o in outs:
+            self.tools.extend((o or {}).get("tools") or [])
+
+    async def say_early(self, collecting):
+        """Say the sentences before a canvas while the canvas is still being written."""
+        early, tools, heard, qid = self.early, self.tools, self.heard, self.qid
+        if not collecting.done() and (early["text"] or "").strip():
+            first = canvases.trim_spoken(early["text"])
+            prog = in_progress() + lookups_out(tools)
+            verdict = await speech_gate.check(voice_rules(first, True), heard, tools, prog, "reply",
+                                              shown="a canvas, being written as this is said",
+                                              context=just_before(heard))
+            gate_log(verdict, first, qid, "reply", 0, heard, tools, prog)
+            if verdict["verdict"] != "broken" and first.strip():
+                self.said_early = first
+                self.hold.cancel()
+                await self.release(first)
+
+    async def say_part(self, text, kind, unsaid):
+        """One part of a split request, said as it comes back."""
+        utt, spoken, qid, me, sentences = self.utt, self.spoken, self.qid, self.me, self.sentences
+        if getattr(me, "cut_cause", ""):
+            return
+        if kind == "line" and not self.work:
+            # Covers the wait, the way a lookup's line does; not part of the answer.
+            if not spoken and not utt.get("_answered"):
+                utt["filler"].append(text)
+                await sentences.put(text)
+                broadcast(type="status", id=qid, text=text, kind="filler")
+            return
+        await self.release(text, briefed=True)
+        if unsaid and (shown := voice_rules(unsaid, False)):
+            broadcast(type="reply", id=qid, text=" " + shown)
+
+    async def filler(self):
+        # The main agent stays quiet until it knows. Once it goes to look something up and
+        # hasn't started its answer shortly, one line covers the wait: what it is looking at,
+        # named from the command actually running ("Checking your calendar."), so it is true
+        # and tells him something (fast.waiting_line). Nothing of his question is in it, and
+        # nothing it might find. A command with no plain name gets no line at all. An answer
+        # written from what it already has is never covered: "Let me check." in front of "No."
+        # is longer than the answer.
+        utt, spoken, heard, qid = self.utt, self.spoken, self.heard, self.qid
+        sentences, tools, looking = self.sentences, self.tools, self.looking
+        began = time.monotonic()
+        # "Start a job: ..." in so many words is a job being started from the first moment.
+        job = fast.asks_job(heard)
+        if not job:
+            await looking.wait()
+        await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
+        # A short answer already being written is usually done in a moment; give it
+        # that moment rather than covering it with a line.
+        for _ in range(20):
+            if spoken or not self.message:
+                break
+            await asyncio.sleep(0.1)
+        # The command is known a moment after the tool starts (its whole message).
+        text = "Getting that started." if job else None
+        for _ in range(0 if job else 8):
+            text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
+            if text or spoken or utt.get("_answered"):
+                break
+            await asyncio.sleep(0.1)
+        # Not once he has moved on to another question, or over another answer.
+        if text and not spoken and not utt.get("_answered") and self.cube.vad is None and not self.cube.voice.locked():
+            utt["filler"].append(text)
+            await sentences.put(text)
+            broadcast(type="status", id=qid, text=text, kind="filler")
+
+    async def release(self, text, briefed: bool = False):
+        """Speak the final answer, sentence by sentence, exactly once. briefed: already cut to
+        what is said aloud (a part of a split request, by its own ask_text)."""
+        utt, spoken, heard, qid, me, sentences = self.utt, self.spoken, self.heard, self.qid, self.me, self.sentences
+        first = True
+        utt["_answered"] = True       # a filler that has made no sound yet is never said now
+        text, unsaid = text.strip(), ""
+        if not spoken and self.held is None and not briefed:
+            # The answer to a yes or no question is said as the word and a few words at most.
+            # The rest goes to his screen with it and is never read out; he asks if he wants it.
+            text, unsaid = brief(text, heard)
+        # The first chunk goes at the earliest clause, since time to first audio is
+        # the latency people hear; the rest one sentence at a time.
+        lead, rest = take_speakable(text, True)
+        chunks = ([lead] if lead else []) + [c for c in re.split(r"(?<=[.!?])\s+|\n+", rest) if c.strip()]
+        utt["intended"] = (utt["intended"] + " " + text).strip()
+        for chunk in chunks:
+            chunk = voice_rules(chunk, first)
+            if not chunk:
+                continue
+            # Hard rule: at most four sentences in a reply, whatever the model wrote.
+            if utt.get("_nsent", 0) >= brevity.MAX_SENTENCES:
+                break
+            chunk = brevity.enforce(chunk, brevity.MAX_SENTENCES - utt.get("_nsent", 0))
+            utt["_nsent"] = utt.get("_nsent", 0) + max(1, len(brevity.sentences(chunk)))
+            broadcast(type="reply", id=qid, text=(" " if spoken or self.held else "") + chunk)
+            if self.held is not None:
+                self.held.append(chunk)
+                utt["held"].append(chunk)
+                continue
+            if getattr(me, "cut_cause", ""):
+                return
+            me.spoke = True
+            spoken.append(chunk)
+            utt["sentences"].append(chunk)
+            await sentences.put(chunk)
+            first = False
+            if len(" ".join(spoken).split()) >= SPOKEN_WORD_CAP:
+                # Long enough to stop being a conversation: finish this sentence,
+                # keep the rest, and offer it instead of reading it all out.
+                self.held = []
+        if unsaid and (shown := voice_rules(unsaid, False)):
+            broadcast(type="reply", id=qid, text=" " + shown)
+
+    async def collect(self, prompt: str, watch: dict | None = None) -> str:
+        """Run one message through the Sunday session and return its final answer (brain).
+        watch: the answer's canvas, followed as it is written (watch_canvas)."""
+        qid, heard = self.qid, self.heard
+
+        def follow(kind, delta, writing, answered):
+            self.message = writing
+            if kind == "text" and watch is not None and not answered:
+                watch_canvas(watch, self.message, qid, heard)
+            elif kind == "tool":
+                self.started["n"] += 1
+                self.looking.set()
+                broadcast(type="status", id=qid, text=TOOL_LABELS.get(delta, "Working"), kind="tool")
+                task("update", "q-" + qid, status=TOOL_LABELS.get(delta, "Working"))
+        try:
+            return await brain(self.thread, prompt, qid, self.tools, self.uses, follow)
+        finally:
+            self.message = ""
+
+    def retrying(self):
+        # Quiet while it works it out again: no filler, but the popup keeps showing work.
+        self.hold.cancel()
+        broadcast(type="status", id=self.qid, text="Rewriting the answer", kind="retry")
+        task("update", "q-" + self.qid, status="Working")
+
+    async def finish(self, answer: str, visual):
+        """Say the answer, then what is written down once all of it is out."""
+        said, spk, qid, heard = self.said, self.spk, self.qid, self.heard
+        me, utt, spoken, sentences = self.me, self.utt, self.spoken, self.sentences
+        # The answer is decided: no filler goes in front of it from here.
+        self.hold.cancel()
+        t_ready = time.monotonic()
+        if visual and (answer.strip() or self.said_early):
+            # On his screen as the first words of it are said, so "it's on your screen" is true.
+            show_canvas(visual, qid, "reply", heard, voice_rules(answer or self.said_early, True))
+        if answer.strip():
+            await self.release(answer)
+        if self.held and " ".join(self.held).strip():
+            utt["sentences"].append("Want the rest?")
+            await sentences.put("Want the rest?")
+            self.cube.unsaid = "".join(spoken).strip()
+        self.hold.cancel()
+        task("update", "q-" + qid, status="Answering")
+        await sentences.put(None)
+        await self.speaker
+        # The stopwatch: every spoken turn's steps from his last word, in the speech log.
+        stopwatch = self.cube.stopwatch(qid, heard, utt, said.t_end0, said.t_text, t_ready, said.end_why0,
+                                        "split" if self.parts else "quick" if self.quick_said else "code" if qid in by_code else "agent")
+        log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
+                 stopwatch["first_sound_ms"], stopwatch["answer_ms"], stopwatch["by"],
+                 f", said first: {stopwatch['waiting_line']!r}" if stopwatch["waiting_line"] else "")
+        reply = "".join(spoken).strip()
+        if utt.get("suppressed"):
+            # Only what went out: a line the repeat guard refused was never said, and a reply
+            # it refused whole is silence, with no follow-up window after it.
+            reply = "".join(c for c in spoken if c in utt["sentences"]).strip()
+        log_said(utt)
+        broadcast(type="done", id=qid)
+        task("end", "q-" + qid)
+        notes.log("assistant", (reply if reply or not utt.get("suppressed")
+                                else "[said nothing: all of it repeated what he had just heard]")
+                  + (f" [on his screen: {visual['title'] or 'the detail'}]" if visual else ""))
+        last_turn["heard"] = heard
+        inflight.pop(heard, None)
+        if reply and not self.barge and self.segment is not None and spk.get("emb") is not None \
+                and (spk.get("speech_s") or 0) >= 1.0 and said.action != "reject" \
+                and (voiceprint.centroid is not None or not (self.playing or computer_playing())):
+            # Answered: his, if he goes on to follow it up and it sounds like him (with a
+            # computer playing, only once there is a voiceprint to check it against).
+            passive["pending"] = {"answered_at": time.time(), "spk": spk,
+                                  "meta": {"device": self.cube.device, "seconds": spk.get("speech_s"), "text": heard,
+                                           "score": spk.get("score")}}
+        await self.cube.follow_up(me, reply)
+
+    def cut_off(self):
+        """The turn was cancelled: what was said of it is written down."""
+        qid, heard, me, utt, spoken = self.qid, self.heard, self.me, self.utt, self.spoken
+        inflight.pop(heard, None)
+        self.hold.cancel()
+        self.speaker.cancel()
+        cause = getattr(me, "cut_cause", "") or "disconnect"
+        log_said(utt, cause)
+        if cause == "superseded" and not spoken:
+            log.info("dropped a stale answer to: %s", heard)
+            notes.log("assistant", "[superseded by a newer question, not answered]")
+        else:
+            notes.log("assistant", "".join(spoken).strip() + " [interrupted]")
+        broadcast(type="done", id=qid, interrupted=True, cause=cause)
+        task("end", "q-" + qid)
+
+    async def failed(self, e: Exception):
+        """The turn failed: every screen is told."""
+        qid, heard, utt = self.qid, self.heard, self.utt
+        inflight.pop(heard, None)
+        self.hold.cancel()
+        self.speaker.cancel()
+        log.exception("turn failed")
+        log_said(utt, "error")
+        broadcast(type="done", id=qid, error=str(e)[:200])
+        task("end", "q-" + qid)
+        await self.cube.send(type="error", text=str(e)[:200])
+
 
 class CubeSession:
     def __init__(self, ws):
@@ -2890,84 +2572,9 @@ class CubeSession:
                     continue
                 data = json.loads(msg)
                 kind = data.get("type")
-                if kind == "hello":
-                    self.device = data.get("device", self.device)
-                    self.ear = data.get("role") == "ear"
-                    self.away = bool(data.get("away"))
-                    self.used(data.get("idle"))
-                    self.hw_muted = bool(data.get("hw_muted"))
-                    log.info("%s connected: %s%s", "ear" if self.ear else "cube", self.device,
-                             " (away)" if self.away else "")
-                    # words: every wake word is checked for words before it chimes, lights or shows.
-                    await self.send(type="verify", hold=voiceprint.enforcing and SPEAKER, words=True)
-                    if not self.ear:
-                        r = data.get("resume") or {}
-                        self.resume_have = (int(r["have"]) if r.get("boot") == BOOT and r.get("have") is not None
-                                            else 0 if r.get("boot") else None)
-                        for old in [c for c in list(cubes) + list(orphans.values())
-                                    if c is not self and not c.ear and c.device == self.device and c.successor is None]:
-                            self.adopt(old)
-                elif kind == "presence":
-                    away = bool(data.get("away"))
-                    if away != self.away:
-                        self.away = away
-                        log.info("%s is %s", self.device, "away from home" if away else "at home")
-                    self.used(data.get("idle"))
-                elif kind == "hw_mute":
-                    self.hw_muted = bool(data.get("muted"))
-                    log.info("%s mute button %s", self.device, "on" if self.hw_muted else "off")
-                elif kind == "unmute":
-                    set_muted(False, data.get("by", "cube"))
-                elif kind == "light":
-                    self.light = bool(data.get("on"))
-                    broadcast(type="light", on=light_on())
-                elif kind == "playing":
-                    # Its speaker started or stopped being heard in the room, by its loopback and
-                    # the echo tail it measured: the real end of its voice, not the clock here.
-                    was, self.sounding = self.sounding, bool(data.get("on"))
-                    if was and not self.sounding:
-                        self.heard_until = time.monotonic()
-                elif kind == "ear":
-                    self.over_open(bool(data.get("on")))
-                elif kind == "stopped":
-                    # He said "stop" or pressed the button: the cube has gone quiet, so stop
-                    # sending it the rest of whatever was being said.
-                    log.info("stopped on %s by %s", self.device, data.get("by", "stop"))
-                    self.box.forget()
-                    self.cut_off("stop")
-                    self.play_until = time.monotonic()
-                elif kind == "preroll":
-                    # The Mac's wake word itself, sent once the wake was cleared.
-                    self.preroll = decode_pcm(data.get("pcm"))
-                    if self.hold and not self.spk_ok and self.vad is not None:
-                        spawn(self.early_check("wake word"))
-                    if self.by_word and not self.words_ok and self.vad is not None:
-                        spawn(self.word_check())
-                elif kind == "wake":
-                    if self.ear and data.get("idle") is not None:
-                        self.used(data.get("idle"))
-                    word = data.get("word", True)
-                    echo = data.get("echo") or {}
-                    log.info("wake from %s%s%s%s", self.device, "" if word else " (follow-up window)",
-                             f" p={data['prob']} {data['level']} dBFS" if data.get("prob") is not None
-                             and data.get("level") is not None else "",
-                             f", echo {'playing' if echo.get('playing') else 'quiet'} residual "
-                             f"{echo.get('excess_db')} dB over its own" if echo else "")
-                    if word:
-                        self.wake_info = {k: data.get(k) for k in ("prob", "level", "sure", "floor", "echo", "by", "lead")}
-                        self.preroll = decode_pcm(data.get("preroll"))
-                    if word and self.ear:
-                        # Never awaited here: audio held on the Mac only follows the verdict.
-                        spawn(self.ear_wake(data.get("sure", True)))
-                        continue
-                    if self.ear and not self.away and (hearing := cubes_hearing()):
-                        # Its follow-up window would hear the cube's voice as his.
-                        await self.standdown(f"follow-up window: {', '.join(c.device for c in hearing)} is talking "
-                                             "and hears him itself")
-                        continue
-                    if word and not self.ear and await self.cube_yields():
-                        continue
-                    await self.on_wake(word, data.get("sure", word))
+                handle = self._ON.get(kind) if isinstance(kind, str) else None
+                if handle is not None:
+                    await handle(self, data)
         except websockets.ConnectionClosed as e:
             log.info("%s link lost: %s", self.device, e)
         finally:
@@ -2983,6 +2590,99 @@ class CubeSession:
                 # Its answers keep going and wait in the outbox for it to come back.
                 orphans[self.device] = self
                 spawn(self.orphan_expiry())
+
+    # ---- what the device says, one method for each kind of message
+
+    async def _on_hello(self, data: dict):
+        self.device = data.get("device", self.device)
+        self.ear = data.get("role") == "ear"
+        self.away = bool(data.get("away"))
+        self.used(data.get("idle"))
+        self.hw_muted = bool(data.get("hw_muted"))
+        log.info("%s connected: %s%s", "ear" if self.ear else "cube", self.device,
+                 " (away)" if self.away else "")
+        # words: every wake word is checked for words before it chimes, lights or shows.
+        await self.send(type="verify", hold=voiceprint.enforcing and SPEAKER, words=True)
+        if not self.ear:
+            r = data.get("resume") or {}
+            self.resume_have = (int(r["have"]) if r.get("boot") == BOOT and r.get("have") is not None
+                                else 0 if r.get("boot") else None)
+            for old in [c for c in list(cubes) + list(orphans.values())
+                        if c is not self and not c.ear and c.device == self.device and c.successor is None]:
+                self.adopt(old)
+
+    async def _on_presence(self, data: dict):
+        away = bool(data.get("away"))
+        if away != self.away:
+            self.away = away
+            log.info("%s is %s", self.device, "away from home" if away else "at home")
+        self.used(data.get("idle"))
+
+    async def _on_hw_mute(self, data: dict):
+        self.hw_muted = bool(data.get("muted"))
+        log.info("%s mute button %s", self.device, "on" if self.hw_muted else "off")
+
+    async def _on_unmute(self, data: dict):
+        set_muted(False, data.get("by", "cube"))
+
+    async def _on_light(self, data: dict):
+        self.light = bool(data.get("on"))
+        broadcast(type="light", on=light_on())
+
+    async def _on_playing(self, data: dict):
+        # Its speaker started or stopped being heard in the room, by its loopback and
+        # the echo tail it measured: the real end of its voice, not the clock here.
+        was, self.sounding = self.sounding, bool(data.get("on"))
+        if was and not self.sounding:
+            self.heard_until = time.monotonic()
+
+    async def _on_ear(self, data: dict):
+        self.over_open(bool(data.get("on")))
+
+    async def _on_stopped(self, data: dict):
+        # He said "stop" or pressed the button: the cube has gone quiet, so stop
+        # sending it the rest of whatever was being said.
+        log.info("stopped on %s by %s", self.device, data.get("by", "stop"))
+        self.box.forget()
+        self.cut_off("stop")
+        self.play_until = time.monotonic()
+
+    async def _on_preroll(self, data: dict):
+        # The Mac's wake word itself, sent once the wake was cleared.
+        self.preroll = decode_pcm(data.get("pcm"))
+        if self.hold and not self.spk_ok and self.vad is not None:
+            spawn(self.early_check("wake word"))
+        if self.by_word and not self.words_ok and self.vad is not None:
+            spawn(self.word_check())
+
+    async def _on_wake(self, data: dict):
+        if self.ear and data.get("idle") is not None:
+            self.used(data.get("idle"))
+        word = data.get("word", True)
+        echo = data.get("echo") or {}
+        log.info("wake from %s%s%s%s", self.device, "" if word else " (follow-up window)",
+                 f" p={data['prob']} {data['level']} dBFS" if data.get("prob") is not None
+                 and data.get("level") is not None else "",
+                 f", echo {'playing' if echo.get('playing') else 'quiet'} residual "
+                 f"{echo.get('excess_db')} dB over its own" if echo else "")
+        if word:
+            self.wake_info = {k: data.get(k) for k in ("prob", "level", "sure", "floor", "echo", "by", "lead")}
+            self.preroll = decode_pcm(data.get("preroll"))
+        if word and self.ear:
+            # Never awaited here: audio held on the Mac only follows the verdict.
+            spawn(self.ear_wake(data.get("sure", True)))
+            return
+        if self.ear and not self.away and (hearing := cubes_hearing()):
+            # Its follow-up window would hear the cube's voice as his.
+            await self.standdown(f"follow-up window: {', '.join(c.device for c in hearing)} is talking "
+                                 "and hears him itself")
+            return
+        if word and not self.ear and await self.cube_yields():
+            return
+        await self.on_wake(word, data.get("sure", word))
+
+    _ON = {"hello": _on_hello, "presence": _on_presence, "hw_mute": _on_hw_mute, "unmute": _on_unmute, "light": _on_light,
+           "playing": _on_playing, "ear": _on_ear, "stopped": _on_stopped, "preroll": _on_preroll, "wake": _on_wake}
 
     # ---- which device answers
 
@@ -3717,102 +3417,128 @@ class CubeSession:
                 self.over_log(seg, mine or heard, {"decision": "stop", "by": "partial", "ms": 0,
                                                    "reason": f"stopped at once on {seg['stopped']!r}"})
                 return
-            if not his:
-                await self.over_release(seg)
-                speech_log({**rec, "discarded": "its own voice" if heard.strip() else "nothing",
-                            "speaker": spk_done("its own voice")})
-                log.info("heard over its speech, only its own voice: %s", heard or "(nothing)")
+            said = Overheard(seg, heard, mine, his, tails, rec, spk, action, enforce, spk_done)
+            if await self.over_drop(said) or await self.over_named(said):
                 return
-            no_words = nonspeech.junk(mine)
-            if no_words and not any(bargein.STOP.match(x) for x in tails) \
-                    and not MUTE_SAID.match(" ".join(mine.split())):
-                # A cough or a clatter over its speech, written down as a filler or a made-up word.
-                await self.over_release(seg)
-                speech_log({**rec, "discarded": "no words: " + no_words, "speaker": spk_done("no words: " + no_words, mine)})
-                log.info("heard over its speech, no words (%s): %r", no_words, mine)
-                return
-            if not over_claim(seg, self):
-                await self.over_release(seg)
-                speech_log({**rec, "discarded": "heard on another device too", "speaker": spk_done("another device has it")})
-                return
-            if not any(bargein.STOP.match(x) for x in tails):
-                # Its own voice, written down badly enough that a few words looked like his:
-                # mostly its own words, so dropped whole.
-                own = bargein.own_voice(mine, " ".join(x for x in (said_lately(
-                    seg["t0"] - ECHO_LAG), ctx["saying"]) if x))
-                if own:
-                    await self.over_release(seg)
-                    self.over_stats["own"] += 1
-                    speech_log({**rec, "discarded": "its own voice", "reason": own["why"],
-                                "speaker": spk_done("its own voice")})
-                    log.info("heard over its speech, only its own voice (%s): %s", own["why"], mine)
-                    return
-            plain_stop = any(bargein.STOP.match(x) for x in tails + bargein.sentences(mine)) \
-                or bool(MUTE_SAID.match(" ".join(mine.split())))
-            if enforce and action == "reject" and not plain_stop and not words_decide(spk, self):
-                # Not his voice: a TV, a phone, the other computer. It changes nothing.
-                await self.over_release(seg)
-                speech_log({**rec, "discarded": "not his voice", "speaker": spk_done("ignored", mine)})
-                return
-            # Its name is enough over a computer's sound; a wake, here or on another device,
-            # takes it itself.
-            named = said_to_sunday(mine) if seg["gated"] in ("", OVER_AUDIO_GATE) else ""
-            if named:
-                # He said its name: the barge-in a wake word starts, which may answer him.
-                log.info("heard over its speech, said to Sunday: %s", named)
-                await self.over_duck(seg)
-                seg["ducked"] = []           # the barge-in owns the volume now
-                self.t_end = seg["ended_at"]
-                ctx["spk"] = spk
-                self.over_turn(qid, ctx, named, seg["t0"])
-                return
-            if any(bargein.STOP.match(x) for x in tails):
-                # A stop run into the sentence of its own voice around it.
-                verdict = {"decision": "stop", "by": "regex", "ms": 0, "reason": "explicit stop", "text": mine, "echo": 0}
-            elif seg["gated"]:
-                stop = any(bargein.STOP.match(x) for x in bargein.sentences(mine))
-                verdict = {"decision": "stop" if stop else "continue", "by": "regex" if stop else "code", "ms": 0,
-                           "reason": "explicit stop" if stop else f"{seg['gated']}, and not plainly a stop",
-                           "text": mine, "echo": 0}
-            else:
-                if bargein.may_want_sunday(mine):
-                    await self.over_duck(seg)    # quieter while the judge reads it
-                verdict = await bargein.decide(mine, ctx["saying"], ctx["question"], addressed=False)
+            verdict = await self.over_verdict(said)
             if seg["dropped"]:
                 return
-            decision = verdict["decision"] if verdict["by"] != "echo" else "echo"
-            if decision == "redirect" and enforce and action in ("borderline", "reject") \
-                    and await directed(mine) is False:
-                verdict = {**verdict, "decision": "continue", "by": "speaker",
-                           "reason": "not plainly his voice, and not said to Sunday"}
-                decision = "continue"
-            if decision != "redirect":
-                self.over_log(seg, mine, verdict)     # a redirect is logged where it is acted on
-            if decision == "stop":
-                speech_log({**rec, "command": "stop",
-                            "speaker": spk_done("stopped: a stop over its speech acts whoever says it", mine)})
-                await self.stop_everything("stop (heard over its speech)")
-                seg["ducked"] = []
-                return
-            if decision == "redirect":
-                # An explicit correction: cut what is being said and answer it, as a barge-in would.
-                spk_done("redirect", mine)
-                ctx["verdict"] = verdict
-                ctx["spk"] = spk
-                await self.over_duck(seg)
-                seg["ducked"] = []
-                self.t_end = seg["ended_at"]
-                self.over_turn(qid, ctx, verdict.get("text") or mine, seg["t0"])
-                return
-            await self.over_release(seg)
-            why = "its own voice" if decision == "echo" else "heard while talking, not addressed"
-            speech_log({**rec, "discarded": why, "reason": verdict.get("reason", ""),
-                        "speaker": spk_done("dropped: " + why, mine)})
-            log.info("%s (%s, by %s): %s", why, verdict.get("reason", ""), verdict.get("by", ""), mine)
+            await self.over_act(said, verdict)
         finally:
             over_live.pop(id(seg), None)
             if seg["ducked"] and not seg["dropped"]:
                 await self.over_release(seg)
+
+    async def over_drop(self, said: "Overheard") -> bool:
+        """Drops what is not a word of his for Sunday: its own voice, no words, not his voice. True when dropped."""
+        seg, ctx, heard, mine, tails = said.seg, said.seg["ctx"], said.heard, said.mine, said.tails
+        rec, spk_done = said.rec, said.spk_done
+        if not said.his:
+            await self.over_release(seg)
+            speech_log({**rec, "discarded": "its own voice" if heard.strip() else "nothing",
+                        "speaker": spk_done("its own voice")})
+            log.info("heard over its speech, only its own voice: %s", heard or "(nothing)")
+            return True
+        no_words = nonspeech.junk(mine)
+        if no_words and not any(bargein.STOP.match(x) for x in tails) \
+                and not MUTE_SAID.match(" ".join(mine.split())):
+            # A cough or a clatter over its speech, written down as a filler or a made-up word.
+            await self.over_release(seg)
+            speech_log({**rec, "discarded": "no words: " + no_words, "speaker": spk_done("no words: " + no_words, mine)})
+            log.info("heard over its speech, no words (%s): %r", no_words, mine)
+            return True
+        if not over_claim(seg, self):
+            await self.over_release(seg)
+            speech_log({**rec, "discarded": "heard on another device too", "speaker": spk_done("another device has it")})
+            return True
+        if not any(bargein.STOP.match(x) for x in tails):
+            # Its own voice, written down badly enough that a few words looked like his:
+            # mostly its own words, so dropped whole.
+            own = bargein.own_voice(mine, " ".join(x for x in (said_lately(
+                seg["t0"] - ECHO_LAG), ctx["saying"]) if x))
+            if own:
+                await self.over_release(seg)
+                self.over_stats["own"] += 1
+                speech_log({**rec, "discarded": "its own voice", "reason": own["why"],
+                            "speaker": spk_done("its own voice")})
+                log.info("heard over its speech, only its own voice (%s): %s", own["why"], mine)
+                return True
+        plain_stop = any(bargein.STOP.match(x) for x in tails + bargein.sentences(mine)) \
+            or bool(MUTE_SAID.match(" ".join(mine.split())))
+        if said.enforce and said.action == "reject" and not plain_stop and not words_decide(said.spk, self):
+            # Not his voice: a TV, a phone, the other computer. It changes nothing.
+            await self.over_release(seg)
+            speech_log({**rec, "discarded": "not his voice", "speaker": spk_done("ignored", mine)})
+            return True
+        return False
+
+    async def over_named(self, said: "Overheard") -> bool:
+        """Words said to Sunday by name start a barge-in. True when they did."""
+        seg, ctx, qid, mine = said.seg, said.seg["ctx"], said.seg["qid"], said.mine
+        # Its name is enough over a computer's sound; a wake, here or on another device,
+        # takes it itself.
+        named = said_to_sunday(mine) if seg["gated"] in ("", OVER_AUDIO_GATE) else ""
+        if named:
+            # He said its name: the barge-in a wake word starts, which may answer him.
+            log.info("heard over its speech, said to Sunday: %s", named)
+            await self.over_duck(seg)
+            seg["ducked"] = []           # the barge-in owns the volume now
+            self.t_end = seg["ended_at"]
+            ctx["spk"] = said.spk
+            self.over_turn(qid, ctx, named, seg["t0"])
+            return True
+        return False
+
+    async def over_verdict(self, said: "Overheard") -> dict:
+        """What his words over its speech ask for."""
+        seg, ctx, mine, tails = said.seg, said.seg["ctx"], said.mine, said.tails
+        if any(bargein.STOP.match(x) for x in tails):
+            # A stop run into the sentence of its own voice around it.
+            verdict = {"decision": "stop", "by": "regex", "ms": 0, "reason": "explicit stop", "text": mine, "echo": 0}
+        elif seg["gated"]:
+            stop = any(bargein.STOP.match(x) for x in bargein.sentences(mine))
+            verdict = {"decision": "stop" if stop else "continue", "by": "regex" if stop else "code", "ms": 0,
+                       "reason": "explicit stop" if stop else f"{seg['gated']}, and not plainly a stop",
+                       "text": mine, "echo": 0}
+        else:
+            if bargein.may_want_sunday(mine):
+                await self.over_duck(seg)    # quieter while the judge reads it
+            verdict = await bargein.decide(mine, ctx["saying"], ctx["question"], addressed=False)
+        return verdict
+
+    async def over_act(self, said: "Overheard", verdict: dict):
+        """Act on the verdict: stop everything, answer a correction, or let it go on."""
+        seg, ctx, qid, mine = said.seg, said.seg["ctx"], said.seg["qid"], said.mine
+        rec, spk_done = said.rec, said.spk_done
+        decision = verdict["decision"] if verdict["by"] != "echo" else "echo"
+        if decision == "redirect" and said.enforce and said.action in ("borderline", "reject") \
+                and await directed(mine) is False:
+            verdict = {**verdict, "decision": "continue", "by": "speaker",
+                       "reason": "not plainly his voice, and not said to Sunday"}
+            decision = "continue"
+        if decision != "redirect":
+            self.over_log(seg, mine, verdict)     # a redirect is logged where it is acted on
+        if decision == "stop":
+            speech_log({**rec, "command": "stop",
+                        "speaker": spk_done("stopped: a stop over its speech acts whoever says it", mine)})
+            await self.stop_everything("stop (heard over its speech)")
+            seg["ducked"] = []
+            return
+        if decision == "redirect":
+            # An explicit correction: cut what is being said and answer it, as a barge-in would.
+            spk_done("redirect", mine)
+            ctx["verdict"] = verdict
+            ctx["spk"] = said.spk
+            await self.over_duck(seg)
+            seg["ducked"] = []
+            self.t_end = seg["ended_at"]
+            self.over_turn(qid, ctx, verdict.get("text") or mine, seg["t0"])
+            return
+        await self.over_release(seg)
+        why = "its own voice" if decision == "echo" else "heard while talking, not addressed"
+        speech_log({**rec, "discarded": why, "reason": verdict.get("reason", ""),
+                    "speaker": spk_done("dropped: " + why, mine)})
+        log.info("%s (%s, by %s): %s", why, verdict.get("reason", ""), verdict.get("by", ""), mine)
 
     def over_log(self, seg: dict, heard: str, verdict: dict):
         ctx = seg["ctx"]
@@ -4140,12 +3866,27 @@ class CubeSession:
             # The detector calls a cough speech too: what clears the wake is the words in the
             # running transcripts (words_in), never this.
             self.heard_speech = True
+        self.score_held()
+        self.read_so_far()
+        if (self.end_busy or self.name_busy) and self.vad.is_speech_detected():
+            self.end_spoke = True        # he went on while his pause was being read: it wasn't the end
+        if await self.paused() or await self.pause_ended() or await self.name_wait_ended():
+            return
+        self.check_unnamed()
+        if not self.heard_speech and time.monotonic() - self.listen_started > self.no_speech_timeout:
+            await self.no_speech()
+
+    def score_held(self):
+        """Whose voice a held wake is, while he is still talking."""
         if self.hold and not self.spk_ok and self.heard_speech and not self.spk_busy \
                 and self.received - MIC_SETTLE >= self.spk_next * RATE:
             # Held: score the wake word and what he has said so far, again a little later if
             # the first try was not plainly him.
             self.spk_next += SPEAKER_EARLY_S
             spawn(self.early_check("so far"))
+
+    def read_so_far(self):
+        """The next running transcript, when one is due."""
         if self.heard_speech and (viewers or self.barge or not self.words_ok) and not self.unmute_only \
                 and not self.partial_busy and not self.end_busy and not self.name_busy \
                 and time.monotonic() - self.last_partial > PARTIAL_EVERY:
@@ -4154,8 +3895,9 @@ class CubeSession:
             so_far = np.concatenate(self.heard_audio)[MIC_SETTLE:]
             self.partial_len = len(so_far)
             spawn(self.partial(so_far, self.qid))
-        if (self.end_busy or self.name_busy) and self.vad.is_speech_detected():
-            self.end_spoke = True        # he went on while his pause was being read: it wasn't the end
+
+    async def paused(self) -> bool:
+        """The detector heard him pause: read whether he has finished. True when the listen ends here."""
         if not self.vad.empty() and not self.name_busy and not self.end_busy:
             if self.may_wait_for_words():
                 # A pause after its name, perhaps with nothing else said: read it before the mic
@@ -4173,7 +3915,11 @@ class CubeSession:
                 spawn(self.end_check(self.qid, self.vad))
             else:
                 await self.end_utterance()
-                return
+                return True
+        return False
+
+    async def pause_ended(self) -> bool:
+        """The wait after a pause that sounded unfinished. True when the listen ends here."""
         if self.end_until and not self.end_busy:
             # He sounded unfinished: the rest of the long wait, unless he goes on.
             if self.vad.is_speech_detected():
@@ -4187,40 +3933,50 @@ class CubeSession:
                 text, scored = getattr(self, "end_text", None) or (None, None)
                 spk, self.end_spk = getattr(self, "end_spk", None), None
                 await self.end_utterance(text, scored, spk if text is not None else None)
-                return
+                return True
+        return False
+
+    async def name_wait_ended(self) -> bool:
+        """The wait for his words after its name. True when the listen ends here."""
         if self.name_wait_until and not self.name_busy and time.monotonic() > self.name_wait_until \
                 and not self.vad.is_speech_detected():
             log.info("nothing after its name on %s in %.0f s: the mic closes", self.device, NAME_WAIT_S)
             await self.end_utterance()
-            return
+            return True
+        return False
+
+    def check_unnamed(self):
+        """A Mac listen its name has not cleared in time is read for it once (unnamed_check)."""
         if self.ear and self.by_word and not self.words_ok and not self.named and not self.unmute_only \
                 and not getattr(self, "unnamed_qid", None) == self.qid \
                 and time.monotonic() - self.listen_started > UNNAMED_CLOSE_S:
             self.unnamed_qid = self.qid
             spawn(self.unnamed_check(self.qid, self.vad))
-        if not self.heard_speech and time.monotonic() - self.listen_started > self.no_speech_timeout:
-            self.vad = None
-            await self.send(type="stop_listening")
-            audio = np.concatenate(self.heard_audio)[MIC_SETTLE:]
-            frames = audio[: len(audio) // 800 * 800].reshape(-1, 800) if len(audio) >= 800 else audio.reshape(1, -1)
-            peak = 20 * np.log10(max(float(np.sqrt((frames ** 2).mean(axis=1)).max()), 1e-9))
-            if peak > NO_SPEECH_RETRY_DB:
-                # The detector can miss him right after a reply, while the echo canceller
-                # settles. If there was real sound, let speech recognition decide.
-                log.info("wake with no speech detected, peak %.0f dBFS: transcribing anyway", peak)
-                self.t_end = time.monotonic()
-                self.start_turn(audio)
-                return
-            if self.barge:
-                await self.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
-            await self.send(type="idle")
-            broadcast(type="idle", id=self.qid)
-            log.info("wake with no speech, peak %.0f dBFS", peak)
-            if self.followup and not self.idle:
-                convo.end("a window passed with nothing said")
-            if self.followup and self.enroll_until:
-                self.enroll_until = 0.0
-                log.info("voiceprint: no answer to the request for his voice")
+
+    async def no_speech(self):
+        """He said nothing before the window ran out: the mic closes."""
+        self.vad = None
+        await self.send(type="stop_listening")
+        audio = np.concatenate(self.heard_audio)[MIC_SETTLE:]
+        frames = audio[: len(audio) // 800 * 800].reshape(-1, 800) if len(audio) >= 800 else audio.reshape(1, -1)
+        peak = 20 * np.log10(max(float(np.sqrt((frames ** 2).mean(axis=1)).max()), 1e-9))
+        if peak > NO_SPEECH_RETRY_DB:
+            # The detector can miss him right after a reply, while the echo canceller
+            # settles. If there was real sound, let speech recognition decide.
+            log.info("wake with no speech detected, peak %.0f dBFS: transcribing anyway", peak)
+            self.t_end = time.monotonic()
+            self.start_turn(audio)
+            return
+        if self.barge:
+            await self.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
+        await self.send(type="idle")
+        broadcast(type="idle", id=self.qid)
+        log.info("wake with no speech, peak %.0f dBFS", peak)
+        if self.followup and not self.idle:
+            convo.end("a window passed with nothing said")
+        if self.followup and self.enroll_until:
+            self.enroll_until = 0.0
+            log.info("voiceprint: no answer to the request for his voice")
 
     async def partial(self, audio: np.ndarray, qid: str):
         """A running transcript while he is still talking: what clears a wake that has not
@@ -4334,196 +4090,198 @@ class CubeSession:
         self.log_heard(qid, heard, followup=followup, discarded=why, speaker=spk_rec)
         await self.dropped(qid)
 
-    async def turn(self, segment: np.ndarray, qid: str, followup: bool = False, playing: bool = False,
-                   barge: dict | None = None, heard: str | None = None, began: float | None = None,
-                   own_after: float | None = None, wake: dict | None = None, spk: dict | None = None,
-                   pre_scored=None, spk_future=None):
+    async def hear_turn(self, segment, qid: str, followup: bool, playing: bool, barge: dict | None, heard: str | None,
+                        wake: dict | None, spk: dict | None, pre_scored, spk_future) -> "HeardTurn":
+        """What he said and whose voice it is: the transcription and the voice score, side by side."""
         loop = asyncio.get_running_loop()
-        asyncio.current_task().qid = qid
+        said = HeardTurn(self, qid, followup, barge)
+        said.heard, said.spk = heard, spk
         # His last word and how the end of his turn was read, for this turn's stopwatch (the next
         # listen moves both).
-        t_end0 = getattr(self, "t_last_word", 0) or self.t_end
-        end_why0 = getattr(self, "end_why", "")
-        enforce = SPEAKER and voiceprint.enforcing
+        said.t_end0 = getattr(self, "t_last_word", 0) or self.t_end
+        said.end_why0 = getattr(self, "end_why", "")
+        said.enforce = SPEAKER and voiceprint.enforcing
         # Held, nothing shows until the voice is his; the same while enforcing for anything else.
         # And nothing shows for a listen no words have cleared yet, until these are found to be words.
-        words = not wake or wake.get("words", True)
-        quiet = (enforce and not (wake and wake.get("cleared"))) or not words
-        if not quiet:
+        said.words = not wake or wake.get("words", True)
+        said.quiet = (said.enforce and not (wake and wake.get("cleared"))) or not said.words
+        if not said.quiet:
             broadcast(type="status", id=qid, text="Thinking", kind="thinking")
         # Whose voice, scored alongside the transcription: the wake word and what followed it.
-        spk_audio = None
+        said.spk_audio = None
         if segment is not None:
             pre = (wake or {}).get("preroll")
-            spk_audio = np.concatenate([pre, segment]) if pre is not None else segment
-        spk_task = spk_future or (loop.create_task(speaker_score(spk_audio)) if spk is None else None)
-        scored = pre_scored        # how sure the recognizer was of each word (nonspeech.py)
+            said.spk_audio = np.concatenate([pre, segment]) if pre is not None else segment
+        spk_task = spk_future or (loop.create_task(speaker_score(said.spk_audio)) if said.spk is None else None)
+        said.scored = pre_scored        # how sure the recognizer was of each word (nonspeech.py)
         try:
-            if heard is None:      # already transcribed when the open ear heard it, or at his pause
-                heard, scored = await loop.run_in_executor(None, transcribe_scored, segment)
+            if said.heard is None:      # already transcribed when the open ear heard it, or at his pause
+                said.heard, said.scored = await loop.run_in_executor(None, transcribe_scored, segment)
         except BaseException:
             if spk_task:
                 spk_task.cancel()
             if barge:
                 await self.release_barge(barge, go_on("transcription failed"), "", qid)
             raise
-        t_text = time.monotonic()
+        said.t_text = time.monotonic()
         if spk_task:
-            spk = await spk_task
-        spk = spk or {"score": None, "verdict": "off", "speech_s": 0.0, "ms": 0, "emb": None}
-        waited = max(0.0, time.monotonic() - t_text)
-        idle = bool((wake or {}).get("idle"))
-        kind = "open ear" if segment is None else "always listening" if idle else "follow-up" if followup else \
+            said.spk = await spk_task
+        said.spk = said.spk or {"score": None, "verdict": "off", "speech_s": 0.0, "ms": 0, "emb": None}
+        waited = max(0.0, time.monotonic() - said.t_text)
+        said.idle = bool((wake or {}).get("idle"))
+        said.kind = "open ear" if segment is None else "always listening" if said.idle else "follow-up" if followup else \
             "wake over its speech" if barge else "wake"
         info = (wake or {}).get("info") or {}
-        action, spk_why = speaker_action(spk, barge=bool(barge), playback=own_playback(info))
+        said.action, said.spk_why = speaker_action(said.spk, barge=bool(barge), playback=own_playback(info))
         if info.get("by") == "button":
-            action, spk_why = "pass", "the button: someone at the cube"
-        plain = " ".join((heard or "").split())
-        always = bool(MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain)
-                      or (barge and barge.get("early")))
+            said.action, said.spk_why = "pass", "the button: someone at the cube"
+        plain = " ".join((said.heard or "").split())
+        said.always = bool(MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain)
+                           or (barge and barge.get("early")))
         # "Close that", "got it", "thanks": with a canvas on his screen, words that take it down.
-        dismiss = bool(showing) and canvases.is_dismissal(plain)
-        spk_extra = {"kind": kind, "waited_ms": int(waited * 1000), "prob": info.get("prob"),
-                     "echo": info.get("echo"), "computer_audio": playing or computer_playing(),
-                     "early": (self.spk_early or {}).get("score") if wake else None}
+        said.dismiss = bool(showing) and canvases.is_dismissal(plain)
+        said.spk_extra = {"kind": said.kind, "waited_ms": int(waited * 1000), "prob": info.get("prob"),
+                          "echo": info.get("echo"), "computer_audio": playing or computer_playing(),
+                          "early": (self.spk_early or {}).get("score") if wake else None}
+        return said
 
-        def spk_done(done: str) -> dict:
-            rec = speaker_log(kind, self.device, qid, spk, action, spk_why, done, heard or "", spk_extra)
-            self.archive(spk_audio, {"qid": qid, "device": self.device, "text": heard, **rec,
-                                     "followup": followup, "barge": bool(barge)})
-            return rec
-
+    async def wordless(self, said: "HeardTurn", wake: dict | None, segment) -> str:
+        """Why what he said has no words in it for Sunday, or ""."""
         # No words, no answer and no sound: a cough, a click or a dish written down as nothing,
         # a filler, an annotation or a word the recognizer made up. A wake word no words have
         # cleared needs its own name in what it heard too, or what woke it was a sound. A
         # plain stop or mute always acts.
-        no_words = "" if always else nonspeech.junk(heard or "", scored)
-        if no_words == "a phrase the recognizer makes up from noise" and dismiss and scored \
-                and all(c >= nonspeech.SURE for _, c in scored):
+        no_words = "" if said.always else nonspeech.junk(said.heard or "", said.scored)
+        if no_words == "a phrase the recognizer makes up from noise" and said.dismiss and said.scored \
+                and all(c >= nonspeech.SURE for _, c in said.scored):
             # A plain "thanks" is what the recognizer writes for noise, so on its own it is dropped.
             # With a canvas up and every word of it heard clearly, it is him closing it.
             no_words = ""
-        if not no_words and not always and not dismiss and not words and (wake or {}).get("by_word") \
-                and not words_past_name(heard or "", scored):
+        if not no_words and not said.always and not said.dismiss and not said.words and (wake or {}).get("by_word") \
+                and not words_past_name(said.heard or "", said.scored):
             no_words = "its name and nothing after it"     # its name alone asks for nothing
         # A wake word wake is answered only if its name was heard: in the wake word's own second,
         # or in what he said, read on its own or with the wake word before it. Otherwise a cough
         # or a television woke it while he talked to someone else, and his voice or how the words
         # read does not change that. The same on the cube and the Mac. A loud word and then a
         # pause ("Huh?", "Sit.") is not its name either.
-        if not no_words and not always and not words and (wake or {}).get("by_word") \
+        if not no_words and not said.always and not said.words and (wake or {}).get("by_word") \
                 and not (wake or {}).get("named") \
-                and not nonspeech.wake_word_heard(heard, scored):
+                and not nonspeech.wake_word_heard(said.heard, said.scored):
             pre = wake.get("preroll")
-            whole = await loop.run_in_executor(None, transcribe_scored, np.concatenate([pre, segment]), False) \
+            whole = await asyncio.get_running_loop().run_in_executor(
+                None, transcribe_scored, np.concatenate([pre, segment]), False) \
                 if pre is not None and segment is not None else ("", [])
             if not nonspeech.wake_word_heard(*whole):
                 no_words = "woken by a sound: its name is not in what it heard"
-        if no_words:
-            log.info("dropped, no words (%s): %r", no_words, heard or "")
-            self.log_heard(qid, heard or "", followup=followup, discarded="no words: " + no_words,
-                           speaker=spk_done("no words: " + no_words))
-            if barge:
-                await self.release_barge(barge, go_on("no words: " + no_words), heard or "", qid)
-            await self.dropped(qid)
-            return
+        return no_words
 
-        if not enforce and action != "pass":
-            spk_why = f"shadow, would {'ignore' if action == 'reject' else 'judge the words'}: {spk_why}"
-        # What any device was playing while he spoke: a transcript that is mostly that is its
-        # own voice coming back through a mic, and is dropped whole, never answered.
-        recent = said_lately((began if began is not None else self.t_end - 10) - ECHO_LAG, self, own_after)
-        redirect_note = ""
-        if barge:
-            if enforce and action == "reject" and not always and not words_decide(spk, self):
-                # Not his voice over Sunday's: it keeps talking at full volume, and nothing is answered.
-                await self.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
-                                                 "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
-                await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
-                return
-            # He talked over Sunday. Only an explicit stop or a correction of what it is
-            # saying cuts it off; anything else waits its turn behind it. A device that woke
-            # on its own speech while it talked heard its own voice as often as his: only a
-            # plain stop or a plain correction acts then, unless the voice is plainly his.
-            strict = self in barge["devices"] and not (enforce and spk.get("verdict") == "accept")
-            if MUTE_SAID.match(heard.strip()):
-                verdict = {"decision": "stop", "reason": "mute", "by": "regex", "ms": 0}
-            elif barge["early"]:
-                rest, _ = bargein.strip_echo(heard, barge["saying"])
-                stop = bool(bargein.STOP.match(" ".join(rest.split()))) or not rest.strip()
-                verdict = {"decision": "stop" if stop else "redirect", "by": "partial", "ms": 0,
-                           "reason": f"stopped at once on {barge['early']!r}" + ("" if stop else ", then answering the rest")}
-            elif barge.get("verdict"):
-                verdict = barge["verdict"]     # the open ear already decided: a correction
-            else:
-                verdict = await bargein.decide(heard, barge["saying"], barge["question"], recent=recent,
-                                               strict=strict)
-            decision = await self.release_barge(barge, verdict, heard, qid)
-            if verdict.get("by") == "echo":
-                # Nothing he said: the mic heard Sunday's own voice. Never answered.
-                log.info("discarded (its own voice): %s", heard)
-                self.log_heard(qid, heard, followup=followup, discarded="its own voice coming back through the mic",
-                               speaker=spk_done("its own voice"))
-                await self.dropped(qid)
-                return
-            if verdict.get("echo"):
-                log.info("took its own words out of what was heard: %s -> %s", heard, verdict["text"])
-                heard = verdict["text"]
-            if decision == "stop":
-                await self.stop_everything("stop" if verdict["reason"] != "mute" else "mute")
-            if decision == "stop" and verdict["reason"] != "mute":
-                self.log_heard(qid, heard, followup=followup, command="stop",
-                               speaker=spk_done("stopped: a stop over its speech acts whoever says it"))
-                broadcast(type="done", id=qid, command="stop")
-                await self.send(type="idle")
-                return
-            if decision != "redirect" and enforce and action in ("borderline", "reject") \
-                    and verdict.get("by") != "echo" and (heard or "").strip():
-                # Over its speech, with a voice that may not be his: what he said waits its turn
-                # only if it was said to Sunday.
-                if await directed(heard) is False:
-                    await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
-                                      spk_done("ignored after the directed check"))
-                    return
-            if decision == "redirect":
-                was = barge["question"]
-                redirect_note = ("(He cut you off mid-answer to correct you. You were "
-                                 + (f"answering \"{was}\"" if was else "making an announcement")
-                                 + (f" and had got as far as: \"{barge['saying'][-300:]}\"" if barge["saying"] else "")
-                                 + ". Take what he says now as a correction of that, and answer what he actually means.)")
-        if not heard:
-            spk_done("nothing heard")
-            broadcast(type="idle", id=qid)
-            await self.send(type="idle")
-            return
-        said_cmd = MUTE_SAID.match(heard.strip()) or STOP_SAID.match(heard.strip()) or UNMUTE_SAID.search(heard) \
-            or talk.asked_mode(heard) or talk.asked_always(heard) is not None \
-            or ELEVEN_ON_SAID.match(heard.strip()) or ELEVEN_OFF_SAID.match(heard.strip()) \
-            or OVERLAY_ON_SAID.match(heard.strip()) or OVERLAY_OFF_SAID.match(heard.strip()) or dismiss
-        own = None if said_cmd else bargein.own_voice(heard, " ".join(
+    def own_echo(self, said: "HeardTurn", barge: dict | None, recent: str) -> str:
+        """Why what was heard is Sunday's own voice, or ""."""
+        said_cmd = MUTE_SAID.match(said.heard.strip()) or STOP_SAID.match(said.heard.strip()) or UNMUTE_SAID.search(said.heard) \
+            or talk.asked_mode(said.heard) or talk.asked_always(said.heard) is not None \
+            or ELEVEN_ON_SAID.match(said.heard.strip()) or ELEVEN_OFF_SAID.match(said.heard.strip()) \
+            or OVERLAY_ON_SAID.match(said.heard.strip()) or OVERLAY_OFF_SAID.match(said.heard.strip()) or said.dismiss
+        own = None if said_cmd else bargein.own_voice(said.heard, " ".join(
             x for x in (recent, barge["saying"] if barge else "") if x))
+        return own["why"] if own else ""
+
+    async def turn_barge(self, said: "HeardTurn", barge: dict, recent: str) -> str | None:
+        """He talked over Sunday. None when that ends the turn; otherwise the note that goes in front of
+        a correction, or ""."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
+        enforce, always, spk, action, spk_why = said.enforce, said.always, said.spk, said.action, said.spk_why
+        redirect_note = ""
+        if enforce and action == "reject" and not always and not words_decide(spk, self):
+            # Not his voice over Sunday's: it keeps talking at full volume, and nothing is answered.
+            await self.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
+                                             "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
+            await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
+            return None
+        # He talked over Sunday. Only an explicit stop or a correction of what it is
+        # saying cuts it off; anything else waits its turn behind it. A device that woke
+        # on its own speech while it talked heard its own voice as often as his: only a
+        # plain stop or a plain correction acts then, unless the voice is plainly his.
+        strict = self in barge["devices"] and not (enforce and spk.get("verdict") == "accept")
+        if MUTE_SAID.match(heard.strip()):
+            verdict = {"decision": "stop", "reason": "mute", "by": "regex", "ms": 0}
+        elif barge["early"]:
+            rest, _ = bargein.strip_echo(heard, barge["saying"])
+            stop = bool(bargein.STOP.match(" ".join(rest.split()))) or not rest.strip()
+            verdict = {"decision": "stop" if stop else "redirect", "by": "partial", "ms": 0,
+                       "reason": f"stopped at once on {barge['early']!r}" + ("" if stop else ", then answering the rest")}
+        elif barge.get("verdict"):
+            verdict = barge["verdict"]     # the open ear already decided: a correction
+        else:
+            verdict = await bargein.decide(heard, barge["saying"], barge["question"], recent=recent,
+                                           strict=strict)
+        decision = await self.release_barge(barge, verdict, heard, qid)
+        if verdict.get("by") == "echo":
+            # Nothing he said: the mic heard Sunday's own voice. Never answered.
+            log.info("discarded (its own voice): %s", heard)
+            self.log_heard(qid, heard, followup=followup, discarded="its own voice coming back through the mic",
+                           speaker=spk_done("its own voice"))
+            await self.dropped(qid)
+            return None
+        if verdict.get("echo"):
+            log.info("took its own words out of what was heard: %s -> %s", heard, verdict["text"])
+            heard = said.heard = verdict["text"]
+        if decision == "stop":
+            await self.stop_everything("stop" if verdict["reason"] != "mute" else "mute")
+        if decision == "stop" and verdict["reason"] != "mute":
+            self.log_heard(qid, heard, followup=followup, command="stop",
+                           speaker=spk_done("stopped: a stop over its speech acts whoever says it"))
+            broadcast(type="done", id=qid, command="stop")
+            await self.send(type="idle")
+            return None
+        if decision != "redirect" and enforce and action in ("borderline", "reject") \
+                and verdict.get("by") != "echo" and (heard or "").strip():
+            # Over its speech, with a voice that may not be his: what he said waits its turn
+            # only if it was said to Sunday.
+            if await directed(heard) is False:
+                await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
+                                  spk_done("ignored after the directed check"))
+                return None
+        if decision == "redirect":
+            was = barge["question"]
+            redirect_note = ("(He cut you off mid-answer to correct you. You were "
+                             + (f"answering \"{was}\"" if was else "making an announcement")
+                             + (f" and had got as far as: \"{barge['saying'][-300:]}\"" if barge["saying"] else "")
+                             + ". Take what he says now as a correction of that, and answer what he actually means.)")
+        return redirect_note
+
+    async def said_own_voice(self, said: "HeardTurn", barge: dict | None, recent: str) -> bool:
+        """Its own voice, written down as if he had said it. True when that ends the turn."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
+        own = self.own_echo(said, barge, recent)
         if own:
             # Its own voice, written down as if he had said it: dropped whole. No answer, and
             # nothing said about it either - not "I didn't catch that", not an apology.
-            log.info("discarded (its own voice: %s): %s", own["why"], heard)
-            self.log_heard(qid, heard, followup=followup, discarded="its own voice", reason=own["why"],
+            log.info("discarded (its own voice: %s): %s", own, heard)
+            self.log_heard(qid, heard, followup=followup, discarded="its own voice", reason=own,
                            speaker=spk_done("its own voice"))
             await self.dropped(qid)
-            return
-        if not barge and not always:
-            # Whose voice: plainly not his is ignored without a sound; a borderline score goes
-            # ahead only if the words were said to Sunday.
-            if enforce and action == "reject" and not words_decide(spk, self):
-                await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
-                return
-            if enforce and action in ("borderline", "reject") and await directed(heard, idle) is False:
-                await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
-                                  spk_done("ignored after the directed check"))
-                return
-        log.info("heard (%d ms to text): %s", (t_text - self.t_end) * 1000, heard)
-        command = "mute" if MUTE_SAID.match(heard.strip()) else \
-            "stop" if STOP_SAID.match(heard.strip()) or bargein.STOP.match(" ".join(heard.split())) else ""
+            return True
+        return False
+
+    async def not_his_voice(self, said: "HeardTurn") -> bool:
+        """Plainly not his voice, or borderline and not said to Sunday. True when that ends the turn."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
+        enforce, spk, action, idle = said.enforce, said.spk, said.action, said.idle
+        # Whose voice: plainly not his is ignored without a sound; a borderline score goes
+        # ahead only if the words were said to Sunday.
+        if enforce and action == "reject" and not words_decide(spk, self):
+            await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
+            return True
+        if enforce and action in ("borderline", "reject") and await directed(heard, idle) is False:
+            await self.ignore(qid, heard, followup, "not plainly his voice, and not said to Sunday",
+                              spk_done("ignored after the directed check"))
+            return True
+        return False
+
+    async def said_talk_mode(self, said: "HeardTurn") -> bool:
+        """Who holds the conversation. True when he asked to switch it."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         talk_to = talk.asked_mode(heard)
         if talk_to:
             # Who holds the conversation, switched at once and confirmed in a few words. Switching
@@ -4533,7 +4291,12 @@ class CubeSession:
                            speaker=spk_done("talk mode switched"))
             got = await switch_talk(talk_to, "voice")
             await self.confirm(qid, heard, talk.switch_line(talk_to, got["changed"], got["why_not"] or ""))
-            return
+            return True
+        return False
+
+    async def said_always(self, said: "HeardTurn") -> bool:
+        """Listening all the time or only for its name. True when he asked to switch it."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         always_to = talk.asked_always(heard)
         if always_to is not None:
             # Listening all the time, or only for its name: switched at once and confirmed.
@@ -4541,7 +4304,12 @@ class CubeSession:
                            speaker=spk_done("always listening switched"))
             line = talk.always_line(always_to, set_always(always_to, "voice"))
             await self.confirm(qid, heard, line)
-            return
+            return True
+        return False
+
+    async def said_voice(self, said: "HeardTurn") -> bool:
+        """Which voice it speaks in. True when he asked to switch it."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         voice = "elevenlabs" if ELEVEN_ON_SAID.match(heard.strip()) else \
             "local" if ELEVEN_OFF_SAID.match(heard.strip()) else ""
         if voice:
@@ -4557,7 +4325,12 @@ class CubeSession:
                 await eleven.warm()
                 line = "Okay, this is my ElevenLabs voice." if changed else "I'm already using ElevenLabs."
             await self.confirm(qid, heard, line)
-            return
+            return True
+        return False
+
+    async def said_overlay(self, said: "HeardTurn") -> bool:
+        """The Windows overlay, on or off. True when he asked to switch it."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
         overlay = "on" if OVERLAY_ON_SAID.match(heard.strip()) else \
             "off" if OVERLAY_OFF_SAID.match(heard.strip()) else ""
         if overlay:
@@ -4569,8 +4342,15 @@ class CubeSession:
             log.info("overlay %s by voice", overlay)
             broadcast(type="overlay", on=overlay == "on", by="voice")
             await self.confirm(qid, heard, line)
-            return
-        if dismiss and not command:
+            return True
+        return False
+
+    async def said_command(self, said: "HeardTurn") -> bool:
+        """Closing the canvas, mute and stop. True when he said one."""
+        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
+        command = "mute" if MUTE_SAID.match(heard.strip()) else \
+            "stop" if STOP_SAID.match(heard.strip()) or bargein.STOP.match(" ".join(heard.split())) else ""
+        if said.dismiss and not command:
             # The canvas comes down on every screen, without a model turn and without a word.
             self.log_heard(qid, heard, followup=followup, command="close canvas",
                            speaker=spk_done("closed the canvas"))
@@ -4578,7 +4358,7 @@ class CubeSession:
             broadcast(type="heard", id=qid, text=heard)
             broadcast(type="done", id=qid, command="close")
             await self.idle_if_done()
-            return
+            return True
         if command:
             # Done without a word: "mute" turns the microphone off, "stop" silences him.
             self.log_heard(qid, heard, followup=followup, command=command,
@@ -4589,7 +4369,13 @@ class CubeSession:
             await self.stop_everything(command)
             broadcast(type="done", id=qid, command=command)
             await self.send(type="idle")
-            return
+            return True
+        return False
+
+    async def not_said_to_it(self, said: "HeardTurn", wake: dict | None, playing: bool) -> bool:
+        """Whether his words were for Sunday. True when they were not, which ends the turn."""
+        qid, followup, heard, barge, spk_done = said.qid, said.followup, said.heard, said.barge, said.spk_done
+        words, idle, spk = said.words, said.idle, said.spk
         # He said its name to open this listen: what follows is said to Sunday, whatever
         # the computer is playing.
         why = "" if ((wake or {}).get("named") and not followup) else \
@@ -4620,7 +4406,15 @@ class CubeSession:
                 # only what sounds like him: the rest is the room, all day.
                 notes.log("dropped", heard)
             await self.dropped(qid)
-            return
+            return True
+        return False
+
+    async def take_turn(self, said: "HeardTurn", me, wake: dict | None, segment) -> bool:
+        """These words are for Sunday: the newest question wins, and talk mode answers it when it is on.
+        True when talk mode has answered."""
+        qid, followup, heard, spk = said.qid, said.followup, said.heard, said.spk
+        quiet, action, spk_why = said.quiet, said.action, said.spk_why
+        t_end0, end_why0, t_text = said.t_end0, said.end_why0, said.t_text
         if quiet:
             # Nothing cleared it while he spoke, and it is answered: the held chime and ring,
             # late but not lost, and only now anything on the overlay.
@@ -4633,7 +4427,6 @@ class CubeSession:
         close_canvas("next question")     # a new question: the last answer's detail comes down
         # The newest question is the only one worth answering: an older one still being
         # worked on, with nothing said yet, is dropped rather than answered late.
-        me = asyncio.current_task()
         me.heard_at = time.time()
         for t in list(self.turns):
             if t is not me and getattr(t, "heard_at", 0) and not getattr(t, "spoke", False) \
@@ -4653,317 +4446,60 @@ class CubeSession:
             convo.touch()
         if talk_mode.mode != "local" and await self.talk_turn(heard, qid, me, followup, spk, action, spk_why,
                                                               segment, t_end0, end_why0, t_text):
+            return True
+        return False
+
+    async def turn(self, segment: np.ndarray, qid: str, followup: bool = False, playing: bool = False,
+                   barge: dict | None = None, heard: str | None = None, began: float | None = None,
+                   own_after: float | None = None, wake: dict | None = None, spk: dict | None = None,
+                   pre_scored=None, spk_future=None):
+        asyncio.current_task().qid = qid
+        said = await self.hear_turn(segment, qid, followup, playing, barge, heard, wake, spk, pre_scored, spk_future)
+        t_text, heard = said.t_text, said.heard
+        enforce, spk = said.enforce, said.spk
+        action, spk_why, always, spk_done = said.action, said.spk_why, said.always, said.spk_done
+
+        no_words = await self.wordless(said, wake, segment)
+        if no_words:
+            log.info("dropped, no words (%s): %r", no_words, heard or "")
+            self.log_heard(qid, heard or "", followup=followup, discarded="no words: " + no_words,
+                           speaker=spk_done("no words: " + no_words))
+            if barge:
+                await self.release_barge(barge, go_on("no words: " + no_words), heard or "", qid)
+            await self.dropped(qid)
             return
 
-        sentences, utt, speaker = self.start_speaker(qid, heard, followup, me)
-        spoken = []
-        held = None          # what was written but not yet spoken, once a reply runs long
-        message = ""         # the assistant message being written now
+        if not enforce and action != "pass":
+            spk_why = said.spk_why = f"shadow, would {'ignore' if action == 'reject' else 'judge the words'}: {spk_why}"
+        # What any device was playing while he spoke: a transcript that is mostly that is its
+        # own voice coming back through a mic, and is dropped whole, never answered.
+        recent = said_lately((began if began is not None else self.t_end - 10) - ECHO_LAG, self, own_after)
+        redirect_note = ""
+        if barge:
+            redirect_note = await self.turn_barge(said, barge, recent)
+            if redirect_note is None:
+                return
+            heard = said.heard
+        if not heard:
+            spk_done("nothing heard")
+            broadcast(type="idle", id=qid)
+            await self.send(type="idle")
+            return
+        if await self.said_own_voice(said, barge, recent):
+            return
+        if not barge and not always and await self.not_his_voice(said):
+            return
+        log.info("heard (%d ms to text): %s", (t_text - self.t_end) * 1000, heard)
+        if await self.said_talk_mode(said) or await self.said_always(said) or await self.said_voice(said) \
+                or await self.said_overlay(said) or await self.said_command(said):
+            return
+        if await self.not_said_to_it(said, wake, playing):
+            return
+        me = asyncio.current_task()
+        if await self.take_turn(said, me, wake, segment):
+            return
 
-        async def release(text, briefed: bool = False):
-            """Speak the final answer, sentence by sentence, exactly once. briefed: already cut to
-            what is said aloud (a part of a split request, by its own ask_text)."""
-            nonlocal held
-            first = True
-            utt["_answered"] = True       # a filler that has made no sound yet is never said now
-            text, unsaid = text.strip(), ""
-            if not spoken and held is None and not briefed:
-                # The answer to a yes or no question is said as the word and a few words at most.
-                # The rest goes to his screen with it and is never read out; he asks if he wants it.
-                text, unsaid = brief(text, heard)
-            # The first chunk goes at the earliest clause, since time to first audio is
-            # the latency people hear; the rest one sentence at a time.
-            lead, rest = take_speakable(text, True)
-            chunks = ([lead] if lead else []) + [c for c in re.split(r"(?<=[.!?])\s+|\n+", rest) if c.strip()]
-            utt["intended"] = (utt["intended"] + " " + text).strip()
-            for chunk in chunks:
-                chunk = voice_rules(chunk, first)
-                if not chunk:
-                    continue
-                # Hard rule: at most four sentences in a reply, whatever the model wrote.
-                if utt.get("_nsent", 0) >= brevity.MAX_SENTENCES:
-                    break
-                chunk = brevity.enforce(chunk, brevity.MAX_SENTENCES - utt.get("_nsent", 0))
-                utt["_nsent"] = utt.get("_nsent", 0) + max(1, len(brevity.sentences(chunk)))
-                broadcast(type="reply", id=qid, text=(" " if spoken or held else "") + chunk)
-                if held is not None:
-                    held.append(chunk)
-                    utt["held"].append(chunk)
-                    continue
-                if getattr(me, "cut_cause", ""):
-                    return
-                me.spoke = True
-                spoken.append(chunk)
-                utt["sentences"].append(chunk)
-                await sentences.put(chunk)
-                first = False
-                if len(" ".join(spoken).split()) >= SPOKEN_WORD_CAP:
-                    # Long enough to stop being a conversation: finish this sentence,
-                    # keep the rest, and offer it instead of reading it all out.
-                    held = []
-            if unsaid and (shown := voice_rules(unsaid, False)):
-                broadcast(type="reply", id=qid, text=" " + shown)
-
-        looking = asyncio.Event()      # set once the agent goes to a tool: it is looking something up
-
-        async def filler():
-            # The main agent stays quiet until it knows. Once it goes to look something up and
-            # hasn't started its answer shortly, one line covers the wait: what it is looking at,
-            # named from the command actually running ("Checking your calendar."), so it is true
-            # and tells him something (fast.waiting_line). Nothing of his question is in it, and
-            # nothing it might find. A command with no plain name gets no line at all. An answer
-            # written from what it already has is never covered: "Let me check." in front of "No."
-            # is longer than the answer.
-            began = time.monotonic()
-            # "Start a job: ..." in so many words is a job being started from the first moment.
-            job = fast.asks_job(heard)
-            if not job:
-                await looking.wait()
-            await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
-            # A short answer already being written is usually done in a moment; give it
-            # that moment rather than covering it with a line.
-            for _ in range(20):
-                if spoken or not message:
-                    break
-                await asyncio.sleep(0.1)
-            # The command is known a moment after the tool starts (its whole message).
-            text = "Getting that started." if job else None
-            for _ in range(0 if job else 8):
-                text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
-                if text or spoken or utt.get("_answered"):
-                    break
-                await asyncio.sleep(0.1)
-            # Not once he has moved on to another question, or over another answer.
-            if text and not spoken and not utt.get("_answered") and self.vad is None and not self.voice.locked():
-                utt["filler"].append(text)
-                await sentences.put(text)
-                broadcast(type="status", id=qid, text=text, kind="filler")
-
-        hold = asyncio.create_task(filler())
-        try:
-            question = shared_context(heard)
-            if redirect_note:
-                question = redirect_note + "\n\n" + question
-            inflight[heard] = time.time()
-            if self.unsaid:
-                question = (f"(Only this much of your last reply was spoken before asking if he wanted the rest: "
-                            f"\"{self.unsaid}\" If he wants more, carry on from there in the same short way.) {question}")
-                self.unsaid = None
-            question, now_entry = with_now(question)
-            # Whose words these were, for anything the answer sends, pays or deletes (action_gate).
-            note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
-                      voice=whose_voice(spk, action))
-            thread = free_thread()
-            tools: list = [now_entry] if now_entry else []   # every tool this turn ran, with what it was asked and what came back
-            uses: dict = {}
-            started = {"n": 0}       # tools the agent has started, known or not yet
-
-            async def collect(prompt: str, watch: dict | None = None) -> str:
-                """Run one message through the Sunday session and return its final answer (brain).
-                watch: the answer's canvas, followed as it is written (watch_canvas)."""
-                nonlocal message
-
-                def follow(kind, delta, writing, answered):
-                    nonlocal message
-                    message = writing
-                    if kind == "text" and watch is not None and not answered:
-                        watch_canvas(watch, message, qid, heard)
-                    elif kind == "tool":
-                        started["n"] += 1
-                        looking.set()
-                        broadcast(type="status", id=qid, text=TOOL_LABELS.get(delta, "Working"), kind="tool")
-                        task("update", "q-" + qid, status=TOOL_LABELS.get(delta, "Working"))
-                try:
-                    return await brain(thread, prompt, qid, tools, uses, follow)
-                finally:
-                    message = ""
-
-            # Once a canvas starts, the sentences before it are the whole spoken answer: they are
-            # checked and said while the rest is still being written, and the canvas fills in on
-            # his screen as it comes, so the detail never makes him wait for the answer.
-            early = {"text": None, "seen": asyncio.Event(), "last": 0.0, "sig": "", "sent": False}
-            collecting = asyncio.create_task(collect(question, early))
-            seen = asyncio.create_task(early["seen"].wait())
-            # The quick voice starts on the same question at the same moment (fast.Responder). A
-            # question that needs no lookup it answers at once, under the same gate, and the
-            # agent's turn is let go; anything else it passes on, and the agent answers.
-            quick_q = stamped(question)
-            quick = asyncio.create_task(responder.answer(quick_q)) if may_race(heard, redirect_note) else None
-            # The split judge reads the same words at the same moment (split.py). Several separate
-            # things are answered as parts side by side, but only while nothing has been said or
-            # done: the agent's turn has started nothing but reads, and no answer has begun.
-            splitting = asyncio.create_task(splitter.judge(heard)) if may_split(heard, redirect_note) else None
-            said_early, quick_said, parts = "", "", []
-            try:
-                waiting = {collecting, seen} | ({quick} if quick else set()) | ({splitting} if splitting else set())
-                while True:
-                    done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
-                    if splitting is not None and splitting in done:
-                        waiting.discard(splitting)
-                        got = splitting.result()
-                        why_not = split_refused(collecting, tools, started["n"], now_entry,
-                                                bool(spoken or early["text"])) if got["parts"] else ""
-                        split_verdict(qid, got, bool(got["parts"]) and not why_not, why_not)
-                        if got["parts"] and not why_not:
-                            parts = got["parts"]
-                            break
-                        if not done - {splitting}:
-                            continue
-                    if quick is None or quick not in done:
-                        break
-                    waiting.discard(quick)
-                    got = quick.result()
-                    if got["text"] and not early["text"] and qid not in by_code:
-                        quick_said = await quick_checked(got["text"], heard, now_entry, qid, got["ms"], voice=True,
-                                                        message=quick_q)
-                        if quick_said:
-                            break
-                    else:
-                        log.info("quick voice on %s passed in %d ms (%s)", qid, got["ms"], got["why"] or "the agent answers")
-                if splitting is not None and not splitting.done():
-                    splitting.cancel()
-                if parts:
-                    # Several separate things: the agent's turn on the whole of it is let go, and
-                    # each part is answered on its own, side by side, said as it comes back.
-                    hold.cancel()
-                    seen.cancel()
-                    collecting.cancel()
-                    if quick is not None:
-                        quick.cancel()
-                    answer, visual = "", None
-                    work = any(p["do"] == "work" for p in parts)
-
-                    async def say_part(text, kind, unsaid):
-                        if getattr(me, "cut_cause", ""):
-                            return
-                        if kind == "line" and not work:
-                            # Covers the wait, the way a lookup's line does; not part of the answer.
-                            if not spoken and not utt.get("_answered"):
-                                utt["filler"].append(text)
-                                await sentences.put(text)
-                                broadcast(type="status", id=qid, text=text, kind="filler")
-                            return
-                        await release(text, briefed=True)
-                        if unsaid and (shown := voice_rules(unsaid, False)):
-                            broadcast(type="reply", id=qid, text=" " + shown)
-                    outs = await answer_parts(parts, heard, qid, his_sessions, say_part)
-                    for o in outs:
-                        tools.extend((o or {}).get("tools") or [])
-                elif quick_said:
-                    # Said by the quick voice: the agent's turn on it is interrupted, not waited for.
-                    hold.cancel()
-                    seen.cancel()
-                    collecting.cancel()
-                    answer, visual = quick_said, None
-                else:
-                    if quick is not None:
-                        quick.cancel()
-                    seen.cancel()
-                    if not collecting.done() and (early["text"] or "").strip():
-                        first = canvases.trim_spoken(early["text"])
-                        prog = in_progress() + lookups_out(tools)
-                        verdict = await speech_gate.check(voice_rules(first, True), heard, tools, prog, "reply",
-                                                          shown="a canvas, being written as this is said",
-                                                          context=just_before(heard))
-                        gate_log(verdict, first, qid, "reply", 0, heard, tools, prog)
-                        if verdict["verdict"] != "broken" and first.strip():
-                            said_early = first
-                            hold.cancel()
-                            await release(first)
-                    answer, visual = shown_part(await collecting, qid)
-            except BaseException:
-                # Cut off, superseded or failed: the session's turn goes with it.
-                seen.cancel()
-                collecting.cancel()
-                for t in (quick, splitting):
-                    if t is not None:
-                        t.cancel()
-                raise
-            if said_early:
-                answer = ""          # already said; the canvas below is all that is left
-                if not visual and early["sent"]:
-                    log.warning("canvas %s: the last of it was not worth a screen; leaving what is up", qid)
-                elif not visual:
-                    log.warning("canvas %s: said the detail was on his screen, but no canvas came: %r",
-                                qid, said_early[:160])
-            elif early["sent"] and not visual:
-                close_canvas("not part of the answer")
-
-            def retrying():
-                # Quiet while it works it out again: no filler, but the popup keeps showing work.
-                hold.cancel()
-                broadcast(type="status", id=qid, text="Rewriting the answer", kind="retry")
-                task("update", "q-" + qid, status="Working")
-
-            if not quick_said and not parts:       # those answers have already passed the gate
-                answer, visual = await gated(answer, visual, heard, tools, qid, collect, retrying, voice=True)
-            # The answer is decided: no filler goes in front of it from here.
-            hold.cancel()
-            t_ready = time.monotonic()
-            if visual and (answer.strip() or said_early):
-                # On his screen as the first words of it are said, so "it's on your screen" is true.
-                show_canvas(visual, qid, "reply", heard, voice_rules(answer or said_early, True))
-            if answer.strip():
-                await release(answer)
-            if held and " ".join(held).strip():
-                utt["sentences"].append("Want the rest?")
-                await sentences.put("Want the rest?")
-                self.unsaid = "".join(spoken).strip()
-            hold.cancel()
-            task("update", "q-" + qid, status="Answering")
-            await sentences.put(None)
-            await speaker
-            # The stopwatch: every spoken turn's steps from his last word, in the speech log.
-            stopwatch = self.stopwatch(qid, heard, utt, t_end0, t_text, t_ready, end_why0,
-                                       "split" if parts else "quick" if quick_said else "code" if qid in by_code else "agent")
-            log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
-                     stopwatch["first_sound_ms"], stopwatch["answer_ms"], stopwatch["by"],
-                     f", said first: {stopwatch['waiting_line']!r}" if stopwatch["waiting_line"] else "")
-            reply = "".join(spoken).strip()
-            if utt.get("suppressed"):
-                # Only what went out: a line the repeat guard refused was never said, and a reply
-                # it refused whole is silence, with no follow-up window after it.
-                reply = "".join(c for c in spoken if c in utt["sentences"]).strip()
-            log_said(utt)
-            broadcast(type="done", id=qid)
-            task("end", "q-" + qid)
-            notes.log("assistant", (reply if reply or not utt.get("suppressed")
-                                    else "[said nothing: all of it repeated what he had just heard]")
-                      + (f" [on his screen: {visual['title'] or 'the detail'}]" if visual else ""))
-            last_turn["heard"] = heard
-            inflight.pop(heard, None)
-            if reply and not barge and segment is not None and spk.get("emb") is not None \
-                    and (spk.get("speech_s") or 0) >= 1.0 and action != "reject" \
-                    and (voiceprint.centroid is not None or not (playing or computer_playing())):
-                # Answered: his, if he goes on to follow it up and it sounds like him (with a
-                # computer playing, only once there is a voiceprint to check it against).
-                passive["pending"] = {"answered_at": time.time(), "spk": spk,
-                                      "meta": {"device": self.device, "seconds": spk.get("speech_s"), "text": heard,
-                                               "score": spk.get("score")}}
-            await self.follow_up(me, reply)
-        except asyncio.CancelledError:
-            inflight.pop(heard, None)
-            hold.cancel()
-            speaker.cancel()
-            cause = getattr(me, "cut_cause", "") or "disconnect"
-            log_said(utt, cause)
-            if cause == "superseded" and not spoken:
-                log.info("dropped a stale answer to: %s", heard)
-                notes.log("assistant", "[superseded by a newer question, not answered]")
-            else:
-                notes.log("assistant", "".join(spoken).strip() + " [interrupted]")
-            broadcast(type="done", id=qid, interrupted=True, cause=cause)
-            task("end", "q-" + qid)
-            raise
-        except Exception as e:
-            inflight.pop(heard, None)
-            hold.cancel()
-            speaker.cancel()
-            log.exception("turn failed")
-            log_said(utt, "error")
-            broadcast(type="done", id=qid, error=str(e)[:200])
-            task("end", "q-" + qid)
-            await self.send(type="error", text=str(e)[:200])
+        await SpokenAnswer(self, said, me, barge, segment, playing, redirect_note).run()
 
     def start_speaker(self, qid, heard: str, followup: bool, me) -> tuple:
         """(the queue an answer's sentences go into, its utterance record, the task saying them)."""
@@ -5013,9 +4549,8 @@ class CubeSession:
         note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
                   voice=whose_voice(spk, action))
         sentences, utt, speaker = self.start_speaker(qid, heard, followup, me)
-        stretches: list = []          # talk.Said, one per stretch of its speech
+        answer = TalkAnswer(qid, me, sentences, utt)
         tools_ran: list = []          # (name, args, what it was told)
-        current, t_ready = None, None
         audio = talk.pcm16(segment) if segment is not None and len(segment) else None
 
         async def run_tool(name, args):
@@ -5023,66 +4558,33 @@ class CubeSession:
             tools_ran.append((name, args, out))
             return out
 
-        async def played():
-            # Its next words wait until the last ones have played out.
-            for _ in range(600):
-                if time.monotonic() >= self.live().play_until - 0.2:
-                    return
-                await asyncio.sleep(0.05)
-
         rules = talk.instructions(_render, "a computer's microphone" if self.ear else "the speaker cube", live_now(),
                                   history.just_before(turns_since(history.WITHIN)[-24:], heard, 6))
 
-        def close_all():
-            for st in stretches:
-                st.close()
         try:
             async with contextlib.aclosing(brain.turn(audio=audio, text=heard, instructions=rules,
-                                                      run_tool=run_tool, wait_played=played)) as stream:
+                                                      run_tool=run_tool, wait_played=self.played_out)) as stream:
                 async for ev in stream:
-                    if ev[0] == "start":
-                        current = talk.Said()
-                        stretches.append(current)
-                        me.spoke = True
-                        await sentences.put(current)
-                    elif ev[0] == "audio" and current is not None:
-                        t_ready = t_ready or time.monotonic()
-                        current.feed(ev[1])
-                    elif ev[0] == "text" and current is not None:
-                        lead = " " if not current.text and len(stretches) > 1 else ""
-                        current.text += ev[1]
-                        # Kept current as it is written, so a barge-in knows what it was saying
-                        # (barge_context) and its own voice coming back is known for what it is.
-                        utt["intended"] += lead + ev[1]
-                        broadcast(type="reply", id=qid, text=lead + ev[1])
-                    elif ev[0] == "end" and current is not None:
-                        current.close()
-                        if current.text.strip():
-                            utt["sentences"].append(current.text.strip())
-                        current = None
-                    elif ev[0] == "tool":
-                        status = "Working on it" if ev[1] == "sunday" else "Wrapping up"
-                        broadcast(type="status", id=qid, text=status, kind="tool")
-                        task("update", "q-" + qid, status=status)
+                    await self.talk_event(ev, answer)
         except talk.Unavailable as e:
-            close_all()
+            answer.close_all()
             speaker.cancel()
             log.info("talk: %s couldn't answer (%s); Sunday answers", brain.name, e)
             return False
         except asyncio.CancelledError:
-            close_all()
+            answer.close_all()
             speaker.cancel()
             cause = getattr(me, "cut_cause", "") or "disconnect"
             log_said(utt, cause)
-            notes.log("assistant", " ".join(st.text.strip() for st in stretches).strip() + " [interrupted]")
+            notes.log("assistant", " ".join(st.text.strip() for st in answer.stretches).strip() + " [interrupted]")
             broadcast(type="done", id=qid, interrupted=True, cause=cause)
             task("end", "q-" + qid)
             raise
         except Exception as e:
-            close_all()
+            answer.close_all()
             log.warning("talk: %s failed mid-answer: %s", brain.name, f"{type(e).__name__}: {e}"[:200],
                         exc_info=True)
-            if not any(st.played for st in stretches):
+            if not any(st.played for st in answer.stretches):
                 said = getattr(me, "talk_said", "")
                 if not said:
                     speaker.cancel()
@@ -5090,11 +4592,11 @@ class CubeSession:
                 # Claude has answered and the brain never said it: Sunday says it in its own voice.
                 utt["sentences"].append(said)
                 await sentences.put(said)
-                stretches.append(type("Line", (), {"text": said, "played": 1})())
+                answer.stretches.append(type("Line", (), {"text": said, "played": 1})())
         await sentences.put(None)
         await speaker
-        reply = " ".join(st.text.strip() for st in stretches if st.text.strip()).strip()
-        stopwatch = self.stopwatch(qid, heard, utt, t_end0, t_text, t_ready, end_why0, brain.name,
+        reply = " ".join(st.text.strip() for st in answer.stretches if st.text.strip()).strip()
+        stopwatch = self.stopwatch(qid, heard, utt, t_end0, t_text, answer.t_ready, end_why0, brain.name,
                                    tools=[name for name, _, _ in tools_ran])
         log.info("stopwatch %s: text %s ms, first sound %s ms (%s%s)", qid, stopwatch["text_ms"],
                  stopwatch["first_sound_ms"], brain.name, ", asked Claude" if tools_ran else "")
@@ -5106,6 +4608,40 @@ class CubeSession:
         last_turn["heard"] = heard
         await self.follow_up(me, reply)
         return True
+
+    async def talk_event(self, ev: tuple, answer: "TalkAnswer"):
+        """One thing the talk brain sent: its speech starting, sound, words, the end of a stretch, or a tool."""
+        if ev[0] == "start":
+            answer.current = talk.Said()
+            answer.stretches.append(answer.current)
+            answer.me.spoke = True
+            await answer.sentences.put(answer.current)
+        elif ev[0] == "audio" and answer.current is not None:
+            answer.t_ready = answer.t_ready or time.monotonic()
+            answer.current.feed(ev[1])
+        elif ev[0] == "text" and answer.current is not None:
+            lead = " " if not answer.current.text and len(answer.stretches) > 1 else ""
+            answer.current.text += ev[1]
+            # Kept current as it is written, so a barge-in knows what it was saying
+            # (barge_context) and its own voice coming back is known for what it is.
+            answer.utt["intended"] += lead + ev[1]
+            broadcast(type="reply", id=answer.qid, text=lead + ev[1])
+        elif ev[0] == "end" and answer.current is not None:
+            answer.current.close()
+            if answer.current.text.strip():
+                answer.utt["sentences"].append(answer.current.text.strip())
+            answer.current = None
+        elif ev[0] == "tool":
+            status = "Working on it" if ev[1] == "sunday" else "Wrapping up"
+            broadcast(type="status", id=answer.qid, text=status, kind="tool")
+            task("update", "q-" + answer.qid, status=status)
+
+    async def played_out(self):
+        # Its next words wait until the last ones have played out.
+        for _ in range(600):
+            if time.monotonic() >= self.live().play_until - 0.2:
+                return
+            await asyncio.sleep(0.05)
 
     async def talk_tool(self, name: str, args: dict, heard: str, qid: str, me) -> str:
         """The talk brain's tools. `sunday` is Claude on the Pi, through the answer path a spoken
@@ -5308,352 +4844,158 @@ class CubeSession:
         me = asyncio.current_task()
         turn = getattr(me, "turn", None)
         qid = qid or getattr(turn, "qid", None)
-        holding = False
-        said = False
-        before = ""          # the sentence said just before, in this answer
-        last_tail = 0.0      # the silence the last clip sent ended on
+        line = Speaking(turn, qid, utt)
         try:
             while (chunk := await sentences.get()) is not None:
                 if isinstance(chunk, talk.Said):
                     # The talk brain's own speech: sound it made, not words to voice here.
-                    holding, played = await self.speak_said(chunk, qid, utt, turn, holding)
-                    said = said or played
-                    if holding and sentences.empty():
+                    line.holding, played = await self.speak_said(chunk, qid, utt, turn, line.holding)
+                    line.said = line.said or played
+                    if line.holding and sentences.empty():
                         await self.let_go(turn)
-                        holding = False
+                        line.holding = False
                     continue
-                text = speakable(chunk)
-                if not text:
-                    continue
-                # The repeat guard: a line that repeats what he has already heard is never said,
-                # whichever path sent it. First the free check, before any voice is made for it.
-                if not await vet_line(chunk, text, utt, self.device, final=False):
-                    continue
-                # The voice is given the line the way a person says it (spoken.py); the guard,
-                # the logs and the popup keep it as written.
-                said_text = spoken.form(text)
-                # ElevenLabs streams a whole sentence as soon as a clause and phrases it better
-                # whole, pausing at its commas as a reader would; Kokoro makes each piece before
-                # any of it plays, so it is given the sentence a clause at a time.
-                pieces = [said_text] if not eleven.unavailable() else clauses(said_text)
-                cursor = 0
-                seq = None
-                vetted = refused = False
-                for n, piece in enumerate(pieces):
-                    # Made while the cube is still playing the piece before it. ElevenLabs
-                    # arrives in chunks and each goes to the cube as it lands; Kokoro in one.
-                    at = max(said_text.find(piece, cursor), 0)
-                    cursor = at + len(piece)
-                    audio = prefetched_stream(piece) if piece == said_text and piece in prefetched \
-                        else tts_stream(piece, said_text, at, before)
-                    continuing = holding and n == 0
-                    pcm = await anext(audio, b"")
-                    if not pcm:
-                        continue
-                    if not holding:
-                        # He is talking, or another device in the room is listening for him:
-                        # either way this answer waits rather than playing into an open mic.
-                        # A late answer also waits while his newer question is being answered.
-                        since = time.monotonic()
-                        while self.live().vad is not None or (others_listening(self.live()) and
-                                                              time.monotonic() - since < OTHER_MIC_WAIT) \
-                                or (utt is not None and "_wait" in utt and utt["_wait"]()):
-                            await asyncio.sleep(0.2)
-                        if utt is not None and chunk in utt.get("filler", ()) and utt.get("_answered"):
-                            # The answer was ready before the filler made a sound: it is never said.
-                            with contextlib.suppress(Exception):
-                                await audio.aclose()
-                            refused = True
-                            break
-                        await self.voice.acquire()
-                        holding = True     # from here a cancel gives the speaker back (finally)
-                        # Then the deciding check, with the speaker held and just before the
-                        # first sound, against everything really said by now on every speaker.
-                        vetted = True
-                        refused = not await vet_line(chunk, text, utt, self.device)
-                        if refused:
-                            holding = False
-                            self.voice.release()
-                        else:
-                            await self.begin_speech(turn, utt, qid)
-                    elif not vetted:
-                        vetted = True
-                        refused = not await vet_line(chunk, text, utt, self.device)
-                    if refused:
-                        with contextlib.suppress(Exception):
-                            await audio.aclose()
-                        break
-                    if seq is None:
-                        seq = next(_seqs)
-                    # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for his.
-                    await self.speech(json.dumps({"type": "sentence", "text": piece, "seq": seq, "boot": BOOT}), seq)
-                    if continuing:
-                        # The pause between two sentences of one answer, less any the cube has
-                        # already sat through waiting for this one.
-                        waited = max(0.0, time.monotonic() - self.live().play_until)
-                        await self.hush(PAUSE_SENTENCE - last_tail - waited, seq)
-                    tagged = bool(TRIGGER_SAID.search(piece.lower()))
-                    began = max(time.monotonic(), self.live().play_until)
-                    tail = 0.0
-                    while pcm:
-                        tail = quiet_tail(pcm, tail)
-                        dev = await self.play(pcm, seq)
-                        if tagged:
-                            # Another device's wake word can hear this one say "Sunday".
-                            dev.trigger_until = dev.play_until + 1.0
-                        said = True
-                        if utt is not None:
-                            dev.last_utt = utt
-                        pcm = await anext(audio, b"")
-                    if n + 1 < len(pieces):
-                        await self.hush(pause_between(piece, pieces[n + 1]) - tail, seq)
-                    last_tail = tail
-                    # When each clause plays, so what the open ear hears can be checked against it.
-                    self.live().timeline.append((began, self.live().play_until, piece))
-                    await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
-                if refused:
-                    # Not a sound of it went out. The speaker goes back if nothing else is ready.
-                    if holding and sentences.empty():
-                        await self.let_go(turn)
-                        holding = False
-                    continue
-                if seq is not None:
-                    # The cube plays a sentence it holds whole, and drops one it lost half of.
-                    await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
-                before = said_text
-                if utt is not None:
-                    utt["_sent"].append((text, "filler" if chunk in utt["filler"] else "sentence",
-                                         self.live().play_until))
-                if sentences.empty():
-                    # Nothing more ready: give the speaker back while the rest is worked out.
-                    await self.let_go(turn)
-                    holding = False
-            if holding:
+                await self.speak_line(line, chunk, sentences)
+            if line.holding:
                 await self.speech(json.dumps({"type": "speak_end"}))
         finally:
-            if holding:
+            if line.holding:
                 if turn:
                     turn.talking = False
                 self.voice.release()
-            if said and qid:
+            if line.said and qid:
                 spawn(self.spoken(qid, self.live().play_until))
         if not self.turns - {turn} and self.live().vad is None:
             await self.send(type="idle")
             broadcast(type="idle")
 
+    async def speak_line(self, line: "Speaking", chunk, sentences: asyncio.Queue):
+        """One sentence of the answer, vetted and then played a piece at a time."""
+        utt = line.utt
+        text = speakable(chunk)
+        if not text:
+            return
+        # The repeat guard: a line that repeats what he has already heard is never said,
+        # whichever path sent it. First the free check, before any voice is made for it.
+        if not await vet_line(chunk, text, utt, self.device, final=False):
+            return
+        # The voice is given the line the way a person says it (spoken.py); the guard,
+        # the logs and the popup keep it as written.
+        said_text = spoken.form(text)
+        # ElevenLabs streams a whole sentence as soon as a clause and phrases it better
+        # whole, pausing at its commas as a reader would; Kokoro makes each piece before
+        # any of it plays, so it is given the sentence a clause at a time.
+        pieces = [said_text] if not eleven.unavailable() else clauses(said_text)
+        cursor = 0
+        seq = None
+        vetted = refused = False
+        for n, piece in enumerate(pieces):
+            # Made while the cube is still playing the piece before it. ElevenLabs
+            # arrives in chunks and each goes to the cube as it lands; Kokoro in one.
+            at = max(said_text.find(piece, cursor), 0)
+            cursor = at + len(piece)
+            audio = prefetched_stream(piece) if piece == said_text and piece in prefetched \
+                else tts_stream(piece, said_text, at, line.before)
+            continuing = line.holding and n == 0
+            pcm = await anext(audio, b"")
+            if not pcm:
+                continue
+            if not line.holding:
+                # He is talking, or another device in the room is listening for him:
+                # either way this answer waits rather than playing into an open mic.
+                # A late answer also waits while his newer question is being answered.
+                await self.wait_to_speak(utt)
+                if utt is not None and chunk in utt.get("filler", ()) and utt.get("_answered"):
+                    # The answer was ready before the filler made a sound: it is never said.
+                    with contextlib.suppress(Exception):
+                        await audio.aclose()
+                    refused = True
+                    break
+                vetted = True
+                refused = await self.take_speaker(line, chunk, text)
+            elif not vetted:
+                vetted = True
+                refused = not await vet_line(chunk, text, utt, self.device)
+            if refused:
+                with contextlib.suppress(Exception):
+                    await audio.aclose()
+                break
+            if seq is None:
+                seq = next(_seqs)
+            following = pieces[n + 1] if n + 1 < len(pieces) else None
+            await self.play_piece(line, piece, following, pcm, audio, seq, continuing)
+        if refused:
+            # Not a sound of it went out. The speaker goes back if nothing else is ready.
+            if line.holding and sentences.empty():
+                await self.let_go(line.turn)
+                line.holding = False
+            return
+        if seq is not None:
+            # The cube plays a sentence it holds whole, and drops one it lost half of.
+            await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
+        line.before = said_text
+        if utt is not None:
+            utt["_sent"].append((text, "filler" if chunk in utt["filler"] else "sentence",
+                                 self.live().play_until))
+        if sentences.empty():
+            # Nothing more ready: give the speaker back while the rest is worked out.
+            await self.let_go(line.turn)
+            line.holding = False
+
+    async def wait_to_speak(self, utt: dict | None):
+        """Holds an answer back while the speaker must stay quiet."""
+        since = time.monotonic()
+        while self.live().vad is not None or (others_listening(self.live()) and
+                                              time.monotonic() - since < OTHER_MIC_WAIT) \
+                or (utt is not None and "_wait" in utt and utt["_wait"]()):
+            await asyncio.sleep(0.2)
+
+    async def take_speaker(self, line: "Speaking", chunk, text: str) -> bool:
+        """Take the speaker and check the line a last time. True when the line is refused."""
+        await self.voice.acquire()
+        line.holding = True     # from here a cancel gives the speaker back (finally)
+        # Then the deciding check, with the speaker held and just before the
+        # first sound, against everything really said by now on every speaker.
+        refused = not await vet_line(chunk, text, line.utt, self.device)
+        if refused:
+            line.holding = False
+            self.voice.release()
+        else:
+            await self.begin_speech(line.turn, line.utt, line.qid)
+        return refused
+
+    async def play_piece(self, line: "Speaking", piece: str, following: str | None, pcm: bytes, audio, seq: int,
+                         continuing: bool):
+        """Play one clause as its audio arrives."""
+        # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for his.
+        await self.speech(json.dumps({"type": "sentence", "text": piece, "seq": seq, "boot": BOOT}), seq)
+        if continuing:
+            # The pause between two sentences of one answer, less any the cube has
+            # already sat through waiting for this one.
+            waited = max(0.0, time.monotonic() - self.live().play_until)
+            await self.hush(PAUSE_SENTENCE - line.last_tail - waited, seq)
+        tagged = bool(TRIGGER_SAID.search(piece.lower()))
+        began = max(time.monotonic(), self.live().play_until)
+        tail = 0.0
+        while pcm:
+            tail = quiet_tail(pcm, tail)
+            dev = await self.play(pcm, seq)
+            if tagged:
+                # Another device's wake word can hear this one say "Sunday".
+                dev.trigger_until = dev.play_until + 1.0
+            line.said = True
+            if line.utt is not None:
+                dev.last_utt = line.utt
+            pcm = await anext(audio, b"")
+        if following is not None:
+            await self.hush(pause_between(piece, following) - tail, seq)
+        line.last_tail = tail
+        # When each clause plays, so what the open ear hears can be checked against it.
+        self.live().timeline.append((began, self.live().play_until, piece))
+        await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
+
 
 # ---------------------------------------------------------------- server
-
-cubes: set = set()
-orphans: dict = {}       # device -> its dropped connection, waiting RESUME_WAIT for it to come back
-viewers: set = set()
-sounding: dict = {}      # qid -> how many cubes are still playing its reply
-TRIGGER_SAID = re.compile(r"\b(sunday|stop)\b")
-SUNDAY_FIRST = re.compile(r"^\W*(?:(?:hey|okay|ok|oh|um|uh|so|yo)[,.!]?\s+)?sunday\b", re.I)
-over_live: dict = {}     # id -> what an open ear is following or deciding
-over_claims: list = []   # (segment id, start, end, device) of what the open ears have acted on
-
-
-OVER_SAVED = Path("/tmp/over")   # the service's private /tmp: gone when it stops
-
-
-def keep_over(audio: np.ndarray, device: str, heard: str, name: str = ""):
-    """The last few stretches the open ears heard, and the last whole stretch of each
-    device's open ear, for tuning; never kept past a restart."""
-    try:
-        import soundfile
-        OVER_SAVED.mkdir(exist_ok=True)
-        stem = OVER_SAVED / f"{name or time.strftime('%H%M%S')}-{device}"
-        soundfile.write(stem.with_suffix(".wav"), audio, RATE)
-        stem.with_suffix(".txt").write_text(heard)
-        for old in sorted(OVER_SAVED.glob("*.wav"))[:-30]:
-            old.unlink(missing_ok=True)
-            old.with_suffix(".txt").unlink(missing_ok=True)
-    except (ImportError, OSError, RuntimeError) as e:
-        log.warning("what the open ear heard could not be saved: %s: %s", type(e).__name__, e)
-    except Exception:
-        log.exception("what the open ear heard could not be saved")
-
-
-def said_to_sunday(text: str) -> str:
-    """What he said from the first sentence that starts with Sunday's name, or ""."""
-    parts = bargein.sentences(text)
-    for i, part in enumerate(parts):
-        if SUNDAY_FIRST.match(part):
-            return " ".join(parts[i:])
-    return ""
-
-
-def words_past_name(text: str, scored: list | None = None) -> bool:
-    """Real words in a transcript besides its name: "Sunday." on its own asks for nothing."""
-    rest = [w for w in nonspeech.words(text) if not nonspeech.SUNDAY_LIKE.match(w)]
-    sure = [(w, c) for w, c in (scored or []) if not nonspeech.SUNDAY_LIKE.match(w)]
-    return bool(rest) and not nonspeech.junk(" ".join(rest), sure or None)
-
-
-def said_around(devices: list, a: float, b: float) -> str:
-    """What these devices were playing between a and b, by the clock their speech was sent on."""
-    return " ".join(text for d in devices for start, end, text in list(d.live().timeline) if end >= a and start <= b)
-
-
-def over_claim(seg: dict, dev) -> bool:
-    """One stretch of his speech is acted on once, by whichever device's open ear decided it first."""
-    now = time.monotonic()
-    over_claims[:] = [c for c in over_claims if now - c[2] < 30]
-    t1 = seg["t1"] if seg["ended_at"] else now
-    for sid, a, b, d in over_claims:
-        if sid == id(seg):
-            return True
-        if d is not dev and a < t1 + 0.5 and seg["t0"] < b + 0.5:
-            return False
-    over_claims.append((id(seg), seg["t0"], t1, dev))
-    return True
-
-
-def over_woken():
-    """A wake (its word, or a follow-up window) takes over: what the open ears are following
-    is his question to it now, not something said over it. Each is still read to its end,
-    for a plain stop only: the words before the wake are not the wake's to hear (a stop can
-    set the wake word off itself), and a stop is the same whoever acts on it. Each gives
-    back the volume it took unless the wake's barge-in holds it."""
-    for c in list(cubes):
-        seg = c.over_seg
-        if seg is not None and not seg["dropped"] and not seg["ignore"]:
-            seg["gated"] = "a wake took it over"
-            if seg["ducked"]:
-                asyncio.get_running_loop().call_later(
-                    1.0, lambda c=c, seg=seg: spawn(c.over_release(seg)))
-
-
-class Arbiter:
-    """Which device takes a wake that both a cube and the Mac heard (cube_yields, ear_wake)."""
-    cube_woke = asyncio.Event()
-    cube_woke_at = -1e9
-    ear_went = asyncio.Event()  # a Mac went ahead (ear_cleared_at)
-    cube_waiting = 0            # cube wakes waiting on a Mac he is at
-    ear_cleared_at = -1e9
-    ear_dev = None              # the Mac connection that last went ahead
-
-
-arb = Arbiter()
-
-
-def others_saying_trigger(me) -> bool:
-    now = time.monotonic()
-    return any(c is not me and c.trigger_until > now for c in cubes)
-
-
-def home_cubes() -> list:
-    """The cubes connected now (newest connection each) whose mute button is off."""
-    return [c for c in speakers() if not c.ear and not c.hw_muted and c.is_open()]
-
-
-def cubes_hearing(at: float | None = None) -> list:
-    """Home cubes whose own voice the Mac could have heard as a wake that arrived at `at`
-    (now by default): connected, not muted by the button, and audible in the room as the cube
-    reports it - playing, or quiet for less than EAR_FIRE_LAG, its echo tail included. While
-    one is, a Mac wake stands down. Once it has gone quiet the Mac's wake is his, and the
-    usual wait for the cube to report the same wake decides. A cube that has never reported
-    goes by the clock here: open ear on, speech being sent, or playback not yet over plus
-    the ear tail."""
-    now = time.monotonic()
-    at = now if at is None else at
-    return [c for c in home_cubes()
-            if ((c.sounding or at - c.heard_until < EAR_FIRE_LAG) if c.sounding is not None
-                else (c.over_vad is not None or c.voice.locked() or now < c.play_until + CUBE_EAR_TAIL))]
-
-
-def cubes_listening(at: float | None = None) -> list:
-    """Home cubes already taking down what he says: connected, not muted by the button, with a
-    listen open that his words have cleared, or that its name opened less than
-    EAR_CUBE_LISTENING before `at` (now by default) and that is still waiting for them. While
-    one is, a Mac wake stands down: he is in that cube's hearing, and its mic is open for him."""
-    at = time.monotonic() if at is None else at
-    return [c for c in home_cubes() if c.vad is not None
-            and (c.words_ok or (c.named and at - c.listen_started < EAR_CUBE_LISTENING))]
-
-
-def said_lately(since: float, listener=None, own_after: float | None = None) -> str:
-    """What every device has played that was still playing at `since` or began after it, up
-    to now, oldest first, by the clock its speech was sent on. With own_after, what the
-    listening device itself had finished playing by then is left out: a device woken while
-    quiet, or opening a follow-up window once its playback is over, cannot have heard it, and
-    his answer to its own offer or question repeats its words."""
-    now = time.monotonic()
-    mine = listener.live().timeline if listener is not None else None
-    seen, out = set(), []
-    for d in list(cubes) + list(orphans.values()):
-        tl = d.live().timeline
-        if id(tl) in seen:
-            continue
-        seen.add(id(tl))
-        for start, end, text in list(tl):
-            if end < since or start > now:
-                continue
-            if own_after is not None and tl is mine and end < own_after:
-                continue
-            out.append((start, text))
-    return " ".join(t for _, t in sorted(out, key=lambda x: x[0]))
-
-
-def others_listening(me) -> bool:
-    """Another device in the room has its mic open. Its mic has no reference for this
-    one's speaker, so anything said now is heard there as him asking it."""
-    return any(c is not me and c.vad is not None and not c.away and not c.hw_muted
-               for c in speakers())
-
-
-computers: dict = {}   # popup connection -> (machine, sound playing)
-
-
-def computer_playing() -> bool:
-    return any(playing for _, playing in computers.values())
-
-
-def playing_machines() -> list:
-    return sorted({m for m, playing in computers.values() if playing})
-
-
-overlays: dict = {}   # popup connection -> its overlay switch, from the Windows popup
-
-
-def set_overlay_state(ws, d: dict):
-    state = {"machine": str(d.get("machine", "computer"))[:40], "shown": bool(d.get("shown")),
-             "game": str(d.get("game") or "")[:80] or None, "off": bool(d.get("off")), "game_on": bool(d.get("gameOn"))}
-    if overlays.get(ws) != state:
-        log.info("overlay on %s: %s%s", state["machine"], "shown" if state["shown"] else "hidden",
-                 f" ({state['game']} running)" if state["game"] else "")
-    overlays[ws] = state
-
-
-def overlay_line(on: bool) -> str:
-    """The few words that answer "overlay on" or "overlay off", from what the Windows popup
-    last reported, before the switch reaches it."""
-    pcs = list(overlays.values())
-    if not pcs:
-        return "The Windows computer isn't connected, so there's no overlay there to change."
-    game = any(p["game"] for p in pcs)
-    if all(p["shown"] == on for p in pcs) and not (not on and game):
-        return "The overlay's already " + ("on." if on else "off.")
-    if on:
-        return "Okay, the overlay's on over your game until it ends." if game else "Okay, the overlay's back on."
-    return "Okay, the overlay's off." + ("" if game else " It stays off until you turn it back on.")
-
-
-def tell_computer_audio():
-    """Every device hears whether a computer plays, and which: the Mac ear listens through
-    voice processing only while its own Mac does."""
-    for cube in list(cubes):
-        spawn(cube.send(type="computer_audio", playing=computer_playing(), machines=playing_machines()))
-
-
-def set_computer_audio(ws, machine: str, playing: bool):
-    old = computers.get(ws)
-    computers[ws] = (machine, playing)
-    if not old or old[1] != playing:
-        log.info("computer audio: %s %s", machine, "playing" if playing else "quiet")
-        tell_computer_audio()
-
 
 TOOL_LABELS = {
     "Bash": "Running a command", "WebSearch": "Searching the web", "WebFetch": "Reading a page",
@@ -5723,213 +5065,7 @@ def set_muted(on: bool, by: str):
             spawn(cube.send(type="stop_audio"))
 
 
-_qids = itertools.count(1)
-_seqs = itertools.count(1)   # every sentence sent to a cube, so a reconnect knows where to resume
-_turns = itertools.count(1)
-SPEECH_LOG = DATA / "speech.jsonl"
-SPEECH_LOG_MAX = env_int("VOICE_SPEECH_LOG_MAX", 5 << 20)
-SPEECH_LOG_KEEP = 5
-
-
-def speech_log(record: dict):
-    """One JSON line per thing heard and per thing meant to be said, rotated by size."""
-    try:
-        if SPEECH_LOG.exists() and SPEECH_LOG.stat().st_size > SPEECH_LOG_MAX:
-            for i in range(SPEECH_LOG_KEEP - 1, 0, -1):
-                older = SPEECH_LOG.with_name(f"{SPEECH_LOG.name}.{i}")
-                if older.exists():
-                    older.replace(SPEECH_LOG.with_name(f"{SPEECH_LOG.name}.{i + 1}"))
-            SPEECH_LOG.replace(SPEECH_LOG.with_name(SPEECH_LOG.name + ".1"))
-        with open(SPEECH_LOG, "a") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError as e:
-        log.warning("speech log: %s", e)
-    if record.get("kind") == "heard" and not record.get("discarded") and not record.get("command"):
-        # Words of his that are answered: the repeat guard keys what may be said again on them.
-        guard.heard(record.get("at") or time.time(), record.get("text") or "")
-    if record.get("kind") == "heard" and not record.get("discarded") and record.get("device"):
-        # Where he is: a late answer is said on the device he last spoke to.
-        heard_on[record["device"]] = record.get("at") or time.time()
-
-
-REPLIES = HERE / "data" / "replies"     # relay.py's record of each lookup: asked, answered, taken
-
-
-def lookups_out(tools: list) -> list:
-    """The lookups this turn was told are still out, as they stand now. One that has come
-    back since - to a later asking of the same question, or on its own - is no longer
-    in progress, so the speech gate is never told an answered lookup is still out."""
-    out = []
-    for key in dict.fromkeys(re.findall(r"STILL CHECKING \(lookup ([0-9a-f]{16})\)", "\n".join(tools))):
-        try:
-            st = json.loads((REPLIES / f"ask-{key}.json").read_text())
-        except (OSError, ValueError):
-            continue    # gone: it came back empty and was cleared
-        if not st.get("answer"):
-            out.append(f"a lookup that has not come back: {' '.join(str(st.get('question', '')).split())[:200]}")
-    return out
-
-
-def in_progress() -> list:
-    """Work not finished yet, as the speech gate reads it for rule D: everything in the
-    queue except the questions themselves."""
-    return [f"{e['kind']}: {e['label']} ({e['status']})" for e in active.values() if e.get("kind") != "Question"]
-
-
-def gate_log(verdict: dict, text: str, qid, source: str, attempt: int = 0, question: str = "",
-             tools=(), prog=()):
-    """Every gate verdict goes to the speech log; a broken one or a failure to judge to the main log too."""
-    speech_log({"kind": "gate", "at": time.time(), "qid": qid, "source": source, "attempt": attempt,
-                "verdict": verdict["verdict"], "rule": verdict.get("rule", ""), "why": verdict.get("why", ""),
-                "by": verdict.get("by", ""), "flags": verdict.get("flags", []), "ms": verdict.get("ms", 0),
-                "text": text.strip(), "question": question, "tools": list(tools)[-30:], "in_progress": list(prog)})
-    if verdict["verdict"] == "broken":
-        log.warning("speech gate: %s %s attempt %d broke rule %s (%s): %s", source, qid, attempt,
-                    verdict["rule"], verdict.get("why", ""), text.strip()[:200])
-    elif verdict["verdict"] in ("error", "fallback"):
-        log.error("speech gate: %s %s attempt %d %s (%s): %s", source, qid, attempt, verdict["verdict"].upper(),
-                  verdict.get("why", ""), text.strip()[:200])
-    elif verdict.get("by") == "judge":
-        log.info("speech gate: %s %s attempt %d passed the judge in %d ms", source, qid, attempt, verdict.get("ms", 0))
-
-
-def utterance(qid, source: str, question: str = "", asked_at: float = 0.0) -> dict:
-    """What one answer or announcement meant to say; speak() fills in what went out."""
-    return {"kind": "said", "at": time.time(), "turn": next(_turns), "qid": qid, "source": source,
-            "question": question, "asked_at": asked_at or None, "intended": "", "sentences": [],
-            "filler": [], "held": [], "_sent": [], "logged": False}
-
-
-def queued(utt: dict, text: str) -> asyncio.Queue:
-    """Each sentence of text, queued for speak() and put on the utterance's record."""
-    q: asyncio.Queue = asyncio.Queue()
-    for chunk in re.split(r"(?<=[.!?])\s+", text):
-        utt["sentences"].append(chunk)
-        q.put_nowait(chunk)
-    q.put_nowait(None)
-    return q
-
-
-def log_said(utt: dict, cause: str = "", unheard: bool = False):
-    """Write the utterance once: what was meant, what played, and where and why it stopped.
-    unheard: a late answer turned down or cut off for him, so none of it reached him and none
-    of it counts as said, however much of it finished playing."""
-    if utt.get("logged"):
-        return
-    utt["logged"] = True
-    now = time.monotonic()
-    sent = utt.pop("_sent", [])
-    if unheard:
-        sent = [(t, kind, float("inf")) for t, kind, _ in sent]
-    words = [t for t, kind, _ in sent if kind == "sentence"]
-    played = [t for t, kind, end in sent if kind == "sentence" and (not cause or end <= now)]
-    rec = {k: v for k, v in utt.items() if k != "logged" and not k.startswith("_")}
-    rec.update(end_at=time.time(), queued=len(utt["sentences"]), sent=len(words), played=len(played),
-               filler_played=[t for t, kind, end in sent if kind == "filler" and (not cause or end <= now)])
-    if cause:
-        rec["interrupted"] = {"cause": cause, "at": time.time(), "after_sentence": len(played),
-                              "unspoken": " ".join(utt["sentences"][len(played):])}
-    speech_log(rec)
-    # What never finished playing was not heard, so it no longer counts as said.
-    guard.settle(utt["qid"], utt.get("device"), [t for t, _, end in sent if not cause or end <= now])
-    if utt.get("source") not in ("reply", "followup", "late") and played and utt["qid"] not in recorded:
-        # Said on its own - an announcement, finished work, a command's line - and heard: into
-        # the conversation, so "what did you say?" finds it. A reply is written by its turn, with
-        # what it answered; a late lookup by late_play. Once per announcement, however many
-        # speakers played it.
-        recorded[utt["qid"]] = time.time()
-        for q in [q for q, at in recorded.items() if time.time() - at > 3600]:
-            del recorded[q]
-        notes.log("said", " ".join(played))
-        talk_note(" ".join(played))
-
-
-recorded: dict = {}      # announcements already written into the conversation: qid -> when
-
-
 # ---------------------------------------------------------------- the repeat guard
-#
-# Nothing goes out of a speaker that repeats or restates what he has already heard since he
-# last asked for it: repeat_guard.py holds the rule, and CubeSession.speak puts every line
-# through vet_line, whichever path produced it. The guard learns what he asked from the
-# speech log (speech_log above) and what was said from speak itself.
-
-guard = repeats.Guard()
-REPEAT_LOCK = asyncio.Lock()     # one line decided at a time, across every speaker
-
-
-def repeat_refused(v: dict, line, utt: dict | None, since: float):
-    """A line the repeat guard would not say: to the speech log and the main log, with the
-    earlier line it repeats, and onto the utterance's own record."""
-    m = v["matched"]
-    speech_log({"kind": "repeat", "at": time.time(), "qid": line.qid, "device": line.device, "source": line.source,
-                "line": line.kind, "text": line.text, "rule": v["rule"], "by": v.get("by", "code"),
-                "ms": v.get("ms", 0), "matched": m.text, "matched_at": m.at, "matched_qid": m.qid,
-                "matched_device": m.device, "since": since, "question": (utt or {}).get("question", "")})
-    log.info("not said, a repeat (%s, by %s): %s | already said at %s: %s", v["rule"], v.get("by", "code"),
-             line.text[:120], time.strftime("%-I:%M:%S %p", time.localtime(m.at)), m.text[:120])
-    if utt is not None:
-        utt.setdefault("suppressed", []).append({"text": line.text, "rule": v["rule"], "matched": m.text[:300]})
-
-
-async def vet_line(chunk: str, text: str, utt: dict | None, device: str, final: bool = True) -> bool:
-    """The repeat guard on one line about to go out of this speaker: True to say it.
-
-    Not final, it is the free check made before the voice is synthesized, so an obvious
-    repeat costs nothing. Final, it runs with the speaker held, just before the line's first
-    sound, so it compares against what has really been said by then on every speaker; the
-    judge is asked if the words call for it (with the rest of the utterance, so one answer
-    costs one call at most), and a line it lets through is recorded as said. A refused line
-    is logged with what it repeats, taken out of the utterance's sentences, and never said."""
-    utt = utt if utt is not None else {"qid": None, "source": "say", "filler": [], "sentences": []}
-    kind = "filler" if chunk in utt.get("filler", ()) else "greeting" if repeats.is_greeting(text) else "content"
-    async with REPEAT_LOCK:
-        now = time.time()
-        line = repeats.Line(text, now, utt.get("qid"), device, kind, utt.get("source", ""))
-        since = utt.get("since")
-        if since is None:
-            since = repeats.since_for(guard, utt.get("source", ""), now, utt.get("question") or "", utt.get("asked_at"))
-        greet = repeats.greeting_since(guard, now)
-        if final:
-            sents = utt.get("sentences") or []
-            rest = sents[sents.index(chunk) + 1:] if chunk in sents else []
-            rest = [repeats.Line(speakable(s), now, line.qid, device, "content", line.source)
-                    for s in rest if speakable(s) and not repeats.is_greeting(s)]
-            v = (await repeats.vet(guard, [line] + rest, since, greet))[0]
-        else:
-            d = guard.decide(line, since, greet)
-            v = {"say": True} if d["say"] else {"say": False, "rule": d["rule"], "matched": d["matched"], "by": "code"}
-        if v["say"]:
-            if final:
-                line.at = time.time()
-                guard.said(line)
-            return True
-    repeat_refused(v, line, utt, since)
-    if kind != "filler" and chunk in utt.get("sentences", []):
-        utt["sentences"].remove(chunk)
-    return False
-
-
-async def precheck(text: str, since: float, qid: str, source: str, use_judge: bool = True,
-                   quiet: bool = False) -> tuple:
-    """(what of an announcement or late answer may be said, the verdicts on what may not),
-    sentence by sentence and before any speaker is sent it, so the caller learns what reached
-    him. Every speaker checks each line again as it goes out. quiet: refusals are not logged."""
-    now = time.time()
-    parts = sentences(text)
-    lines = [repeats.Line(speakable(p), now, qid, "", "greeting" if repeats.is_greeting(p) else "content", source)
-             for p in parts]
-    async with REPEAT_LOCK:
-        verdicts = await repeats.vet(guard, lines, since, repeats.greeting_since(guard, now), use_judge)
-    kept, refused = [], []
-    for part, line, v in zip(parts, lines, verdicts):
-        if v["say"]:
-            kept.append(part)
-        else:
-            refused.append(v)
-            if not quiet:
-                repeat_refused(v, line, None, since)
-    return " ".join(kept), refused
 
 
 async def announce_news(text: str, targets: list, checked: bool = False, answer: bool = False,
@@ -5980,222 +5116,6 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
     for cube in targets:
         spawn(cube.announce(text, qid, source, since=since))
     return text, ""
-
-
-# ---------------------------------------------------------------- late answers
-#
-# An answer that comes back after its question was answered - a lookup's reply handed on by
-# relay.py (/late), or a chat reading its answer out through /say?answer=1 - waits here until
-# he can hear it: no mic open for him on any device, nothing talking, his newer question
-# answered, then LATE_QUIET of quiet. It is said on the device he last spoke to, and counts as
-# said only once the last of it has played at full volume. Turned down for him, cut off or
-# lost on the way, none of it counts, and it is said again in full once he is done. The same
-# answer arriving both ways is one late answer, said once. A stop or mute while it plays ends it.
-
-TURNS_DOWN = {"duck": "turned down for him", "speech": "turned down while it listened to him",
-              "go": "turned down while it listened to him", "stop_audio": "stopped"}
-heard_on: dict = {}        # device -> when words of his were last answered there
-
-
-class LateItem:
-    """One late answer: what is said, the answer it came from, and how far it has got."""
-
-    def __init__(self, qid: str, text: str, raw: str, source: str, since: float, about: str = "",
-                 asked: float | None = None):
-        self.qid, self.text, self.raw, self.source, self.since = qid, text, raw, source, since
-        self.about, self.asked = " ".join((about or "").split()), asked
-        self.state = "waiting"     # waiting, playing, heard, stopped, unheard
-        self.tries = 0
-        self.came = ["/late" if source == "late" else "/say"]
-        self.done_at = 0.0
-
-
-late_items: list = []
-late_ready = asyncio.Event()
-
-
-def late_same(a: str, b: str) -> bool:
-    """Two texts are one answer: the same words, near enough, or one inside the other."""
-    if not a or not b:
-        return False
-    x, y = repeats.Line(speakable(a)), repeats.Line(speakable(b))
-    return bool(repeats.compare(x, y) or repeats.compare(y, x))
-
-
-def late_find(*texts: str):
-    """The late answer these texts are a copy of: one still to be said or being said, or one
-    he stopped lately."""
-    now = time.time()
-    for item in late_items:
-        if item.state in ("waiting", "playing") or item.state == "stopped" and now - item.done_at < LATE_KEEP:
-            if any(late_same(t, x) for t in texts for x in (item.raw, item.text)):
-                return item
-    return None
-
-
-def late_join(item: LateItem, way: str) -> tuple:
-    """A second copy of a late answer, which is said once: (what is being said, why nothing is)."""
-    item.came.append(way)
-    if item.state == "stopped":
-        log.info("late answer %s came again by %s: he stopped it, so it is not said again", item.qid, way)
-        return "", "stopped: he stopped this answer while it played"
-    log.info("late answer %s came again by %s while %s: it is said once", item.qid, way, item.state)
-    return item.text, ""
-
-
-def late_add(item: LateItem):
-    now = time.time()
-    late_items[:] = [x for x in late_items if x.state in ("waiting", "playing") or now - x.done_at < LATE_KEEP]
-    late_items.append(item)
-    log.info("late answer %s by %s, waiting for him: %s", item.qid, item.came[0], item.text[:120])
-    late_ready.set()
-
-
-def late_busy(since: float) -> str:
-    """Why he cannot hear a late answer now, leaving aside what is playing: a mic open for him,
-    a follow-up window about to open, or his newer question still being answered (waited on
-    for LATE_TURN_WAIT from `since`)."""
-    now = time.monotonic()
-    devs = list(cubes)
-    for c in devs:
-        if c.vad is not None:
-            return f"a mic is open for him on {c.device}"
-    for c in devs:
-        if c.listen_due > c.listen_started and now < max(c.play_until, c.listen_due) + LATE_LISTEN_GRACE:
-            return f"{c.device} is about to listen for his reply"
-    if now - since < LATE_TURN_WAIT:
-        for c in devs:
-            if any(not t.done() for t in c.turns):
-                return f"his question on {c.device} is being answered"
-    return ""
-
-
-def late_hold(since: float) -> str:
-    """Why a late answer cannot start now, or "" when he can hear it."""
-    if why := late_busy(since):
-        return why
-    for c in list(cubes):
-        if c.is_talking():
-            return f"{c.device} is talking"
-    return ""
-
-
-def late_targets() -> list:
-    """Where something that comes back on its own is said (a late answer, an announcement):
-    where he was last - the device he last spoke to within LATE_HERE (a cube only while he is
-    at home), or the computer he typed or pointed at within AT_COMPUTER, whichever was later -
-    or else the cubes, and the Mac only when he is away from home."""
-    devs = [c for c in speakers() if c.is_open()]
-    away = he_is_away()
-    now = time.time()
-    last = {name: at for name, at in heard_on.items() if now - at <= LATE_HERE}
-    for c in devs:
-        if c.ear and now - c.used_at <= AT_COMPUTER and c.used_at > last.get(c.device, 0):
-            last[c.device] = c.used_at
-    for name, at in sorted(last.items(), key=lambda x: -x[1]):
-        here = [c for c in devs if c.device == name and (c.ear or not away)]
-        if here:
-            return here[:1]
-    return [c for c in devs if ((c.ear and c.away) if away else not c.ear)]
-
-
-async def late_moment(item: LateItem) -> list:
-    """Wait for a moment he can hear a late answer in; then the devices to say it on."""
-    began = time.monotonic()
-    quiet_at, told = None, None
-    while True:
-        why = late_hold(began)
-        targets = [] if why else late_targets()
-        if not why and not targets:
-            why = "no speaker connected"
-        if why:
-            quiet_at = None
-            if why != told:
-                log.info("late answer %s held: %s", item.qid, why)
-                told = why
-        elif quiet_at is None:
-            quiet_at = time.monotonic()
-        elif time.monotonic() - quiet_at >= LATE_QUIET:
-            return targets
-        await asyncio.sleep(0.2)
-
-
-async def late_play(item: LateItem, targets: list):
-    """Say it once on each target and settle what became of it."""
-    item.state, item.tries = "playing", item.tries + 1
-    log.info("late answer %s: saying it on %s, try %d of %d", item.qid, ", ".join(c.device for c in targets),
-             item.tries, LATE_TRIES)
-    broadcast(type="announce", id=item.qid, text=item.text, source=item.source, about=item.about[:200])
-    outs = await asyncio.gather(*[c.say_late(item) for c in targets], return_exceptions=True)
-    outs = [o if isinstance(o, str) else f"failed ({o!r})" for o in outs]
-    heard = [c.device for c, o in zip(targets, outs) if o == "heard"]
-    item.state = "waiting"
-    if heard:
-        item.state = "heard"
-        log.info("late answer %s: heard in full on %s, counted as said now", item.qid, ", ".join(heard))
-        if item.source == "late":
-            # Into the conversation history, so the next question knows this came back and was
-            # said, rather than reading only "still checking" and asking the same thing again.
-            notes.log("late", f"{item.about} -> {item.text}")
-            talk_note(item.text)
-    elif all(o == "repeat" for o in outs):
-        item.state = "heard"
-        log.info("late answer %s: he had already heard all of it, so none of it was said", item.qid)
-    elif "stop" in outs:
-        item.state = "stopped"
-        log.info("late answer %s: he stopped it, so it is not said again", item.qid)
-    elif item.tries >= LATE_TRIES:
-        item.state = "unheard"
-        log.error("late answer %s: not heard in full after %d tries (%s); left unsaid", item.qid, item.tries,
-                  "; ".join(outs))
-    else:
-        log.info("late answer %s: not heard (%s); none of it counts as said, and it is said again in full "
-                 "once he is done", item.qid, "; ".join(f"{c.device}: {o}" for c, o in zip(targets, outs)))
-    if item.state != "waiting":
-        item.done_at = time.time()
-
-
-async def late_worker():
-    """Say the late answers in the order they came, one at a time, each once he can hear it."""
-    while True:
-        item = next((x for x in late_items if x.state == "waiting"), None)
-        if item is None:
-            late_ready.clear()
-            await late_ready.wait()
-            continue
-        try:
-            await late_play(item, await late_moment(item))
-        except Exception:
-            log.exception("late answer %s failed", item.qid)
-            item.tries += item.state == "waiting"
-            item.state = "unheard" if item.tries >= LATE_TRIES else "waiting"
-            item.done_at = time.time()
-            await asyncio.sleep(1)
-
-
-def new_qid() -> str:
-    """A stable id for one question or announcement, carried on every popup event about it."""
-    return f"{int(started_at)}-{next(_qids)}"
-
-
-def light_on() -> bool:
-    """Whether any cube's ring is lit."""
-    return any(c.light for c in cubes if not c.ear)
-
-
-def broadcast(**event):
-    """Send one event to every popup that is watching."""
-    event["at"] = time.time()
-    data = json.dumps(event)
-    for v in list(viewers):
-        spawn(_send_viewer(v, data))
-
-
-async def _send_viewer(v, data):
-    try:
-        await v.send(data)
-    except websockets.ConnectionClosed:
-        viewers.discard(v)
 
 
 # ---------------------------------------------------------------- the canvas
@@ -6299,9 +5219,6 @@ def canvas_reopened(qid: str):
 def devices_now() -> dict:
     return {"cubes": sorted({c.device for c in cubes if not c.ear}), "ears": sorted({c.device for c in cubes if c.ear}),
             "hw_muted": sorted({c.device for c in cubes if c.hw_muted})}
-
-
-active: dict = {}          # id -> the "task" event that started it, while it is in progress
 TASK_MAX_AGE = 5 * 3600    # a reporter that died without saying "end" is dropped after this
 
 
@@ -6460,18 +5377,6 @@ def reserve(text: str, qid: str, source: str):
     for part in sentences(text):
         guard.said(repeats.Line(speakable(part), now, qid, "",
                                 "greeting" if repeats.is_greeting(part) else "content", source))
-
-
-def speakers() -> list:
-    """The newest connection from each cube, and a cube whose link has just dropped:
-    what it is sent waits for it to come back."""
-    newest = {}
-    for c in cubes:
-        if c.device not in newest or c.connected_at > newest[c.device].connected_at:
-            newest[c.device] = c
-    for device, c in orphans.items():
-        newest.setdefault(device, c)
-    return list(newest.values())
 
 
 def is_home(addr: str) -> bool:

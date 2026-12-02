@@ -687,7 +687,20 @@ CASES = [
 ]
 
 
-async def selftest(use_judge: bool) -> int:
+_TOWELS = "Bath towels go on the middle shelf, and the hand towels sit in the basket beside them."
+# An announcement, and what the mics wrote down of it.
+_LETTERS = ("Thirty eight preview letters have gone out today, each with its own site built and live first. Ten went "
+            "out with the seven o clock run this morning, and the other twenty eight came from the half hourly runs "
+            "this afternoon, the latest at three forty seven.")
+# The cube wakes on its own announcement, misheard: continue, never a cut.
+_PLANT = ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop, on the account he signed up "
+          "with, and I checked it in the database. I have not messaged Armando or Abel. One thing to know: there "
+          "is a second account for an Abiel Jiminez as Plant Manager at Plant 406 from September, which may be "
+          "the same man, and Steven Morris is still Plant Manager at 402 as well. Do you want either of those changed?")
+
+
+def _check_cases() -> int:
+    """The words that stop or redirect it, and the ones that stop it early."""
     bad = 0
     for text, expect in CASES:
         got = regex_decision(text)
@@ -699,6 +712,12 @@ async def selftest(use_judge: bool) -> int:
         ok = bool(EARLY_STOP.match(f))
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  early stop {f}")
+    return bad
+
+
+def _check_echo() -> int:
+    """Its own words taken out of what was heard."""
+    bad = 0
     porch = ("A note on the porch light schedule for the fall. Starting tonight the porch light comes on at six "
              "fifteen instead of seven. It turns off at eleven on weeknights and at midnight on Fridays and Saturdays.")
     for heard, expect_left in (
@@ -711,6 +730,12 @@ async def selftest(use_judge: bool) -> int:
         ok = got == expect_left
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  echo -> {got!r}  from {heard[:60]}")
+    return bad
+
+
+def _check_plain_stops() -> int:
+    """What is not an early stop, and what is a plain one."""
+    bad = 0
     for f in ("pause", "cancel", "stop the", "what"):
         ok = not EARLY_STOP.match(f)
         bad += not ok
@@ -721,6 +746,12 @@ async def selftest(use_judge: bool) -> int:
         ok = bool(PLAIN_STOP.match(f)) == expect
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  plain stop {expect!s:<5} {f}")
+    return bad
+
+
+def _check_his_words() -> int:
+    """His words, told from what it was saying."""
+    bad = 0
     garden = "The hose by the shed has a slow leak at the fitting, and a new washer will fix it. Here is a note."
     for heard, expect in (("Here's in blocking.", ["blocking"]), ("the hose has a slow leak at the fitted", []),
                           ("Stop.", ["stop"]), ("Hey, can you grab the door?", ["hey", "can", "grab", "door"])):
@@ -728,15 +759,20 @@ async def selftest(use_judge: bool) -> int:
         ok = got == expect
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  his words {got} from {heard!r}")
-    towels = "Bath towels go on the middle shelf, and the hand towels sit in the basket beside them."
     for heard, expect in (("the hand towels stop.", "stop"), ("the middle shelf shut the fuck up", "shut the fuck up"),
                           ("the hand towels sit in the basket", ""), ("I can't stop", "I can't stop")):
-        got = his_tail(heard, towels)
+        got = his_tail(heard, _TOWELS)
         bad += got != expect
         print(f"{'PASS' if got == expect else 'FAIL'}  his tail {got!r} from {heard!r}")
     got = his_words("Stop.", "Plates go on the bottom rack, and the glasses go on top between the tines.")
     bad += got != ["stop"]
     print(f"{'PASS' if got == ['stop'] else 'FAIL'}  his words {got} from 'Stop.' while saying 'on top'")
+    return bad
+
+
+def _check_asks() -> int:
+    """What may want Sunday, and what only acknowledges."""
+    bad = 0
     for f, expect in (("Stop.", True), ("No, I meant the other site.", True), ("Hold on, what's that?", True),
                       ("I love cream.", False), ("Hey, can you grab the door?", False), ("Yeah, okay.", False),
                       ("The so it came as that of his mind.", False), ("A note on the bird. Shut up.", True)):
@@ -748,6 +784,12 @@ async def selftest(use_judge: bool) -> int:
         ok = bool(ACK_ONLY.match(f)) == expect
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  acknowledgement {expect!s:<5} {f}")
+    return bad
+
+
+def _check_spoken_forms() -> int:
+    """Numbers and contractions in one spoken form."""
+    bad = 0
     for raw, expect in (("7 o'clock", "7 oclock"), ("seven o clock", "7 oclock"), ("twenty eight", "2 8"),
                         ("3:47", "3 4 7"), ("three forty seven", "3 4 7"), ("twenty eighth", "2 8 th"),
                         ("28th", "2 8 th"), ("first", "1 th"), ("half-hourly", "half hourly"), ("won't", "will not"),
@@ -758,41 +800,43 @@ async def selftest(use_judge: bool) -> int:
         got = " ".join(canon(raw))
         bad += got != expect
         print(f"{'PASS' if got == expect else 'FAIL'}  spoken form {raw!r} -> {got!r}")
-    # An announcement, and what the mics wrote down of it.
-    letters = ("Thirty eight preview letters have gone out today, each with its own site built and live first. Ten went "
-               "out with the seven o clock run this morning, and the other twenty eight came from the half hourly runs "
-               "this afternoon, the latest at three forty seven.")
+    return bad
+
+
+def _check_own_voice() -> int:
+    """Its own announcement, as the mics wrote it down."""
+    bad = 0
     for heard, said, expect in (
-            ("7 o'clock one 28 hour we loans 47.", letters, True),
+            ("7 o'clock one 28 hour we loans 47.", _LETTERS, True),
             ("Letters have gone out today, each with its own site built and live first. 10 went out with the 7 o'clock "
              "run this morning, and the other 28 came from the half-hourly runs this afternoon, the latest at 3:47.",
-             letters, True),
-            ("o'clock 28 47.", letters, True),
-            ("7 o'clock 128 hour, we loans 47.", letters, True),
-            ("O'Clock 2847.", letters, True),
-            ("what time is it", letters, False), ("Stop.", letters, False), ("How many went out at seven?", letters, False),
-            ("Why twenty eight?", letters, False), ("No.", letters, False),
+             _LETTERS, True),
+            ("o'clock 28 47.", _LETTERS, True),
+            ("7 o'clock 128 hour, we loans 47.", _LETTERS, True),
+            ("O'Clock 2847.", _LETTERS, True),
+            ("what time is it", _LETTERS, False), ("Stop.", _LETTERS, False), ("How many went out at seven?", _LETTERS, False),
+            ("Why twenty eight?", _LETTERS, False), ("No.", _LETTERS, False),
             ("No, I won't say it again. That was you speaking. You need to ensure that you don't reply to yourself",
-             letters + " I didn't catch that. Could you say it again?", False),
+             _LETTERS + " I didn't catch that. Could you say it again?", False),
             # A correction that repeats most of what it said, with a word of his own.
             ("Founded in 1950.", "Southeast Arbor is live saying thirty five years in business, founded in nineteen "
              "ninety one.", False),
-            ("the hand towels stop.", towels, False)):
+            ("the hand towels stop.", _TOWELS, False)):
         got = own_voice(heard, said) is not None
         bad += got != expect
         print(f"{'PASS' if got == expect else 'FAIL'}  own voice {expect!s:<5} {heard[:70]}")
     # Taking its runs out of the whole echo leaves nothing.
     full = ("Letters have gone out today, each with its own site built and live first. 10 went out with the 7 o'clock "
             "run this morning, and the other 28 came from the half-hourly runs this afternoon, the latest at 3:47.")
-    got = strip_echo(full, letters)
+    got = strip_echo(full, _LETTERS)
     bad += got[0] != ""
     print(f"{'PASS' if got[0] == '' else 'FAIL'}  strip echo leaves {got[0]!r} ({got[1]} words its own)")
-    # The cube wakes on its own announcement, misheard: continue, never a cut.
-    plant = ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop, on the account he signed up "
-             "with, and I checked it in the database. I have not messaged Armando or Abel. One thing to know: there "
-             "is a second account for an Abiel Jiminez as Plant Manager at Plant 406 from September, which may be "
-             "the same man, and Steven Morris is still Plant Manager at 402 as well. Do you want either of those changed?")
+    return bad
 
+
+async def _check_misheard() -> int:
+    """Its own announcement misheard, and a redirect that needs a cue, with the judge faked."""
+    bad = 0
     async def no_judge(case):
         raise AssertionError("the judge was asked")
 
@@ -814,7 +858,7 @@ async def selftest(use_judge: bool) -> int:
                 ("Sunday, shut the fuck up.", {"strict": True}, "stop", True), ("stop", {"addressed": False}, "stop", True),
                 ("Who is the plant manager at 406?", {}, "continue", False),
                 ("There is a second account for an April Jimenez as plan manager.", {"strict": True}, "continue", False)):
-            v = await decide(heard, plant, "", **kw)
+            v = await decide(heard, _PLANT, "", **kw)
             ok = v["decision"] == expect and (v["decision"] in ("stop", "redirect")) == cut
             if heard.startswith("Who is"):
                 ok = ok and v["by"] != "echo"     # a question about the same thing is his, and answered
@@ -843,40 +887,66 @@ async def selftest(use_judge: bool) -> int:
                   f"{v['decision']:<8} {heard}")
     finally:
         judge.ask = real_ask
+    return bad
+
+
+def _check_sounds_like() -> int:
+    """What sounds like something it said."""
+    bad = 0
     for heard, said, expect in (
-            ("Both commanders now has client manager access and client forward too.", plant, True),
-            ("Who is the plant manager at 406?", plant, True),
-            ("Hey Nick. Hey man. About to head back that way.", plant, False),
-            ("what time is it", letters, False)):
+            ("Both commanders now has client manager access and client forward too.", _PLANT, True),
+            ("Who is the plant manager at 406?", _PLANT, True),
+            ("Hey Nick. Hey man. About to head back that way.", _PLANT, False),
+            ("what time is it", _LETTERS, False)):
         share, _ = sounds_like_said(heard, said)
         ok = (share >= FUZZY_ECHO) == expect
         bad += not ok
         print(f"{'PASS' if ok else 'FAIL'}  sounds like it {expect!s:<5} {share:.2f} {heard[:60]}")
+    return bad
+
+
+async def _check_judge() -> int:
+    """The real judge."""
+    bad = 0
+    await judge.fill()
+    judged = [("Cancel my three o'clock meeting.", "continue"), ("Wait, what time is it?", "redirect"),
+              ("Pause the music.", "continue"),
+              ("Don't shoot me, I'm pregnant. I didn't care, I shot her anyway.", "continue"),
+              ("No, the Tuesday one.", "redirect")]
+    for text, expect in judged:
+        v = await decide(text, "Your meeting on Monday is with Alex at ten, then Pedro at two.",
+                         "When is my meeting with Alex?")
+        ok = v["decision"] == expect
+        bad += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {v['by']:<8} expect {expect:<8} got {v['decision']:<8} "
+              f"{v['ms']:>5} ms  {text}  ({v['reason']})")
+    unaddressed = [("Hey, can you grab the door?", "continue"), ("Yeah, okay.", "continue"),
+                   ("No, I meant the other site.", "redirect"), ("Shut the fuck up.", "stop"),
+                   ("Actually, I will have the chicken instead.", "continue"),
+                   ("What time is the game tonight?", "continue")]
+    for text, expect in unaddressed:
+        v = await decide(text, "Here is the plan for the Taylor site: the new header goes live tonight, then the "
+                         "contact page tomorrow.", "What's the plan for the Taylor site?", addressed=False)
+        ok = v["decision"] == expect
+        bad += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {v['by']:<8} no name, expect {expect:<8} got {v['decision']:<8} "
+              f"{v['ms']:>5} ms  {text}  ({v['reason']})")
+    judge.close()
+    return bad
+
+
+async def selftest(use_judge: bool) -> int:
+    bad = _check_cases()
+    bad += _check_echo()
+    bad += _check_plain_stops()
+    bad += _check_his_words()
+    bad += _check_asks()
+    bad += _check_spoken_forms()
+    bad += _check_own_voice()
+    bad += await _check_misheard()
+    bad += _check_sounds_like()
     if use_judge:
-        await judge.fill()
-        judged = [("Cancel my three o'clock meeting.", "continue"), ("Wait, what time is it?", "redirect"),
-                  ("Pause the music.", "continue"),
-                  ("Don't shoot me, I'm pregnant. I didn't care, I shot her anyway.", "continue"),
-                  ("No, the Tuesday one.", "redirect")]
-        for text, expect in judged:
-            v = await decide(text, "Your meeting on Monday is with Alex at ten, then Pedro at two.",
-                             "When is my meeting with Alex?")
-            ok = v["decision"] == expect
-            bad += not ok
-            print(f"{'PASS' if ok else 'FAIL'}  {v['by']:<8} expect {expect:<8} got {v['decision']:<8} "
-                  f"{v['ms']:>5} ms  {text}  ({v['reason']})")
-        unaddressed = [("Hey, can you grab the door?", "continue"), ("Yeah, okay.", "continue"),
-                       ("No, I meant the other site.", "redirect"), ("Shut the fuck up.", "stop"),
-                       ("Actually, I will have the chicken instead.", "continue"),
-                       ("What time is the game tonight?", "continue")]
-        for text, expect in unaddressed:
-            v = await decide(text, "Here is the plan for the Taylor site: the new header goes live tonight, then the "
-                             "contact page tomorrow.", "What's the plan for the Taylor site?", addressed=False)
-            ok = v["decision"] == expect
-            bad += not ok
-            print(f"{'PASS' if ok else 'FAIL'}  {v['by']:<8} no name, expect {expect:<8} got {v['decision']:<8} "
-                  f"{v['ms']:>5} ms  {text}  ({v['reason']})")
-        judge.close()
+        bad += await _check_judge()
     return bad
 
 
