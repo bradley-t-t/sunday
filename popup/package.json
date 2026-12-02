@@ -9,35 +9,23 @@
     "start": "electron .",
     "dist:mac": "npm run vendor && npm run host && npm run build:native && electron-builder --mac zip --arm64",
     "dist:win": "npm run vendor && npm run host && electron-builder --win zip --x64",
-    "build:native": "swiftc -O -target arm64-apple-macos14.2 -o native/audio-playing native/audio-playing.swift && swiftc -O -target arm64-apple-macos14.2 -o native/ear-audio native/ear-audio.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o native/glass.node native/glass.m",
-    "vendor": "node build/vendor.js",
-    "host": "node build/host.js"
+    "build:native": "swiftc -O -target arm64-apple-macos14.2 -o services/audio/AudioPlayingService services/audio/AudioPlayingService.swift && swiftc -O -target arm64-apple-macos14.2 -o services/ears/EarAudioService services/ears/EarAudioService.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o services/windows/GlassService.node services/windows/GlassService.m",
+    "vendor": "node services/builds/VendorCopyService.js",
+    "host": "node services/builds/HostBakeService.js"
   },
   "build": {
     "appId": "com.taylorurl.sunday-popup",
     "productName": "Sunday",
-    "afterSign": "build/sign-mac.js",
+    "afterSign": "services/builds/MacSignService.js",
     "files": [
       "main.js",
       "host.json",
-      "canvas.html",
-      "canvas.css",
-      "canvas.js",
-      "canvas-preload.js",
-      "app.html",
-      "app.css",
-      "app.js",
-      "app-home.js",
-      "app-convos.js",
-      "app-routines.js",
-      "app-work.js",
-      "app-settings.js",
-      "app-start.js",
-      "app-preload.js",
-      "live.html",
-      "live.js",
-      "menubar.js",
-      "ui.js",
+      "views/**/*.html",
+      "views/**/*.js",
+      "styles/*.css",
+      "components/drawings/DrawingParts.js",
+      "services/bridges/*.js",
+      "services/menu-bars/MenuBarService.js",
       "vendor/**"
     ],
     "mac": {
@@ -51,28 +39,31 @@
       },
       "extraResources": [
         {
-          "from": "native/audio-playing",
+          "from": "services/audio/AudioPlayingService",
           "to": "audio-playing"
         },
         {
-          "from": "native/ear-audio",
+          "from": "services/ears/EarAudioService",
           "to": "ear-audio"
         },
         {
-          "from": "native/ear-audio.swift",
+          "from": "services/ears/EarAudioService.swift",
           "to": "ear-audio.swift"
         },
         {
-          "from": "ear",
-          "to": "ear",
-          "filter": [
-            "mac_ear.py",
-            "mac_presence.py",
-            "wake/**"
-          ]
+          "from": "services/ears/MacEarService.py",
+          "to": "ear/mac_ear.py"
         },
         {
-          "from": "native/glass.node",
+          "from": "services/presences/MacPresenceService.py",
+          "to": "ear/mac_presence.py"
+        },
+        {
+          "from": "constants/wake-words",
+          "to": "ear/wake"
+        },
+        {
+          "from": "services/windows/GlassService.node",
           "to": "glass.node"
         }
       ]
@@ -82,7 +73,7 @@
       "signExecutable": false,
       "extraResources": [
         {
-          "from": "native/audio-playing.ps1",
+          "from": "services/audio/AudioPlayingService.ps1",
           "to": "audio-playing.ps1"
         }
       ]

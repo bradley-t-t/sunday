@@ -30,7 +30,7 @@ import time
 import traceback
 import uuid
 
-from car_common import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
+from services.cars.carHelpers import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
 
 USAGE = """    routine.py run morning|evening                     a run on the Pi's clock
     routine.py status                                  what the app's Truck screen is shown
@@ -171,8 +171,8 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
 # --- The truck -------------------------------------------------------------------------------
 
 def truck(action, confirm_s=45, tries=TRIES) -> dict:
-    """truck.py's answer for one command, tried again while Ram's service is failing. Only a
-    failure truck.py marks with an error is tried again (the service, not the truck refusing
+    """TruckService.py's answer for one command, tried again while Ram's service is failing. Only a
+    failure TruckService.py marks with an error is tried again (the service, not the truck refusing
     or a wrong PIN)."""
     env = dict(os.environ, SUNDAY_TRUCK_CONFIRM_S=str(confirm_s))
     out = {}

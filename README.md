@@ -16,10 +16,10 @@ is black, white and Liquid Glass (see `design/`).
 | --- | --- | --- |
 | `server/` | the voice server and everything an answer goes through | the Pi, `~/voice-assistant` |
 | `cube/` | the cube's agent: wake word, echo cancelling, audio in and out | the cube, `/data/sunday` |
-| `popup/` | the desktop app: one glass popup from Sunday's mark in the Mac's menu bar and the Windows notification area; `popup/ear/` is the Mac's wake word | the Mac and the PC |
+| `popup/` | the desktop app: one glass popup from Sunday's mark in the Mac's menu bar and the Windows notification area; `popup/services/ears/` is the Mac's wake word | the Mac and the PC |
 | `clients/ios/` | the iPhone app, its widgets and Control Center control | the iPhone |
 | `clients/mac_live.py` | the Mac's minute push of calendar, mail and presence to the Pi | the Mac (LaunchAgent) |
-| `clients/mic_ear.py` | any other computer's mic and speaker as one more ear | anywhere |
+| `clients/desktop/services/ears/MicEarService.py` | any other computer's mic and speaker as one more ear | anywhere |
 | `car/` | the car gateway: the iPhone's way in from anywhere, the truck, the drive briefing, the truck routine | the Pi, `~/sunday-car` |
 | `ops/` | the cron jobs that keep Sunday deployed and healthy | the Pi, `~/bin` |
 | `deploy/` | deploy scripts, systemd units and the voice settings | run from a checkout |
@@ -34,7 +34,7 @@ Mac popup + ear ─ SSH tunnel (18794) ──────┤
 Windows popup ── tailnet ──────────────────┼──> voice server (Pi :8794) ──SSH──> Mac, PC
 other ears ───── websocket :8794 ──────────┘          ▲  (chats, desk relay, Mac jobs)
                                                       │ HTTP on 127.0.0.1
-iPhone app, shortcuts ── HTTPS, Tailscale Funnel /car ──> car gateway (Pi 127.0.0.1:8795) ──> truck.py ──> Uconnect
+iPhone app, shortcuts ── HTTPS, Tailscale Funnel /car ──> car gateway (Pi 127.0.0.1:8795) ──> TruckService.py ──> Uconnect
 Mac LaunchAgent (mac_live.py) ── SSH push ──> ~/voice-assistant/data/live-mac.json
 ```
 
@@ -56,67 +56,67 @@ Mac LaunchAgent (mac_live.py) ── SSH push ──> ~/voice-assistant/data/liv
   truck commands itself and passes everything else to the voice server's localhost routes
   (`/phone`, `/phone/text`, `/speak`, `/jobs`, `/routines`, ...). See `car/README.md`.
 - **The Mac and the PC.** The server reaches them over SSH (`desk.ssh` and `pc.ssh` in the profile)
-  to list their Claude Code sessions (`chats.py`), hand work to the standing desk chat
-  (`relay.py`), and run jobs on the Mac.
+  to list their Claude Code sessions (`ChatService.py`), hand work to the standing desk chat
+  (`RelayService.py`), and run jobs on the Mac.
 
 ## The voice server
 
 `server/voice_server.py` listens on port 8794. In order, an utterance goes through:
 
-- **Hearing.** Silero VAD finds speech, `turn_end.py` decides he has finished (the transcript
+- **Hearing.** Silero VAD finds speech, `TurnEndService.py` decides he has finished (the transcript
   reads finished and Smart Turn v3 hears a sentence's end, or 1.8 s of silence), and Parakeet TDT
-  0.6B (int8, sherpa-onnx) transcribes it. `speaker_id.py` scores the voice against his TitaNet-small
-  voiceprint and `nonspeech.py` drops coughs and clicks.
-- **Answering.** `instant.py` answers from code what has one right answer (the time, a sum, a
-  unit, the weather at home, a timer). `live.py` keeps what's true now in `data/live.json` (weather,
+  0.6B (int8, sherpa-onnx) transcribes it. `SpeakerIdService.py` scores the voice against his TitaNet-small
+  voiceprint and `NonspeechService.py` drops coughs and clicks.
+- **Answering.** `InstantAnswerService.py` answers from code what has one right answer (the time, a sum, a
+  unit, the weather at home, a timer). `LivePictureService.py` keeps what's true now in `data/live.json` (weather,
   the truck's last status from the gateway's files, sites down, the Mac's push), so most "what's"
-  questions need no lookup. Model processes are started ahead of time (`claude_cli.py`), and
-  `fast.py`'s quick voice answers settled knowledge while the full agent starts; `split.py` answers a request that is really several
+  questions need no lookup. Model processes are started ahead of time (`ClaudeCliService.py`), and
+  `FastAnswerService.py`'s quick voice answers settled knowledge while the full agent starts; `SplitService.py` answers a request that is really several
   separate things as parts side by side. Claude Code on the Pi answers the rest, with the recent
-  conversation from `memory.sqlite3` (`history.py`).
+  conversation from `memory.sqlite3` (`HistoryService.py`).
 - **Jobs.** Real work (a fix, research, a change to a site) never runs inside a spoken turn:
-  `jobs.py` starts a job, the turn says what started, and the job's result is said when it lands.
+  `JobService.py` starts a job, the turn says what started, and the job's result is said when it lands.
   Jobs run on the Pi or on the Mac, side by side, and are kept in `data/jobs.sqlite3`; work cut off
   by a restart is picked back up. A job works in a clone and releases its change, never in the
   running copies.
-- **Before anything is spoken.** `speech_gate.py` checks every answer against Sunday's speaking
-  rules (code first, a Haiku judge for the rest), `brevity.py` holds a reply to four English
-  sentences, `repeat_guard.py` stops anything being said twice, `spoken.py` and `pronounce.py`
-  rewrite a line the way a person says it. `canvas.py` puts the detail of an answer on screen
+- **Before anything is spoken.** `SpeechGateService.py` checks every answer against Sunday's speaking
+  rules (code first, a Haiku judge for the rest), `BrevityUtility.py` holds a reply to four English
+  sentences, `RepeatGuardService.py` stops anything being said twice, `SpokenFormUtility.py` and `PronunciationService.py`
+  rewrite a line the way a person says it. `CanvasService.py` puts the detail of an answer on screen
   instead of saying it.
-- **Acting.** `action_gate.py` is a PreToolUse hook on Sunday's own sessions. A send, a payment or
+- **Acting.** `ActionGateService.py` is a PreToolUse hook on Sunday's own sessions. A send, a payment or
   a deletion runs without a spoken yes only when his words started it (the voiceprint's verdict, or
   a question from his phone or keyboard) and a separate model, given his preferences and the exact
   command, says it makes sense. It fails closed, and every decision lands in `data/decisions.jsonl`
-  (`action_gate.py why`).
-- **Talking over it.** Sunday ducks instead of stopping, and `barge.py` sorts what he said into
+  (`ActionGateService.py why`).
+- **Talking over it.** Sunday ducks instead of stopping, and `BargeInService.py` sorts what he said into
   stop, redirect or continue.
 
-Around that: `talk.py` holds the conversation windows and who holds the conversation (`local`,
+Around that: `TalkModeService.py` holds the conversation windows and who holds the conversation (`local`,
 `grok` or `elevenlabs`; `/talk/<mode>`, kept in `data/talk_mode.json`), and always-listening
-(`/always/on`, `/always/off`, `data/always_listen.json`): one device at a time keeps its mic open while quiet, the one he talked to or used last, else a home cube while he's home, and answers only what was said to Sunday. `followups.py` keeps late answers for the
-iPhone. `chats.py` lists every Claude Code session on the Pi, the Mac and the PC; `routines.py`
-every routine on the Pi and in Claude; `rhythm.py` what Sunday looks into on its own between
-exchanges; `transcripts.py` indexes Claude Code transcripts (`transcripts-sync.timer`, every five
-minutes); `facts.py` maps each kind of information to where it lives; `speech_audit.py` reads the
-speech log hourly for repeats; `memory.py` folds quiet sessions into long-term notes; `outbox.py`
-keeps each device's recent sentences so a dropped link resumes where it left off; `claude_cli.py`
-and `util.py` are the helpers the rest share.
+(`/always/on`, `/always/off`, `data/always_listen.json`): one device at a time keeps its mic open while quiet, the one he talked to or used last, else a home cube while he's home, and answers only what was said to Sunday. `FollowUpService.py` keeps late answers for the
+iPhone. `ChatService.py` lists every Claude Code session on the Pi, the Mac and the PC; `RoutineService.py`
+every routine on the Pi and in Claude; `RhythmService.py` what Sunday looks into on its own between
+exchanges; `TranscriptService.py` indexes Claude Code transcripts (`transcripts-sync.timer`, every five
+minutes); `FactService.py` maps each kind of information to where it lives; `SpeechAuditService.py` reads the
+speech log hourly for repeats; `MemoryService.py` folds quiet sessions into long-term notes; `OutboxService.py`
+keeps each device's recent sentences so a dropped link resumes where it left off; `ClaudeCliService.py`
+and `commonHelpers.py` are the helpers the rest share.
 
 Voices: Kokoro by default (`deploy/voice.conf`), a Piper voice if set there, or ElevenLabs
-(`eleven_tts.py`; `/voice/elevenlabs`, `/voice/local`, or by voice), whose key comes from the credential store at
-start (`deploy/voice-start.sh`). The personality is `server/system_prompt.md`.
+(`ElevenTtsService.py`; `/voice/elevenlabs`, `/voice/local`, or by voice), whose key comes from the credential store at
+start (`deploy/voice-start.sh`). The personality is `server/constants/prompts/system_prompt.md`.
 
 ## The iPhone
 
 `clients/ios` is a personal SwiftUI app, not on the App Store. It keeps the mic open for "Sunday"
-and has four tabs: Home (the live feed from `car/home_feed.py`), Chat, Truck and Routines. A typed
+and has four tabs: Home (the live feed from `car/services/home_feeds/HomeFeedService.py`), Chat, Truck and Routines. A typed
 question is answered as a chat reply and never said aloud; a spoken one is answered aloud. Anything
 that took longer than its question could wait comes back as a follow-up (`/car/followups`). Its
 README has the build steps.
 
 Without the app, a Vocal Shortcut that hears "Sunday" runs the Sunday shortcut, built by
-`tools/phone_shortcut.py`: it dictates the question, asks `/phone` (at home) or the car gateway,
+`tools/services/shortcuts/PhoneShortcutService.py`: it dictates the question, asks `/phone` (at home) or the car gateway,
 and plays the answer. An answer that takes longer than 15 seconds (`PHONE_ANSWER_S`) is one
 sentence saying it will follow, and then a follow-up in the app. `--briefing` and `--arm` build the
 drive briefing's two shortcuts (see `car/README.md`).
@@ -128,13 +128,13 @@ Work lands on `develop`; `main` is what the Pi runs.
 - **Releases.** `ops/work-pickup.py` releases saved work: when `develop` holds changes `main`
   doesn't and has been still for two minutes, it opens and merges a pull request into `main`.
 - **The Pi.** `ops/voice-autodeploy.sh` checks every minute. When `main` moves it runs
-  `deploy/deploy-server.sh` on the Pi if `server/` or `deploy/` moved, copies changed `car/` files
-  into `~/sunday-car` and restarts `sunday-car`, and refreshes the `ops/` jobs in `~/bin`. A file
+  `deploy/deploy-server.sh` on the Pi if `server/` or `deploy/` moved, runs `deploy/deploy-car.sh`
+  to copy changed `car/` files into `~/sunday-car` at the same paths and restarts `sunday-car`, and refreshes the `ops/` jobs in `~/bin`. A file
   changed on the Pi outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
-- **`deploy/deploy-server.sh`** copies nothing until `server/selftest_replay.py` passes, then copies
-  the server files, checks the desk and the database are reachable, installs Python packages and
+- **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/voice_server.test.py replay` passes, then copies
+  the `server/` folder tree as it is into `~/voice-assistant` (old flat files left there are cleared), checks the desk and the database are reachable, installs Python packages and
   models, and runs the Mac wake replay, the one-answer check, the phone check, the fast path
-  selftests and the action check on the Pi before it restarts the server. After the restart it
+  tests and the action check on the Pi before it restarts the server. After the restart it
   checks `/phone` refuses a request without the key and runs a live replay.
 - **The iPhone.** When `clients/ios` moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
@@ -143,14 +143,14 @@ Work lands on `develop`; `main` is what the Pi runs.
   Windows app's `app.asar` with the changed files.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
   init script, installs `config.json` only when missing (the volume buttons write to it), retires
-  the factory software (`cube/retire-factory.sh`) and restarts it.
+  the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
 - **Design.** `ops/design-upkeep-run.sh` makes one design improvement a day and lands it on
   `develop`.
 
 ## Configuration
 
 - **The profile** holds every machine name: `~/.claude/profile/mtoa.json`,
-  `~/.config/mtoa/mtoa.json`, or the file `MTOA_CONFIG` names (`server/mtoa_config.py get <key>`).
+  `~/.config/mtoa/mtoa.json`, or the file `MTOA_CONFIG` names (`server/constants/profiles/mtoaConfig.py get <key>`).
   It sets `host.ssh`, `host.user`, `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh`,
   `pc.ssh`, `voice.home_ssid`, `voice.home_gateways` and the rest.
 - **Secrets** stay in the credential store and reach one process's environment through
@@ -159,15 +159,15 @@ Work lands on `develop`; `main` is what the Pi runs.
 - **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
   the car gateway and the popups all use it.
 - **Voice settings** are environment variables in `deploy/voice.conf`; the rest of the server's
-  knobs are in `server/voice_config.py`.
+  knobs are in `server/constants/voices/voiceConfig.py`.
 
 | Variable | What it does |
 | --- | --- |
 | `VOICE_HOST` | the host `deploy-server.sh` deploys to (default `host.ssh`) |
 | `VOICE_TTS`, `VOICE_TTS_SPEAKER` | the local voice model and speaker (`deploy/voice.conf`) |
-| `SUNDAY_EAR_SERVER`, `SUNDAY_EAR_DEVICE` | `mic_ear.py`'s server (default from the profile) and name (default `mic`) |
-| `SUNDAY_EAR_INPUT`, `SUNDAY_EAR_OUTPUT` | `mic_ear.py`'s mic and speaker, by number or name |
-| `SUNDAY_EAR_DUPLEX=1` | `mic_ear.py` keeps listening while it talks, for a speakerphone that cancels its own echo |
+| `SUNDAY_EAR_SERVER`, `SUNDAY_EAR_DEVICE` | `MicEarService.py`'s server (default from the profile) and name (default `mic`) |
+| `SUNDAY_EAR_INPUT`, `SUNDAY_EAR_OUTPUT` | `MicEarService.py`'s mic and speaker, by number or name |
+| `SUNDAY_EAR_DUPLEX=1` | `MicEarService.py` keeps listening while it talks, for a speakerphone that cancels its own echo |
 
 ## Running each piece
 
@@ -179,15 +179,15 @@ cd popup && npm run dist:mac                   # build the Mac app (npm run dist
 python3 clients/mac_live.py install            # install the Mac's live push
 ```
 
-The Mac build is signed with the Mac's Apple Development certificate (`popup/build/sign-mac.js`),
+The Mac build is signed with the Mac's Apple Development certificate (`popup/services/builds/MacSignService.js`),
 so macOS keeps its microphone and system audio permissions across updates; with no certificate the
-build fails. `popup/build/icons.py` redraws the icons and the logo.
+build fails. `popup/services/builds/IconService.py` redraws the icons and the logo.
 
 Another computer as an ear:
 
 ```sh
 pip install numpy sounddevice websockets pymicro-wakeword
-SUNDAY_EAR_DEVICE=kitchen python3 clients/mic_ear.py
+SUNDAY_EAR_DEVICE=kitchen python3 clients/desktop/services/ears/MicEarService.py
 ```
 
 On the cube, never read `/dev/mtd0` or `/dev/mtd1`: a raw read of the bootloader locks the flash
@@ -196,10 +196,11 @@ controller until a power cycle.
 ## Checks
 
 ```sh
-python3 server/selftest_replay.py --offline
+python3 server/__tests__/voice_server.test.py replay --offline
 ```
 
-Most server modules have their own `selftest` or `check` command (`python3 server/spoken.py check`);
+Most server modules have their own test in a `__tests__` folder beside them
+(`python3 server/utils/spoken_forms/__tests__/SpokenFormUtility.test.py`);
 the deploy runs the ones listed above on the Pi.
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, Electron for the desktop app, and

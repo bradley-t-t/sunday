@@ -7,7 +7,7 @@
 #
 # It works in its own clone at /home/sunday/work/sunday-design, reset to develop every run, and
 # installs itself again from that develop. One Claude turn follows ops/design-upkeep.prompt.md,
-# makes one change, checks it in popup/preview/, writes the commit's subject and body to
+# makes one change, checks it in ops/popup-preview/, writes the commit's subject and body to
 # .design-upkeep/commit.txt and ends on a ROUTINE-STATUS line; it never commits. This script keeps
 # the change to the folders the routine owns (OWNED), checks the code still parses, and lands it on
 # develop: a branch, a pull request, a squash merge.
@@ -30,7 +30,9 @@ MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
-OWNED="popup/app.css popup/app.html popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js popup/ui.js popup/preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
+# The popup's page scripts, checked with node --check below.
+PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/popupStartHelpers.js popup/components/drawings/DrawingParts.js"
+OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design clients/ios/Sunday clients/ios/Shared clients/ios/SundayWidgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -102,7 +104,7 @@ fi
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
   printf '```\n\n## Design changes on develop, the last three weeks\n\n```\n'
-  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/app.css popup/app.html popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js design clients/ios | head -40
+  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/popupStartHelpers.js design clients/ios | head -40
   printf '```\n\nToday is %s. You are in %s, on the branch %s, at develop.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
 } > "$LOGS/$ID.prompt"
 
@@ -137,7 +139,7 @@ if [ "$(git rev-list --count origin/develop..HEAD)" -gt 0 ]; then
 fi
 owned() {
   local o
-  case "$1" in .design-upkeep/*|popup/preview/out/*) return 0 ;; esac
+  case "$1" in .design-upkeep/*|ops/popup-preview/out/*) return 0 ;; esac
   for o in $OWNED; do
     case "$1" in "$o"|"$o"/*) return 0 ;; esac
   done
@@ -151,7 +153,7 @@ if [ -n "$STRAY" ]; then
   # shellcheck disable=SC2086
   git clean -fdq -- $STRAY 2>> "$LOG"
 fi
-rm -rf popup/preview/out
+rm -rf ops/popup-preview/out
 
 if [ -z "$(git status --porcelain --untracked-files=all -- $OWNED)" ]; then
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
@@ -160,7 +162,7 @@ fi
 # The code still parses: every script of the app, every JSON file of the design system, and every
 # Swift file the turn touched at least balances its braces (there is no Swift compiler here).
 BROKE=
-for f in popup/app.js popup/app-home.js popup/app-convos.js popup/app-routines.js popup/app-work.js popup/app-settings.js popup/app-start.js popup/ui.js popup/preview/mock.js popup/preview/after.js; do
+for f in $PAGE_JS ops/popup-preview/mock.js ops/popup-preview/after.js; do
   [ -f "$f" ] && ! node --check "$f" >> "$LOG" 2>&1 && BROKE="$BROKE $f"
 done
 while read -r f; do

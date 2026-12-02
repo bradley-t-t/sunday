@@ -115,7 +115,7 @@ final class SundayModel: ObservableObject {
     private var followUpTask: Task<Void, Never>?
 
     /// Anything that took longer than its question could wait, from wherever it was asked (the
-    /// Pi's followups.py): it goes in the thread, and it's a notification only while the app
+    /// Pi's FollowUpService.py): it goes in the thread, and it's a notification only while the app
     /// isn't open in front of him. It's said aloud only when he asked by voice and is still
     /// talking to the app (`stillTalking`). The Pi holds each request open until one lands.
     private func startFollowUps() {

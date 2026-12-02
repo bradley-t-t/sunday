@@ -18,7 +18,7 @@ struct ChatView: View {
                 .navigationTitle("Sunday")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { HomeButtonView() }
+                    ToolbarItem(placement: .topBarLeading) { HomeButton() }
                 }
                 .safeAreaBar(edge: .bottom) {
                     Composer(voice: model.voice)
@@ -124,13 +124,13 @@ private struct ExchangeRow: View {
             if !bare {
                 HStack(spacing: 0) {
                     Spacer(minLength: 52)
-                    BubbleView(text: e.asked, mine: true)
+                    Bubble(text: e.asked, mine: true)
                         .contextMenu { menu(copy: e.asked, isAnswer: false) }
                 }
             }
             if let said = e.said {
                 HStack(spacing: 0) {
-                    BubbleView(text: said, mine: false)
+                    Bubble(text: said, mine: false)
                         .contextMenu { menu(copy: said, isAnswer: true) }
                     Spacer(minLength: 52)
                 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Mac's share of Sunday's live picture (server/live.py), pushed to the Pi every minute by a
+"""The Mac's share of Sunday's live picture (server/services/live_pictures/LivePictureService.py), pushed to the Pi every minute by a
 LaunchAgent as DATA/live-mac.json:
 
   calendar  the next day and a half of events, and at least to the end of tomorrow, read from
@@ -11,7 +11,7 @@ LaunchAgent as DATA/live-mac.json:
             is left out and the push says so ("not_read").
   presence  the app in front (lsappinfo), how long since he last typed or pointed, whether the
             screen is locked, and whether the Mac is on the home network (null when the profile
-            names no home). The idle time and home come from popup/ear/mac_presence.py, which the
+            names no home). The idle time and home come from popup/services/presences/MacPresenceService.py, which the
             Mac ear uses too.
 
 Both stores need Full Disk Access, which the python a LaunchAgent starts doesn't have; this
@@ -20,7 +20,7 @@ back (ssh sunday "ssh trenton-mac mac_live.py read"). Access is tested on the pr
 own file, which never puts up a prompt.
 
 The push writes <path>.tmp on the Pi and moves it over <path>, so the Pi never reads half a file.
-When the Pi can't be reached the run ends quietly; live.py stops trusting a push ten minutes old.
+When the Pi can't be reached the run ends quietly; LivePictureService.py stops trusting a push ten minutes old.
 
     mac_live.py [push] [--dest PATH]    collect and push (what the LaunchAgent runs)
     mac_live.py print                   collect and print the JSON; push nothing
@@ -49,8 +49,8 @@ from pathlib import Path
 
 HOME = Path.home()
 HERE = Path(__file__).resolve()
-sys.path.insert(0, str(HERE.parent.parent / "popup" / "ear"))
-import mac_presence  # noqa: E402
+sys.path.insert(0, str(HERE.parent.parent / "popup"))
+from services.presences import MacPresenceService as mac_presence  # noqa: E402
 
 LABEL = "com.sunday.live"
 PLIST = HOME / "Library" / "LaunchAgents" / (LABEL + ".plist")
