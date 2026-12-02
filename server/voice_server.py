@@ -977,13 +977,11 @@ async def keep_live():
 
 
 job_runner = None
-job_reports: deque = deque(maxlen=20)   # what the jobs said last, for /jobs/reports
 
 
 async def job_report(items: list):
     """Jobs that finished, failed, stopped or found news, close together: said as one late
     answer where he is, the way a lookup that came back late is."""
-    job_reports.extend({**i, "said_at": time.time()} for i in items)
     # A job finding a phone question's answer reports only the answer: no news on the way. After
     # a restart phone_jobs is empty, so such a job is known by where its question came from.
     def finding(i):
@@ -1417,13 +1415,6 @@ async def ask_session() -> "Claude":
         asking.discard(s)
         raise
     return s
-
-
-async def warm_asks(n: int) -> int:
-    """At least n idle warm /ask sessions (at most ASK_POOL), started side by side."""
-    need = max(0, min(n, ASK_POOL) - len([s for s in ask_pool if s not in asking]))
-    await asyncio.gather(*(new_ask_session() for _ in range(need)))
-    return len(ask_pool)
 
 
 # ---------------------------------------------------------------- the iPhone
@@ -5435,11 +5426,8 @@ async def route_say(q: dict) -> Response:
 
 async def route_jobs(path: str, q: dict) -> Response:
     """/jobs and everything under it: the background jobs."""
-    # jobs.py: /jobs, /jobs/start, /jobs/stop, /jobs/change, /jobs/news, and /jobs/reports,
-    # what they last said.
-    if path == "/jobs/reports":
-        status, body = 200, {"reports": list(job_reports)}
-    elif job_runner is None:
+    # jobs.py: /jobs, /jobs/start, /jobs/stop, /jobs/change and /jobs/news.
+    if job_runner is None:
         status, body = 503, {"ok": False, "reason": "the job runner is not running"}
     else:
         try:
@@ -5454,12 +5442,8 @@ async def route_jobs(path: str, q: dict) -> Response:
 async def route_ask(q: dict) -> Response:
     """/ask: the answer path end to end, as text."""
     # No sound (ask_text): GET /ask?text=<his question>. timing=1: answered on /ask's own warm
-    # session, with when the first useful line and the whole answer would have been ready
-    # (selftest_latency.py). warm=N and no text: N warm sessions ready for timed questions asked
-    # at once (selftest_concurrency.py).
+    # session, with when the first useful line and the whole answer would have been ready.
     text = q.get("text", "").strip()
-    if not text and q.get("warm", "").isdigit():
-        return respond(200, {"warm": await warm_asks(int(q["warm"]))})
     try:
         out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1", chat=q.get("chat") == "1"),
                                      85) if text else {"error": "no text"}

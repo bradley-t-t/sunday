@@ -200,10 +200,7 @@ python3 server/selftest_replay.py --offline
 ```
 
 Most server modules have their own `selftest` or `check` command (`python3 server/spoken.py check`);
-the deploy runs the ones listed above on the Pi. `server/selftest_latency.py` times the answer path
-through the server's localhost `/ask`, and `server/selftest_spoken.py` times it from his last word
-to the first sound. The car gateway's are `python3 car/car_gateway.py --selftest` and
-`python3 car/truck.py --selftest`.
+the deploy runs the ones listed above on the Pi.
 
 Built with Python, sherpa-onnx, Kokoro and Piper on the Pi, Electron for the desktop app, and
 SwiftUI for the iPhone app.

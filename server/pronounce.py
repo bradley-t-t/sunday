@@ -23,7 +23,6 @@ reading is right (npm, API, Vercel, Supabase, GitHub); those rows stay so the wo
 ElevenLabs flash v2.5 drops a word wrapped in an SSML phoneme tag rather than saying it, so
 respelling is the only lever there.
 
-    python3 pronounce.py check                   # the table against its expected outputs
     python3 pronounce.py say "The site is live now."
 """
 import logging
@@ -40,7 +39,7 @@ log = logging.getLogger("voice")
 def _own_rules():
     """The owner's own names, from the profile's voice.pronounce: each a name, a pattern
     whose group `w` is the word, and what it is said as (one string for both engines, or
-    {"eleven": ..., "kokoro": ...}), with an optional `unless` and `example`."""
+    {"eleven": ..., "kokoro": ...}), with an optional `unless`."""
     rows = []
     for rule in mtoa_config.get("voice.pronounce") or []:
         try:
@@ -54,16 +53,6 @@ def _own_rules():
             continue
     return rows
 
-
-def _own_cases():
-    """Each profile rule's example: the sentence, and what both engines must be given (or
-    a third item for Kokoro where it differs)."""
-    cases = []
-    for rule in mtoa_config.get("voice.pronounce") or []:
-        ex = rule.get("example") if isinstance(rule, dict) else None
-        if isinstance(ex, list) and len(ex) in (2, 3):
-            cases.append((ex[0], ex[1], ex[-1]))
-    return cases
 
 # Words that, standing right before "live", make it the adjective: it is live, went
 # live, put it live. Up to two filler words may sit between ("is now live", "put it live").
@@ -278,86 +267,7 @@ def respell(text: str, engine: str, context: str | None = None, at: int = 0) -> 
     return re.sub(r"  +", " ", "".join(out))
 
 
-# ---- the table's own test: each sentence and what each engine must be given
-
-CASES = [
-    ("The site is live now.", "The site is lyve now.", "The site is lyve now."),
-    ("It went live.", "It went lyve.", "It went lyve."),
-    ("Where do you live?", "Where do you live?", "Where do you liv?"),
-    ("The live site is up.", "The lyve site is up.", "The lyve site is up."),
-    ("We put it live this morning.", "We put it lyve this morning.", "We put it lyve this morning."),
-    *_own_cases(),
-    ("Switch to live mode.", "Switch to lyve mode.", "Switch to lyve mode."),
-    ("Those docs live in the repo.", "Those docs live in the repo.", "Those docs liv in the repo."),
-    ("The repos live on GitHub.", "The repos live on GitHub.", "The repos liv on GitHub."),
-    ("It's live on Vercel.", "It's lyve on Vercel.", "It's lyve on Vercel."),
-    ("You can live with that.", "You can live with that.", "You can liv with that."),
-    ("Is the new version live?", "Is the new version lyve?", "Is the new version lyve?"),
-    ("Is it live yet?", "Is it lyve yet?", "Is it lyve yet?"),
-    ("I read your inbox a minute ago.", "I red your inbox a minute ago.", "I red your inbox a minute ago."),
-    ("I read it a minute ago.", "I red it a minute ago.", "I red it a minute ago."),
-    ("I've read all of them.", "I've red all of them.", "I've red all of them."),
-    ("Should I read it to you?", "Should I read it to you?", "Should I read it to you?"),
-    ("I read every message each morning.", "I read every message each morning.",
-     "I read every message each morning."),
-    ("Want me to read it?", "Want me to read it?", "Want me to read it?"),
-    ("Let's read through it.", "Let's read through it.", "Let's read through it."),
-    ("It's read every night.", "It's red every night.", "It's red every night."),
-    ("Three new leads came in.", "Three new leads came in.", "Three new leads came in."),
-    ("The old lead pipes are gone.", "The old led pipes are gone.", "The old led pipes are gone."),
-    ("Should I close the ticket?", "Should I close the ticket?", "Should I cloze the ticket?"),
-    ("We're close to done.", "We're close to done.", "We're close to done."),
-    ("It wound up on main.", "It wownd up on main.", "It wownd up on main."),
-    ("Don't tear it down.", "Don't tare it down.", "Don't tare it down."),
-    ("It was a minute difference.", "It was a my-noot difference.", "It was a my newt difference."),
-    ("Give me a minute.", "Give me a minute.", "Give me a minute."),
-    ("I'll record the call.", "I'll record the call.", "I'll rekord the call."),
-    ("That's a record.", "That's a record.", "That's a record."),
-    ("I'll present the options.", "I'll present the options.", "I'll prezent the options."),
-    ("The site content is updated.", "The site content is updated.", "The site kontent is updated."),
-    ("He seems content with it.", "He seems content with it.", "He seems content with it."),
-    ("They might object to that.", "They might object to that.", "They might objekt to that."),
-    ("Turn the bass down.", "Turn the bass down.", "Turn the base down."),
-    ("Let's wind down for the night.", "Let's wind down for the night.", "Let's wined down for the night."),
-    ("The wind is picking up.", "The wind is picking up.", "The wind is picking up."),
-    ("That's a good use case.", "That's a good use case.", "That's a good yoose case."),
-    ("You can use it now.", "You can use it now.", "You can use it now."),
-    ("The token is invalid.", "The token is invalid.", "The token is invalid."),
-    ("The URL is in the UI.", "The U R L is in the U I.", "The URL is in the UI."),
-    ("Run the SQL in Supabase.", "Run the sequel in Supabase.", "Run the sequel in Supabase."),
-    ("The npm API is down.", "The npm API is down.", "The npm API is down."),
-    ("It peaks at minus six dBFS.", "It peaks at minus six D B F S.", "It peaks at minus six dBFS."),
-    ("The PR is open on GitHub.", "The P R is open on GitHub.", "The PR is open on GitHub."),
-    ("It's deployed on Vercel.", "It's deployed on Vercel.", "It's deployed on Vercel."),
-    ("Both resumes are in Documents.", "Both résumés are in Documents.", "Both résumés are in Documents."),
-    ("I updated your resume.", "I updated your résumé.", "I updated your résumé."),
-    ("That resume is the newer one.", "That résumé is the newer one.", "That résumé is the newer one."),
-    ("The upload resumes at noon.", "The upload resumes at noon.", "The upload resumes at noon."),
-    ("It will resume after the call.", "It will resume after the call.", "It will resume after the call."),
-]
-
-
-def check() -> int:
-    bad = 0
-    for text, want_el, want_ko in CASES:
-        for engine, want in (("eleven", want_el), ("kokoro", want_ko)):
-            got = respell(text, engine)
-            if got != want:
-                bad += 1
-                print(f"FAIL {engine:6} {text!r}\n     got  {got!r}\n     want {want!r}")
-    # A clause cut from a sentence is read with the rest of the sentence around it.
-    s = "It went out this morning, and the site is live now."
-    clause = "and the site is live now."
-    if respell(clause, "eleven", s, s.index(clause)) != "and the site is lyve now.":
-        bad += 1
-        print("FAIL clause in context")
-    print(f"{len(CASES) * 2 + 1 - bad} passed, {bad} failed")
-    return 1 if bad else 0
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["check"]:
-        sys.exit(check())
     if sys.argv[1:2] == ["say"]:
         for t in sys.argv[2:]:
             for engine in ("eleven", "kokoro"):

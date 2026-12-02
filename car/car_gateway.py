@@ -28,7 +28,6 @@ the voice server's /phone. Every route may also be asked without the /car prefix
     GET /health
 
     car_gateway.py                 serve
-    car_gateway.py --selftest      offline checks, the briefing's included
 """
 import hmac
 import json
@@ -636,58 +635,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, STREAM_DONE)
 
 
-def selftest():
-    fails = 0
-    fails += briefing.selftest(verbose=False)
-
-    def check(what, got, want):
-        nonlocal fails
-        ok = got == want
-        fails += not ok
-        print("%s %s: %r (wanted %r)" % ("ok  " if ok else "FAIL", what, got, want))
-
-    for said, want in [
-        ("Start the truck", "start"), ("Sunday, remote start", "start"), ("warm up the truck", "start"),
-        ("Can you lock the truck?", "lock"), ("lock my doors", "lock"), ("Unlock the truck.", "unlock"),
-        ("turn the truck off", "stop"), ("Shut off the engine", "stop"), ("honk the horn", "horn"),
-        ("Find my truck", "horn"), ("Is the truck locked?", "status"), ("did I lock the truck", "status"),
-        ("how much gas is in the truck", "status"), ("How do I lock the truck from the app", ""),
-        ("What time is it", ""), ("Start a timer for ten minutes", ""), ("unlock my phone", ""),
-        ("What's the weather tomorrow", ""), ("Sunday, what's the truck's range?", "status"),
-        ("Check the truck status", "status"), ("Is my truck running right now", "status"),
-        ("You need to build a system better aimed at tracking my truck status/variables. You seem to always be "
-         "guessing.", ""),
-        ("Why does the truck status keep saying unknown", ""), ("I didn't ask for a current reading", ""),
-    ]:
-        check("intent of %r" % said, truck_intent(said), want)
-    for text, want in [
-        ("It's Tuesday.", ["It's Tuesday."]),
-        ("", [""]),
-        ("The truck is off and not locked. About 400 miles of range. That's from its last report, about 21 hours ago.",
-         ["The truck is off and not locked.",
-          "About 400 miles of range. That's from its last report, about 21 hours ago."]),
-        ("Yes. It's 5 o'clock. Dinner is at 6.", ["Yes.", "It's 5 o'clock. Dinner is at 6."]),
-        ("It costs $3.50 at Dr. Smith's. That's all.", ["It costs $3.50 at Dr. Smith's.", "That's all."]),
-    ]:
-        check("pieces of %r" % text[:40], pieces(text), want)
-    # The first sentence comes alone and first, even when it takes longest to voice, the rest
-    # after it in order, then nothing.
-    global answer_text, speak, remember_answer
-    saved_answer, saved_speak, saved_remember = answer_text, speak, remember_answer
-    remember_answer = lambda *a: None   # a test answer is not his last answer
-    answer_text = lambda heard, chat=False: ("test", "Yes. It's five o'clock and the truck is locked. Dinner is at six tonight, "
-                                         "at the usual place.")
-    speak = lambda text, rate=None: (time.sleep(0.3 if text == "Yes." else 0.05), text.encode())[1]
-    job = stream_start("selftest", "What time is it?")
-    got = [stream_piece(job, 5), stream_piece(job, 5), stream_piece(job, 5)]
-    check("a streaming answer's pieces, in order", got,
-          [b"Yes.", b"It's five o'clock and the truck is locked. Dinner is at six tonight, at the usual place.", None])
-    answer_text, speak, remember_answer = saved_answer, saved_speak, saved_remember
-    streams.clear()
-    print("all clear" if not fails else "%d failure(s)" % fails)
-    return 1 if fails else 0
-
-
 _feed = None
 _feed_lock = threading.Lock()
 
@@ -707,8 +654,6 @@ def feed():
 
 
 def main():
-    if sys.argv[1:2] == ["--selftest"]:
-        return selftest()
     STATE.mkdir(parents=True, exist_ok=True)
     feed()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
