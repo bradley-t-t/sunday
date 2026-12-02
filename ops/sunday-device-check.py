@@ -410,7 +410,10 @@ def main():
     DIR.mkdir(parents=True, exist_ok=True)
     try:
         state = json.loads(STATE.read_text())
-    except Exception:
+    except FileNotFoundError:
+        state = {}
+    except (OSError, ValueError) as e:
+        log(f"state not read, started afresh: {type(e).__name__}: {e}")
         state = {}
     tree, files, res = develop()
     results = [check_pi()]

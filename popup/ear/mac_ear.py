@@ -35,6 +35,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from collections import deque
 from pathlib import Path
 
@@ -92,6 +93,26 @@ TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+_tasks = set()
+
+
+def spawn(coro):
+    """A background task, kept until it ends, whose error is logged."""
+    task = asyncio.ensure_future(coro)
+    _tasks.add(task)
+    task.add_done_callback(_task_ended)
+    return task
+
+
+def _task_ended(task):
+    _tasks.discard(task)
+    if task.cancelled():
+        return
+    e = task.exception()
+    if e is not None:
+        log("background task failed:\n" + "".join(traceback.format_exception(type(e), e, e.__traceback__)))
 
 
 def chime_pcm(up: bool = True) -> bytes:
@@ -368,7 +389,7 @@ class Ear:
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
             {"type": "wake", "word": True, "sure": self.sure, "prob": round(p, 3), "idle": idle_seconds(),
              "level": round(level, 1), "floor": round(self.floor, 1), "lead": LEAD_S}))))
-        asyncio.ensure_future(self.pending_watchdog(self.pending_since))
+        spawn(self.pending_watchdog(self.pending_since))
 
     def on_button(self):
         """The popup's mic button: a wake with no word, as the cube's button is. The brain lets it
@@ -389,7 +410,7 @@ class Ear:
         log("mic button: asking the brain")
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
             {"type": "wake", "word": True, "sure": True, "by": "button", "lead": 0, "idle": idle_seconds()}))))
-        asyncio.ensure_future(self.pending_watchdog(self.pending_since))
+        spawn(self.pending_watchdog(self.pending_since))
 
     def read_commands(self):
         """Lines from the app on stdin: "listen" is the popup's mic button."""
@@ -438,7 +459,7 @@ class Ear:
         for i in range(0, len(held), 640):
             asyncio.ensure_future(self._safe(self.ws.send(held[i:i + 640])))
         self.sent_bytes += len(held)
-        asyncio.ensure_future(self.listen_watchdog(self.listen_since))
+        spawn(self.listen_watchdog(self.listen_since))
 
     def duck(self, on: bool, why: str):
         if on != self.ducked:
@@ -480,7 +501,7 @@ class Ear:
         self.listen_since = time.monotonic()
         self.sent_bytes = 0
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "wake", "word": False, "sure": False, "idle": idle_seconds()}))))
-        asyncio.ensure_future(self.listen_watchdog(self.listen_since))
+        spawn(self.listen_watchdog(self.listen_since))
 
     async def listen_watchdog(self, since):
         await asyncio.sleep(75)
@@ -578,7 +599,7 @@ class Ear:
             self.computer_playing = bool(m.get("playing"))
             self.mac_playing = MACHINE in (m.get("machines") or [])
         elif t == "listen":
-            asyncio.ensure_future(self.listen_after_reply())
+            spawn(self.listen_after_reply())
         elif t == "error":
             log("server error:", m.get("text"))
             if self.state == "listening":

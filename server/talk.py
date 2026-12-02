@@ -443,7 +443,11 @@ class _Brain:
                 if ev is not None:
                     events.put_nowait(ev)
         except Exception as e:
-            self.log.info("%s: link closed: %s", self.label, type(e).__name__)
+            import websockets
+            if isinstance(e, websockets.ConnectionClosed):
+                self.log.info("%s: link closed: %s", self.label, type(e).__name__)
+            else:
+                self.log.warning("%s: reading the link failed", self.label, exc_info=True)
         finally:
             events.put_nowait({"type": "_closed"})
 
@@ -552,10 +556,12 @@ class Grok(_Brain):
         """Something it should know (a job's end said in Sunday's own voice), with no answer asked for."""
         if not self.is_open():
             return
-        with contextlib.suppress(Exception):
+        try:
             await self._send({"type": "conversation.item.create", "item": {
                 "type": "message", "role": "user",
                 "content": [{"type": "input_text", "text": f"(Said meanwhile, not by him: {text})"}]}})
+        except Exception:
+            self.log.info("%s: a note was not sent", self.label, exc_info=True)
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
         """One answer to what he said: yields ("start",), ("audio", pcm48), ("text", delta),
@@ -812,8 +818,10 @@ class Eleven(_Brain):
 
     async def note(self, text: str):
         if self.is_open():
-            with contextlib.suppress(Exception):
+            try:
                 await self.ws.send(json.dumps({"type": "contextual_update", "text": f"Said meanwhile, not by him: {text}"}))
+            except Exception:
+                self.log.info("%s: a note was not sent", self.label, exc_info=True)
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
         """As Grok.turn, from his words as text."""
@@ -868,6 +876,7 @@ class Eleven(_Brain):
                         out = await run_tool(call.get("tool_name", ""), call.get("parameters") or {})
                         err = False
                     except Exception as e:
+                        self.log.exception("%s: tool %s failed", self.label, call.get("tool_name", ""))
                         out, err = f"failed: {e}"[:300], True
                     tools_out -= 1
                     if call.get("expects_response", True):
