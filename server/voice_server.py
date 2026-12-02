@@ -195,9 +195,13 @@ VOICE_THINKING = os.environ.get("VOICE_THINKING_TOKENS", "0")
 # The quick voice (fast.Responder) races the agent on questions that need no lookup.
 RESPONDER = os.environ.get("VOICE_RESPONDER", "1") == "1"
 QUICK_MODEL = os.environ.get("VOICE_QUICK_MODEL", "claude-haiku-4-5-20251001")
-# Tether judges every spoken reply alongside the speech gate. It used to hold the voice for its
-# three to eight seconds; now its verdict goes back to the session as a lesson instead, unless
-# this is set, which brings back waiting for it (and its rewrites) before anything is said.
+# Tether is off: he turned it off on every device on 2026-12-01. VOICE_TETHER=1 brings back its
+# judge on spoken replies, with its spare judge kept warm.
+TETHER_ON = os.environ.get("VOICE_TETHER", "0") == "1"
+# With Tether on, it judges every spoken reply alongside the speech gate. It used to hold the
+# voice for its three to eight seconds; now its verdict goes back to the session as a lesson
+# instead, unless this is set, which brings back waiting for it (and its rewrites) before
+# anything is said.
 TETHER_BLOCKS = os.environ.get("VOICE_TETHER_BLOCKS", "0") == "1"
 # The end of his turn: checked after this much silence (turn_end.py), and certain at END_SILENCE.
 TURN_CHECK = float(os.environ.get("VOICE_TURN_CHECK", "0.5"))
@@ -1599,8 +1603,9 @@ async def handed_off(answer: str, heard: str, qid: str, context: str) -> str | N
 
 async def tethered(answer: str, heard: str, context: str, qid: str, attempt: int):
     """Tether's verdict on a reply to a question: the failing verdict, or None when it passed,
-    was not a question, or could not be judged (which is logged and lets the reply through)."""
-    if not tether.is_question(heard):
+    was not a question, could not be judged (which is logged and lets the reply through), or
+    Tether is off."""
+    if not TETHER_ON or not tether.is_question(heard):
         return None
     verdict = await tether_judge.judge(heard, answer, context)
     rules = [f.get("rule") for f in verdict["failures"]]
@@ -7248,9 +7253,10 @@ async def main():
     asyncio.get_running_loop().create_task(speech_gate.judge.keep())
     asyncio.get_running_loop().create_task(bargein.judge.keep())
     asyncio.get_running_loop().create_task(repeats.judge.keep())
-    # The fast path: Tether's judge and the quick voice started ahead, the live picture kept
-    # fresh, and the jobs that take long work off the spoken turn.
-    asyncio.get_running_loop().create_task(tether_judge.common.keep(log))
+    # The fast path: Tether's judge (when it's on) and the quick voice started ahead, the live
+    # picture kept fresh, and the jobs that take long work off the spoken turn.
+    if TETHER_ON:
+        asyncio.get_running_loop().create_task(tether_judge.common.keep(log))
     if responder is not None:
         asyncio.get_running_loop().create_task(responder.spares.keep(log))
         asyncio.get_running_loop().create_task(quick_check.spares.keep(log))
