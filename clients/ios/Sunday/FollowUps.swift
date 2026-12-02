@@ -55,13 +55,18 @@ enum FollowUpFeed {
         let defaults = UserDefaults.standard
         guard let data = defaults.data(forKey: stashKey) else { return [] }
         defaults.removeObject(forKey: stashKey)
-        return (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+        do { return try JSONDecoder().decode([Item].self, from: data) } catch {
+            Log.failed("reading the kept follow-ups", error)
+            return []
+        }
     }
 
     // MARK: Notifications
 
     static func askForNotifications() async {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) } catch {
+            Log.failed("asking to show notifications", error)
+        }
     }
 
     /// A follow-up's notification says what came back in two sentences at most, without his
@@ -74,7 +79,7 @@ enum FollowUpFeed {
         content.threadIdentifier = thread
         content.interruptionLevel = .active
         let request = UNNotificationRequest(identifier: "followup-\(item.n)", content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
+        do { try await UNUserNotificationCenter.current().add(request) } catch { Log.failed("showing a follow-up's notification", error) }
     }
 
     /// `text` as two sentences at most, plain: Markdown's marks dropped and lines run together.
@@ -110,6 +115,7 @@ enum FollowUpFeed {
                     for item in items { markSeen(item.n) }
                     task.setTaskCompleted(success: true)
                 } catch {
+                    Log.failed("the background refresh of follow-ups", error)
                     task.setTaskCompleted(success: false)
                 }
             }
@@ -120,7 +126,7 @@ enum FollowUpFeed {
     static func scheduleRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: refreshID)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        do { try BGTaskScheduler.shared.submit(request) } catch { Log.failed("scheduling the follow-up refresh", error) }
     }
 }
 

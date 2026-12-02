@@ -35,6 +35,7 @@ kept first in data/crontab-backups/. Timers and the routines in Claude are not c
 """
 import fcntl
 import json
+import logging
 import os
 import re
 import subprocess
@@ -45,6 +46,8 @@ from pathlib import Path
 from claude_cli import ask, once_argv
 from spoken import cap
 from util import SONNET, env_str, read_json, ssh_argv, write_json, write_text_atomic
+
+log = logging.getLogger("voice")
 
 HOME = Path.home()
 LOGS = HOME / "routine-logs"
@@ -246,8 +249,8 @@ def _crontab():
             except OSError:
                 pass
             return r.stdout
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError, ValueError) as e:      # ValueError: text that isn't UTF-8
+        log.warning("crontab -l failed (%s); using the saved copy", e)
     try:
         return CRONTAB_COPY.read_text()
     except OSError:
@@ -306,7 +309,7 @@ def _status(rid):
 def _mtime(p):
     try:
         return Path(p).stat().st_mtime
-    except Exception:
+    except OSError:
         return None
 
 
@@ -331,7 +334,7 @@ def _running(script, procs):
 def _procs():
     try:
         return subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, timeout=5).stdout.splitlines()
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return []
 
 
@@ -383,7 +386,7 @@ def cron_routines(now=None):
 def _systemctl(*args):
     try:
         return subprocess.run(["systemctl", *args], capture_output=True, text=True, timeout=10).stdout
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return ""
 
 
@@ -391,7 +394,7 @@ def _usec(v):
     try:
         v = int(v)
         return v / 1e6 if v > 0 else None
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -589,7 +592,7 @@ def log_tail(rid, lines=40):
         try:
             out = subprocess.run(["journalctl", "-u", row["_unit"], "-n", str(lines), "--no-pager", "-o", "short"],
                                  capture_output=True, text=True, timeout=10).stdout
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             out = ""
     else:
         p = row.get("_log")
@@ -601,7 +604,7 @@ def log_tail(rid, lines=40):
                 size = f.tell()
                 f.seek(max(0, size - 24000))
                 out = f.read().decode("utf-8", "replace")
-        except Exception:
+        except OSError:
             return []
     text = re.sub(r"(sk-[A-Za-z0-9_-]{8})[A-Za-z0-9_-]+|(gh[pousr]_)[A-Za-z0-9]{20,}|(eyJ)[A-Za-z0-9._-]{30,}",
                   lambda m: (m.group(1) or m.group(2) or m.group(3)) + "…", out)

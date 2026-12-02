@@ -23,6 +23,7 @@ rings; scheduling it, ringing it and cancelling it belong to the caller.
     python3 instant.py say "Sunday, what time is it?"
 """
 import json
+import logging
 import math
 import os
 import re
@@ -32,7 +33,7 @@ import time
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 HERE = Path(__file__).resolve().parent
 try:
@@ -42,6 +43,8 @@ except ImportError:  # imported from another directory
     _spec = importlib.util.spec_from_file_location("spoken", str(HERE / "spoken.py"))
     spoken = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(spoken)
+
+log = logging.getLogger("voice")
 
 HOME = ZoneInfo("America/Chicago")
 # What he calls home when he names it, beside the town live.json reads the weather for: the
@@ -315,7 +318,7 @@ def _time(text: str, now: float, data_dir) -> dict | None:
     zone, said = where
     try:
         there = datetime.fromtimestamp(now, ZoneInfo(zone))
-    except Exception:  # no time zone data for it on this machine: the model can look it up
+    except (ZoneInfoNotFoundError, ValueError, OSError):  # no time zone data for it on this machine: the model can look it up
         return None
     if there.utcoffset() == local.utcoffset():
         return {"say": f"It's {_clock(there.hour, there.minute)} {said}.", "kind": "time"}
@@ -1001,7 +1004,7 @@ def _live_weather(now: float, data_dir) -> dict | None:
             live = json.load(f)
         weather = live.get("weather")
         at = float(weather.get("at", live.get("at")))
-    except Exception:
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError):
         return None
     if not isinstance(weather, dict) or not -300 <= now - at <= FRESH_S:
         return None
@@ -1013,7 +1016,7 @@ def _f(section, key):
     try:
         v = float(section[key])
         return v if math.isfinite(v) else None
-    except Exception:
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 
@@ -1120,7 +1123,7 @@ def _rest_of_today(weather: dict, now: float):
             at = float(hour["at"])
             if now - 3600 < at < end.timestamp():
                 chances.append(float(hour["rain_chance"]))
-        except Exception:
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return max(chances) if chances else None
 
@@ -1434,6 +1437,7 @@ def answer(heard: str, now: float | None = None, data_dir: str | Path | None = N
             if got:
                 return got
     except Exception:  # an instant answer only saves time; anything odd goes to the model
+        log.exception("instant answer failed; the model answers instead")
         return None
     return None
 
@@ -1493,6 +1497,7 @@ def about_talk(heard: str, rows, now: float | None = None) -> dict | None:
                 return {"kind": "got_mine", "say": f"Yes. The last one I got from you was: {_clip(mine[-1][1])}"}
             return {"kind": "got_mine", "say": "Nothing from you has come through in the last half hour."}
     except Exception:  # only saves time; anything odd goes to the model
+        log.exception("answer about the conversation failed; the model answers instead")
         return None
     return None
 
