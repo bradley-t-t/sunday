@@ -40,6 +40,11 @@ def gh(*args) -> subprocess.CompletedProcess:
     return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
 
 
+def epoch(stamp: str) -> int:
+    """GitHub's UTC time, in seconds."""
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
 def release() -> tuple:
     """(ok, what happened): develop released into main when it holds work main doesn't."""
     try:
@@ -53,8 +58,9 @@ def release() -> tuple:
         work = [c for c in cmp.get("commits") or [] if len(c.get("parents") or []) == 1]
         if not cmp.get("ahead_by") or not work:
             return True, ""
+        saved = f"{len(work)} saved change{'s' if len(work) != 1 else ''}"
         head = gh("api", f"repos/{repo}/commits/develop", "--jq", ".commit.committer.date")
-        stamp = calendar.timegm(time.strptime(head.stdout.strip(), "%Y-%m-%dT%H:%M:%SZ"))
+        stamp = epoch(head.stdout.strip())
         if time.time() - stamp < SETTLE_S:
             return True, f"{len(work)} change{'s' if len(work) != 1 else ''} saved, released once develop is still."
         open_ = gh("pr", "list", "--repo", repo, "--base", "main", "--state", "open",
@@ -63,14 +69,13 @@ def release() -> tuple:
             return False, f"couldn't list the releases on their way ({open_.stderr.strip()[:120]})"
         if waiting := json.loads(open_.stdout or "[]"):
             # One already on its way is left to whoever opened it, unless it has sat fifteen minutes.
-            stale = [p for p in waiting if p.get("headRefName") == "develop" and time.time() - calendar.timegm(
-                time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) > 900]
+            stale = [p for p in waiting if p.get("headRefName") == "develop" and time.time() - epoch(p["createdAt"]) > 900]
             if not stale:
                 return True, "a release is already on its way."
             merged = gh("pr", "merge", str(stale[0]["number"]), "--repo", repo, "--merge")
             if merged.returncode:
                 return False, f"the release left open couldn't be merged ({merged.stderr.strip()[:120]})"
-            return True, f"Released {len(work)} saved change{'s' if len(work) != 1 else ''} to the Pi."
+            return True, f"Released {saved} to the Pi."
         subjects = [c["commit"]["message"].splitlines()[0] for c in work]
         title = "Release: " + (subjects[-1] if len(subjects) == 1 else f"{len(subjects)} saved changes")
         body = "Released by the work pickup, so saved work reaches the Pi:\n\n" + "\n".join(f"- {s}" for s in subjects)
@@ -81,7 +86,7 @@ def release() -> tuple:
         merged = gh("pr", "merge", pr.stdout.strip().splitlines()[-1], "--repo", repo, "--merge")
         if merged.returncode:
             return False, f"the release couldn't be merged ({merged.stderr.strip()[:120]})"
-        return True, f"Released {len(work)} saved change{'s' if len(work) != 1 else ''} to the Pi."
+        return True, f"Released {saved} to the Pi."
     except Exception as e:
         return False, f"the release check failed ({type(e).__name__}: {str(e)[:120]})"
 

@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import soxr
 
+from talk import pcm16, pcm_float
 from util import env_float, env_int, env_str, read_json, write_json
 
 log = logging.getLogger("voice")
@@ -36,6 +37,9 @@ BACKOFF = env_float("ELEVENLABS_BACKOFF", 300)
 QUOTA_BACKOFF = env_float("ELEVENLABS_QUOTA_BACKOFF", 3600)
 # Each voice comes out at its own level; this brings it to Kokoro's, so a reply that mixes the two is even.
 GAIN = env_float("ELEVENLABS_GAIN", 1.0)
+
+
+STREAM_PATH = f"/v1/text-to-speech/{VOICE_ID}/stream?output_format=pcm_{RATE}"
 
 
 class ElevenFail(Exception):
@@ -153,9 +157,10 @@ class ElevenLabs:
 
     async def _body(self, reader, headers):
         read = lambda n: asyncio.wait_for(reader.read(n), STALL)   # noqa: E731
+        read_line = lambda: asyncio.wait_for(reader.readline(), STALL)   # noqa: E731
         if "chunked" in headers.get("transfer-encoding", ""):
             while True:
-                size = int((await asyncio.wait_for(reader.readline(), STALL)).split(b";")[0].strip() or b"0", 16)
+                size = int((await read_line()).split(b";")[0].strip() or b"0", 16)
                 if size == 0:
                     return
                 while size > 0:
@@ -164,7 +169,7 @@ class ElevenLabs:
                         raise ElevenFail("connection closed mid-clause")
                     size -= len(data)
                     yield data
-                await asyncio.wait_for(reader.readline(), STALL)
+                await read_line()
         else:
             left = int(headers.get("content-length", "-1"))
             while left != 0:
@@ -196,12 +201,11 @@ class ElevenLabs:
         if after:
             body["next_text"] = after
         body = json.dumps(body).encode()
-        path = f"/v1/text-to-speech/{VOICE_ID}/stream?output_format=pcm_{RATE}"
         writer = None
         try:
             try:
                 async with asyncio.timeout(FIRST_AUDIO):
-                    status, chunks, writer = await self._open("POST", path, body)
+                    status, chunks, writer = await self._open("POST", STREAM_PATH, body)
                     if status != 200:
                         raw = b""
                         async for c in chunks:
@@ -217,7 +221,6 @@ class ElevenLabs:
             except (OSError, ValueError, IndexError) as e:
                 raise ElevenFail(f"connection: {type(e).__name__}: {e}"[:160]) from None
             resampler = soxr.ResampleStream(RATE, self.out_rate, 1, dtype="float32")
-            to_pcm = lambda out: (np.clip(out, -1, 1) * 32767).astype("<i2").tobytes()   # noqa: E731
             # The first 0.2 s is gathered before anything is sent, so the cube never runs dry
             # waiting on the second chunk; after that every chunk goes out as it lands.
             carry, raw, pending, flowing = b"", first, b"", False
@@ -225,8 +228,8 @@ class ElevenLabs:
                 raw = carry + raw
                 cut = len(raw) // 2 * 2
                 raw, carry = raw[:cut], raw[cut:]
-                out = resampler.resample_chunk(np.frombuffer(raw, dtype="<i2").astype(np.float32) * (GAIN / 32768))
-                pending += to_pcm(out)
+                out = resampler.resample_chunk(pcm_float(raw) * GAIN)
+                pending += pcm16(out)
                 if pending and (flowing or len(pending) >= self.out_rate * 2 // 5):
                     yield pending
                     pending, flowing = b"", True
@@ -236,7 +239,7 @@ class ElevenLabs:
                     raise ElevenFail("stalled mid-clause") from None
                 except OSError as e:
                     raise ElevenFail(f"connection lost mid-clause: {e}"[:160]) from None
-            pending += to_pcm(resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True))
+            pending += pcm16(resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True))
             if pending:
                 yield pending
         finally:
@@ -252,7 +255,7 @@ class ElevenLabs:
         try:
             async with asyncio.timeout(8):
                 status, chunks, writer = await self._open(
-                    "POST", f"/v1/text-to-speech/{VOICE_ID}/stream?output_format=pcm_{RATE}",
+                    "POST", STREAM_PATH,
                     json.dumps({"text": "Hi.", "model_id": MODEL}).encode())
                 try:
                     raw = b"".join([c async for c in chunks])

@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from util import env_int, env_str, read_json
+from util import SONNET, TURN_FRESH, env_int, env_str, read_json
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
@@ -39,9 +39,8 @@ TURNS = DATA / "turns"
 DECISIONS = DATA / "decisions.jsonl"
 LEARNED = DATA / "preferences.md"          # what Sunday has learned he prefers, its own living file
 RULES = Path.home() / ".claude" / "CLAUDE.md"
-REVIEW_MODEL = env_str("SUNDAY_REVIEW_MODEL", "claude-sonnet-5-5")
+REVIEW_MODEL = env_str("SUNDAY_REVIEW_MODEL", SONNET)
 REVIEW_TIMEOUT = env_int("SUNDAY_REVIEW_TIMEOUT", 75)
-TURN_FRESH = 1800          # a turn file older than this belongs to no question still being answered
 PREFS_MAX = 8000           # characters of his preferences the reviewer reads
 
 # What counts as acting in the world: what sends, pays, deletes or starts work, by the routes its
@@ -88,9 +87,7 @@ def read_turn(thread: str) -> dict | None:
 
 def voice_step(turn: dict | None) -> tuple:
     """(ok, how he asked, why not) for the words behind an action."""
-    if not turn:
-        return False, "", "no question of his is behind it"
-    source = turn.get("source")
+    source = (turn or {}).get("source")
     if source == "phone":
         return True, "from his phone", ""
     if source == "typed":

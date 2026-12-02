@@ -39,14 +39,13 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import briefing
 import home_feed
 import routine
-from car_common import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS, VOICE,
-                    VOICE_DATA, ask_truck, log, read_json, write_json)
+from car_common import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
+                    VOICE_DATA, ask_truck, log, read_json, voice_json, voice_request, write_json)
 
 PORT = 8795
 PHONE_KEY = VOICE_DATA / "phone_key"
@@ -152,28 +151,19 @@ def truck_intent(heard):
 def speak(text, rate=None):
     """text as the WAV the phone plays, in the voice the voice server answers in."""
     q = {"text": text, **({"rate": rate} if rate else {})}
-    req = urllib.request.Request(VOICE + "/speak?" + urllib.parse.urlencode(q),
-                                 headers={"X-Sunday-Key": phone_key()})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return r.read()
+    return voice_request("/speak", q, timeout=40, key=phone_key())
 
 
 def voice_phone(heard):
     """The voice server's own /phone answer: its WAV, unchanged."""
-    req = urllib.request.Request(VOICE + "/phone?" + urllib.parse.urlencode({"text": heard}),
-                                 headers={"X-Sunday-Key": phone_key()})
-    with urllib.request.urlopen(req, timeout=80) as r:
-        return r.read()
+    return voice_request("/phone", {"text": heard}, timeout=80, key=phone_key())
 
 
 def voice_text(heard, chat=False):
     """The voice server's own /phone answer as text (/phone/text), to speak a piece at a time.
     `chat` is a question typed in the app: answered as a chat reply (Markdown, four sentences)."""
     q = {"text": heard, **({"chat": "1"} if chat else {})}
-    req = urllib.request.Request(VOICE + "/phone/text?" + urllib.parse.urlencode(q),
-                                 headers={"X-Sunday-Key": phone_key()})
-    with urllib.request.urlopen(req, timeout=80) as r:
-        return json.loads(r.read().decode()).get("said", "")
+    return json.loads(voice_request("/phone/text", q, timeout=80, key=phone_key()).decode()).get("said", "")
 
 
 def truck_out(action):
@@ -194,8 +184,7 @@ JOB_FIELDS = ("id", "label", "status", "where", "asked", "created", "started", "
 def voice_jobs(path):
     """The voice server's job list (localhost only there), as the app's Activity screen reads it."""
     try:
-        with urllib.request.urlopen(VOICE + path, timeout=10) as r:
-            got = json.loads(r.read().decode() or "{}")
+        got = voice_json(path, timeout=10)
     except urllib.error.HTTPError as e:
         try:
             got = json.loads(e.read().decode() or "{}")
@@ -214,8 +203,7 @@ def voice_jobs(path):
 def voice_get(path, what, timeout=15):
     """A read-only list from the voice server (localhost there), passed on as it is."""
     try:
-        with urllib.request.urlopen(VOICE + path, timeout=timeout) as r:
-            return json.loads(r.read().decode() or "{}")
+        return voice_json(path, timeout=timeout)
     except (OSError, ValueError) as e:
         log("%s not read: %s" % (what, e))
         return {"ok": False, "reason": "Sunday's %s didn't answer." % what}
@@ -226,11 +214,8 @@ def noted(heard, said):
     question answered here never reached the voice server, which would answer the next one as if
     it had never been asked."""
     if heard and said:
-        q = urllib.parse.urlencode({"heard": heard, "said": said})
         try:
-            req = urllib.request.Request(VOICE + "/phone/note?" + q, headers={"X-Sunday-Key": phone_key()})
-            with urllib.request.urlopen(req, timeout=5) as r:
-                r.read()
+            voice_request("/phone/note", {"heard": heard, "said": said}, timeout=5, key=phone_key())
         except OSError as e:
             log("exchange not kept in the conversation: %s" % e)
     return said
@@ -392,6 +377,11 @@ def stream_piece(job, wait):
             job["cond"].wait(left)
 
 
+def arg(q, name):
+    """One field of a parsed query, stripped, or ''."""
+    return (q.get(name, [""])[0] or "").strip()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "sunday-car"
 
@@ -407,11 +397,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_json(self, data, code=200):
+        self.send(code, json.dumps(data).encode(), "application/json")
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         path = path[4:] if path.startswith("/car/") else path
         if path == "/health":
-            return self.send(200, json.dumps({"ok": True}).encode(), "application/json")
+            return self.send_json({"ok": True})
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
                         "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log", "/routines/chat",
@@ -434,7 +427,7 @@ class Handler(BaseHTTPRequestHandler):
             strikes.pop(who, None)
         q = urllib.parse.parse_qs(query)
         if path == "/status":
-            return self.send(200, json.dumps(cached_status()).encode(), "application/json")
+            return self.send_json(cached_status())
         if path in ("/home", "/home/stream"):
             return self.home(path, q)
         if path.startswith("/followups"):
@@ -451,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.briefing(path, q)
         if path != "/phone":
             return self.stream(path, q)
-        heard = q.get("text", [""])[0].strip()
+        heard = arg(q, "text")
         started = time.time()
         try:
             how, wav = answer(heard)
@@ -464,7 +457,7 @@ class Handler(BaseHTTPRequestHandler):
     def home(self, path, q):
         """The app's Home tab: the live feed, as one snapshot or as a stream of server-sent events."""
         if path == "/home":
-            return self.send(200, json.dumps(feed().snapshot()).encode(), "application/json")
+            return self.send_json(feed().snapshot())
         f = feed()
         sub = f.subscribe()
         try:
@@ -507,16 +500,13 @@ class Handler(BaseHTTPRequestHandler):
                 log("follow-up not voiced: %s" % e)
                 return self.send(502, b"sunday failed\n")
         items, latest = followups_after(int(number("after")), number("wait"))
-        return self.send(200, json.dumps({"items": items, "latest": latest}).encode(), "application/json")
+        return self.send_json({"items": items, "latest": latest})
 
     def routine(self, path, q):
         """The truck routine (routine.py): the app's Run Truck Routine action, then its result."""
-        def one(name):
-            return (q.get(name, [""])[0] or "").strip()
-
         def number(name, default=None):
             try:
-                return float(one(name))
+                return float(arg(q, name))
             except ValueError:
                 return default
 
@@ -527,57 +517,56 @@ class Handler(BaseHTTPRequestHandler):
                 return None
         wait = number("wait", 20.0)
         if path == "/routine/status":
-            return self.send(200, json.dumps(routine.status()).encode(), "application/json")
+            return self.send_json(routine.status())
         if path == "/routine/result":
-            out = routine.result(one("id"), wait)
+            out = routine.result(arg(q, "id"), wait)
         else:
             # Where the phone is comes in headers, so it never sits in a URL or a log.
             lat, lon = header("X-Sunday-Lat"), header("X-Sunday-Lon")
             phone = (lat, lon) if lat is not None and lon is not None else None
-            out = routine.ask(one("slot"), phone, one("test").lower() in ("1", "true", "yes"), wait)
-        return self.send(200 if out.get("ok") else 400, json.dumps(out).encode(), "application/json")
+            out = routine.ask(arg(q, "slot"), phone, arg(q, "test").lower() in ("1", "true", "yes"), wait)
+        return self.send_json(out, 200 if out.get("ok") else 400)
 
     def truck(self, q):
         """A button on the app's Truck screen: the action on the truck, then the status after."""
-        action = (q.get("do", [""])[0] or "").strip().lower()
+        action = arg(q, "do").lower()
         if action not in TRUCK_BUTTONS:
-            return self.send(400, json.dumps({"ok": False, "say": "That isn't something the truck does."}).encode(),
-                             "application/json")
+            return self.send_json({"ok": False, "say": "That isn't something the truck does."}, 400)
         out = truck_out(action)
         body = {"ok": bool(out.get("ok")), "say": out.get("say") or NO_TRUCK, "action": action,
                 "status": cached_status()}
-        return self.send(200, json.dumps(body).encode(), "application/json")
+        return self.send_json(body)
 
     def jobs(self, path, q):
         """The app's Activity screen: the background jobs, and stopping one."""
         if path == "/jobs/stop":
-            job = (q.get("id", [""])[0] or "").strip()
+            job = arg(q, "id")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job):
-                return self.send(400, json.dumps({"ok": False, "reason": "no such job"}).encode(), "application/json")
+                return self.send_json({"ok": False, "reason": "no such job"}, 400)
             got = voice_jobs("/jobs/stop?" + urllib.parse.urlencode({"id": job, "tell": "0"}))
         else:
             got = voice_jobs("/jobs")
-        return self.send(200, json.dumps(got).encode(), "application/json")
+        return self.send_json(got)
 
     def routines(self, path, q):
         """The app's Routines screen: every routine on the Core and in Claude, and one's log."""
         if path in ("/routines/chat", "/routines/delete"):
-            rid = (q.get("id", [""])[0] or "").strip()
+            rid = arg(q, "id")
             if not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
-                return self.send(400, json.dumps({"ok": False, "reason": "no such routine"}).encode(), "application/json")
+                return self.send_json({"ok": False, "reason": "no such routine"}, 400)
             want = {"id": rid}
             if path == "/routines/chat":
                 want.update(text=(q.get("text", [""])[0] or "")[:2000], reset=q.get("reset", [""])[0])
             got = voice_get(path + "?" + urllib.parse.urlencode(want), "routine change", timeout=170)
-            return self.send(200, json.dumps(got).encode(), "application/json")
+            return self.send_json(got)
         if path == "/routines/log":
-            rid = (q.get("id", [""])[0] or "").strip()
+            rid = arg(q, "id")
             if not re.fullmatch(r"[A-Za-z0-9:_.-]{1,80}", rid):
-                return self.send(400, json.dumps({"ok": False, "reason": "no such routine"}).encode(), "application/json")
+                return self.send_json({"ok": False, "reason": "no such routine"}, 400)
             got = voice_get("/routines/log?" + urllib.parse.urlencode({"id": rid}), "routines log")
         else:
             got = voice_get("/routines", "routines")
-        return self.send(200, json.dumps(got).encode(), "application/json")
+        return self.send_json(got)
 
     def briefing(self, path, q):
         """Arm on CarPlay, speak when Driving Focus asks, or return the words as text."""
@@ -591,8 +580,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(502, b"sunday failed\n")
             said = result.get("said") or ""
             log("briefing/arm %d word(s) in %.1fs" % (len(said.split()), time.time() - started))
-            body = json.dumps({"ok": True, "armed": True, "said": said, "skipped": ""}).encode()
-            return self.send(200, body, "application/json")
+            return self.send_json({"ok": True, "armed": True, "said": said, "skipped": ""})
         try:
             result = briefing.build_briefing(force=force)
         except Exception as e:
@@ -602,8 +590,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/briefing/text":
             log("briefing/text skipped=%s %d word(s) in %.1fs" % (
                 skipped or "no", len(said.split()), time.time() - started))
-            body = json.dumps({"ok": True, "said": said, "skipped": skipped}).encode()
-            return self.send(200, body, "application/json")
+            return self.send_json({"ok": True, "said": said, "skipped": skipped})
         if skipped or not said.strip():
             log("briefing skipped=%s in %.1fs" % (skipped or "empty", time.time() - started))
             return self.send(200, briefing.silent_wav(), "audio/wav")
@@ -625,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"no sid\n")
         if path == "/phone/stream":
             started = time.time()
-            job = stream_start(sid, q.get("text", [""])[0].strip(), chat=q.get("chat", [""])[0] == "1")
+            job = stream_start(sid, arg(q, "text"), chat=q.get("chat", [""])[0] == "1")
             wav = stream_piece(job, STREAM_WAIT_S + 20)
             log("stream first piece in %.1fs" % (time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}

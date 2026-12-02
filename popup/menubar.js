@@ -328,17 +328,21 @@ module.exports = function startMenuBar(ctx) {
   let phoneKey = null;
   let keyAsk = null;
 
+  function askCore(command, timeout, done) {
+    return execFile(ctx.ssh, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.ssh, command],
+      { timeout, windowsHide: true }, done);
+  }
+
   // The phone key, read from the Pi once over SSH and kept in memory only.
   function readKey(fresh) {
     if (phoneKey && !fresh) return Promise.resolve(phoneKey);
     if (keyAsk) return keyAsk;
     keyAsk = new Promise((resolve) => {
       if (!host.ssh) { resolve(null); return; }
-      execFile(ctx.ssh, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.ssh, "cat ~/voice-assistant/data/phone_key"],
-        { timeout: 20000, windowsHide: true }, (err, out) => {
-          phoneKey = err ? null : String(out).trim() || null;
-          resolve(phoneKey);
-        });
+      askCore("cat ~/voice-assistant/data/phone_key", 20000, (err, out) => {
+        phoneKey = err ? null : String(out).trim() || null;
+        resolve(phoneKey);
+      });
     }).finally(() => { keyAsk = null; });
     return keyAsk;
   }
@@ -451,16 +455,14 @@ module.exports = function startMenuBar(ctx) {
   // is not supported on your current device yet." in for every tool call, artifact or widget, and
   // a reply made of those read as a wall of that line.
   const NOT_SHOWN = /`{3}\s*This block is not supported on your current device yet\.?\s*`{3}/gi;
+  const blocksOf = (m) => Array.isArray(m?.content) && m.content.length
+    ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "") : null;
   const textOf = (m) => {
-    const blocks = Array.isArray(m?.content) && m.content.length
-      ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "")
-      : [m?.text || ""];
+    const blocks = blocksOf(m) || [m?.text || ""];
     return blocks.join(" ").replace(NOT_SHOWN, " ").replace(/\s+/g, " ").trim();
   };
   // The same with its paragraphs kept, for the whole conversation.
-  const linesOf = (m) => (Array.isArray(m?.content) && m.content.length
-    ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "").join("\n\n")
-    : m?.text || "").replace(NOT_SHOWN, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  const linesOf = (m) => (blocksOf(m)?.join("\n\n") ?? (m?.text || "")).replace(NOT_SHOWN, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   ipcMain.handle("mb:webchat", async (_e, org, uuid) => {
     if (!orgsSeen?.includes(org) || !/^[0-9a-f-]{36}$/i.test(String(uuid))) return { ok: false };
     try {
@@ -498,8 +500,7 @@ module.exports = function startMenuBar(ctx) {
   function passOn(rows) {
     return new Promise((resolve) => {
       if (!host.ssh) { resolve(false); return; }
-      const p = execFile(ctx.ssh, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.ssh,
-        "python3 ~/voice-assistant/routines.py keep"], { timeout: 30000, windowsHide: true }, (err) => resolve(!err));
+      const p = askCore("python3 ~/voice-assistant/routines.py keep", 30000, (err) => resolve(!err));
       p.stdin.end(JSON.stringify({ routines: rows }));
     });
   }
@@ -545,8 +546,9 @@ module.exports = function startMenuBar(ctx) {
     const check = async () => {
       try { await chatOrgs(); if (signInWin && !signInWin.isDestroyed()) signInWin.close(); } catch (_) {}
     };
-    signInWin.webContents.on("did-navigate", (_e, url) => { if (!/\/(login|magic-link|auth)/.test(url)) check(); });
-    signInWin.webContents.on("did-navigate-in-page", (_e, url) => { if (!/\/(login|magic-link|auth)/.test(url)) check(); });
+    const went = (_e, url) => { if (!/\/(login|magic-link|auth)/.test(url)) check(); };
+    signInWin.webContents.on("did-navigate", went);
+    signInWin.webContents.on("did-navigate-in-page", went);
     signInWin.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https:\/\//.test(url)) shell.openExternal(url);
       return { action: "deny" };

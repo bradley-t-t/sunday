@@ -18,7 +18,7 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-SERVER="server/voice_server.py server/eleven_tts.py server/memory.py server/outbox.py server/claude_cli.py server/util.py server/transcripts.py server/relay.py server/action_gate.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/brevity.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/fast.py server/split.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/followups.py server/talk.py server/chats.py server/rhythm.py server/routines.py server/system_prompt.md server/requirements.txt"
+SERVER="server/voice_server.py server/eleven_tts.py server/memory.py server/outbox.py server/claude_cli.py server/util.py server/transcripts.py server/relay.py server/action_gate.py server/facts.py server/history.py server/selftest_replay.py server/speech_gate.py server/canvas.py server/brevity.py server/repeat_guard.py server/barge.py server/nonspeech.py server/speaker_id.py server/pronounce.py server/spoken.py server/mtoa_config.py server/speech_audit.py server/selftest_audit.py server/selftest_other_mic.py server/selftest_fakes.py server/selftest_mac_wake.py server/selftest_one_answers.py server/selftest_phone.py server/fast.py server/split.py server/instant.py server/live.py server/jobs.py server/turn_end.py server/selftest_latency.py server/selftest_concurrency.py server/selftest_spoken.py server/followups.py server/talk.py server/chats.py server/rhythm.py server/routines.py server/system_prompt.md server/requirements.txt"
 rsync -a deploy/voice-start.sh $SERVER server/fixtures "$HOST":voice-assistant/
 # What this deploy copied: facts.py compares it with the latest commit, the autodeploy checks it for drift.
 for f in $SERVER; do basename "$f"; done | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
@@ -37,15 +37,17 @@ done
 mkdir -p speaker && [ -e speaker/nemo_en_titanet_small.onnx ] || curl -sfL -o speaker/nemo_en_titanet_small.onnx $R/speaker-recongition-models/nemo_en_titanet_small.onnx
 # The end-of-turn model (turn_end.py): Smart Turn v3, pinned by hash.
 cd .. && venv/bin/python turn_end.py fetch models'
+# One selftest on the host, with a data folder of its own: its file's name, and what to say when it fails.
+host_selftest() {
+  ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_'"$1"'.py; r=$?; rm -rf "$d"; exit $r' \
+    || { echo "$2" >&2; exit 1; }
+}
 # Real Mac wakes replayed on the models here: only a wake that heard its name is answered.
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_mac_wake.py; r=$?; rm -rf "$d"; exit $r' \
-  || { echo "the Mac wake replay failed on the host, so the server was not restarted" >&2; exit 1; }
+host_selftest mac_wake "the Mac wake replay failed on the host, so the server was not restarted"
 # One question, one answer: the standdown rules between a cube and a Mac ear, both ways round.
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_one_answers.py; r=$?; rm -rf "$d"; exit $r' \
-  || { echo "the one-answer check failed on the host, so the server was not restarted" >&2; exit 1; }
+host_selftest one_answers "the one-answer check failed on the host, so the server was not restarted"
 # The phone's /phone path: an answer in time, a late one, and what the popups show of both.
-ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python selftest_phone.py; r=$?; rm -rf "$d"; exit $r' \
-  || { echo "the phone check failed on the host, so the server was not restarted" >&2; exit 1; }
+host_selftest phone "the phone check failed on the host, so the server was not restarted"
 # The fast path's own selftests: fast.py, split.py, instant.py, live.py, jobs.py and turn_end.py.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && for m in fast split instant live jobs; do venv/bin/python $m.py selftest >/dev/null || { echo "$m.py selftest failed" >&2; rm -rf "$d"; exit 1; }; done && venv/bin/python turn_end.py selftest models >/dev/null; r=$?; rm -rf "$d"; exit $r' \
   || { echo "the fast path checks failed on the host, so the server was not restarted" >&2; exit 1; }

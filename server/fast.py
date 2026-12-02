@@ -18,12 +18,12 @@ Kept out of voice_server.py so each piece can be tested on its own:
 """
 
 import asyncio
-import os
 import re
 import sys
 import time
 
 import claude_cli
+from util import env_float
 
 
 # ---------------------------------------------------------------- the quick voice
@@ -58,9 +58,13 @@ _DOES = re.compile(
     r"run|install|move|rename|reply|forward|post|publish|show me|put)\b", re.I)
 
 
+def _plain(text) -> str:
+    return " ".join((text or "").split())
+
+
 def races(heard: str) -> bool:
     """Whether the quick voice should race the agent on this: a question, not a request."""
-    words = " ".join((heard or "").split())
+    words = _plain(heard)
     if not words or len(words) > 220:
         return False
     if not _ASKS.search(words):
@@ -73,7 +77,7 @@ def races(heard: str) -> bool:
 
 def usable(answer: str) -> str:
     """The quick voice's answer if it may be said, else ""."""
-    text = " ".join((answer or "").split()).strip().strip('"')
+    text = _plain(answer).strip().strip('"')
     if not text or re.match(r"^\W*PASS\b", text, re.I):
         return ""
     if _PROMISES.search(text) or len(text.split()) > 45 or re.search(r"[<>`#*|\[\]{}]|https?://", text):
@@ -127,7 +131,7 @@ def quick_case(question: str, answer: str) -> str:
 
 # A quick judge that has not answered by then is asked again on the other spare, and the first
 # word back is kept.
-QUICK_HEDGE = float(os.environ.get("VOICE_QUICK_HEDGE", "0.7"))
+QUICK_HEDGE = env_float("VOICE_QUICK_HEDGE", 0.7)
 
 
 async def hedged(make, after: float, finish_losers: bool = True):
@@ -226,14 +230,14 @@ _ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|c
 
 
 def asks_job(heard: str) -> bool:
-    return bool(_ASKS_JOB.match(" ".join((heard or "").split())))
+    return bool(_ASKS_JOB.match(_plain(heard)))
 
 
 def waiting_line(entry: str) -> str | None:
     """The line to say while this tool runs, or None when nothing true and useful can be said.
     entry is how voice_server lists a tool: "<tool name>: <what it was asked>"."""
     name, _, what = (entry or "").partition(": ")
-    what = " ".join(what.split())
+    what = _plain(what)
     low = what.lower()
     if name == "WebSearch":
         return "Searching the web."

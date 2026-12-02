@@ -341,7 +341,7 @@ def _sentence(text, n=110):
     """The first sentence of a thought, short enough to read at a glance."""
     text = " ".join(str(text or "").split())
     first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
-    return first if len(first) <= n else first[: n - 1].rstrip() + "…"
+    return _clip(first, n)
 
 
 def _plain(text):

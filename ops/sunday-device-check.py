@@ -49,6 +49,7 @@ WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
 WIN_STAGE = "C:/Users/trent/AppData/Local/Temp/sunday-deploy"
+OFFLINE = "offline (asleep or off), nothing to check"
 SSH = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
 
 
@@ -88,20 +89,23 @@ def last_json(out):
     return None
 
 
+def popup_file(path):
+    """A file of develop's popup/, or None when it isn't there."""
+    p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/{path}"], capture_output=True)
+    return p.stdout if p.returncode == 0 else None
+
+
 def develop():
     run(["git", "-C", str(REPO), "fetch", "-q", "origin", "develop"], 120)
     rc, tree = run(["git", "-C", str(REPO), "rev-parse", f"{BRANCH}:popup"])
     files = {}
     for name in APP_FILES:
-        p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/{name}"], capture_output=True)
-        files[name] = p.stdout if p.returncode == 0 else None
+        files[name] = popup_file(name)
     res = {}
     for name in WIN_RES:
-        p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/native/{name}"], capture_output=True)
-        res[name] = p.stdout if p.returncode == 0 else None
+        res[name] = popup_file(f"native/{name}")
     for shipped, src in MAC_RES.items():
-        p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/{src}"], capture_output=True)
-        files["res:" + shipped] = p.stdout if p.returncode == 0 else None
+        files["res:" + shipped] = popup_file(src)
     return tree.strip() if rc == 0 else None, files, res
 
 
@@ -199,7 +203,7 @@ def check_windows(state, tree, files, res):
     rc, txt = ps(WIN_PROBE, 60)
     probe = last_json(txt)
     if probe is None:
-        out["note"] = "offline (asleep or off), nothing to check"
+        out["note"] = OFFLINE
         return out
     out["online"] = True
     if not probe.get("running"):
@@ -292,7 +296,7 @@ def check_mac(state, tree, files):
     out = {"name": "Mac", "online": False, "problems": [], "fixed": []}
     p = mac_probe()
     if p is None:
-        out["note"] = "offline (asleep or off), nothing to check"
+        out["note"] = OFFLINE
         return out
     out["online"] = True
     if not p.get("running"):

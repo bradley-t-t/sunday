@@ -58,6 +58,10 @@ struct SundayClient {
             return json
         }
 
+        func decoded<Value: Decodable>() throws -> Value {
+            try JSONDecoder().decode(Value.self, from: data)
+        }
+
         /// A reply that isn't what was asked for, with its start to show.
         private var unexpected: Failure { .unexpected(String(decoding: data.prefix(80), as: UTF8.self)) }
     }
@@ -108,7 +112,7 @@ struct SundayClient {
     func followUps(after: Int, wait: Int) async throws -> FollowUps {
         let reply = try await fetch("/followups", [.init(name: "after", value: String(after)),
                                                    .init(name: "wait", value: String(wait))])
-        return try JSONDecoder().decode(FollowUps.self, from: reply.data)
+        return try reply.decoded()
     }
 
     /// A follow-up's words as sound, to say it in the app.
@@ -135,13 +139,13 @@ struct SundayClient {
             headers["X-Sunday-Lon"] = String(format: "%.6f", place.longitude)
         }
         let reply = try await fetch("/routine", items, headers: headers)
-        return try JSONDecoder().decode(RoutineRun.self, from: reply.data)
+        return try reply.decoded()
     }
 
     /// That run once it's finished, waiting up to `wait` seconds.
     func routineResult(_ id: String, wait: Int) async throws -> RoutineRun {
         let reply = try await fetch("/routine/result", [.init(name: "id", value: id), .init(name: "wait", value: String(wait))])
-        return try JSONDecoder().decode(RoutineRun.self, from: reply.data)
+        return try reply.decoded()
     }
 
     // MARK: The Truck screen

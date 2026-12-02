@@ -44,7 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
-from util import read_json, write_json
+from util import env_float, env_int, read_json, write_json
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VOICE_DATA", HERE / "data"))
@@ -52,14 +52,14 @@ DIR = DATA / "voiceprint"
 MODEL = Path(os.environ.get("VOICE_SPEAKER_MODEL", HERE / "models" / "speaker" / "nemo_en_titanet_small.onnx"))
 RATE = 16000
 
-MAX_SAMPLES = int(os.environ.get("VOICE_SPEAKER_MAX", "80"))        # his samples kept
-ENFORCE_MIN = int(os.environ.get("VOICE_SPEAKER_ENFORCE_MIN", "20"))  # samples before it can enforce
-ENFORCE_WAKES = int(os.environ.get("VOICE_SPEAKER_ENFORCE_WAKES", "10"))  # of them from real wakes
+MAX_SAMPLES = env_int("VOICE_SPEAKER_MAX", 80)        # his samples kept
+ENFORCE_MIN = env_int("VOICE_SPEAKER_ENFORCE_MIN", 20)  # samples before it can enforce
+ENFORCE_WAKES = env_int("VOICE_SPEAKER_ENFORCE_WAKES", 10)  # of them from real wakes
 PASS_RATE = 0.98             # his held-out samples that must clear `reject`
 MARGIN = 0.03                # `reject` sits this far under his 2nd percentile
 MIN_SPEECH = 0.7             # seconds of speech under which a score is not trusted
 SCORE_MAX_S = 6.0            # only this much speech is scored: the cost grows with it
-WAKES_KEPT = int(os.environ.get("VOICE_SPEAKER_WAKES_KEPT", "400"))
+WAKES_KEPT = env_int("VOICE_SPEAKER_WAKES_KEPT", 400)
 CANDIDATES_MAX = 60          # turns kept as possibly his before there is a voiceprint
 BOOTSTRAP_MIN = 8            # a voiceprint is started from this many mutually alike candidates
 ANCHOR_ALIKE = 0.25          # ...and, with a thin voiceprint already there, this much like it on average
@@ -71,7 +71,7 @@ ENROLL_KEPT = 3
 NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never him
 # Until there are enough samples to set a line, a new one must still be this like the ones
 # there are: every test voice and every real wake that was not him scored under it.
-PROVISIONAL = float(os.environ.get("VOICE_SPEAKER_PROVISIONAL", "0.35"))
+PROVISIONAL = env_float("VOICE_SPEAKER_PROVISIONAL", 0.35)
 
 
 def _norm(v: np.ndarray) -> np.ndarray:
@@ -210,11 +210,9 @@ class SpeakerCheck:
         if self.centroid is None:
             if source == "enroll":
                 self.samples.append(row)
-                self._recentre()
-                self.retune()
-                self.save()
+                self._settle()
                 return "enrolled"
-            self.candidates = (self.candidates + [row])[-CANDIDATES_MAX:]
+            self._hold(row)
             started = self._bootstrap()
             self.save()
             return "started a voiceprint from candidates" if started else f"candidate {len(self.candidates)}"
@@ -227,15 +225,13 @@ class SpeakerCheck:
                 return f"not kept: {sc:.2f} is under the reject line {floor:.2f}"
             # Too few samples yet to be sure what he sounds like: held as a candidate, in case
             # the few samples there are were a poor likeness and his real voice keeps coming back.
-            self.candidates = (self.candidates + [row])[-CANDIDATES_MAX:]
+            self._hold(row)
             grown = self._bootstrap(anchor=self.centroid)
             self.save()
             return f"candidate ({sc:.2f} under {floor:.2f})" + ("; a group of them joined his samples" if grown else "")
         self.samples.append(row)
         self._prune()
-        self._recentre()
-        self.retune()
-        self.save()
+        self._settle()
         return f"kept ({sc:.2f}), {len(self.samples)} samples"
 
     def _bootstrap(self, anchor=None) -> bool:
@@ -260,12 +256,27 @@ class SpeakerCheck:
         self.retune()
         return True
 
+    def _settle(self):
+        self._recentre()
+        self.retune()
+        self.save()
+
+    def _hold(self, row):
+        self.candidates = (self.candidates + [row])[-CANDIDATES_MAX:]
+
+    def _left_out(self) -> np.ndarray:
+        """Each sample scored against the centre of all the others."""
+        e = np.stack([s["emb"] for s in self.samples])
+        total = e.sum(axis=0)
+        return np.array([float(_norm(total - e[i]) @ e[i]) for i in range(len(e))])
+
+    def _wakes(self) -> int:
+        return sum(1 for s in self.samples if s["source"] != "enroll")
+
     def _prune(self):
         """Drop an outlier against the rest, then the oldest passive sample while over the bound."""
         if len(self.samples) >= 8:
-            e = np.stack([s["emb"] for s in self.samples])
-            total = e.sum(axis=0)
-            loo = np.array([float(_norm(total - e[i]) @ e[i]) for i in range(len(e))])
+            loo = self._left_out()
             med = np.median(loo)
             mad = np.median(np.abs(loo - med)) + 1e-6
             worst = int(np.argmin(loo))
@@ -302,9 +313,7 @@ class SpeakerCheck:
                                  "emb": np.asarray(emb, dtype=np.float32)})
             added += 1
         self._prune()
-        self._recentre()
-        self.retune()
-        self.save()
+        self._settle()
         return {"added_from_wakes": added, **self.status()}
 
     # ---- thresholds
@@ -313,9 +322,7 @@ class SpeakerCheck:
         """Each of his samples scored against the centre of all the others."""
         if len(self.samples) < 3:
             return np.zeros(0)
-        e = np.stack([s["emb"] for s in self.samples])
-        total = e.sum(axis=0)
-        return np.array([float(_norm(total - e[i]) @ e[i]) for i in range(len(e))])
+        return self._left_out()
 
     def impostor_scores(self) -> np.ndarray:
         if self.centroid is None or not len(self.impostors):
@@ -335,7 +342,7 @@ class SpeakerCheck:
         reject = float(np.percentile(loo, 100 * (1 - PASS_RATE))) - MARGIN
         ceiling = float(np.max(imp)) if len(imp) else -1.0
         accept = max(reject + 0.05, min(ceiling + 0.03, float(np.median(loo))))
-        wakes = sum(1 for s in self.samples if s["source"] != "enroll")
+        wakes = self._wakes()
         passed = float(np.mean(loo >= reject))
         imp_rejected = float(np.mean(imp < reject)) if len(imp) else 0.0
         st.update(reject=round(reject, 3), accept=round(accept, 3), held_out_pass=round(passed, 3),
@@ -378,7 +385,7 @@ class SpeakerCheck:
     def status(self) -> dict:
         st = self.state
         return {"mode": st.get("mode"), "set_by": st.get("by"), "samples": len(self.samples),
-                "wake_samples": sum(1 for s in self.samples if s["source"] != "enroll"),
+                "wake_samples": self._wakes(),
                 "enrolled": sum(1 for s in self.samples if s["source"] == "enroll"),
                 "candidates": len(self.candidates), "reject": st.get("reject"), "accept": st.get("accept"),
                 "held_out_pass": st.get("held_out_pass"), "impostors_rejected": st.get("impostors_rejected"),
