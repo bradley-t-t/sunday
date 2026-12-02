@@ -24,19 +24,7 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-# An hour at most, so a job launchd never runs, or one that hangs, doesn't hold its caller forever.
-WAITED=0
-while [ ! -f "$DIR/rc" ]; do
-  if [ "$WAITED" -ge 3600 ]; then
-    echo "gui-run: no result after an hour, so the command was stopped" >&2
-    launchctl bootout "gui/$(id -u)/$ID" 2>/dev/null || true
-    if [ -f "$DIR/out" ]; then cat "$DIR/out"; fi
-    rm -rf "$DIR"
-    exit 1
-  fi
-  sleep 1
-  WAITED=$((WAITED + 1))
-done
+while [ ! -f "$DIR/rc" ]; do sleep 1; done
 launchctl bootout "gui/$(id -u)/$ID" 2>/dev/null || true
 cat "$DIR/out"
 RC=$(cat "$DIR/rc")

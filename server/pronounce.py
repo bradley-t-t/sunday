@@ -26,7 +26,6 @@ respelling is the only lever there.
     python3 pronounce.py check                   # the table against its expected outputs
     python3 pronounce.py say "The site is live now."
 """
-import logging
 import re
 import sys
 
@@ -34,7 +33,6 @@ import mtoa_config
 from spoken import cap
 
 I = re.I
-log = logging.getLogger("voice")
 
 
 def _own_rules():
@@ -48,9 +46,7 @@ def _own_rules():
             by = dict(say) if isinstance(say, dict) else {"eleven": say, "kokoro": say}
             re.compile(rule["pattern"])
             rows.append((rule["name"], rule["pattern"], rule.get("unless"), by))
-        except (KeyError, TypeError, re.error) as e:
-            log.warning("pronounce: the rule %r was left out: %s: %s",
-                        rule.get("name") if isinstance(rule, dict) else rule, type(e).__name__, e)
+        except (KeyError, TypeError, re.error):
             continue
     return rows
 

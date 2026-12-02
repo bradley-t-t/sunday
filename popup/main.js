@@ -27,9 +27,7 @@ function hostSettings() {
     try {
       const host = JSON.parse(fs.readFileSync(file, "utf8")).host;
       if (host && (host.ssh || host.lan_ip || host.tailnet_ip)) return host;
-    } catch (e) {     // not there or not readable: try the next
-      if (e.code !== "ENOENT") console.warn(`couldn't read ${file}: ${e.message}`);
-    }
+    } catch (_) { /* not there or not readable: try the next */ }
   }
   return {};
 }
@@ -62,13 +60,11 @@ const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 let settings = { ear: true, live: true, frame: true };
 
 function loadSettings() {
-  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (e) {
-    if (e.code !== "ENOENT") console.error("reading the settings failed", e);
-  }
+  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (_) {}
 }
 
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.error("saving the settings failed", e); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (_) {}
 }
 
 // ---------------------------------------------------------------- Sunday's mark
@@ -215,7 +211,7 @@ function makeFrames() {
     f.setIgnoreMouseEvents(true);
     f.setAlwaysOnTop(true, "screen-saver");
     allSpaces(f);
-    f.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(FRAME_HTML)).catch((e) => console.error("loading the screen frame failed", e));
+    f.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(FRAME_HTML));
     f.webContents.once("did-finish-load", () => { if (lit) showFrame(f); });
     frames.push(f);
   }
@@ -281,7 +277,7 @@ function startMeter() {
     : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
         "-File", path.join(res, "audio-playing.ps1")]];
   if (isMac && !fs.existsSync(cmd)) return;
-  meter = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  meter = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   let buf = "";
   meter.stdout.on("data", (d) => {
     buf += d.toString();
@@ -294,12 +290,7 @@ function startMeter() {
       }
     }
   });
-  meter.stderr.on("data", (d) => console.error(d.toString().trimEnd()));
-  const proc = meter;
-  const again = () => { meter = null; audioPlaying = false; sendAudio(); setTimeout(startMeter, 5000); };
-  proc.on("exit", again);
-  // One that never started (no pid) has no "exit", so it is tried again from here.
-  proc.on("error", (e) => { console.error("the audio meter failed", e); if (!proc.pid) again(); });
+  meter.on("exit", () => { meter = null; audioPlaying = false; sendAudio(); setTimeout(startMeter, 5000); });
 }
 
 // ---------------------------------------------------------------- the Mac ear
@@ -319,7 +310,6 @@ function earLogStream() {
   const file = path.join(dir, "ear.log");
   try { if (fs.statSync(file).size > 5 << 20) fs.renameSync(file, file + ".1"); } catch (_) {}
   earLog = fs.createWriteStream(file, { flags: "a" });
-  earLog.on("error", (e) => console.error("writing ear.log failed", e));
   return earLog;
 }
 
@@ -339,15 +329,8 @@ function earPython(done) {
   setup.stdout.pipe(earLogStream(), { end: false });
   setup.stderr.pipe(earLogStream(), { end: false });
   setup.on("exit", (code) => {
-    if (code === 0) {
-      try { fs.writeFileSync(marker, JSON.stringify(EAR_PACKAGES)); } catch (e) { earLogStream().write(`ear setup marker not written: ${e.stack}\n`); }
-      done(py);
-    }
+    if (code === 0) { fs.writeFileSync(marker, JSON.stringify(EAR_PACKAGES)); done(py); }
     else { earLogStream().write(`ear setup failed (${code}); trying again in a minute\n`); setTimeout(startEar, 60000); }
-  });
-  setup.on("error", (e) => {
-    earLogStream().write(`ear setup failed: ${e.stack}\n`);
-    if (!setup.pid) setTimeout(startEar, 60000);
   });
 }
 
@@ -365,15 +348,13 @@ function startEar() {
     ear.stdin.on("error", () => {});
     ear.stdout.pipe(earLogStream(), { end: false });
     ear.stderr.pipe(earLogStream(), { end: false });
-    const proc = ear;
-    const again = () => {
+    ear.on("exit", (code) => {
       ear = null;
+      earLogStream().write(`ear exited (${code})\n`);
       // A crash right away backs off; one that ran a while comes straight back.
       earRetry = Date.now() - started > 60000 ? 2000 : Math.min(earRetry * 2, 120000);
       if (settings.ear) setTimeout(startEar, earRetry);
-    };
-    proc.on("exit", (code) => { earLogStream().write(`ear exited (${code})\n`); again(); });
-    proc.on("error", (e) => { earLogStream().write(`ear failed: ${e.stack}\n`); if (!proc.pid) again(); });
+    });
   });
 }
 
@@ -420,13 +401,11 @@ function openTunnel() {
     sock.once("error", dead);
     sock.once("timeout", dead);
   }, 30000);
-  const again = () => {
+  proc.on("exit", () => {
     clearInterval(check);
     if (tunnel === proc) tunnel = null;
     setTimeout(openTunnel, 5000);
-  };
-  proc.on("exit", again);
-  proc.on("error", (e) => { console.error("the tunnel failed", e); if (!proc.pid) again(); });
+  });
 }
 
 function updateTray() {
@@ -486,6 +465,6 @@ app.whenReady().then(() => {
     app.setLoginItemSettings({ openAtLogin: true });
     updateTray();
   }
-}).catch((e) => console.error("starting up failed", e));
+});
 
 app.on("window-all-closed", (e) => e?.preventDefault?.());

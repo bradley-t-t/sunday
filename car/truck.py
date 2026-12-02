@@ -27,7 +27,6 @@ import json
 import os
 import sys
 import time
-import traceback
 from pathlib import Path
 
 from car_common import (BRIEFING_FILE, CT, DRIVE_RECENT_S, HERE, HOME, REMOTE_START_S, TRUCK_EVENTS, TRUCK_STATUS,
@@ -435,7 +434,6 @@ async def raw_notifications(client, vin):
     try:
         return await client.api.get_vehicle_notifications(vin)
     except Exception:
-        traceback.print_exc()
         return {}
 
 
@@ -657,7 +655,6 @@ def main():
     try:
         out = asyncio.run(run(action))
     except Exception as e:  # anything else still has to come back as a sentence
-        traceback.print_exc()
         out = {"ok": False, "say": "Something went wrong reaching the truck.", "error": type(e).__name__}
     print(json.dumps(out))
     return 0 if out.get("ok") else 1

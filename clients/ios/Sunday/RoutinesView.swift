@@ -255,9 +255,7 @@ final class RoutineChat: ObservableObject {
     init(id: String) { self.id = id }
 
     func load(reset: Bool = false) async {
-        do { messages = try await SundayClient().routineThread(id, reset: reset) } catch {
-            Log.failed("reading a routine's conversation", error)
-        }
+        if let got = try? await SundayClient().routineThread(id, reset: reset) { messages = got }
     }
 
     /// Sends one message. Returns whether it made a change.

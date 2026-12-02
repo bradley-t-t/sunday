@@ -16,10 +16,10 @@ hw_up() {
     amixer -q cset name='PDM Gain' 20
     amixer -q cset name='Loopback datain source' PDMIN
     amixer -q cset name='Loopback tdmin lb source' TDMOUT_C
-    pidof tr_ledring >/dev/null || { /usr/share/thirdreality/bin/tr_ledring >/dev/null 2>&1; r=$?; echo "$(date) tr_ledring exited ($r)" >> $LOG; } &
+    pidof tr_ledring >/dev/null || /usr/share/thirdreality/bin/tr_ledring &
     hostname sunday-cube
     # Power save holds frames for the next beacon, which is jitter on a live audio stream.
-    iw dev wlan0 set power_save off 2>> $LOG || echo "$(date) iw: power_save off failed" >> $LOG
+    iw dev wlan0 set power_save off 2>/dev/null
 }
 
 run_loop() {
@@ -53,8 +53,7 @@ wifi_watch() {
         case $misses in
             3) wpa_cli -i wlan0 reassociate >/dev/null 2>&1 || killall -HUP wpa_supplicant
                killall -USR1 udhcpc 2>/dev/null ;;
-            5|12) ip link set wlan0 down; sleep 1; ip link set wlan0 up
-               iw dev wlan0 set power_save off 2>> $LOG || echo "$(date) iw: power_save off failed" >> $LOG
+            5|12) ip link set wlan0 down; sleep 1; ip link set wlan0 up; iw dev wlan0 set power_save off 2>/dev/null
                sleep 4; killall -USR1 udhcpc 2>/dev/null
                pidof udhcpc >/dev/null || /sbin/udhcpc -i wlan0 -A 1 -T 1 -b ;;
         esac
@@ -75,7 +74,7 @@ snapshot_loop() {
 
 case "$1" in
     start)
-        hw_up >> $LOG 2>&1
+        hw_up
         run_loop &
         echo $! > $PIDFILE
         wifi_watch &

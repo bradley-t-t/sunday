@@ -89,14 +89,6 @@ func ownAudioProcesses() -> [AudioObjectID] {
     return own.sorted()
 }
 
-// Whether a CoreAudio call worked; one that didn't is named on stderr with its status.
-func worked(_ call: String, _ status: OSStatus) -> Bool {
-    if status != noErr {
-        FileHandle.standardError.write("audio-playing: \(call) failed (\(status))\n".data(using: .utf8)!)
-    }
-    return status == noErr
-}
-
 final class Meter {
     var tap = AudioObjectID(kAudioObjectUnknown)
     var aggregate = AudioObjectID(kAudioObjectUnknown)
@@ -112,7 +104,7 @@ final class Meter {
         desc.uuid = UUID()
         desc.isPrivate = true
         desc.muteBehavior = .unmuted
-        guard worked("creating the process tap", AudioHardwareCreateProcessTap(desc, &tap)) else { return false }
+        guard AudioHardwareCreateProcessTap(desc, &tap) == noErr else { return false }
 
         var config: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Sunday output meter",
@@ -127,7 +119,7 @@ final class Meter {
             config[kAudioAggregateDeviceMainSubDeviceKey] = uid
             config[kAudioAggregateDeviceSubDeviceListKey] = [[kAudioSubDeviceUIDKey: uid]]
         }
-        guard worked("creating the aggregate device", AudioHardwareCreateAggregateDevice(config as CFDictionary, &aggregate)) else {
+        guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &aggregate) == noErr else {
             stop(); return false
         }
 
@@ -148,7 +140,7 @@ final class Meter {
             lastCallback = Date()
             levelLock.unlock()
         }
-        guard worked("creating the meter callback", err), worked("starting the device", AudioDeviceStart(aggregate, proc)) else { stop(); return false }
+        guard err == noErr, AudioDeviceStart(aggregate, proc) == noErr else { stop(); return false }
         levelLock.lock(); lastCallback = Date(); levelLock.unlock()
         return true
     }
@@ -171,7 +163,7 @@ for sig in [SIGTERM, SIGINT, SIGHUP] {
     signal(sig) { _ in meter.stop(); exit(0) }
 }
 if !meter.start() {
-    FileHandle.standardError.write("audio-playing: could not start the meter\n".data(using: .utf8)!)
+    FileHandle.standardError.write("audio-playing: could not create the process tap\n".data(using: .utf8)!)
     exit(1)
 }
 
@@ -195,10 +187,7 @@ while true {
         && Array(Set([getpid(), getppid()].compactMap(processObject) + ownAudioProcesses())).sorted() != meter.excludedNow
     if stalled || defaultOutputUID() != meter.outputUID || ownChanged {
         meter.stop()
-        if !meter.start() {
-            FileHandle.standardError.write("audio-playing: could not start the meter again\n".data(using: .utf8)!)
-            exit(1)
-        }
+        if !meter.start() { exit(1) }
     }
 
     if level > threshold { lastSound = Date() }

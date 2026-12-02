@@ -555,11 +555,8 @@ class Chats:
                     merged.append(r)
         try:
             merged += [r for r in job_rows(self.jobs()) if r["id"] not in ids]
-            self._quiet.discard("the jobs")
         except Exception:
-            if self.log and "the jobs" not in self._quiet:
-                self.log.exception("chats: the jobs could not be listed")
-            self._quiet.add("the jobs")
+            pass
         merged = ordered(merged)
         if merged != self.rows:
             self.rows = merged
