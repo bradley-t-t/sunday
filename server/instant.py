@@ -9,9 +9,9 @@ live.py) holds the weather outside. answer() takes what he said and gives back t
 speak, or None, which leaves the question to the model.
 
 It is conservative on purpose. A wrong instant answer is worse than a slow right one, so
-the whole utterance has to be one of these questions, said one of the ways listed below,
-with nothing left over: "what time is the meeting", "what's the weather in Paris" and
-"add two plus two to my notes" all come back None. The weather is answered only for home,
+the whole utterance has to be one of these questions, said one of the ways listed here and in
+the instant_* files, with nothing left over: "what time is the meeting", "what's the weather in
+Paris" and "add two plus two to my notes" all come back None. The weather is answered only for home,
 and only from a reading taken in the last twenty minutes.
 
 Every line is written in words, the way spoken.py would leave it ("It's eight forty-four.",
@@ -566,7 +566,7 @@ def _clip(text: str, words: int = 40) -> str:
 
 def about_talk(heard: str, rows, now: float | None = None) -> dict | None:
     """{"say", "kind"} for a question about the conversation itself, from its rows ((when,
-    role, text), oldest first, as voice_server's turns_since gives them), else None."""
+    role, text), oldest first, as whose_voice's turns_since gives them), else None."""
     try:
         text = clean(heard)
         now = time.time() if now is None else float(now)

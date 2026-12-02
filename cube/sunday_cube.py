@@ -53,7 +53,7 @@ DEFAULTS = {
     "echo_tail_ms": 160,
     "mic_gain_db": 18,          # the PDM gain control does nothing; this is the real gain
     "wake_cutoff": 0.75,
-    "speaking_wake_cutoff": 0.85,  # its own voice leaks through the canceller; ask for less
+    "speaking_wake_cutoff": 0.85,  # its own voice leaks through the canceller; ask for more
     # While one of his computers is playing sound (the server says so), speech from it
     # can sound enough like "sunday" to wake it; ask for more.
     "playing_wake_cutoff": 0.85,

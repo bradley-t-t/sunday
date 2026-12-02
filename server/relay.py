@@ -308,7 +308,7 @@ def doctor():
 
 def run_new(folder: str, task: str):
     """A fresh Claude Code chat on the Mac, working in the project's own folder:
-    handed to the Sunday Desk chat, or a background one when the desk is not open."""
+    handed to the desk chat, or a background one when the desk is not open."""
     with working("New Chat", f"{Path(folder).name}: {task}", "Starting"):
         reply = _run_new(folder, task)
     if reply:

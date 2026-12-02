@@ -222,8 +222,7 @@ def _check_loop(module, check, now, tmp, w, car, issues, mon) -> tuple:
 
 
 def _check_text(module, check, now, tmp, data, doc, w):
-    """What text() says, and stops saying."""
-    # text(): fresh, then each staleness rule in turn.
+    """text(): fresh, then each staleness rule in turn."""
     doc["weather"] = dict(w, at=now - 60)
     module.write_atomic(data / "live.json", doc)
     out = module.text(data, now)

@@ -117,7 +117,7 @@ def junk(text: str, scored: list | None = None) -> str:
 
 def _joined(pairs: list) -> list:
     """(word, how sure) with "some day" and "sun day" made one word, as sure as its less
-    certain half: his "Sunday" from across the room at the Mac came back as "Some day."."""
+    certain half: from across a room the recognizer can write "Sunday" as "Some day."."""
     out, i = [], 0
     while i < len(pairs):
         if i + 1 < len(pairs) and pairs[i][0] in ("some", "sun") and pairs[i + 1][0] == "day":
@@ -219,7 +219,7 @@ def _clips() -> Path:
 
 
 def _load_asr():
-    """The recognizer voice_server.py runs, if this machine has it."""
+    """The recognizer voice_models.py loads, if this machine has it."""
     try:
         import sherpa_onnx
     except ImportError:

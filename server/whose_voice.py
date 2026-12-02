@@ -8,6 +8,7 @@ import numpy as np
 import claude_cli
 import history
 import talk
+from util import prompt_text
 from voice_config import (
     AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
     SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
@@ -35,27 +36,9 @@ class Gatekeeper:
     room, while a computer is playing sound and before the words of a wake chime, light or show
     anything. Every verdict is made fresh, on a spare process of its own."""
 
-    PROMPT = (
-        "You screen what a home voice assistant's microphone picked up: right after it spoke, or "
-        "while a nearby computer was playing audio (videos, stories, music, calls). Answer "
-        "DIRECTED if the transcript reads like a person talking to their assistant: a question, a "
-        "request, an instruction, an answer, or a correction in a conversation with it. A "
-        "question or an instruction put to \"you\" about work being done, how far along it is, or "
-        "what happens next is DIRECTED, however plain it sounds and with nothing shown before it: "
-        "the assistant is the one being asked. Answer OVERHEARD when the words have nobody in the "
-        "room to be said to, or are said to someone else: narration, lyrics, a broadcast, a "
-        "scripted line, the person talking to someone else in the room or on a call, or two other "
-        "people talking to each other. When you are shown what the assistant itself just said, "
-        "anything that answers it, accepts it, refuses it, repeats its own wording back or argues "
-        "with it is DIRECTED, however short and blunt it sounds. Only the one word."
-    )
+    PROMPT = prompt_text("directed_prompt.md")
 
-    IDLE = ("(The assistant listens all the time and has said nothing lately, so most of what it hears "
-            "is people talking to each other or on the phone. DIRECTED only when the words plainly ask it "
-            "something or tell it to do something nobody else there would be asked: they name it, or ask "
-            "for the time, the weather, a fact, a timer, his schedule or messages, a message sent, "
-            "something on his computer, in his business or his truck, or work done. A question or request "
-            "that fits a person in the room or on a call is OVERHEARD.)")
+    IDLE = prompt_text("directed_idle_prompt.md")
 
     def __init__(self):
         self.spares = claude_cli.Spares.judge(DIRECTED_MODEL, self.PROMPT, max_age=SESSION_IDLE, cwd=str(DATA))

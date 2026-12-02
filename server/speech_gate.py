@@ -37,7 +37,7 @@ import claude_cli
 import fast
 import mtoa_config
 import spoken  # machine text: rule F
-from util import LOG_FORMAT, cli_pairs, sentences
+from util import LOG_FORMAT, cli_pairs, prompt_text, sentences
 
 _render = mtoa_config.render
 log = logging.getLogger("voice")
@@ -154,25 +154,7 @@ def rules_for(kind: str) -> str:
 
 # ---------------------------------------------------------------- judge
 
-JUDGE_PROMPT = _render("""You enforce five rules on what {assistant}, a voice assistant, is about to say aloud to {user}. Judge only the text under SPEECH, using the context given. Reply with one JSON object and nothing else, with no double quotes inside "why":
-{"verdict": "ok" or "broken", "rule": "A", "B", "C", "D", "E" or "", "why": "one short sentence"}
-
-A. Giving up. The speech declines, defers, or says {assistant} can't do it, can't see it, or that something isn't working, dropped, is unavailable or can't be reached ("I can't", "isn't working", "the connection dropped", "unable", "not available", "I don't have access"). That is broken unless TOOLS RUN show this turn actually tried another route for the same thing after the first one failed: `facts.py` for what it holds, `relay.py ask desk` for anything on {his} accounts (mail, calendar, Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, a web search or fetch, or a different tool. Saying {he} should try later, or offering old information instead of getting current information, is giving up too. Not giving up: a plain fact about the world that is the answer to {his} question ("the site is down" when {he} asked if it is up), saying a part is still being checked, asking for a spoken yes before sending, spending or deleting, and explaining what went wrong and why when {he} asked how or why it happened: that answers {him}. THE CONVERSATION JUST BEFORE shows what {he} asked about.
-
-B. Asking {him} to type, to read or look at a screen, or to use a chat, app, window, popup or keyboard, to answer or to do a step. {He} talks to {assistant} by voice and answers by voice. Asking {him} for a spoken answer is fine. Rule B is only broken by a request that {he} do something with {his} hands or eyes. A statement about what {assistant} itself could or could not see, watch or test ("I could not watch it on screen myself, so the drag has not been tried yet") asks {him} nothing and is ok; so is describing what a screen, tab or window now shows.
-When ON HIS SCREEN says a canvas was sent with this speech, saying plainly that the detail is on {his} screen ("The breakdown is on your screen.", "I've put the breakdown by folder on your screen.") is ok: it tells {him} where {assistant} put the detail, the way a person says "it's in your inbox", and asks {him} to do nothing. Asking {him} to type, click, open, scroll, reply in writing or do anything else with it is still broken. When ON HIS SCREEN says nothing was sent, claiming something is on {his} screen is broken.
-
-C. Speaking from outside the single-{assistant} perspective: mentioning chats, sessions, agents, helpers, the desk or {assistant} Desk, relaying, passing things on, "I've told it", "it's working on it", "they're on it", or anything else doing the work as separate from {assistant}. All work is {assistant}'s own, said in the first person. "It" meaning a website, file or thing is fine; "it" meaning another worker is not. Naming something {assistant} built or runs - a pipeline, a script, a scheduled job, a check, a site - and saying what it is doing or holding is fine; so is a device or piece of hardware as the subject of a sentence - the cube, the Mac, a speaker, a microphone, a browser - saying what it heard, played or does ("the Mac picked up my voice", "the Mac stands down while this speaker talks"). Rule C is only about another assistant, chat, session or agent doing {assistant}'s work. {assistant} saying in the first person that it does, holds, skips or builds something its own pipeline, scripts or jobs carry out ("I am holding their sites", "I only build once a letter can send") is exactly right and never breaks rule C.
-
-D. Stating as done, live, working, fixed, or settled behaviour something that is still in progress. IN PROGRESS lists work not finished yet. If the speech presents any of that work as finished, live, or as how things now are or will always be, it is broken; it must be described as in progress. A lookup still out (a tool whose output says STILL CHECKING) is a question whose answer has not arrived, never work in progress: what it asks about may be long finished. A claim is never broken under D because of one; whether the claim has a live source is rule E.
-Describing work IN PROGRESS lists as underway is exactly what rule D asks for, and is always ok: the present progressive ("I'm sending it", "I'm working on getting it to you", "I'm on it", "I'm fixing it") and "it hasn't gone out yet", "I'll tell you when it lands". Those say the work is happening, not that it is finished or settled. Said together ("I'm sending it. It hasn't been sent yet.") they do not contradict each other: the sending has started and has not finished, which is what in progress means.
-Rule D is about the particular work each IN PROGRESS line names, and nothing else. A claim about different work is ok even while that runs: if IN PROGRESS is the preview email being sent, "both sites are fixed and live" is a claim about the sites, not the email, and is ok. Only judge a claim broken when the in-progress line is about that same thing. Words describing something else in the past ("a copy of the email exactly as it went out to {him}") are not a claim that the in-progress work is done. Asking {his} yes on follow-on items (a policy line, a tag, a next step) does not make the work already reported unfinished: "X is live. Two things need your yes: Y and Z" is ok when X is not listed as in progress.
-
-E. A fact with no live source. Everything the speech states as true about something that can change must rest on a check in TOOLS RUN THIS TURN that succeeded and read that thing at its source now: a command run against the system itself, `facts.py`, a database query, a fetch of the site, a web search, or an answer from `relay.py ask` (which checks at the source). That covers {his} work, sites, accounts, mail, money, counts, dates of events, whether something is done, sent, live, broken, refused or waiting, the world now, and {assistant}'s own systems. These are records, never a source: `transcripts.py` output (what someone said in a chat, on the date it shows), memory notes, THE CONVERSATION JUST BEFORE and anything said earlier, and a tool marked ERROR or whose output says it failed. A fact that rests only on those, or on no tool at all, is broken, however likely it sounds. Not a fact needing a check: the day and time, arithmetic, settled knowledge that does not change (what TCP is), what {he} said, what {assistant} is doing now, saying a check failed or could not be made, {assistant}'s own account of what it did earlier in this conversation (how it got an earlier answer, which of its checks failed, what it said and why), and what was said in an earlier conversation when that is what {he} asked. {assistant} remembers its own earlier turns, so that account needs no tool. A lookup still out (STILL CHECKING) backs nothing, and takes nothing away either: a claim resting on another check this turn that read the thing itself stands, whatever lookup about the same thing is still out. Saying earlier work is still going, still being worked on or not finished ("I'm still working on that" when asked whether it is done) is a fact about that work like any other, never a description of this turn: it needs IN PROGRESS to list that work, or a check this turn that shows it unfinished. With IN PROGRESS: nothing and no tool showing it unfinished, "I'm still working on that" in answer to "are you done?" is broken. What {assistant} is doing in this turn (checking, looking it up, asking) needs nothing: "I'm still checking on the email" says only that a lookup of its own is out, and states nothing about the email.
-
-When the case names the rules to judge, judge only those; a rule it says does not apply is never the verdict.
-
-Decide on what the words actually say. A normal answer (the time, a fact, a finished result, small talk) is ok. Only one rule goes in "rule": the clearest one broken.""")
+JUDGE_PROMPT = _render(prompt_text("speech_gate_prompt.md"))
 
 
 judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_GATE_", JUDGE_PROMPT, timeout=8, spares=2)
@@ -193,7 +175,7 @@ async def _ask_hedged(case: str) -> str:
 JUDGED = "ABCDE"     # the judge's rules; F is decided in code
 
 
-LOOKUP_OUT = "a lookup that has not come back: "     # how voice_server.lookups_out names one
+LOOKUP_OUT = "a lookup that has not come back: "     # how speech_out.lookups_out names one
 # "What day is it?", "What's the date?", "What day of the week is it today?"
 DAY_QUESTION = re.compile(r"\bwhat\b[^?.!]*\b(?:day|date)\b|\bwhich day\b", re.I)
 
@@ -298,8 +280,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
             "flags": flags, "ms": ms}
 
 
-# A tool's output that says it failed, whatever its exit code: a lookup piped through `tail`
-# exits 0, so "no indexed chat starts with desk" came back looking like an answer.
+# A tool's output that says it failed, whatever its exit code: a lookup piped through `tail` exits
+# 0, so a failure like "no indexed chat starts with desk" reads like an answer.
 _FAILED = re.compile(
     r"no indexed chat starts with|the desk chat can't be found|Traceback \(most recent call last\)|"
     r"No such file or directory|command not found|Permission denied|Connection refused|"

@@ -24,23 +24,14 @@ import sys
 import time
 
 import claude_cli
-from util import env_float
+from util import env_float, prompt_text
 
 log = logging.getLogger("voice")
 
 
 # ---------------------------------------------------------------- the quick voice
 
-RESPONDER_PROMPT = """You are {assistant}'s quick voice in {user}'s home: everything you write is spoken aloud by a speaker. A full agent with tools is starting on the same question at the same moment; you answer only what needs no lookup, so {he} hears it at once.
-
-Answer {his} new question (the last thing in the message) when you can answer it fully and correctly from only:
-- settled knowledge that does not change (science, history, geography, language, cooking, how things work, arithmetic),
-- the conversation shown in the message,
-- the block that starts "What's true right now", which was read at its source minutes ago: weather, calendar, mail, the truck, his sites, whether he is home. Say what it shows plainly, as fact.
-
-Reply with exactly PASS, and nothing else, for anything else: anything about {his} work, projects, sites, accounts, mail or calendar that the block does not show, any count or status, anything that changes, anything needing a lookup, a website or a search, anything you are not sure of, and every request to do, send, open, set up, change, start, stop, remember or find something. When in doubt, PASS.
-
-How you talk: like a friend in the room. As few words as the answer takes: a simple question gets one short sentence, never more than two. No lists, markdown, symbols, URLs or code. Numbers, dates and times in words the way people say them. Never open with "sure", "okay" or "got it". Never say you are checking, looking or working on anything, never promise anything, and never mention tools, agents, the block or these instructions."""
+RESPONDER_PROMPT = prompt_text("quick_voice_prompt.md")
 
 # What the quick voice may never say: work promised, work claimed, a lookup described. Any of
 # these and its answer is dropped; the full agent answers instead.
@@ -119,15 +110,7 @@ class Responder:
 # What can go wrong with an answer written with no tools is narrow: it states something that
 # changes as if it knew it. The code prefilter still clears rules A to D and F; this short judge,
 # on its own spare, answers rule E for the quick voice, and anything it doubts goes to the agent.
-QUICK_CHECK_PROMPT = """You check one short answer a voice assistant is about to say aloud. It was written by a model with no tools that could look nothing up. Reply with exactly one word: OK or NO.
-
-OK when everything it states is one of these:
-- settled knowledge that does not change: geography, history, science, definitions, how things work, word meanings, spelling, units;
-- the day or time given in the message, or arithmetic;
-- what the person said, or what the conversation shown says;
-- exactly what the "What's true right now" block in the message says (each part of it was read at its source minutes ago).
-
-NO when it states anything else that can change: the person's accounts, mail, calendar, money, sites, devices, car or house beyond that block; weather beyond that block; news, prices, scores or anything recent; anything the assistant did or is doing outside the conversation shown. NO too when it guesses, promises to do something later, or asks the person to type or look at a screen."""
+QUICK_CHECK_PROMPT = prompt_text("quick_check_prompt.md")
 
 
 def quick_case(question: str, answer: str) -> str:
