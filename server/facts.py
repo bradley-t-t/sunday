@@ -56,6 +56,7 @@ MAP = mtoa_config.render("""Where each kind of information lives. Read it there,
   code, commits, pull requests, releases              git and gh in the project, on the Mac: ssh {desk_ssh}
   this Pi: services, timers, disk, logs               systemctl, journalctl, df, here
   {his} Mac: apps, files, what is running             ssh {desk_ssh}
+  {his} Windows PC: apps, files, what is running      ssh {pc_ssh}
   anything else true now                              the web
   what was said in a conversation                     transcripts.py: a record of words, never a source
 """)

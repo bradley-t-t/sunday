@@ -180,7 +180,7 @@ def render(text, extra=None):
     The placeholders are `{user}`, `{assistant}`, `{he}`, `{him}` and `{his}`;
     `{git_name}` and `{git_email}`, the identity commits are made under;
     `{tickets}` and `{mirror}`, the two repositories; `{host_ssh}`, `{host_lan}`,
-    `{host_url}` and `{host_home}`; `{desk_ssh}`; `{agency}` and `{agency_domain}`; plus any key
+    `{host_url}` and `{host_home}`; `{desk_ssh}` and `{pc_ssh}`; `{agency}` and `{agency_domain}`; plus any key
     `extra` adds. Only those exact tokens are replaced, so braces that belong to
     code or JSON in the same text are left alone. Where the owner has no name
     set, `{user}` reads "the owner".
@@ -201,6 +201,7 @@ def render(text, extra=None):
         "host_url": get("host.url") or "",
         "host_home": get("host.home") or str(Path.home()),
         "desk_ssh": get("desk.ssh") or "",
+        "pc_ssh": get("pc.ssh") or "",
         "agency": get("agency.name") or "",
         "agency_domain": get("agency.domain") or "",
     }
