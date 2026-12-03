@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
-"""The short spoken briefing for when the owner gets in the truck, built with no model: weather for
-Springfield, today's remaining calendar events on the Mac, pipeline follow-ups due or overdue, a new
-email from a lead or a partner, and the truck only when a tire is low or range is short.
-
-CarPlay often connects while the owner is still walking up after a remote start, so that only arms the
-briefing (/car/briefing/arm). Driving Focus, set to detect motion, asks /car/briefing, and it is
-spoken only while that arm is fresh (ARM_WINDOW_S), at most once per DEBOUNCE_S. Uconnect's
-status lags and can't tell a remote start from a driver pressing Start, so the truck's ignition
-plays no part.
-
-    services/briefings/BriefingService.py [--force]     print what the briefing would say now
-"""
+"""The spoken briefing on getting in the truck, built with no model. CarPlay only arms it, since it often
+connects during a remote start; Driving Focus plays it within ARM_WINDOW_S. Usage: [--force]."""
 import datetime
 import json
 import re
@@ -59,7 +49,6 @@ WMO = {
     95: "stormy", 96: "stormy", 99: "stormy",
 }
 PRECIP = set(range(51, 68)) | set(range(71, 78)) | set(range(80, 87)) | {95, 96, 99}
-RAIN = set(range(51, 68)) | set(range(80, 83))
 SNOW = set(range(71, 78)) | {85, 86}
 STORM = {95, 96, 99}
 

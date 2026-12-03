@@ -38,9 +38,8 @@ class Outbox:
         return self.frames[i - self.base][1] if self.base <= i < self.end else None
 
     def resume_point(self, have, lost_at: float):
-        """Where to start sending again: the first frame of the first sentence the cube does not
-        hold whole. With no word from the cube, the first sentence that had not finished playing
-        when the link dropped."""
+        """Where to resume: the first sentence the cube doesn't hold whole, or, with no word from the cube,
+        the first one not finished playing when the link dropped."""
         now = time.monotonic()
         for i in range(max(self.base, self.floor), self.end):
             t, seq, _ = self.frames[i - self.base]

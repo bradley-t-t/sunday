@@ -1,7 +1,5 @@
-# Runs on the cube. Stops and removes the factory application layer: the Home
-# Assistant satellite, its ESPHome API, music streaming, OTA updates, Bluetooth
-# setup, telnet, mDNS and PulseAudio. Kernel, drivers, Wi-Fi, SSH, the LED ring
-# driver and the button daemon stay.
+# Runs on the cube. Removes the factory apps; the kernel, drivers, Wi-Fi, SSH, the LED ring
+# driver and the button daemon must stay.
 for s in S99ha-speaker S50pulseaudio S41inetd S44bluetooth S50avahi-daemon S05avahi-setup.sh S80dnsmasq; do
     [ -f /etc/init.d/$s ] || continue
     /etc/init.d/$s stop >/dev/null 2>&1

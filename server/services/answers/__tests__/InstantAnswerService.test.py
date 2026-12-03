@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""InstantAnswerService.py's test: its cases, against a fixed clock and weather. Run it by path:
-
-    python3 services/answers/__tests__/InstantAnswerService.test.py
-"""
+"""InstantAnswerService.py's cases against a fixed clock and weather.
+Run by path: python3 services/answers/__tests__/InstantAnswerService.test.py"""
 import json
 import sys
 import tempfile
@@ -43,12 +41,9 @@ def _fixture(now: float, age: float = 300) -> dict:
             "truck": {"at": at}, "calendar": {"at": at}, "presence": {"at": at}}
 
 
-# (what the speaker said, the kind, the line said, and for a timer its seconds and ringing line).
-# Each is answered at NOW unless a clock is named, against _fixture(NOW) unless the data is
-# named: "stale" (read 25 minutes ago), "hot" (feels much hotter), "raining", "springfield" (the
-# forecast's town is not the one the speaker names), "yesterday" (read before midnight), "none" (no file).
+# (heard, kind, line said, timer seconds and ringing line). Answered at NOW against _fixture(NOW)
+# unless a clock or a data name is given (see _fixture for "stale", "hot", "raining" and the rest).
 CASES = [
-    # the time
     ("What time is it?", "time", "It's eight forty-four."),
     ("Sunday, what time is it?", "time", "It's eight forty-four."),
     ("Sunday. What time is it?", "time", "It's eight forty-four."),
@@ -69,7 +64,6 @@ CASES = [
     ("What time is it in New York?", "time", "It's nine forty-four p.m. in New York."),
     ("What time is it in Houston?", "time", "It's eight forty-four in Houston."),
     ("What time is it on the West Coast?", "time", "It's six forty-four p.m. on the West Coast."),
-    # the date
     ("What day is it?", "date", "It's Thursday, November twelfth."),
     ("What day is it today?", "date", "It's Thursday, November twelfth."),
     ("What's the date today?", "date", "It's Thursday, November twelfth."),
@@ -100,7 +94,6 @@ CASES = [
     ("How many days until December 25th?", "date", "Forty-three days until December twenty-fifth."),
     ("What day of the week is December twenty fifth?", "date", "December twenty-fifth is on a Friday this year."),
     ("How many days until Saturday?", "date", "Two days until Saturday."),
-    # arithmetic
     ("What's two plus two?", "math", "Four."),
     ("Sunday, what is two plus two?", "math", "Four."),
     ("What's seventeen times three?", "math", "Fifty-one."),
@@ -126,7 +119,6 @@ CASES = [
     ("What's 1000 divided by 7?", "math", "About one hundred forty-two point eight six."),
     ("What's 100000 divided by 7?", "math", "About fourteen thousand two hundred eighty-six."),
     ("What's ten over four?", "math", "Two point five."),
-    # units
     ("How many ounces in a cup?", "convert", "Eight fluid ounces."),
     ("How many ounces are in a pound?", "convert", "Sixteen ounces."),
     ("How many feet in a mile?", "convert", "Five thousand two hundred eighty feet."),
@@ -152,7 +144,6 @@ CASES = [
     ("What's 10 kilograms in pounds?", "convert", "Ten kilograms is about twenty-two pounds."),
     ("How many cups is 3 pints?", "convert", "Six cups."),
     ("2 liters is how many cups?", "convert", "Two liters is about eight point four five cups."),
-    # the weather
     ("What's the weather like in Houston right now?", "weather", "It's seventy-two degrees and partly cloudy."),
     ("What's the weather in Springfield?", "weather", "It's seventy-two degrees and partly cloudy.", {"data": "springfield"}),
     ("What's the weather in Houston?", "weather", "It's seventy-two degrees and partly cloudy.", {"data": "springfield"}),
@@ -180,7 +171,6 @@ CASES = [
     ("What time is sunset tomorrow?", "weather", "Sunset tomorrow is at five twenty-three."),
     ("What time is sunrise?", "weather", "Sunrise tomorrow is at six fifty-three."),
     ("When does the sun come up tomorrow?", "weather", "Sunrise tomorrow is at six fifty-three."),
-    # timers
     ("Set a timer for 5 minutes", "timer", "Five-minute timer started.",
      {"timer": (300, "Your five-minute timer is done.")}),
     ("Sunday, set a timer for five minutes.", "timer", "Five-minute timer started.",

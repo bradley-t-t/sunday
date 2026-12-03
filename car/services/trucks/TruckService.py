@@ -1,25 +1,6 @@
 #!/usr/bin/env python3
-"""The truck: remote start and stop, lock, unlock, horn and a status read, through the Uconnect
-cloud the Ram app uses (py-uconnect, github.com/hass-uconnect/py-uconnect).
-
-    services/trucks/TruckService.py status | start | stop | lock | unlock | horn | where
-
-Prints one JSON object, {"ok": bool, "say": "<one spoken sentence>", ...}, and nothing else, so
-whoever runs it can speak the answer whatever happened.
-
-The Ram/Mopar login lives in CryptoFort (uconnect-email, uconnect-password, and uconnect-pin, the
-remote-command PIN set in the Ram app). Run plainly, this re-runs itself under
-~/bin/with-credential.py, which puts them in this process's environment only, and this folder's
-venv, where py-uconnect lives. UCONNECT_BRAND (default RAM_US, any name in py_uconnect.BRANDS) and
-UCONNECT_VIN (when the account has more than one vehicle) may be set. Remote commands need an
-active Ram Connect subscription.
-
-Uconnect's remote-status snapshot (running, locked) can sit stale for days, even after a command
-the truck confirmed, and this Ram supports no live refresh. So status also weighs confirmed remote
-commands (this script's, and the official app's from Uconnect's notifications) and the briefing's CarPlay
-arm and Driving Focus play times, states running or locked only while that evidence is current,
-and always names its source.
-"""
+"""Truck commands through the Uconnect cloud: status|start|stop|lock|unlock|horn|where. Always prints one
+JSON object with a spoken "say". Uconnect's status can be days stale, so status also weighs recent confirmed commands."""
 import asyncio
 import datetime
 import json
@@ -530,9 +511,8 @@ async def run(action):
             except CommandTimeoutError:
                 ok = None
             if ok is not True and cid:
-                # Uconnect can post two results for one command: a start's START_SUCCESS and,
-                # a second later, FAILED_IGNITION_ON (the engine it just started is on). The
-                # library reports the newest, so the verdict is read from all of them.
+                # Uconnect can post START_SUCCESS then FAILED_IGNITION_ON for one start, and the
+                # library reports only the newest, so read the verdict from all of them.
                 verdict = await command_verdict(client, vin, cid, action)
                 if verdict is not None:
                     ok = verdict

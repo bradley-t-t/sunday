@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""The hard rule, enforced in code on every path (voice on any device, the app's chats):
-a reply is English and at most four sentences. system_prompt.md asks the model for this;
-enforce() is what guarantees it before anything is spoken or shown. Text that is not English
-is replaced by NOT_ENGLISH rather than rewritten, since a model rewrite would block the
-speaking path.
-"""
+"""Every reply on every path is English and at most four sentences, enforced here. Non-English text is
+replaced with NOT_ENGLISH, not rewritten, since a model rewrite would hold up speech."""
 import re
 
 MAX_SENTENCES = 4
@@ -66,10 +62,8 @@ _HEAD = re.compile(r"^\s*#{1,6}\s+")
 
 
 def enforce_chat(text: str, most: int = MAX_SENTENCES) -> str:
-    """The same four-sentence ceiling for a typed chat reply, which keeps its Markdown. Every line
-    of prose counts its sentences, and a list item or heading counts as at least one, so a list of
-    six bullets is cut at the fourth. A fenced code block counts as one. Line breaks, bullets and
-    bold are kept; anything past the limit is dropped."""
+    """The four-sentence limit for a typed chat reply, keeping its Markdown. A list item, heading or
+    code block counts as at least one sentence; anything past the limit is dropped."""
     if not text or not text.strip():
         return text
     if not is_english(text):

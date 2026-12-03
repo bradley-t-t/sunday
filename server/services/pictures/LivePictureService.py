@@ -82,9 +82,8 @@ LIMIT = 1200
 # Typing or pointing at a computer this recently counts as being at it (the server's
 # AT_COMPUTER, the same five minutes).
 AT_COMPUTER = 300
-# The car gateway's own windows (TruckService.py): a confirmed lock, unlock or stop is current for
-# 15 minutes, a remote start runs a 15-minute cycle, a briefing play this recent means the owner is
-# still driving, and a reading from the truck itself is current for two hours.
+# The car gateway's own windows (TruckService.py), in seconds: a confirmed command, a remote-start
+# cycle, a briefing play meaning still driving, and a reading from the truck itself.
 COMMAND_FRESH = 15 * 60
 REMOTE_START = 15 * 60
 DRIVE_RECENT = 5 * 60
@@ -181,9 +180,8 @@ def read(data_dir=None) -> dict:
 
 
 def write_atomic(path, doc):
-    """Write the whole file or nothing: a reader either sees the old file or the new one, never
-    half of either. The temporary name carries the pid, so a `LivePictureService.py refresh` run by hand beside
-    the server's loop can't write into the server's temporary file."""
+    """Write the whole file or nothing, so a reader never sees half of one. The temp name carries the
+    pid, so a hand-run `refresh` beside the server's loop can't write into the server's temp file."""
     write_json(path, doc, fsync=True, parents=True, encoding="utf-8", separators=(",", ":"), ensure_ascii=False)
 
 
@@ -273,14 +271,8 @@ def fetch_weather(now, old=None) -> dict:
 
 
 def truck_section(now, state_dir=None) -> dict:
-    """The truck as the gateway last saw it, from its files alone.
-
-    truck-status.json is the last status read (when it was read, and how old the truck's own
-    reports were then); truck-events.json the remote commands Sunday sent and whether the truck
-    confirmed them; briefing.json when CarPlay connected and Driving Focus came on. Locked and
-    running are only given while the evidence for them is current, by the same windows TruckService.py
-    uses, and getting in the truck after a lock makes that lock old news. "at" is the newest
-    thing the truck itself reported: a status report or a confirmed command."""
+    """The truck as the gateway last saw it, from truck-status.json, truck-events.json and briefing.json.
+    Locked and running only while current by TruckService.py's windows; "at" is the truck's newest report."""
     d = Path(state_dir or CAR_STATE)
     st = read_json(d / "truck-status.json")
     events = read_json(d / "truck-events.json").get("events") or []
@@ -373,9 +365,8 @@ def known_sites(reporter) -> set:
 
 
 def parse_issues(issues, known, infrastructure, now) -> dict:
-    """Open error tickets as live.json's sites section. The reporter titles a ticket
-    "<site>: <what failed> (fp:<fingerprint>)"; a prefix that names no known site is a ticket
-    about the setup behind the sites, and reads as that."""
+    """Open error tickets as live.json's sites section. Titles read "<site>: <what failed> (fp:<id>)";
+    a prefix naming no known site is about the setup behind the sites."""
     items = []
     for i in issues or []:
         if not isinstance(i, dict) or "pull_request" in i:
@@ -409,9 +400,8 @@ def fetch_sites(now, old=None) -> dict:
 
 
 def uptime_section(now, monitor_dir=None) -> dict:
-    """The sites the uptime monitor has down now, one row per site (a brand domain going down is
-    the site it belongs to going down). A site paused on purpose is not down. "at" is when the
-    monitor last wrote its state, so a monitor that stopped never reads as every site being up."""
+    """Sites the uptime monitor has down now, one row per site; paused ones are not down. "at" is the
+    monitor's last write, so a stopped monitor never reads as every site up."""
     d = Path(monitor_dir or UPTIME)
     state, config = read_json(d / "state.json"), read_json(d / "config.json")
     if not state:
@@ -447,10 +437,8 @@ def _valid_mail(sec) -> bool:
 
 
 def build_presence(told, mac, now) -> dict:
-    """Presence from what the server knows (`told`, from presence_fn) with the Mac's own report
-    filling what the server doesn't know: the user is at the Mac if they typed or pointed there within
-    five minutes and the screen isn't locked, and the Mac on the home network while the user is at it
-    means the owner is home."""
+    """Presence from the server (`told`), gaps filled by the Mac's report: used within five minutes and
+    unlocked means at the Mac, and the Mac on the home network then means home."""
     p = {"at": now, "home": None, "at_computer": None, "front_app": None, "playing": []}
     told = told if isinstance(told, dict) else {}
     if isinstance(told.get("home"), bool):
@@ -642,10 +630,8 @@ class Live:
 
 
 async def run(data_dir=None, presence_fn=None):
-    """Keep DATA/live.json fresh, once a minute, until cancelled. Start it as a task on the
-    server's loop. presence_fn, when given, is called on the loop each minute and returns (or
-    resolves to) a dict with any of: home (bool), at_computer ("mac", "pc" or None), playing (the
-    names of computers playing sound) and front_app."""
+    """Refresh DATA/live.json every minute until cancelled; run as a task on the server's loop. presence_fn
+    returns (or awaits to) a dict of home, at_computer ("mac"/"pc"/None), playing, front_app."""
     live = Live(data_dir, presence_fn)
     town = home_town()[0]
     log.info("live: keeping %s fresh every %d s (weather for %s)", live.path, TICK, town)

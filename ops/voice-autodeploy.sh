@@ -1,26 +1,18 @@
 #!/bin/sh
-# Keeps the Pi on the latest main. Every minute (cron, under flock) it fetches Sunday into
-# ~/voice-src/Sunday; when main has moved past the last deploy it runs deploy/deploy-server.sh here
-# (host.ssh "sunday" is this Pi) if server/ or deploy/ moved, runs deploy/deploy-car.sh to copy
-# changed car/ files into ~/sunday-car, and refreshes its own and the other ops/ jobs' copies in ~/bin. When clients/ios
-# moved, the Mac builds main and installs it on the owner's iPhone. --force deploys even when main hasn't moved.
-# Log: ~/routine-logs/voice-autodeploy.log
+# Runs every minute from cron and deploys whatever part of main moved. --force deploys even
+# when main hasn't moved.
 set -u
 SRC=$HOME/voice-src
 STATE=$HOME/voice-assistant/data/autodeploy.sha
-# The release whose server/ is installed under ~/voice-assistant. STATE is only the release last
-# tried: it is written even when the deploy failed, so a broken commit isn't redeployed every run.
-# That makes STATE the wrong thing to compare the next release or a live file against: after a
-# failed deploy, a release that touched no server file would skip the server deploy entirely.
+# Compare against ISTATE, not STATE: STATE is written even after a failed deploy (so a broken
+# commit isn't retried every minute) and would make the next release skip the server.
 ISTATE=$HOME/voice-assistant/data/server-installed.sha
 LOG=$HOME/routine-logs/voice-autodeploy.log
 mkdir -p "$HOME/routine-logs"
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-# Every way out after a failed step prints one line, ROUTINE-STATUS: attention <why>, even for a
-# step that only logs and carries on. A clean run prints nothing, so the every-minute log doesn't
-# grow. The iPhone install runs in the background, so its failure is left in IOS_FAIL and reported
-# by every run until an install goes through.
+# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing. The iPhone
+# install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
 WHY=
 status() {
@@ -33,9 +25,8 @@ crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
   && mv "$HOME/voice-assistant/data/crontab.tmp" "$HOME/voice-assistant/data/crontab.txt"
 git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
 WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
-# The iPhone app: when clients/ios moved since the last install, the Mac builds main and installs
-# it (clients/ios/scripts/mac-install-main.sh), in the background under its own lock, tried again
-# every run until it goes through.
+# The iPhone install runs in the background under its own lock and is retried every run until
+# it succeeds.
 IOS_STATE=$HOME/voice-assistant/data/ios-installed.sha
 IOS_HAD=$(cat "$IOS_STATE" 2>/dev/null)
 IOS_NEW=$WANT
@@ -58,8 +49,8 @@ elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
   rm -f "$IOS_FAIL"
 fi
-# Self-heal for one release: the old copy of this script copied only car/'s top-level files. When
-# the car's last deploy isn't $WANT and the checkout is already at $WANT, run deploy-car.sh now.
+# The checkout is already at $WANT but the car isn't: deploy the car now, since the release
+# check below would skip it.
 CAR_STATE=$HOME/voice-assistant/data/car-deployed.sha
 if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
    && [ -f "$SRC/Sunday/deploy/deploy-car.sh" ]; then
@@ -70,9 +61,8 @@ echo "$(date -Is) deploying $WANT"
 git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main \
   || { echo "$(date -Is) checkout of $WANT failed; tried again next run"; WHY="checkout of $WANT failed"; status; exit 1; }
 cd "$SRC/Sunday" || { echo "$(date -Is) no checkout at $SRC/Sunday; tried again next run"; WHY="no checkout at $SRC/Sunday"; status; exit 1; }
-# The deploy below overwrites the running copies, so a live file changed outside a release (one
-# that differs from the release last deployed) is first kept as a diff in
-# ~/voice-assistant/data/drift/<time>/ and named in this log.
+# The deploy overwrites live files, so a hand edit is first saved as a diff in
+# ~/voice-assistant/data/drift/<time>/.
 keep_drift() {   # path in the repo, the live file, its name in the log, the diff's name
   git show "$PREV:$1" | cmp -s - "$2" && return
   mkdir -p "$DRIFT"
@@ -98,7 +88,7 @@ fi
 # The server is deployed when its code moved (server/ or deploy/), or on --force.
 server=1
 if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
-   && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy; then
+   && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy ':(exclude)server/agents'; then
   server=
 fi
 if [ -n "$server" ]; then
@@ -129,18 +119,11 @@ else
   echo "$WANT" > "$ISTATE"
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
 fi
-# The car gateway (car/) runs from ~/sunday-car as sunday-car.service: deploy/deploy-car.sh copies
-# each changed file to the same path there and restarts the service when its code did. A hand edit
-# there is already kept above as drift.
 if [ -f deploy/deploy-car.sh ]; then
   sh deploy/deploy-car.sh && echo "$WANT" > "$HOME/voice-assistant/data/car-deployed.sha" || WHY="${WHY:-deploy-car.sh failed for $WANT}"
 fi
-# This script, the work pickup, the device check, the speech audit and the design upkeep run from copies in ~/bin. Each
-# new copy is moved in, so the running copy of this script finishes on the old file.
-# They call the server's code by path, so they are only moved in when this release's server/ was
-# installed. A deploy that failed left the old server/ running, and copying this release's jobs over
-# it points them at files that aren't there. On a failed deploy the jobs stay on the last release that was installed,
-# and the next deploy that goes through brings them and server/ forward together.
+# The ~/bin jobs call server/ code by path, so update them only when this release's server/ was
+# installed. Copies are moved in by rename, so this running script finishes on the old file.
 if [ -n "$installed" ]; then
   for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh design-upkeep-run.sh; do
     [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue

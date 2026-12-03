@@ -4,9 +4,6 @@ enum AppTab: Hashable {
     case home, chat, truck, routines
 }
 
-/// The app: four tabs. Home is the first, a live feed of what Sunday is thinking and working on;
-/// Chat is the conversation and the way to talk; Truck has the truck's status, its buttons and the
-/// routine; Routines is everything that runs on a clock, as one list.
 struct ContentView: View {
     @EnvironmentObject var model: SundayContext
     @EnvironmentObject var pi: PiContext

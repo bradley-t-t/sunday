@@ -1,24 +1,6 @@
 #!/usr/bin/env python3
-"""Where each kind of information lives, and a live read of it.
-
-Sunday says no fact it didn't read at its source in the same turn. This is the map: each
-kind of information names the system that holds it, and the ones with a probe here are read
-straight from that system now. Nothing here comes from a transcript, a note or an earlier
-answer, and the transcripts never decide where to look.
-
-    FactService.py                  the map
-    FactService.py previews [DAY]   preview letters and texted previews sent on a day
-    FactService.py texts [DAY]      outreach texts sent on a day
-    FactService.py waiting          prospects due a preview site now
-    FactService.py mailbox          whether outreach mail is sending now, and the last letter out
-    FactService.py voice            whether work on the voice server is finished and live: the Mac's
-                              checkout against what this Pi runs
-
-DAY is today (the default), yesterday, a weekday name (the last one before today) or
-YYYY-MM-DD, as Houston's day. The outreach probes read the database with the service-role
-key, which with-credential.py puts in this process's environment and nowhere else; `voice`
-needs no key.
-"""
+"""Where each kind of fact lives, read live from its source. Usage: [previews|texts [DAY] | waiting |
+mailbox | voice]; DAY is a Houston day (today, yesterday, a weekday or YYYY-MM-DD)."""
 
 import hashlib
 import importlib.util
@@ -157,9 +139,8 @@ def blob(path: Path) -> str:
 
 
 def voice():
-    """Whether work on the voice server is finished and live: changes on the Mac not yet
-    committed are work still open, and a file here that differs from the latest commit is a
-    fix not yet deployed."""
+    """Whether voice server work is finished and live: uncommitted Mac changes are open work, and a file
+    here that differs from the latest commit is not yet deployed."""
     repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/Sunday"
     p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", mtoa_config.get("desk.ssh", ""),
                         f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree -r HEAD server/ && echo -- "
@@ -215,9 +196,8 @@ def main(argv):
     if name not in PROBES:
         sys.exit(f"no probe called {name}: {', '.join(PROBES)}\n\n{MAP}")
     if name not in NO_KEY and not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
-        # The key is fetched for this one run and put in its environment; it is never printed.
-        # Asked once: when the vault can't give it, with-credential.py runs this without it, and
-        # asking again from there would wrap it again without end.
+        # Ask the vault once: if it can't give the key, with-credential.py runs this without one,
+        # and asking again from there would loop forever.
         if os.environ.get("FACTS_VAULT_ASKED"):
             sys.exit("couldn't read the database key from the vault, so the database wasn't read")
         os.environ["FACTS_VAULT_ASKED"] = "1"

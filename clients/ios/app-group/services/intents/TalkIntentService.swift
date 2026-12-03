@@ -18,10 +18,8 @@ struct TalkToSundayIntent: AppIntent {
     }
 }
 
-/// The Stop button on the Live Activity: the same stop as the app's own Stop button, so the mic
-/// goes back to waiting for "Sunday" (or closes, with Always Listen off).
-/// A LiveActivityIntent runs in the app's own process (iOS starts the app in the background if
-/// it isn't running), so it reaches the app's live SundayContext directly.
+/// The Live Activity's Stop button. A LiveActivityIntent runs in the app's own process (iOS starts
+/// it in the background if needed), so it can reach the live SundayContext directly.
 struct StopSundayIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop Sunday"
     static let description = IntentDescription("Stops Sunday talking.")

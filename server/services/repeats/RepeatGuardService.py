@@ -103,9 +103,8 @@ def _stem(w: str) -> str:
 words = barge.compared_words
 
 
-# Words that carry meaning but not news: too general to tell one piece of news from another,
-# so they never count towards a line being covered by what was said before it. Only coverage
-# reads this; the exact, near and contained rules still compare every meaningful word.
+# Words too general to tell one piece of news from another. Only coverage skips them; the exact,
+# near and contained rules still compare every meaningful word.
 _GENERIC_WORDS = """only every each when before after through already more most less much many still again even
 too what which who whom how why where because if while until since both other another such same own around
 anything anywhere nothing something someone anyone everything everywhere somewhere thing things way lot lots
@@ -134,9 +133,8 @@ class Line:
 
 
 def _contained(short: Line, long: Line) -> bool:
-    """short is word for word a part of long: every meaningful word of it is there, and most of
-    it lines up in runs of two or more words, in order. One word swapped is not containment:
-    "the plan for the Dallas site is final" is not inside "the plan for the Austin site is final"."""
+    """Whether every meaningful word of short is in long and most of it lines up in runs of 2+ words.
+    One word swapped ("Dallas" for "Austin") is not containment."""
     if sum(short.content.values()) < CONTAINED_MIN or short.nums - long.nums or short.content - long.content \
             or len(short.words) > len(long.words):
         return False
@@ -163,11 +161,8 @@ _GENERIC = {_stem(w) for w in _GENERIC_WORDS.split()}
 
 
 def covered(new: Line, earlier: list) -> float:
-    """The share of the new line's telling words that the earlier lines hold between them.
-    A line can only restate what was said when this is most of it: "Repeat check." holds two
-    of the nineteen in "My answers never went through the repeat check, only announcements
-    did, so I now check every line in code before it reaches the speaker", and the facts in
-    the other seventeen were never said. A line with no telling words is never covered."""
+    """The share of the new line's telling words the earlier lines hold between them; a line can only
+    restate what was said when this is most of it. No telling words: never covered."""
     if not new.telling:
         return 0.0
     have = set().union(*(x.telling for x in earlier)) if earlier else set()
@@ -228,8 +223,6 @@ class Guard:
         self.version = 0             # moves whenever what counts as said changes
         self.judged: dict = {}       # (line words, ids it was judged against) -> matched text or ""
 
-    # what the speaker asked
-
     def heard(self, at: float, text: str):
         if has_content(text):
             self.requests.append((at, " ".join((text or "").split())))
@@ -242,8 +235,6 @@ class Guard:
                 return at
         return None
 
-    # what was said
-
     def said(self, line: Line):
         self.lines.append(line)
         now = time.time()
@@ -251,9 +242,8 @@ class Guard:
         self.version += 1
 
     def settle(self, qid, device, played: list):
-        """An utterance has ended on one speaker: anything of it that never finished playing
-        was not heard, so it no longer counts as said. Its reservation (the lines recorded
-        with no speaker when it was sent out) goes too: what played is recorded per speaker."""
+        """An utterance ended on one speaker: what never finished playing no longer counts as said, and
+        its reservation (lines recorded with no speaker) goes, since playback is recorded per speaker."""
         left = Counter(" ".join(p.split()) for p in played)
         keep = []
         for x in self.lines:
@@ -269,12 +259,9 @@ class Guard:
             keep.append(x)
         self.lines = keep
 
-    # the rule
-
     def earlier(self, line: Line, since: float) -> list:
-        """Content said since `since` that this line is compared with: anything another
-        utterance said, and what this one already said on the same speaker. The same
-        announcement on two speakers at once is one line, not a repeat."""
+        """Content since `since` to compare this line with: other utterances, and this one on the same
+        speaker only, so one announcement on two speakers is not a repeat."""
         return [x for x in self.lines if x.at >= since and x.kind == "content" and x is not line
                 and (x.qid != line.qid or x.device == line.device)]
 
@@ -395,10 +382,8 @@ async def restated(new: list, earlier: list) -> dict:
 
 
 async def vet(guard: Guard, lines: list, since: float, greet_since: float, use_judge: bool = True) -> list:
-    """The verdict on each of several lines about to be said in this order: a dict per line,
-    {"say": True} or {"say": False, "rule", "matched", "by", "ms"}. Deterministic rules first;
-    one judge call covers every line that shares enough with something said, and its
-    verdicts are kept so the same question is never asked twice."""
+    """Per line, in order: {"say": True} or {"say": False, "rule", "matched", "by", "ms"}. Rules first,
+    then one judge call for every line left; verdicts are cached so no question is asked twice."""
     out = []
     pending = []          # (index, line, what it is compared with) for the judge
     for i, line in enumerate(lines):
@@ -445,14 +430,8 @@ async def vet(guard: Guard, lines: list, since: float, greet_since: float, use_j
 
 def since_for(guard: Guard, source: str, now: float, question: str = "", asked_at: float | None = None,
               anchor: float | None = None) -> float:
-    """Where the comparison starts for a line from this source: what was said aloud from this
-    moment on is what it must not repeat.
-
-      reply, followup  the request it answers; an answer to "Sunday" or "hey" alone answers
-                       the speaker's request before it
-      anchor given     /say answer=1 (the speaker's latest request, or ?asked=) and /late (when asked)
-      say, relay       the last half hour: an announcement answers nothing the speaker asked
-      anything else    now: a command's confirmation only refuses what is said at the same moment"""
+    """The moment from which a line from this source must not repeat what was said: the request it
+    answers (reply, followup), the anchor if given, the last half hour (say, relay), else now."""
     if anchor is not None:
         return anchor
     if source in ("reply", "followup") and asked_at:

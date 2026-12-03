@@ -1,7 +1,6 @@
 #!/bin/zsh
-# Runs a command in the Mac's logged-in GUI session (where the keychain and Xcode's
-# Apple ID work) from an SSH shell, waits for it, and prints its output.
-#   scripts/gui-run.sh <command> [args...]
+# Runs a command from SSH inside the Mac's logged-in GUI session, where the keychain and
+# Xcode's Apple ID work, then prints its output.
 set -eu
 ID="com.taylorurl.gui-run.$$"
 DIR=$(mktemp -d /tmp/gui-run.XXXXXX)

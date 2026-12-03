@@ -1,11 +1,7 @@
 "use strict";
-// The popup's Routines page.
 
-// Everything that runs on a clock, in one place: the Core's own routines (its crontab and
-// timers, read where they live by RoutineService.py) and the routines in Claude, which this app reads
-// with the same claude.ai sign-in as the chats and hands to the Core, so the phone sees them too.
-// The list goes by what is happening and what runs next; the one picked opens over it: its
-// schedule, how its last run went, what it does, and the end of its log.
+// The Core's routines (crontab and timers, via RoutineService.py) and the routines in Claude, which this
+// app reads with its claude.ai sign-in and hands to the Core so the phone sees them too.
 let routines = null, routinesError = "", routinesTimer = null, routinesLoading = false;
 let cloudState = "unknown";            // unknown | kept | connected | signin | error
 let routinePick = null, routineFilter = "all", routineQuery = "";

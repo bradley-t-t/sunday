@@ -2,10 +2,8 @@ import AVFoundation
 import AudioToolbox
 import Speech
 
-/// Sunday's ears. With "Always listen" on, the mic stays open (iOS shows the orange dot) and
-/// on-device speech recognition waits for the word "Sunday"; whatever follows it, up to a
-/// pause, is the question. The audio background mode keeps this running with the screen
-/// locked or another app in front, for as long as iOS keeps the audio session alive.
+/// With Always listen on, the mic stays open and waits for "Sunday". The audio background mode keeps it
+/// running while locked, but only as long as iOS keeps the audio session alive.
 @MainActor
 final class Voice: ObservableObject {
     enum Phase: Equatable {
@@ -46,9 +44,8 @@ final class Voice: ObservableObject {
 
     private static let wake = try! NSRegularExpression(pattern: "\\b(?:hey |ok |okay )?sunday\\b[,.!?]?\\s*",
                                                        options: [.caseInsensitive])
-    /// "Sunday" said to it opens what was said: the start of what the mic took down, the start
-    /// of a sentence in it, or right after a pause. "See you Sunday at the game" in the middle
-    /// of talk in the room isn't for it.
+    /// "Sunday" counts only at the start of what was said or of a sentence, so "see you Sunday
+    /// at the game" in room talk isn't a wake.
     private static let opening = try! NSRegularExpression(pattern: "(?:^|[.!?]\\s+)((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
                                                           options: [.caseInsensitive])
     private static let afterPause = try! NSRegularExpression(pattern: "[\\s,.!?]*((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
@@ -85,9 +82,6 @@ final class Voice: ObservableObject {
         }
     }
 
-    // MARK: What the app asks for
-
-    /// Opens the mic and waits for "Sunday".
     func startWaiting() async {
         guard await openMic(report: false) else { return }
         if phase == .off { phase = .waiting }
@@ -133,8 +127,6 @@ final class Voice: ObservableObject {
         if !on, phase == .waiting { closeMic() }
     }
 
-    // MARK: The mic
-
     private func authorize(report: Bool) async -> Bool {
         let speech = SFSpeechRecognizer.authorizationStatus() == .authorized ? .authorized : await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
@@ -147,9 +139,8 @@ final class Voice: ObservableObject {
         return true
     }
 
-    /// `report` is true only when the speaker asked for voice (a tap, the Action button). The mic
-    /// opening by itself in the background (launch, a call ending, a route change) fails
-    /// quietly: it must not put a message up while the speaker is typing.
+    /// `report` only when the user asked for voice. A background reopen fails quietly, so no
+    /// message pops up while the user is typing.
     private func openMic(report: Bool) async -> Bool {
         if running { return true }
         guard await authorize(report: report), let recognizer, recognizer.isAvailable else {
@@ -209,8 +200,6 @@ final class Voice: ObservableObject {
         }
     }
 
-
-    // MARK: Recognition
 
     /// When a recognition failure was last logged: a task that fails starts another at once.
     private var failureLoggedAt = Date.distantPast
@@ -295,10 +284,8 @@ final class Voice: ObservableObject {
         }
     }
 
-    /// The "Sunday" in `words` that was said to it, as where it starts and the words after it:
-    /// the last one opening what was said or a sentence in it, or one heard right after a pause
-    /// (`paused`, with `previous` the transcript before it). Nil when there's none, or when it's
-    /// the day ("Sunday night").
+    /// Returns where the addressed "Sunday" starts and the words after it, or nil when there's none
+    /// or it means the day ("Sunday night"). `previous` is the transcript before a pause.
     static func addressed(_ words: String, previous: String, paused: Bool) -> (Int, String)? {
         let ns = words as NSString
         var found = opening.matches(in: words, range: NSRange(location: 0, length: ns.length)).last?.range(at: 1)

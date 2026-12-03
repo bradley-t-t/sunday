@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""TurnEndService.py's test: the rules, decide(), and the model if it is there. Run it by path:
-
-    python3 services/utterances/__tests__/TurnEndService.test.py [models_dir]
-
-With no models_dir it uses the models/ folder at the top of server/.
-"""
+"""TurnEndService.py's rules, decide(), and the model if present. Run by path:
+python3 services/utterances/__tests__/TurnEndService.test.py [models_dir, default server/models]"""
 import sys
 import time
 from pathlib import Path
@@ -227,9 +223,8 @@ def _check_loaded(check, path):
     """The model itself, on the owner's recorded voice."""
     te = TurnEnd(path=path)
     check(te.has_model, f"the model did not load: {te.model_why}")
-    # The owner's voice from the Mac's microphone (the fixtures): "Sunday. What time is it?" whole,
-    # its speech ending 6.12 s in, and "Sunday. You're activating" cut off 2.62 s in, before
-    # the rest of the sentence, with the room's own sound after it.
+    # Real Mac mic clips: a whole question whose speech ends 6.12 s in, and one cut off
+    # mid-sentence 2.62 s in, followed by room sound.
     whole = _clip(SERVER / "__tests__" / "fixtures" / "mac_wakes" / "yeah-sunday-what-time.wav")
     cut_src = _clip(TESTS / "fixtures" / "cut-off-wake.wav")
     if te.has_model and whole is not None and cut_src is not None:

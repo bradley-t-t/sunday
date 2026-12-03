@@ -2,7 +2,6 @@ import UIKit
 import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// A notification was tapped.
     @MainActor static var onOpen: (@MainActor () -> Void)?
 
     func application(_ application: UIApplication,

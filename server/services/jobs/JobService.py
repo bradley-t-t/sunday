@@ -163,9 +163,8 @@ create table if not exists jobs (
 create index if not exists jobs_id on jobs (id);
 create index if not exists jobs_status on jobs (status);
 """
-# resumes   how many times it has been picked back up
-# cut       why it was cut off, while it waits to be picked back up ("" otherwise)
-# retry_at  a waiting job isn't started before this (the usage limit, a session that just died)
+# cut: why a job was cut off while it waits to be picked back up ("" otherwise).
+# retry_at: a waiting job doesn't start before this (usage limit, a session that just died).
 
 
 class JobRunner(JobSession):
@@ -303,9 +302,8 @@ class JobRunner(JobSession):
 
     def start(self, task: str, where: str = "pi", folder: str = "", asked: str = "", qid: str = "",
               thread: str = "", label: str = "", source: str = "") -> dict:
-        """Put a job on the list and return its record at once; it starts when a slot is free.
-        `source` is where the question came from ("phone"), for a caller with no voice thread:
-        it is kept with the job, so its report still goes there after a restart."""
+        """Put a job on the list and return its record at once; it starts when a slot is free. `source`
+        ("phone") is kept with the job so its report still goes there after a restart."""
         self._ensure_boot()
         task = (task or "").strip()
         where = (where or "pi").strip().lower()
@@ -418,9 +416,8 @@ class JobRunner(JobSession):
             if row["where"] == "pi":
                 env = _claude_env(SUNDAY_THREAD=self._job_thread(row), VOICE_DATA=str(self.data),
                                   VOICE_PORT=str(self.port))
-                # Cut off partway with a session to go back to: that session carries on, so it
-                # knows everything it did and found. With none (it died before it began), it
-                # starts again from the task, told to check what the first try did.
+                # Cut off with a session: resume it so it keeps what it found. Without one, start
+                # again from the task, told to check what the first try did.
                 prompt = self._resume_prompt(row) if row["cut"] and row["session"] else self._pi_prompt(row)
                 await self._session(n, live, self.commands["pi"](self._rec(row)), row["folder"], env, prompt,
                                     fresh_turn=True)
@@ -595,9 +592,8 @@ class JobRunner(JobSession):
 
 
     def _requeue(self, n: int, why: str, delay: float = 0.0, count: bool = True, pump: bool = True) -> bool:
-        """Put a job that was cut off partway back on the list, to be picked up where it stopped
-        on its own session. Nothing is said: what the listener hears is the job's end. False when it has
-        been picked back up RESUMES times already, so the caller settles it as failed."""
+        """Requeue a job cut off partway, to resume on its own session; nothing is said. False after
+        RESUMES tries, so the caller settles it as failed."""
         if self._closed:
             return True         # the server is going down: its next start picks the job up
         row = self._row(n)
@@ -624,9 +620,8 @@ class JobRunner(JobSession):
         return self._requeue(n, LIMIT_WAITING, delay=LIMIT_RETRY_S, count=False)
 
     def _recover(self):
-        """Jobs the last run left running: a Pi or headless session died with that server, so
-        it is picked back up where it stopped (and said to have failed only once it has been
-        cut off RESUMES times); a job the desk on the Mac took is still the desk's."""
+        """Jobs the last run left running: Pi and headless ones died with it and are resumed (failed
+        after RESUMES cuts); a job the desk on the Mac took is still the desk's."""
         now = time.time()
         for row in self.db.execute("select * from jobs where status = 'running'").fetchall():
             if row["where"] == "mac" and row["how"] == "desk":
@@ -640,9 +635,8 @@ class JobRunner(JobSession):
             log.info("job %s was running when the server stopped, again: marked failed", row["id"])
 
     def sweep(self) -> dict:
-        """The work pickup, every two minutes (ops/work-pickup.py) and whenever it is asked:
-        a job still marked running whose work has gone is picked back up, a waiting one whose
-        time has come starts, and a finished one whose end never reached the listener is said again."""
+        """The work pickup (ops/work-pickup.py, every two minutes): resume running jobs whose work is gone,
+        start waiting ones that are due, and say again any end that never reached the listener."""
         self._ensure_boot()
         now = time.time()
         picked, failed, resent = [], [], []
@@ -677,9 +671,8 @@ class JobRunner(JobSession):
                 "running": running}
 
     def resume(self, which: str = "latest", words_: str = "") -> dict:
-        """Pick a job back up on the speaker's word: one that failed or was stopped carries on where it
-        stopped, on its own session, with the speaker's words if any were given. "latest" is the job that
-        ended last that way."""
+        """Resume a failed or stopped job on its own session, with the speaker's words if given.
+        "latest" is the job that ended last that way."""
         self._ensure_boot()
         w = (which or "latest").strip().lower()
         if w in ("latest", "last", "newest", "it", ""):

@@ -40,8 +40,6 @@ enum SharedStore {
         return request
     }
 
-    // MARK: Status the widgets show
-
     static var snapshot: StatusSnapshot? {
         get {
             guard let data = defaults.data(forKey: "snapshot") else { return nil }
@@ -60,8 +58,6 @@ enum SharedStore {
         snapshot = s
     }
 
-    // MARK: Listen requests from the Control Center control and widgets
-
     static func requestListen() { defaults.set(Date().timeIntervalSince1970, forKey: "listen-request") }
 
     /// True once for a request made in the last 20 seconds.
@@ -72,9 +68,8 @@ enum SharedStore {
     }
 }
 
-/// Last-known status. Nothing here ever comes from asking the truck: the Pi's /car/status
-/// reads only what it already has on file. It's saved as JSON, so a new field must be optional
-/// or read with decodeIfPresent in init(from:), for a saved snapshot to still decode.
+/// Saved as JSON: a new field must be optional or use decodeIfPresent in init(from:), or old
+/// saved snapshots won't decode.
 struct StatusSnapshot: Codable, Equatable {
     var piOnline = false
     var truckState: String?        // "Locked", "Unlocked", "Running", "Off"

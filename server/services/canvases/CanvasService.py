@@ -376,9 +376,8 @@ _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$",
 
 
 def worth_showing(payload: dict | None) -> tuple:
-    """(show it, why). The code half of the rule for when a canvas is used; the prompt is the
-    other half. A canvas needs structure a voice cannot carry: a table, code, a chart, figures,
-    a list of three or more, two or more sections, or more text than two spoken sentences."""
+    """(show it, why): the code half of the canvas rule (the prompt holds the other). A canvas needs what
+    a voice can't carry: a table, code, a chart, a list of 3+, 2+ sections, or over two sentences."""
     if not payload:
         return False, "no canvas"
     blocks = payload["blocks"]

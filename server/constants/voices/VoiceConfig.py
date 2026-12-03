@@ -48,133 +48,94 @@ MAX_UTTERANCE = env_float("VOICE_MAX_UTTERANCE", 45)
 SESSION_IDLE = env_float("VOICE_SESSION_IDLE", 1800)
 FOLLOWUP = env_flag("VOICE_FOLLOWUP", True)
 FOLLOWUP_WINDOW = env_float("VOICE_FOLLOWUP_WINDOW", 5.5)   # seconds to start talking after a reply
-# The open ear: while a device talks it streams its mic with no wake word, and what the speaker says over
-# it is heard here. Only an obvious stop stops it, only an explicit correction cuts it to answer,
-# and words that start with its name are taken as a wake. Anything else is not for Sunday: it is
-# never answered and it never interrupts.
+# Open ear: a talking device streams its mic with no wake word. Only a clear stop, a correction or
+# its name acts on that speech; anything else is never answered and never interrupts.
 OVER = env_flag("VOICE_OVER", True)
 OVER_END_SILENCE = env_float("VOICE_OVER_END_SILENCE", 0.7)   # a pause this long ends what the speaker said
 OVER_PAD = 0.3              # seconds kept before the detector's start, which it finds a little late
 OVER_MAX = env_float("VOICE_OVER_MAX", 20)      # a stretch of speech longer than this is decided as it stands
 OVER_KEEP = OVER_MAX + 5
 OVER_WINDOW = (2.5, 0.5)    # what it was saying from this long before the speaker started to this long after they stopped
-# Its own voice keeps the detector open for most of what it says, so a stop is caught from a
-# running transcript of the last OVER_TAIL seconds rather than waiting for a pause. The window is
-# short on purpose: given more of its own fluent speech around a short "stop", the recognizer
-# folds the word into it ("store"). Not while Kokoro is making speech: the recognizer beside it
-# slows Kokoro enough to leave a gap.
+# Its own voice holds the detector open, so a stop is caught from a running transcript of the last
+# OVER_TAIL seconds; longer folds "stop" into its speech. Off while Kokoro speaks: it slows Kokoro.
 OVER_PARTIAL_EVERY = env_float("VOICE_OVER_PARTIAL_EVERY", 0.6)
 OVER_TAIL = 1.2
 OVER_AUDIO_GATE = "computer audio playing"
 OVER_LOUD_HOLD = 2.5        # seconds a loud stretch keeps it turned down with nothing for Sunday in it
 OVER_CUE_HOLD = 4.0         # and its name, while what follows is still being decided
-# The speaker's voice over the cube's speech reaches the open ear under the level the detector reliably
-# calls speech, so what it hears is turned up first, for the detector only. Its own residual
-# voice then counts as speech too, which the running transcript sorts out.
+# A voice over the cube's speech arrives below the detector's speech level, so it is boosted for the
+# detector only; the running transcript then sorts out the cube's own residual voice.
 OVER_VAD_GAIN = 10 ** (env_float("VOICE_OVER_VAD_GAIN_DB", 18) / 20)
-# Speech this much louder than its own residual voice has been lately is the speaker, close enough
-# to turn it down at once, so the rest is heard more clearly. If the running transcript finds
-# nothing from the speaker soon after, the volume comes straight back.
+# Speech this many dB over its recent residual voice is the speaker: duck at once to hear the rest.
+# The volume comes back if the running transcript finds nothing from the speaker.
 OVER_DUCK_DB = env_float("VOICE_OVER_DUCK_DB", 8)
-# While one of the owner's computers reports sound playing, its audio can wake the cube and be
-# taken for the owner. Then: no follow-up window, and a transcript must name Sunday, or be at least
-# GATE_MIN_WORDS words that the directed judge reads as said to the assistant.
+# While a computer plays sound, that audio can wake the cube: no follow-up window, and a transcript
+# must name Sunday or be GATE_MIN_WORDS words the directed judge reads as said to the assistant.
 AUDIO_GATE = env_flag("VOICE_AUDIO_GATE", True)
 GATE_MIN_WORDS = env_int("VOICE_GATE_MIN_WORDS", 3)
 GATE_CLASSIFY = env_flag("VOICE_GATE_CLASSIFY", True)
 FILLER = set(env_str("VOICE_FILLER_WORDS", "so um uh uhm hmm hm mm mhm oh ah er huh like well and the a but").split())
-# The Mac's ear defers to the cube, unless the speaker is at the Mac (AT_IT_NOW), when the cube defers to
-# it the same way. A wake the Mac hears waits EAR_WAIT for the cube to report the same word
-# before the Mac is told to go ahead (the cube's report of one "Sunday" lands well within it); a
-# cube wake soon after the Mac was cleared is the same word heard late, and the cube stands down.
+# The Mac's ear waits EAR_WAIT for the cube to report the same word and defers to it, unless the
+# speaker is at the Mac (AT_IT_NOW); a cube wake just after the Mac was cleared stands down.
 EAR_WAIT = env_float("VOICE_EAR_WAIT", 0.4)
 EAR_CUBE_BEFORE = env_float("VOICE_EAR_CUBE_BEFORE", 1.5)   # a cube wake this long before the Mac's counts
 EAR_LATE_CUBE = env_float("VOICE_EAR_LATE_CUBE", 1.5)
-# A cube already listening to the speaker holds a Mac wake off however long ago it woke: a listen
-# the speaker's words have cleared, or one its name opened less than this long ago and still
-# waiting for them. What the Mac heard is the speaker going on, and the cube's open mic is taking it down too.
+# A cube already listening (cleared by words, or opened by its name less than this long ago) holds
+# off a Mac wake: the Mac heard the same speech the cube's mic is taking down.
 EAR_CUBE_LISTENING = env_float("VOICE_EAR_CUBE_LISTENING", 8.0)
-# A Mac wake whose own second never held its name, and whose running transcripts have not turned
-# it up since, was a television or the room talking: the mic closes this soon rather than staying
-# open on that talk for a whole utterance, so the next "Sunday" finds it free.
+# A Mac wake whose transcripts never held its name was the TV or the room: close the mic this soon
+# so the next "Sunday" finds it free.
 UNNAMED_CLOSE_S = env_float("VOICE_UNNAMED_CLOSE", 4.0)
-# A Mac listen that has heard its name and nothing after it ("Sunday." and a wait for the chime,
-# which waits for the speaker's words) stays open this long after a pause, for the request.
+# A Mac listen that heard only its name ("Sunday." then a pause) stays open this long for the request.
 NAME_WAIT_S = env_float("VOICE_NAME_WAIT", 8.0)
-# While a home cube talks, its open ear hears the speaker and its wake word stays live. A Mac wake then
-# stands down: the likeliest thing the Mac heard is the cube's own voice, which its voice
-# processing cannot cancel. That holds through the cube's ear tail after playback, with a margin
-# for its playback running behind the clock here.
+# A Mac wake while a home cube talks (and this long after, for its playback lag) stands down: the Mac
+# most likely heard the cube's voice, which its echo cancelling cannot remove.
 CUBE_EAR_TAIL = env_float("VOICE_CUBE_EAR_TAIL", 1.5)
-# A cube that reports when its speaker is heard in the room ("playing", from its loopback and the
-# echo tail it measures) holds a Mac wake off only while its voice could have been the word:
-# still audible, or audible until less than this long before the wake arrived. A wake word fires
-# a fraction of a second after the word ends, so a word started once the cube has gone quiet
-# arrives later than this, and is let through.
+# A cube that reports "playing" holds a Mac wake off only while its own voice could have been the
+# word: still audible, or audible until less than this long before the wake arrived.
 EAR_FIRE_LAG = env_float("VOICE_EAR_FIRE_LAG", 0.4)
 # The wake word must be heard before anything chimes, lights or shows: the last second before the
 # wake fired, which holds all of "Sunday".
 WORD_CHECK_S = 1.0
-# A transcript is checked for Sunday's own voice coming back (barge.own_voice) against what any
-# device was playing while the speaker spoke, from this long before they started: the cube's playback runs
-# behind the clock here by its jitter buffer, and its voice rings on briefly. No further back:
-# speech that had finished by then cannot be in what the mic heard, and an answer to an offer it
-# made a while ago repeats its words ("The wait can be shortened to five days" - "Shorten the wait
-# to five days").
+# How far back a transcript is checked for Sunday's own voice (barge.own_voice): enough for the cube's
+# playback lag. No further, or an answer that repeats an older offer's words is dropped as echo.
 ECHO_LAG = env_float("VOICE_ECHO_LAG", 5)
 # A device woken while it was quiet cannot hear what it had finished saying, beyond this tail of
 # playback running behind the clock here.
 OWN_TAIL = env_float("VOICE_OWN_TAIL", 1.0)
-# Two devices in one room: speaking on one goes into the other's open mic and comes back
-# transcribed as a question. An answer waits this long for another device to stop listening,
-# then goes ahead rather than being swallowed by a stuck mic.
+# Speech on one device comes back through another's open mic as a question, so an answer waits this
+# long for other mics to close, then plays anyway in case a mic is stuck.
 OTHER_MIC_WAIT = env_float("VOICE_OTHER_MIC_WAIT", 10)
-# A late answer (a lookup's reply handed on by RelayService.py, or /say?answer=1) waits for a moment the
-# listener can hear it: no mic open for them, nobody talking, their newer question answered, and
-# then this much quiet. It plays on the device they last spoke to, if that was within LATE_HERE.
+# A late answer (RelayService.py, or /say?answer=1) waits for no open mic, no talk, the newer question
+# answered, then this much quiet; it plays where the listener last spoke, if within LATE_HERE.
 LATE_QUIET = env_float("VOICE_LATE_QUIET", 1.5)
 LATE_TURN_WAIT = env_float("VOICE_LATE_TURN_WAIT", 180)   # the speaker's newer question is waited on this long
 LATE_HERE = env_float("VOICE_LATE_HERE", 900)
 # A computer whose ear reports typing or pointing counts as where the owner is for this long.
 AT_COMPUTER = env_float("VOICE_AT_COMPUTER", 300)
-# Typed or pointed at within this, at home: the owner is at that computer now (at_it_now). Its ear
-# answers its own wake without waiting on the cube, a cube wake waits EAR_WAIT for it, and it is
-# the one listening all the time. Short, since a minute later the owner can be across the house; each
-# wake from an ear says how long it has been, so the reading is as fresh as the word.
+# Used within this many seconds at home, a computer is the one in use now (at_it_now): its ear wins
+# over the cube's. Short, since a minute later the owner can be across the house.
 AT_IT_NOW = env_float("VOICE_AT_IT_NOW", 60)
 LATE_TRIES = env_int("VOICE_LATE_TRIES", 3)   # turned down or cut off this often, it is left unsaid
 LATE_LISTEN_GRACE = 2.0     # a reply asks for a follow-up window, which opens once its playback ends
 LATE_KEEP = 600             # a late answer is remembered this long, so a second copy of it is known
-# Whose voice it is (SpeakerIDService.py). Every wake, follow-up window and stretch the open ear hears
-# is scored against the owner's voiceprint and logged. In shadow mode nothing is blocked; enforcing, what
-# is plainly not the owner is ignored without a sound, a borderline score is settled by whether the
-# words were said to Sunday, and an obvious stop or mute over its speech acts whoever said it.
-# Enforcing, the devices hold a wake's chime, ring and overlay until the brain says it is the owner
-# ({"type":"verify","hold":true}): at once when the word itself scores as the owner, or once enough of
-# what follows does.
+# Score every wake against the owner's voiceprint (SpeakerIDService.py). Shadow mode blocks nothing;
+# enforcing ignores a plainly other voice and holds the chime until the voice is cleared.
 SPEAKER = env_flag("VOICE_SPEAKER", True)
 SPEAKER_EARLY_S = env_float("VOICE_SPEAKER_EARLY", 0.8)   # heard after the wake, scored before the chime
 SPEAKER_BARGE_SLACK = 0.1     # over its own ducked voice the owner's score drops: reject only this far under the line
-# Before anything chimes, lights, turns down or shows, the words that clear a listen must be the owner's:
-# a voice scoring at least this is the owner's, and the words show at once (a television or the room
-# scores well under it). Under it, the directed judge must read the words as said to Sunday,
-# which takes a second or two: a short question is often over first, and is decided when it ends.
+# A voice scoring at least this is the owner's and clears a listen at once (TV and room score well
+# under); below it the directed judge decides, which takes a second or two.
 SPEAKER_HIS = env_float("VOICE_SPEAKER_HIS", 0.35)
-# Under the line is not the same as not the owner: the owner's voice across the room, or through a computer's
-# voice processing, scores under a line set from the cube. Only a voice under this is dropped for
-# being someone else's; between it and the line the words decide (the directed judge), as for a
-# borderline score. A wake nothing cleared is dropped when the speaker stops only when the judge reads the
-# whole of it as overheard and the voice scores under this too. The action check still goes by
-# the line (whose_voice).
+# The owner across the room scores under the line, so only a voice under this is dropped as someone
+# else's; between this and the line the directed judge decides. The action check still uses the line.
 SPEAKER_NOT_HIS = env_float("VOICE_SPEAKER_NOT_HIS", 0.25)
 # At the computer in use now, only a voice under this is someone else's: the owner is a foot from
 # its microphone, where the start of the words can score very low.
 SPEAKER_AT_IT = env_float("VOICE_SPEAKER_AT_IT", 0.10)
 FOLLOWED_UP = env_float("VOICE_SPEAKER_FOLLOWED_UP", 180)  # a turn followed this soon is the owner's
-# The cube reports how much of what its mic heard at a wake its own speaker explains: its echo
-# canceller's residual in the wake against the residual of the seconds before. A wake while it
-# plays with no more residual than its own voice leaves, in a voice not plainly the owner's, is its own
-# voice. Never on the residual alone: the owner's voice from across the room is no louder than that.
+# A wake during playback whose echo residual is within this many dB of the cube's own, in a voice not
+# plainly the owner's, is its own voice. Never on residual alone: the owner across the room is as quiet.
 OWN_PLAYBACK_DB = env_float("VOICE_OWN_PLAYBACK_DB", 3)
 # Asked once (GET /enroll from this machine), when there is too little of the owner's voice to go on.
 ENROLL_ASK = ("To make sure I only answer you, and not the TV or your phone, I need to learn your voice. "
@@ -183,11 +144,8 @@ THREADS = env_int("VOICE_THREADS", 3)   # questions that can be worked on at onc
 RATE = 16000
 GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back this many times
 OUT_RATE = 48000             # the cube's speaker runs at 48 kHz; resample here, where CPU is cheap
-# The cube's link. A ping every PING_INTERVAL gives the cube something to hear while idle (it
-# reconnects after 15 s of silence); PING_TIMEOUT without a pong gives the link up, so a Wi-Fi
-# hiccup of a few seconds never kills a reply. Speech sent while the link is down waits in the
-# connection's outbox, and a cube that comes back within RESUME_WAIT is sent it again from the
-# first sentence it did not get whole, in the audio already made for it.
+# The cube reconnects after 15 s of silence, so pings keep the link busy. PING_TIMEOUT is long enough
+# that a short Wi-Fi drop never kills a reply; speech waits in the outbox for RESUME_WAIT.
 PING_INTERVAL = env_float("VOICE_PING_INTERVAL", 5)
 PING_TIMEOUT = env_float("VOICE_PING_TIMEOUT", 30)
 RESUME_WAIT = env_float("VOICE_RESUME_WAIT", 240)

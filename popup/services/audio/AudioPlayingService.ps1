@@ -1,7 +1,5 @@
-# Prints "1" when this PC's default output is playing sound and "0" when it stops,
-# once per change. Reads the endpoint's peak meter (IAudioMeterInformation). The popup
-# app reads it so the speaker can tell sound from the computer apart from the owner
-# talking. The popup itself makes no sound.
+# Prints "1"/"0" when this PC's default output starts/stops playing sound, from its peak meter,
+# so the server can tell computer sound from the owner talking.
 
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"

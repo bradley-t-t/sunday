@@ -32,9 +32,8 @@ def just_before(heard: str) -> str:
 
 
 class Gatekeeper:
-    """The directed judge: whether a transcript was said to the assistant or picked up from the
-    room, while a computer is playing sound and before the words of a wake chime, light or show
-    anything. Every verdict is made fresh, on a spare process of its own."""
+    """The directed judge: was a transcript said to the assistant or picked up from the room? Each
+    verdict runs fresh on its own spare process."""
 
     PROMPT = prompt_text("directed_prompt.md")
 
@@ -47,9 +46,8 @@ class Gatekeeper:
         await self.spares.fill()
 
     async def directed(self, text: str, said_last: str = "", idle: bool = False, his_last: str = ""):
-        """True, False, or None when it can't say. idle: heard by always listening, not in a
-        window it opened; his_last: what the owner last asked it, lately, for words that carry on from
-        it before it has answered."""
+        """True, False, or None when it can't say. idle: heard with no window open; his_last: the owner's
+        recent question, so words that carry on from it count as said to Sunday."""
         if not idle:
             asked = f"The assistant just said: {said_last}\n\nTranscript: {text}" if said_last else f"Transcript: {text}"
         elif said_last or his_last:
@@ -70,10 +68,8 @@ gatekeeper = Gatekeeper()
 
 
 def last_said(within: float = 150.0) -> str:
-    """Sunday's own last words, a reply or something said on its own, while they are recent
-    enough that the next thing the mic picks up is probably an answer to them. The gate
-    judges a lone transcript, and a short answer to a question Sunday asked reads like a
-    fragment without it."""
+    """Sunday's last words while recent, so the gate can read a short reply to them as an answer
+    rather than a fragment."""
     return history.last_said(turns_since(within))
 
 
@@ -204,9 +200,8 @@ directed_asked: dict = {}     # the words lately put to the judge: when, and its
 
 
 async def directed(heard: str, idle: bool = False) -> bool | None:
-    """The directed-or-overheard judge on a transcript: was it said to Sunday? The same words
-    asked again within half a minute (while still speaking, then once done) are judged once.
-    idle: heard by always listening, with no wake word and no window opened for it."""
+    """Was this transcript said to Sunday? The same words within half a minute are judged once.
+    idle: heard with no wake word and no window open."""
     async def ask():
         try:
             return await asyncio.wait_for(gatekeeper.directed(heard, last_said(), idle, last_asked() if idle else ""), 6)

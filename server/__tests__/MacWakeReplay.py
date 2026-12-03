@@ -74,9 +74,8 @@ class FakeMac:
 
 
 async def replay(mac, name: str, prob: float, level: float, poll: float) -> tuple:
-    """One clip through a Mac ear's session, until it is done or 45 seconds pass, looked at every
-    `poll` seconds: (the connection, its session's running task). `mac` is FakeMac or a subclass.
-    The caller ends the session: None in its inbox, then the task, then out of V.cubes."""
+    """Play one clip through a Mac ear's session (up to 45 s); returns (connection, session task). The
+    caller ends the session: None in its inbox, then the task, then remove it from V.cubes."""
     audio = V.nonspeech._read_wav(CLIPS / name)
     ws = mac(audio, prob, level)
     session = ws.session = V.CubeSession(ws)

@@ -28,9 +28,8 @@ RECENT = 2 * 3600          # finished jobs status() and describe() still mention
 REUSE_AFTER = 24 * 3600    # a job's id is free to be used again this long after it ended
 TURN_REFRESH = 300         # how often a running job's turn file is made fresh again
 CHANGE_GRACE = 30.0        # after a result, how long a change not yet taken in is waited for
-# A job cut off partway (the server restarted under it, its session died, or it was lost) is
-# picked back up where it stopped, on its own Claude session, as many times as this before it
-# is said to have failed.
+# A job cut off partway (restart, dead session) resumes on its own session up to this many times
+# before it counts as failed.
 RESUMES = env_int("VOICE_JOB_RESUMES", 3)
 RESUME_DELAY = env_float("VOICE_JOB_RESUME_DELAY", 20)   # before a session that died is tried again
 LIMIT_RETRY_S = env_float("VOICE_JOB_LIMIT_RETRY_S", 1800)  # a job the usage limit stopped is tried again this often
@@ -38,19 +37,14 @@ LIMIT_HOURS = env_float("VOICE_JOB_LIMIT_HOURS", 12)      # ... for this long af
 LIMIT_WAITING = "waiting for the usage limit to reset"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "failed", "stopped")
-# A job's last words that say it isn't finished: it ended its turn on a wait of its own (waiting
-# on an autodeploy, checking once a deploy is done), not on something left for the owner to
-# decide, like a release that waits on the owner's word. Nothing comes
-# back to a session once it ends, so that wait would never be followed up; the session is told
-# to finish instead, up to NUDGES times.
+# Last words that end a turn on a wait of its own, such as waiting on a deploy. Nothing wakes an ended
+# session, so it is told to finish instead, up to NUDGES times.
 UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
                         r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
                         r"\b(?:once|when|after|as soon as)\b", re.I)
 NUDGES = 2
-# Every job's end is checked against what the owner asked before it is said: a quick model reads the
-# request and the job's own report, and when the report shows part of it undone (saved but not
-# released, fixed in one place of several, not checked), the same session is told what is left,
-# up to CHECKS times.
+# A quick model checks each job's report against the request before it is said; if part is undone,
+# the same session is told what is left, up to CHECKS times.
 JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", HAIKU_DATED)
 CHECKS = 2
 JUDGE_PROMPT = prompt_text("job_judge_prompt.md")

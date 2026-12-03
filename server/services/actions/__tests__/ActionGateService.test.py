@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""ActionGateService.py's test: the classification and the voice step, offline (the reviewer is
-stubbed with SUNDAY_GATE_JUDGE). Run it by path:
-
-    python3 services/actions/__tests__/ActionGateService.test.py
-"""
+"""ActionGateService.py's classification and voice step, offline (SUNDAY_GATE_JUDGE stubs the reviewer).
+Run by path: python3 services/actions/__tests__/ActionGateService.test.py"""
 import json
 import os
 import sys

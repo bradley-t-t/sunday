@@ -1,11 +1,5 @@
-"""Running Claude Code (`claude -p`) for Sunday's parts.
-
-- Spares: processes started ahead of time so a verdict or answer never waits on a cold start
-  (one to three seconds on the Pi).
-- stream_argv / bare_env: a stream-json session with no settings, MCP servers or tools.
-- ask / ask_async: one prompt in, the model's text out.
-- first_json: the first JSON object in what a model wrote.
-"""
+"""Runs the Claude CLI (`claude -p`). Spares are started ahead of time because a cold start takes
+one to three seconds on the Pi."""
 
 import asyncio
 import json
@@ -76,9 +70,8 @@ async def ask_async(prompt: str, model: str, system_prompt: str | None = None, t
     return out.decode(errors="replace")
 
 
-# Starting a spare costs a core a second or two, and doing it while another spare is answering
-# slows that answer: a refill waits until none has been answering for REFILL_QUIET seconds, at
-# most REFILL_WAIT.
+# Starting a spare slows any answer in progress, so a refill waits for REFILL_QUIET seconds with no
+# spare answering, up to REFILL_WAIT seconds.
 REFILL_QUIET, REFILL_WAIT = 0.5, 1.5
 _busy = {"running": 0, "ended": 0.0}
 
@@ -98,11 +91,8 @@ def _refilled(task):
 
 
 class Spares:
-    """A pool of `claude -p` stream-json processes started ahead of time.
-
-    Each is used `reuse` times at most (once by default, so every verdict is fresh). argv() and
-    env() are called at each spawn, so a changed prompt reaches the next spare. A reusable spare
-    is asked `warm` once when started: a process's first turn streams about twice as slowly."""
+    """A pool of `claude -p` processes started ahead of time, each used `reuse` times (default once).
+    A reusable spare gets `warm` first, since a process's first turn streams about twice as slowly."""
 
     def __init__(self, argv, env=bare_env, count: int = 1, max_age: float = 1200.0, cwd: str | None = None,
                  reuse: int = 1, warm: str = ""):
@@ -185,9 +175,8 @@ class Spares:
         return (await self.run(content, on_text))["text"]
 
     async def run(self, content: str, on_text=None) -> dict:
-        """One message through a spare: {"text", "result", "stopped"}. on_text(text_so_far) is
-        called as text streams; returning True ends the run there with "stopped": True (a reusable
-        process finishes its turn in the background and goes back; any other is killed)."""
+        """One message through a spare: {"text", "result", "stopped"}. on_text(text_so_far) runs as text
+        streams; returning True stops the run early."""
         _busy["running"] += 1
         try:
             return await self._run(content, on_text)

@@ -1,7 +1,5 @@
-// Puts macOS's own Liquid Glass (NSGlassEffectView, macOS 26) behind a transparent Electron window,
-// so the popup and the live caption are real glass rather than a picture of it. The web page draws
-// on top with a clear background. main.js loads this as a Node-API addon and MenuBarService.js falls back
-// to the older vibrancy material when it isn't there.
+// Node-API addon putting NSGlassEffectView (macOS 26) behind a transparent Electron window.
+// Without it, MenuBarService.js falls back to the older vibrancy material.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <node_api.h>
@@ -27,9 +25,8 @@ static napi_value Bool(napi_env env, bool on) {
   return result;
 }
 
-// attach(handle, radius): the window behind `handle` (getNativeWindowHandle()) gets a glass view
-// under its content, `radius` points round at the corners. Again on the same window, only the
-// radius changes. Returns whether the window has glass now.
+// attach(getNativeWindowHandle(), radius in points): adds glass under the content, or updates the
+// radius if already there. Returns whether the window has glass.
 static napi_value Attach(napi_env env, napi_callback_info info) {
   size_t argc = 2;
   napi_value argv[2] = {NULL, NULL};

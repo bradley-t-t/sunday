@@ -29,9 +29,8 @@ def _emit(**ev):
 
 
 def mac_helper(spec: dict):
-    """Start a Mac job by RelayService.py's new path: map the folder and check it, then hand the brief to
-    the live desk, or say the desk isn't open so the runner runs it headless. One JSON event per
-    line on stdout: folder (ok or why not), then desk or not_live."""
+    """Start a Mac job: check the folder, then hand the brief to the live desk. Prints JSON lines: folder
+    (ok or why not), then desk, or not_live so the runner runs it headless."""
     relay = _relay(spec["here"])
     folder = relay.on_mac(spec["folder"])
     try:

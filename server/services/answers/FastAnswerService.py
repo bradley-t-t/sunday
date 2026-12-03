@@ -105,9 +105,8 @@ class Responder:
                 "why": "" if text else ("pass" if re.match(r"^\W*PASS\b", raw.strip(), re.I) else f"dropped: {raw[:120]!r}")}
 
 
-# What can go wrong with an answer written with no tools is narrow: it states something that
-# changes as if it knew it. The code prefilter still clears rules A to D and F; this short judge,
-# on its own spare, answers rule E for the quick voice, and anything it doubts goes to the agent.
+# A no-tools answer mostly goes wrong by stating changing facts as known. This judge checks only rule E
+# (the prefilter covers the rest); anything it doubts goes to the agent.
 QUICK_CHECK_PROMPT = prompt_text("quick_check_prompt.md")
 
 
@@ -121,12 +120,8 @@ QUICK_HEDGE = env_float("VOICE_QUICK_HEDGE", 0.7)
 
 
 async def hedged(make, after: float, finish_losers: bool = True):
-    """make() once, and once more when the first has not answered within `after` seconds; the
-    first answer back is kept. With finish_losers, a try that lost is left to finish, so a
-    reusable process goes back to its pool (and is stopped after 20 s if it never does);
-    otherwise it is stopped at once. When nothing answers, or this is cancelled, every try still
-    running is stopped. A try that fails before `after` is not hedged: its failure is the
-    caller's."""
+    """Run make(), and again if nothing answers within `after` seconds; keep the first answer. finish_losers
+    lets a losing try finish (killed after 20 s) so its process returns to the pool. Early failures raise."""
     tasks = [asyncio.ensure_future(make())]
     won = False
     try:
@@ -156,9 +151,8 @@ async def hedged(make, after: float, finish_losers: bool = True):
 
 
 class QuickCheck:
-    """The quick voice's rule-E judge (QUICK_CHECK_PROMPT): a spare small model with no tools.
-    verdict() is {"ok": True|False|None, "ms", "why"}; None when it could not tell in time, and
-    then the caller asks the full speech gate."""
+    """The quick voice's rule-E judge. verdict() returns {"ok": True|False|None, "ms", "why"}; None means
+    it ran out of time and the caller should ask the full speech gate."""
 
     def __init__(self, model: str, count: int = 1, reuse: int = 1):
         self.spares = claude_cli.Spares.judge(model, QUICK_CHECK_PROMPT, count=count, max_age=900, reuse=reuse,
@@ -208,9 +202,8 @@ def _domain(cmd: str) -> str:
     return host
 
 
-# "Start a job: ..." said in so many words: the job's waiting line is said from the speaker's words at
-# once, rather than once the agent has got as far as starting it. The agent still starts it,
-# through the action check.
+# A plain "start a job: ..." gets its waiting line at once, without waiting for the agent to start
+# the job. The agent still starts it, through the action check.
 _ASKS_JOB = re.compile(r"^(?:(?:hey )?sunday[,.!]?\s*)*(?:please\s+|can you\s+|could you\s+)?"
                        r"(?:start|run|kick off|spin up)\s+(?:a|the|another)\s+(?:background\s+)?job\b", re.I)
 

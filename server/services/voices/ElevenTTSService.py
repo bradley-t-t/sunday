@@ -1,9 +1,5 @@
-"""ElevenLabs, Sunday's optional cloud voice: each clause streamed and handed on as it arrives,
-resampled to the cube's rate. A clause that can't start in time is handed back to the caller,
-which says it in Kokoro; failures in a row put ElevenLabs aside for a while.
-
-The key is taken out of the environment at import, so no process started afterwards inherits it.
-"""
+"""ElevenLabs, the optional cloud voice. A clause that can't start in time goes back to Kokoro.
+The key is removed from the environment at import, so no child process inherits it."""
 
 import asyncio
 import json
@@ -191,10 +187,8 @@ class ElevenLabs:
         return f"http {status}" + (f" {code}" if code else "")
 
     async def stream(self, text: str, before: str = "", after: str = ""):
-        """Yield s16le audio for one clause as it arrives. ElevenFail before the first chunk means
-        nothing was played and Kokoro can take the clause whole. before and after are the words
-        around the clause, so it is read as part of its sentence: a clause made alone ends as if
-        the sentence did, falling and trailing off at every comma."""
+        """Yield s16le audio for one clause as it arrives; ElevenFail before the first chunk lets Kokoro take
+        it whole. before/after give the sentence around it, or each clause trails off like an ending."""
         body = {"text": text, "model_id": MODEL}
         if before:
             body["previous_text"] = before

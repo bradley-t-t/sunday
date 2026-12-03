@@ -90,19 +90,16 @@ _D = re.compile(
     r"went out|sent|merged|landed|resolved|solved)\b", re.I)
 
 
-# The words rule D allows for unfinished work, such as "still sending it" or "it hasn't gone
-# out yet". They are struck out before the D words are looked for, so the right way
-# to describe work underway never needs a judge to clear it.
+# Words rule D allows for unfinished work ("still sending it"). Struck out before the D words are
+# looked for, so describing work underway correctly never needs the judge.
 _D_UNDERWAY = re.compile(
     r"\b(?:(?:I'?m|I am|we'?re|we are|still)\s+(?:still\s+)?\w+ing\b(?:\s+on\b)?|"
     r"(?:hasn'?t|haven'?t|isn'?t|aren'?t|wasn'?t|not)\s+(?:been\s+|yet\s+|quite\s+)?\w+(?:\s+(?:out|up|live))?|"
     r"not yet|(?:I'?ll|I will) (?:tell|let) you (?:when|once|as soon as)[^.!?]*)", re.I)
 
 
-# Saying the detail is on the screen, when a canvas went there with this answer: "the breakdown
-# is on your screen". It asks the speaker nothing, so it is struck
-# out before the B words are looked for. Only with a canvas actually sent; anything else that
-# mentions a screen still goes to the judge, and so does any request left in the sentence.
+# "The breakdown is on your screen" asks nothing, so it is struck out before the B words are looked
+# for, but only when a canvas was really sent; any other screen mention still goes to the judge.
 _NAMED = r"(?!(?:click|tap|type|open|scroll|read|look|press|enter|reply|write|check|select|copy|paste)\b)\w+"
 _B_SHOWN = re.compile(
     rf"\b(?:(?:it|that|this|they)(?:'?s|'?re| is| are)|(?:the|your)(?: {_NAMED}){{1,4}} (?:is|are)|(?:I'?ve|I have|I)"
@@ -111,9 +108,8 @@ _B_SHOWN = re.compile(
     r"(?: up)?)(?: all| also| now)?(?: up)? on (?:your|the|his) screens?(?: now)?|\bon (?:your|the) screen now\b", re.I)
 
 
-# A sentence that states nothing: a question back to the speaker, a greeting or thanks, saying
-# what it is doing now, or that it didn't catch the speaker or couldn't check. A reply made only of these
-# is cleared on E without a judge; any other sentence is a claim, and a claim is judged.
+# Sentences that claim nothing (a question back, thanks, "didn't catch that"). A reply of only these
+# clears rule E without the judge; any other sentence is a claim and is judged.
 _STATES_NOTHING = re.compile(
     r"(?:.*\?|(?:hi|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|you'?re welcome|"
     r"no problem|bye|see you)\b.*|I'?m (?:on it|(?:still )?(?:checking|looking|pulling|finding|asking|reading|searching))\b.*|"
@@ -144,11 +140,8 @@ def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") 
 
 
 def rules_for(kind: str) -> str:
-    """The rules the Pi judges for each kind of speech. A /say announcement comes from a
-    session that holds the whole transcript of the work it reports; this judge sees one
-    paragraph and no record of what finished, so it judges A, B and C there and leaves D. E needs the turn's own tools,
-    so it is judged on a reply alone: a late answer is a lookup that checked at the source,
-    and an announcement reports the work that made it. F, machine text, holds everywhere."""
+    """The rules judged here per kind of speech. An announcement skips D (its session saw the work, this
+    judge didn't); E needs the turn's own tools, so only replies get it. F holds everywhere."""
     return {"announcement": "ABCF", "late answer": "ABCDF"}.get(kind, "ABCDEF")
 
 
@@ -204,10 +197,8 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
     if "B" in rules:
         parts.append("ON HIS SCREEN: " + (f"a canvas was sent with this speech: {shown}" if shown
                                           else "nothing was sent to his screen with this speech"))
-    # The day needs no check, but a judge left to work out the weekday itself gets it wrong.
-    # Given only when the speaker asks what day it is: elsewhere the line makes the judge easier
-    # on "still working on that" and harder on "last Thursday". The date alone, since a time would
-    # contradict a tool's own "read at".
+    # The judge gets the weekday wrong on its own, so it is told the date, but only for a "what day"
+    # question: elsewhere it skews other verdicts, and a time would contradict a tool's "read at".
     if now and DAY_QUESTION.search(question):
         parts.append(time.strftime("TODAY (the day needs no check): %A, %B %-d, %Y", time.localtime(now)))
     parts.append(f"SPEECH:\n{text}")
@@ -237,10 +228,8 @@ def _parse(out: str) -> dict:
 
 async def check(text: str, question: str = "", tools=(), in_progress=(), kind: str = "reply",
                 shown: str = "", context: str = "", now: float | None = None) -> dict:
-    """{"verdict": "ok"|"broken"|"error", "rule", "why", "by": "code"|"prefilter"|"judge"|"error", "ms", "flags"}.
-    shown: the canvas sent to the screen with this speech ("" when none), which is what lets it say so.
-    context: the exchanges just before, so the judge knows what the speaker was asking about.
-    now: when it is said, for the day the judge is told: the clock's unless a replay gives its own."""
+    """{"verdict": ok|broken|error, "rule", "why", "by": code|prefilter|judge|error, "ms", "flags"}. shown:
+    the canvas sent with this speech or ""; context: the exchanges before; now: a replay's own clock."""
     t0 = time.monotonic()
     tools, in_progress = list(tools), list(in_progress)
     rules = rules_for(kind)

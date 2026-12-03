@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
-"""The conversation as the answering side reads it, from the turns table in memory.sqlite3.
-
-Every row is (when, role, text). The roles:
-
-    user       the speaker's words that were answered
-    assistant  the reply they got, as it was spoken
-    late       a lookup that came back after its question: "<about> -> <what was said>"
-    said       something said on its own, not in answer to the speaker: an announcement, a finished
-               piece of work, an error report. Written when it plays (log_said), so nothing
-               reaches a speaker without entering the record
-    dropped    the speaker's words heard and set aside as not said to Sunday
-
-`context` builds what goes in front of each question; `just_before` the short version the
-speech gate judges with. Nothing here is a source for a fact: it is what was said.
-"""
+"""The conversation from memory.sqlite3's turns table: rows of (when, role, text), role one of user,
+assistant, late ("<about> -> <said>"), said (unprompted) or dropped (not said to Sunday)."""
 
 import time
 
@@ -30,9 +17,8 @@ STAMP_AFTER = 600   # an exchange older than this shows its time, so a gap reads
 
 
 def items(rows, heard: str) -> tuple:
-    """(exchanges, lines set aside): each exchange a (the speaker's words or None, what was said, when)
-    triple, oldest first. A line of the speaker's that never got a reply is left out, so nothing older reads
-    as a question still waiting."""
+    """(exchanges, dropped lines), oldest first; each exchange is (asked or None, said, when). Unanswered
+    lines are left out, so nothing old reads as a question still waiting."""
     pairs, dropped, asked = [], [], None
     for at, role, text in rows:
         text = (text or "").strip()

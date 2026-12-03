@@ -1,7 +1,5 @@
-/* Sunday: the black, white and Liquid Glass surfaces, ported from popup/styles/app.css (Mac and Windows app)
-   onto this system's tokens. Every colour, edge and lift is a token from tokens.css; nothing here
-   adds a colour. The real glass is the platform's own (macOS NSGlassEffectView, SwiftUI
-   .glassEffect(.regular)); these films are what Sunday draws ON that glass. */
+/* Every color here is a token from tokens.css; add none. The real glass is the platform's own,
+   and these films are what Sunday draws on top of it. */
 
 :root {
   --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -34,12 +32,10 @@ svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
 svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .sun { width: 18px; height: 18px; flex: none; color: currentColor; }
 
-/* ---- the mark */
 .mark { width: 34px; height: 34px; border-radius: var(--radius-full); flex: none; display: grid; place-items: center; color: var(--on-ink); background: var(--ink); box-shadow: var(--mark-shadow); }
 .mark .sun { width: 20px; height: 20px; }
 .mark.offline { color: var(--text-2); background: var(--fill-2); box-shadow: var(--edge); }
 
-/* ---- buttons */
 .round { width: 30px; height: 30px; border-radius: var(--radius-full); display: grid; place-items: center; flex: none; color: var(--text); background: var(--film); box-shadow: var(--edge), var(--lift); transition: background 0.15s ease, transform 0.2s var(--spring); }
 .round:hover { background: var(--film-2); }
 .round:active { transform: scale(0.92); }
@@ -53,7 +49,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .pillbtn.ink { background: var(--ink); color: var(--on-ink); box-shadow: var(--ink-edge), var(--lift); }
 .pillbtn[disabled] { opacity: var(--opacity-disabled); }
 
-/* ---- the voice-state pill */
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 7px; border-radius: 11px; font: 600 11.5px/1 var(--font-text); white-space: nowrap; letter-spacing: 0.01em; color: var(--text-2); background: var(--fill); }
 .pill.on { color: var(--on-ink); background: var(--ink); }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -66,7 +61,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .spinner { width: 12px; height: 12px; animation: ds-spin 0.8s steps(8) infinite; }
 @keyframes ds-spin { to { transform: rotate(360deg); } }
 
-/* ---- the Now card */
 .now { border-radius: var(--radius-xl); padding: 12px 14px 13px; background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); }
 .now-top { display: flex; align-items: center; gap: 8px; }
 .meta { margin-left: auto; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -78,7 +72,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; color: var(--text-2); background: var(--fill); white-space: nowrap; }
 .chip.cur { color: var(--text); background: var(--fill-2); }
 
-/* ---- the Ask field */
 .ask { position: relative; display: flex; align-items: center; height: 38px; padding: 0 4px 0 14px; border-radius: 19px; background: var(--fill); box-shadow: inset 0 0 0 0.5px var(--hair-2); transition: background 0.15s ease, box-shadow 0.15s ease; }
 .ask:focus-within { background: var(--film-2); box-shadow: var(--edge), 0 0 0 3px var(--fill-2); }
 .ask input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 13.5px; }
@@ -87,7 +80,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .send { width: 30px; height: 30px; border-radius: var(--radius-full); display: grid; place-items: center; flex: none; color: var(--on-ink); background: var(--ink); opacity: 0; transform: scale(0.6); pointer-events: none; transition: opacity 0.15s ease, transform 0.25s var(--spring); }
 .ask.ready .send { opacity: 1; transform: none; pointer-events: auto; }
 
-/* ---- tiles */
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 10px 10px 9px; border-radius: var(--radius-lg); text-align: left; background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); transition: background 0.18s ease, transform 0.25s var(--spring), opacity 0.15s ease; }
 .tile:hover { background: var(--sheen), var(--film-2); }
@@ -99,7 +91,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .tile[disabled] { opacity: 0.42; }
 .tile .badge { position: absolute; top: 9px; right: 9px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font: 700 11px/18px var(--font-text); text-align: center; color: var(--on-ink); background: var(--ink); }
 
-/* ---- cards of rows */
 .group-title { margin: 0 4px 8px; font-size: 12.5px; font-weight: 650; color: var(--text-2); }
 .card { border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); overflow: hidden; }
 .item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; }
@@ -115,7 +106,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .track::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: 1px; background: var(--ink); animation: ds-sweep 1.6s ease-in-out infinite; }
 @keyframes ds-sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
-/* ---- chat bubbles */
 .thread { display: flex; flex-direction: column; gap: 10px; }
 .day { align-self: center; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
 .bubble { max-width: 78%; padding: 9px 13px 10px; border-radius: var(--radius-xl); font-size: 13.5px; line-height: 19px; text-wrap: pretty; }
@@ -123,12 +113,10 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .bubble.them { align-self: flex-start; background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); border-bottom-left-radius: var(--radius-xs); }
 .bubble-meta { font-size: 11px; color: var(--text-3); margin: -5px 6px 0; }
 
-/* ---- switches */
 .switch { position: relative; width: 38px; height: 23px; flex: none; border-radius: 12px; background: var(--fill-2); box-shadow: inset 0 0 0 0.5px var(--hair-2); transition: background 0.2s ease; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: #ffffff; box-shadow: var(--knob); transition: transform 0.25s var(--spring); }
 .switch[aria-checked="true"] { background: var(--ink); }
 .switch[aria-checked="true"]::after { transform: translateX(15px); background: var(--switch-knob); }
-/* one of several: a check on the chosen row, nothing on the rest */
 /* A choice: an empty ring, filled with ink and a check when picked. It sits where a switch's knob ends. */
 .pick { width: 18px; height: 18px; margin: 0 3px 0 17px; flex: none; align-self: center; display: grid; place-items: center; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--hair-2); color: var(--on-ink); }
 .pick svg.i { width: 12px; height: 12px; stroke-width: 2.4; visibility: hidden; }
@@ -136,7 +124,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .pick.on svg.i, [aria-checked="true"] > .pick svg.i { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 
-/* ---- the popup's tabs */
 .nav { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--fill); }
 .nav button { position: relative; flex: 1 1 0; min-width: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 8px; border-radius: 11px; font-size: 12.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; transition: background 0.18s ease, color 0.15s ease, box-shadow 0.18s ease; }
 .nav button:hover { color: var(--text); background: var(--fill); }
@@ -147,7 +134,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .nav .count { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; font: 700 9.5px/15px var(--font-text); text-align: center; font-variant-numeric: tabular-nums; color: var(--on-ink); background: var(--ink); }
 .nav button[aria-current="page"] .count { position: static; margin-left: -1px; }
 
-/* ---- status without colour */
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
 .status.off .dot { background: none; box-shadow: inset 0 0 0 1.2px var(--text-2); }
@@ -165,7 +151,7 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
   .bars i { transform: scaleY(0.6); }
 }
 
-/* ---- the conversations: one list, a dot for each one's state (the one place colour means a state) */
+/* The conversation dot is the one place a color means a state. */
 .cdot { position: relative; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--status-idle); }
 .cdot.working { background: var(--status-working); }
 .cdot.working::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; background: var(--status-working); opacity: 0.35; animation: ds-ping 1.6s ease-out infinite; }
@@ -178,8 +164,7 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .chat-row .state { flex: none; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 .chat-row .state.waiting { color: var(--text); font-weight: 600; }
 .cdot.closed { background: none; box-shadow: inset 0 0 0 1.2px var(--status-idle); }
-/* the Conversations and Routines pages: a segmented filter, quiet group headings, rows; a state that
-   needs him is said in bold text, never in a hue (the dot is the only colour) */
+/* A state that needs the user is shown in bold text, never in a color. */
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); }
 .seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: 550 12px var(--font-text); color: var(--text-2); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }
 .seg button:hover { color: var(--text); }
@@ -201,7 +186,6 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .state-pill.waiting { box-shadow: inset 0 0 0 1.2px var(--ink); }
 @media (prefers-reduced-motion: reduce) { .cdot.working::after { animation: none; } }
 
-/* ---- Sunday's own rhythm: what it's looking into on its own, and what it came away with */
 .mind { border-radius: var(--radius-xl); background: var(--sheen), var(--film); box-shadow: var(--edge), var(--lift); overflow: hidden; }
 .mind > * + * { border-top: 0.5px solid var(--hair); }
 .thought { display: flex; align-items: flex-start; gap: 10px; min-height: 36px; padding: 8px 12px; }

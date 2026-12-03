@@ -1,6 +1,5 @@
-"""Sunday's long-term memory (data/memory.sqlite3): every turn of the conversation, which
-HistoryService.py carries into the next questions, and the notes that outlast a session, folded from
-its turns when it is retired."""
+"""Long-term memory in data/memory.sqlite3: every conversation turn, and the notes folded from a
+session's turns when it is retired."""
 
 import logging
 import os

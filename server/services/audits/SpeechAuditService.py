@@ -1,30 +1,6 @@
 #!/usr/bin/env python3
-"""Read the speech log and say whether Sunday has been repeating itself or answering
-things the conversation had already moved past.
-
-    SpeechAuditService.py [--hours 1] [--log data/speech.jsonl] [--report data/speech-audit.md]
-
-The voice server writes one JSON line per thing it heard ("heard") and per thing it
-meant to say ("said": the full intended text, how many sentences played, and where
-and why it was cut off). This reads the last few hours of both and flags:
-
-  repeat       the same or nearly the same line said twice within half an hour,
-               unasked for the second time - asked again counts however differently
-               the mic wrote the second ask down, and asking what was said is asking
-               for it again
-  self-heard   a "heard" line the server kept that is Sunday's own recent speech picked
-               up by the mic
-  double-heard the same words heard twice within a minute with no answer in between,
-               both copies carrying words the server could have answered and neither of them
-               the room talking past it while it listens, and the run of turns they started
-               never speaking
-  echo-leak    words dropped as Sunday's own voice, then heard again and answered
-  stale        a reply that started playing after a newer question had been heard
-  late-relay   a relayed reply spoken more than once
-
-It writes a short report and ends with the routine status line the Pi's routines
-use, so `routine-deliver.py` raises it through the usual attention path.
-"""
+"""Flag repeats, self-heard, double-heard, echo-leak, stale and late-relay lines in the speech log.
+Usage: SpeechAuditService.py [--hours 1] [--log ...] [--report ...]; ends with the routine status line."""
 
 import argparse
 import difflib
@@ -56,11 +32,8 @@ def similar(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
-# Numbers are the part of a line that carries its fact, and they are one word against the
-# dozens around them, so two lines differing only in a number score above any character ratio
-# worth using. Only the repeat rules use this, because only they compare two lines Sunday meant
-# to say, where the numbers are exact. What the mic wrote down mangles numbers ("twenty eight"
-# as "128"), so the self-heard rule uses `similar` alone.
+# Two lines that differ only in a number still score as similar, so the repeat rules compare
+# numbers too. The self-heard rule doesn't: the mic mangles numbers ("twenty eight" as "128").
 NUMBERS = set("""zero one two three four five six seven eight nine ten eleven twelve thirteen
 fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy
 eighty ninety hundred thousand million billion first second third fourth fifth sixth seventh
@@ -75,27 +48,21 @@ def numbers(text: str) -> list:
 
 
 def same_line(a: str, b: str) -> bool:
-    """The same line said twice. A reply cut off part way through loses the numbers in the
-    sentences it never reached, so the shorter run of numbers being the start of the longer
-    one is still the same line; a different number in the same place is a different line."""
+    """The same line said twice. A cut-off reply loses its later numbers, so a prefix of the other's
+    numbers still matches; a different number in the same place does not."""
     na, nb = numbers(a), numbers(b)
     short, long = sorted((na, nb), key=len)
     return long[:len(short)] == short and similar(a, b)
 
 
-# The wake word as it reaches the log, wider than nonspeech.SUNDAY_LIKE because the gate fires
-# on the audio and the transcript then spells the name however it likes ("Monday, what time is
-# it?"). Local to the audit on purpose: reading the log more loosely must not widen what the
-# gate wakes on.
+# The wake word as the transcript spells it ("Monday, what time is it?"). Wider than
+# nonspeech.SUNDAY_LIKE and kept local, so a loose log reading never widens what the gate wakes on.
 ASK_NOISE = re.compile(r"^(?:sunday|sundays|sunday's|sundae|sundaes|someday|sonday|sundy"
                        r"|monday|mondays|sunny|hey|ok|okay|yo|um|uh|so|and)$")
 
 
-# Asking to hear something again. The repeat guard lets the speaker's request move the starting
-# point, so the line it asks for is never held back, and the audit draws the same line or every
-# "what did you say?" goes out as a fault. The ask has to be the whole of what was said once the
-# wake word is off it: "What did you say about the roofer?" is a question of its own, and a
-# line said again off one of those is still a fault.
+# Asking to hear something again, so the repeat it asks for is not a fault, as in the repeat
+# guard. It must be the whole utterance: "What did you say about the roofer?" is a new question.
 SAY_AGAIN = re.compile(r"^(?:(?:sorry|please|wait|again)\s+)*"
                        r"(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?"
                        r"(?:what\s+(?:did|do)\s+you\s+(?:just\s+)?say"
@@ -127,12 +94,8 @@ def asked_to_repeat(text) -> bool:
 
 
 def ask_core(text: str) -> list:
-    """The questions inside something the speaker said, with the wake word and the order taken out.
-    The same ask reaches the log spelled differently every time it is made - the name
-    doubled, the name misheard, a complaint about the last answer tacked on the end, the
-    whole question said eight times into one utterance - and every one of those is the
-    speaker asking the one thing again. Fragments shorter than a few words are dropped: "yes" or
-    "thanks" said before two different questions is not the same ask."""
+    """The questions in what the speaker said, wake word and order removed, so one ask spelled many
+    ways matches. Fragments of a few words are dropped: "thanks" is not an ask."""
     parts = []
     for chunk in re.split(r"[.!?;,]+", text or ""):
         k = without_noise(chunk)
@@ -146,13 +109,8 @@ def was_echo(rec: dict) -> bool:
     return str(rec.get("discarded", "")).startswith("its own voice")
 
 
-# What a drop reason says about whether there was anything to answer. "No words" in all its
-# forms, and a line too short to be an ask while the Mac is playing, mean the server found
-# nothing in the line to act on: the quiet after it is the gate holding rather than the speaker going
-# unanswered, and the same empty line twice is the room repeating itself. Every other reason
-# ("not said to Sunday", "heard while talking, not addressed") is the server holding words it
-# did have, and that landing the same way twice inside a minute is the gate dropping the speaker -
-# unless always listening is what heard them, which `room_repeating` reads instead.
+# Drop reasons that mean the line held nothing to answer, so silence after it is not a fault.
+# Any other drop reason, twice in a minute, is the gate dropping the speaker.
 NOTHING_TO_ANSWER = re.compile(r"^(?:no words\b|under \d+ words?\b|filler\b)")
 
 
@@ -161,15 +119,8 @@ def had_no_words(rec: dict) -> bool:
     return bool(NOTHING_TO_ANSWER.match(str(rec.get("discarded") or "")))
 
 
-# Always listening takes the speaker's words out of the room on its own: no wake word and no window
-# of his opened the listen, and nearly everything it hears is the room, which it is built to stay
-# quiet about. So a line it picked up that the directed judge then read as said to someone else was
-# answered right by saying nothing, and the same line again is the room repeating itself - the
-# television saying it twice, or one unbroken stretch of talk read by two listens - rather than the
-# speaker going unanswered. Only that pair of findings: dropped on the voiceprint alone ("not his
-# voice"), or with no verdict from the judge in time, nothing says the words were not for Sunday,
-# and words taken from a wake or a follow-up window he opened are his by the fact he opened it, so
-# both of those stay faults.
+# Always listening mostly hears the room, so a line the judge read as said to someone else was
+# rightly left unanswered. A drop on the voiceprint alone, or with no verdict, is still a fault.
 def room_repeating(rec: dict) -> bool:
     """Always listening heard this line, and the judge read it as said to someone else."""
     return (rec.get("speaker") or {}).get("kind") == "always listening" \
@@ -182,11 +133,8 @@ def dropped_for_newer(turn: dict) -> float:
     return float(cut.get("at") or 0) if cut.get("cause") == "superseded" else 0.0
 
 
-# Only the newest words are worth answering, so words said again while the reply to the first
-# try is still being worked out drop that reply rather than have it spoken late - the late answer
-# is the fault `stale` raises. A line dropped that way was taken up, not lost, and the quiet after
-# it is the speaker talking over his own answer. Following the turns forward keeps the fault
-# underneath: asked over and over and never answered at all.
+# Words said again while the first reply is being worked out drop that reply, so the silence is
+# not a fault. Following the turns forward still catches a question that is never answered.
 def took_its_place(rec: dict, turns: dict, opened: list, limit: int = 8) -> bool:
     """The turn these words started spoke, or gave way to the turn that did."""
     qid = rec.get("qid")
@@ -215,9 +163,8 @@ def spoken_text(rec: dict) -> str:
     return " ".join(sentences[:played])
 
 
-# A harness standing in for a device ("fake-cube", "test-ear", "overlay-test", ...) is not the speaker,
-# and a replay saying one line twice is exactly the double-heard rule's shape, so none of the
-# rules see it. Any name carrying "test" or "fake" as a word is a stand-in, wherever it sits.
+# A device named with "test" or "fake" as a word is a harness: its replays look exactly like
+# double-heard lines, so no rule sees it.
 TEST_DEVICE = re.compile(r"(?:^|[^a-z0-9])(?:test|fake)(?:$|[^a-z0-9])")
 
 
@@ -251,15 +198,8 @@ def clip(text: str, n: int = 90) -> str:
     return text if len(text) <= n else text[: n - 3] + "..."
 
 
-# Two lines carrying the same words are a fault only when the second one came out on its
-# own: asked the same thing twice, the same answer back is consistency, the rule the repeat
-# guard keeps. Both turns have to have started with the speaker's own words that match, so a doubled
-# dispatch off one utterance (one shared qid) is still raised, and anything never asked
-# for (an announcement, a late answer, a relay) is untouched. The words heard are the test
-# rather than the "question" field, because only a reply carries one. Whole transcripts are
-# compared first and then their sentences, because two asks of the same thing almost never
-# reach the log as the same string ("Sunday, Sunday, what time is it?" and "Monday, what
-# time is it?").
+# The same answer to the same question asked twice is not a repeat. Sentences are compared too:
+# one ask rarely reaches the log twice as the same string ("Monday, what time is it?").
 def _asked_again(a, b, asked_for):
     if a.get("qid") == b.get("qid"):
         return False
@@ -313,17 +253,8 @@ def _self_heard(heard, said) -> list:
     return found
 
 
-# The same words heard twice in a minute with nothing said back in between. The silence is
-# the whole signal: the speaker repeats because the first try got no answer, which is either
-# the gate dropping them or the pipeline handing the same utterance over twice. Once
-# answered, saying it again is conversation. Words first dropped as its own voice and
-# then answered are an echo-leak (the echo guard read the same words twice and changed its
-# mind); caught both times, there is nothing to raise. A line dropped for holding no words
-# (had_no_words), and one always listening took from the room and the judge read as said to
-# someone else (room_repeating), are not the speaker either, and neither is a second copy of
-# one of those. Words the
-# server did take up, whose reply it then dropped for the turn that answered (took_its_place),
-# are the speaker talking over himself rather than going unanswered.
+# A repeat with no reply between means the first try got no answer. Lines with no words, room
+# talk and replies dropped for a newer turn are skipped (had_no_words, room_repeating, took_its_place).
 def _heard_twice(heard, answered_back, turns, opened) -> list:
     """The same words heard twice, unanswered, or dropped as an echo and then answered."""
     found = []
@@ -375,9 +306,8 @@ def audit(rows, window_start):
     answered_back = [r for r in rows if r.get("kind") == "said"
                      and (r.get("played", 0) > 0 or r.get("filler_played"))]
     heard = [r for r in rows if r.get("kind") == "heard"]
-    # Every turn the server opened, in order and by the words that started it, so one dropped
-    # before it spoke can be followed to the turn that took its place. A turn that spoke takes
-    # the qid: one announcement reaches every speaker, and only the copies that played were heard.
+    # Every turn opened, in order, so one dropped before it spoke can be followed to the turn that
+    # took its place.
     opened = [r for r in rows if r.get("kind") == "said"]
     turns = {}
     for t in opened:

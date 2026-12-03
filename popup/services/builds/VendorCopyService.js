@@ -1,6 +1,5 @@
-// Copies the pages' libraries out of node_modules into vendor/, which ships with the app,
-// so the popup and the details sheet draw everything offline and load nothing from the network.
-//   node services/builds/VendorCopyService.js
+// Copies the pages' libraries into vendor/, which ships with the app, so the pages load
+// nothing from the network.
 const fs = require("fs");
 const path = require("path");
 const nm = (p) => path.join(__dirname, "..", "..", "node_modules", p);

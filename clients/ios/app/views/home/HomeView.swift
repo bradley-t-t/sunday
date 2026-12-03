@@ -1,11 +1,7 @@
 import SwiftUI
 
-// Home is what Sunday is working on and thinking about right now, and what needs the owner. The Pi keeps one
-// live picture of it (`car/services/feeds/HomeFeedService.py`) and sends it already shaped. The page draws the copy it kept
-// from the last visit, then asks for a fresh snapshot (`/car/home`) and holds a server-sent event
-// stream open (`/car/home/stream`); whatever arrives replaces the copy in place.
-
-// MARK: The picture
+// The Pi sends Home already shaped (HomeFeedService.py). The page draws its saved copy first, then
+// /car/home and the /car/home/stream events replace it in place.
 
 struct HomeEntry: Identifiable, Equatable, Decodable {
     var id: String
@@ -70,8 +66,6 @@ private struct HomeSnapshot: Decodable {
     struct Body: Decodable { var home: HomePage? }
     var data: Body?
 }
-
-// MARK: The store
 
 /// Keeps the latest page, on disk too, so the next visit opens on it. It reconnects by itself.
 @MainActor
@@ -168,8 +162,6 @@ final class HomeStore: ObservableObject {
     }
 }
 
-// MARK: The page
-
 struct HomeView: View {
     @EnvironmentObject var model: SundayContext
     @StateObject private var store = HomeStore()
@@ -204,8 +196,6 @@ struct HomeView: View {
             }
         }
     }
-
-    // MARK: Top
 
     private var top: some View {
         let page = store.page
@@ -255,8 +245,6 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
         }
     }
-
-    // MARK: Sections
 
     @ViewBuilder private var attention: some View {
         let items = store.page.attention
@@ -343,8 +331,6 @@ struct HomeView: View {
         }
     }
 }
-
-// MARK: Pieces
 
 private struct HomeSection<Content: View>: View {
     var title: String

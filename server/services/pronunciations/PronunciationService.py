@@ -39,9 +39,8 @@ log = logging.getLogger("voice")
 
 
 def _own_rules():
-    """The owner's own names, from the profile's voice.pronounce: each a name, a pattern
-    whose group `w` is the word, and what it is said as (one string for both engines, or
-    {"eleven": ..., "kokoro": ...}), with an optional `unless`."""
+    """Rows from the profile's voice.pronounce: a name, a pattern whose group `w` is the word, what to
+    say (one string, or {"eleven", "kokoro"}), and an optional `unless`."""
     rows = []
     for rule in mtoa_config.get("voice.pronounce") or []:
         try:
@@ -82,12 +81,12 @@ def _RESUME(word: str) -> str:
 
 
 RULES = [
-    # ---- live: long i (rhymes with five) when it means online or happening now
+    # live: long i (rhymes with five) when it means online or happening now
     ("live: before a noun", rf"\b(?P<w>live)(?=[\s-]+(?:{_LIVE_NOUNS})\b)", None,
      {"eleven": "lyve", "kokoro": "lyve"}),
     ("live: after is, went, put it", rf"{_LIVE_BEFORE}(?P<w>live)\b", r"\blet",
      {"eleven": "lyve", "kokoro": "lyve"}),
-    # ---- live: short i when it is the verb, which Kokoro's lexicon never says
+    # live: short i when it is the verb, which Kokoro's lexicon never says
     ("live: the verb, after its subject", r"(?:\b(?:I|you|we|they|people|folks|who|to|do|does|did|don't|doesn't|"
      r"didn't|can|can't|cannot|could|couldn't|will|won't|would|wouldn't|should|shouldn't|might|must|may|ever|"
      r"where)|'d|'ll)\s+(?P<w>live)\b", None, {"eleven": None, "kokoro": "liv"}),
@@ -101,7 +100,7 @@ RULES = [
     ("lives: the verb", r"(?:\b(?:he|she|it|who|that|which|one|everyone|someone|everything|still|now)\s+)(?P<w>lives)\b"
      r"|\b(?P<w2>lives)(?=\s+(?:in|at|on|with|under|inside|here|there)\b)", None, {"eleven": None, "kokoro": "livz"}),
 
-    # ---- read: "red" in the past tense and past participle
+    # read:"red" in the past tense and past participle
     ("read: after have, is, already", r"(?:\b(?:have|has|had|having|was|were|been|being|is|are|be|am|isn't|wasn't|"
      r"aren't|weren't|hasn't|haven't|hadn't|already|never|recently|once)|'ve|'s)\s+(?:(?:not|already|just|"
      r"never|all|both|it|them|through|also|finally)\s+){0,2}(?P<w>read)\b", r"\blet",
@@ -115,23 +114,23 @@ RULES = [
      r"\b(?:should|shall|can|could|do|will|would|may|might|must|did|if|when|whenever|before|after|until|"
      r"once|let|want|need|while|as)\s*$", {"eleven": "red", "kokoro": "red"}),
 
-    # ---- lead: "led" only for the metal; a sales lead and to lead stay "leed"
+    # lead:"led" only for the metal; a sales lead and to lead stay "leed"
     ("lead: the metal", r"\b(?P<w>lead)(?=[\s-]+(?:pipes?|paint|poisoning|based|free|levels?|contamination|"
      r"in\s+the\s+water|shot|crystal|apron|weights?)\b)", None, {"eleven": "led", "kokoro": "led"}),
 
-    # ---- close: "cloze" as the verb; Kokoro's lexicon only has the adjective
+    # close:"cloze" as the verb; Kokoro's lexicon only has the adjective
     ("close: the verb", r"\b(?P<w>close)(?=\s+(?:the|it|that|this|them|those|these|out|down|my|your|his|her|our|"
      r"their|every|any|some|all|issues?|tickets?|tabs?|PRs?|pull\s+requests?|windows?|sessions?|branch(?:es)?|"
      r"accounts?|deals?|gaps?|loops?)\b)",
      r"\b(?:very|so|too|pretty|really|quite|that|this|how|as|getting|get|up|fairly|super|real|is|are|was|were|"
      r"be|stay|come|came)\s*$", {"eleven": None, "kokoro": "cloze"}),
 
-    # ---- wound: "wownd" as the past of wind; the injury stays "woond"
+    # wound:"wownd" as the past of wind; the injury stays "woond"
     ("wound: past of wind", r"\b(?P<w>wound)(?=\s+(?:up|down|around|round|it|the|them|tight|back|through)\b)",
      r"\b(?:a|the|this|that|his|her|my|your|open|gunshot|stab|knife|old)\s*$",
      {"eleven": "wownd", "kokoro": "wownd"}),
 
-    # ---- tear: "tare" for rip; a tear from an eye stays "teer"
+    # tear:"tare" for rip; a tear from an eye stays "teer"
     ("tear: rip", r"\b(?P<w>tear)(?=\s+(?:it|that|this|them|down|up|apart|off|out|through|into|open|away|"
      r"the|a|an|my|your|his|her|our|their)\b)", r"\b(?:a|single|one|the)\s*$",
      {"eleven": "tare", "kokoro": "tare"}),
@@ -139,13 +138,13 @@ RULES = [
     ("tears: rips", r"\b(?P<w>tears)(?=\s+(?:it|that|this|them|down|up|apart|off|out|through|into|open)\b)",
      r"\b(?:in|of|the|my|your|her|his|no|into|to)\s*$", {"eleven": "tares", "kokoro": "tares"}),
 
-    # ---- minute: said as tiny only before the nouns below, never after a count
+    # minute:said as tiny only before the nouns below, never after a count
     ("minute: tiny", r"\b(?P<w>minute)(?=\s+(?:details?|amounts?|differences?|changes?|fractions?|adjustments?|"
      r"particles?|quantities|quantity|traces?|variations?|errors?)\b)",
      r"\b(?:one|every|each|per|last|next|first|\d+|two|three|four|five|ten|fifteen|thirty)\s*$",
      {"eleven": "my-noot", "kokoro": "my newt"}),
 
-    # ---- stress pairs. ElevenLabs reads these from context; Kokoro has one stress per word.
+    # Stress pairs:ElevenLabs reads these from context; Kokoro has one stress per word.
     ("record: the verb", r"(?:\b(?:to|will|can|could|would|should|must|might|please|then|we|I|you|they|don't|"
      r"didn't|won't|can't|also|always|never)|'ll)\s+(?:also\s+|just\s+)?(?P<w>record)\b"
      r"|\b(?P<w2>record)(?=\s+(?:it|that|this|them|everything|what|audio|video|your|my|a\s+(?:video|clip|call|note|"
@@ -171,7 +170,7 @@ RULES = [
     ("desert: to abandon", r"\b(?:to|will|would|never|not|won't|didn't|don't)\s+(?P<w>desert)\b", None,
      {"eleven": None, "kokoro": "dessert"}),
 
-    # ---- vowel pairs Kokoro's lexicon holds one side of
+    # Vowel pairs Kokoro's lexicon holds only one side of.
     ("bass: the fish", r"\b(?:sea|striped|largemouth|smallmouth|black|white|spotted|peacock|rock|kelp|chilean)\s+"
      r"(?P<w>bass)\b|\b(?P<w2>bass)(?=\s+(?:fishing|fish|boat|lake|pond|lures?|tournament)\b)", None,
      {"eleven": None, "kokoro": None}),
@@ -193,7 +192,7 @@ RULES = [
      r"main|real|practical)\s+(?P<w>use)\b(?!\s+(?:it|this|that|them|the|a|an|your|my)\b)"
      r"|\b(?P<w2>use)(?=[\s-]+cases?\b)", None, {"eleven": None, "kokoro": "yoose"}),
 
-    # ---- names and letters that read wrong as words
+    # Names and letters that read wrong as words.
     *_own_rules(),
     ("URLs", r"\b(?P<w>URLs)\b", None, {"eleven": "U R Ls", "kokoro": None}),
     ("URL", r"\b(?P<w>URL|url)\b", None, {"eleven": "U R L", "kokoro": None}),
@@ -218,9 +217,8 @@ RULES = [
     ("repo", r"\b(?P<w>repos?)\b", None, {"eleven": None, "kokoro": None}),
 ]
 
-# Word rows match without case, so "Live" and "live" are one word. Letter rows ("UI",
-# "PR", "dB") and product names match only as written, so "pr" or "ui" inside a sentence
-# that happens to be lowercase never does.
+# Word rows ignore case. These letter rows and product names match only as written, so a
+# lowercase "pr" or "ui" in a sentence never does.
 _AS_WRITTEN = {"URLs", "URL", "UI", "MySQL", "PostgreSQL", "SQLite", "SQL", "npm", "APIs", "API", "dBFS",
                "dB", "PRs", "PR", "Vercel", "Supabase", "GitHub"}
 _COMPILED = [(name, re.compile(pat, 0 if name in _AS_WRITTEN else I),

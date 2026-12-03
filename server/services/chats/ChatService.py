@@ -1,35 +1,6 @@
 #!/usr/bin/env python3
-"""Every Claude chat running on the owner's machines, as one list.
-
-A chat is a Claude Code session the owner is having: one in the Claude app's Code tab or one in a
-terminal, on the Pi, the Mac or the PC. A chat open in the app but between turns, with no process
-of its own, still counts while it is not archived and was active in the last day. Each running
-session leaves a record in ~/.claude/sessions (its process id, its name, and whether it is busy
-or idle); SCAN (the text of ChatScanService.py, read in at import) reads those on one machine, keeps
-the ones whose process is alive and that a person is driving (not the `claude -p` runs Sunday and
-its checks start), and works out from the end of each transcript and the Claude app's own record
-whether the chat is waiting on the owner.
-The Pi runs SCAN here and, over ssh, on the Mac (desk.ssh) and the PC (pc.ssh); the voice server
-merges the three with the background jobs it is running into one list, sends it to every popup
-and serves it at /chats.
-
-Each chat: {"id", "title", "status", "since", "at", "created", "summary", "project", "link",
-"turns", "asked", "said", "on"}. status is "waiting" (it asked the owner something and is stopped until
-the owner answers), "working", "error" (its last turn failed), "idle" (its turn is done) or, in the
-history, "closed" (archived, or a terminal session that ended). since is when it went into that
-status, at its last activity and created its start, all in ms. summary is the app's own line on
-where it stands, project the folder it works in, link the claude:// address that opens it in the
-Claude app, turns how many turns it has had, and asked and said the last thing the owner asked and the
-last thing said back. on is the machine it is on ("core", "desk" or "pc"): never shown, only
-used to know whether a link opens where the popup runs.
-
-The history (/chats/history) is every conversation of the last month that is not live: the app's
-sessions, archived or not, and terminal sessions, read on demand and cached.
-
-    ChatService.py            print the list once, as the voice server would build it
-    ChatService.py history    print the history, as /chats/history serves it
-    ChatService.py scan       print SCAN's view of this machine alone
-"""
+"""Every Claude chat on the Pi, Mac and PC as one list (/chats), built by running ChatScanService.py on
+each machine. Times are in ms. Usage: ChatService.py [history | scan]."""
 
 import asyncio
 import json
@@ -74,9 +45,8 @@ def job_rows(jobs: list) -> list:
 
 
 class Chats:
-    """Keeps the merged list fresh: SCAN here and on each host every `every` seconds. A host
-    that stops answering keeps its last list for `hold` seconds, so a slow ssh never blinks the
-    list, and then drops out of it."""
+    """Rescans every host each `every` seconds. A silent host keeps its last list for `hold` seconds,
+    so a slow ssh never makes the list blink."""
 
     def __init__(self, hosts: list, jobs=None, on_change=None, log=None, every: float = 8.0, hold: float = 45.0):
         self.hosts = [h for h in hosts if h.get("ssh")]
@@ -163,9 +133,8 @@ class Chats:
         return merged
 
     async def history(self, fresh: float = 60.0) -> list:
-        """Every conversation of the last month on every machine that is not in the live list,
-        newest first: the app's archived sessions, the open ones gone quiet, and terminal ones.
-        Read on demand and kept for `fresh` seconds."""
+        """Every conversation of the last month, on every machine, that isn't in the live list, newest
+        first. Cached for `fresh` seconds."""
         if self._past and time.time() - self._past[1] < fresh:
             return self._past[0]
         keys = [None, *self.hosts]

@@ -1,9 +1,5 @@
 import SwiftUI
 
-// The app's Liquid Glass pieces: the monochrome backdrop every screen sits on, a scrolling page of
-// glass panels, the panel itself (a section of rows with dividers), the row styles that go in it,
-// and the small pieces several screens share.
-
 /// Behind every screen: a soft white-to-gray wash in light, black-to-gray in dark, with gentle
 /// pools of light and shade so the glass over it has something to bend. Pure grays, no hue.
 struct Backdrop: View {
@@ -58,9 +54,8 @@ struct GlassPage<Content: View>: View {
     }
 }
 
-/// A section: its title, its rows on one pane of glass with a divider between each, and the
-/// words under it. With `panel` off the rows sit straight on the backdrop (the truck's buttons,
-/// which are glass of their own).
+/// With `panel` off the rows sit straight on the backdrop, for rows that are glass of their own
+/// (the truck's buttons).
 struct GlassSection<Content: View, Footer: View>: View {
     var title: String?
     var panel = true

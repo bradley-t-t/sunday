@@ -1,0 +1,73 @@
+# Deploying and updating
+
+## Landing
+
+- `main` is the only long-lived branch. Work goes on a short branch cut from `origin/main` and
+  lands as one squash pull request into `main`; that merge is the release. Never create `develop`,
+  a release pull request or a version bump.
+- Land work the way SHIP.md says (`/home/sunday/ship/SHIP.md` on the Pi).
+  `.github/workflows/ci.yml` runs the shared check on every pull request.
+- `main` is live within a minute on the Pi and the iPhone, and within three on the Mac and the PC.
+  So every change gets its review before it lands.
+
+## What deploys what
+
+- **The Pi.** `ops/voice-autodeploy.sh` checks every minute. When `main` moves it runs
+  `deploy/deploy-server.sh` if `server/` (outside `server/agents/`) or `deploy/` moved, runs
+  `deploy/deploy-car.sh`, and refreshes the `ops/` jobs in `~/bin`. A file changed on the Pi
+  outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
+- **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/VoiceServer.test.py replay`
+  passes. Then it copies the `server/` tree as it is into `~/voice-assistant`, except
+  `server/agents/` (old flat files there are cleared), checks the desk and the database are
+  reachable, installs Python packages and models, and runs the Mac wake replay, the one-answer
+  check, the phone check, the fast path tests and the action check on the Pi before it restarts
+  the server. After the restart it checks `/phone` refuses a request without the key and runs a
+  live replay.
+- **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths and
+  restarts `sunday-car` when code changed.
+- **The iPhone.** When `clients/ios` moves on `main`, the autodeploy has the Mac build `main` and
+  install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
+- **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
+  connected, has the Mac build, sign and install its own app, and patches the Windows app's
+  `app.asar` with the changed files.
+- **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
+  init script, installs `config.json` only when missing (the volume buttons write to it), retires
+  the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
+- **Design.** `ops/design-upkeep-run.sh` makes one design improvement a day and lands it on
+  `main` through a pull request and its check.
+
+## The Pi jobs
+
+Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
+
+| Job | When | What it does | Log or status |
+| --- | --- | --- | --- |
+| `voice-autodeploy.sh` | every minute | Deploys what moved on `main` (above). The deploy gates on the replay's code checks (`replay --offline`); the model-judged replay runs after and only reports. Refreshes its own, the work pickup's, the device check's and the speech audit's copies in `~/bin`. Retries the iPhone install every run until it goes through. | `~/routine-logs/voice-autodeploy.log` |
+| `work-pickup.py` | every 2 minutes | Asks the voice server (`/jobs/sweep`) to resume jobs a restart cut off, start what's due, and resend answers that never arrived. Releases nothing. | `~/routine-logs/work-pickup.status.json` |
+| `sunday-device-check.py` | every 3 minutes | Checks and repairs Sunday on the Pi, Windows, the Mac and the cube, and keeps the Windows and Mac apps on `main`. | `~/sunday-device-check/report.md` |
+| `speech-audit-run.sh` | hourly | Checks the speech log for repeats and stale answers with `server/services/audits/SpeechAuditService.py`; reports only when something needs attention. First installed, with its cron line, by `deploy/deploy-server.sh`. | `~/routine-logs/speech-audit.status.json` |
+| `design-upkeep-run.sh` | daily at 4:30 | One design improvement in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.md`, landed on `main` once its check passes. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
+
+`car/` runs on the Pi from `~/sunday-car` as the `sunday-car` service.
+
+## Running each piece
+
+```sh
+deploy/deploy-server.sh                          # deploy the voice server to the Pi and restart it
+deploy/deploy-cube.sh                            # deploy the cube's agent and restart it
+tools/Ask.sh "What's the weather like on Mars?"  # ask the voice server as a stand-in cube, from the Mac
+cd popup && npm run dist:mac                     # build the Mac app (npm run dist:win for Windows)
+python3 clients/MacLive.py install               # install the Mac's live push
+```
+
+- The Mac build is signed with the Mac's Apple Development certificate
+  (`popup/services/builds/MacSignService.js`), so macOS keeps its microphone and system audio
+  permissions across updates. With no certificate the build fails.
+- `popup/services/builds/IconService.py` redraws the icons and the logo.
+
+Another computer as an ear:
+
+```sh
+pip install numpy sounddevice websockets pymicro-wakeword
+SUNDAY_EAR_DEVICE=kitchen python3 clients/desktop/services/ears/MicEarService.py
+```

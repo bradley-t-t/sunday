@@ -1,21 +1,6 @@
 #!/usr/bin/env python3
-"""The work pickup: every two minutes, makes sure nothing Sunday was doing is left dropped.
-
-Installed at ~/bin/work-pickup.py on the Pi and fired by cron:
-
-    */2 * * * *   flock -n /home/sunday/routine-logs/work-pickup.lock /usr/bin/python3 /home/sunday/bin/work-pickup.py
-
-It asks the voice server's /jobs/sweep (what `services/jobs/JobService.py pickup` calls) to pick back up any job a
-restart or a crash cut off, start any that are due, and send again any finished job's answer that
-never reached the listener. The server does the same on every start; this catches what goes missing between
-starts. A server that doesn't answer is tried three times, twenty seconds apart.
-
-There is no release step: Sunday has one branch, main, and a pull request merged into main is the
-release. voice-autodeploy.sh puts it on the Pi and the iPhone within a minute.
-
-Every run writes ~/routine-logs/work-pickup.status.json for the Routines list, and a run that
-found something adds one line to ~/routine-logs/work-pickup.log.
-"""
+"""Calls the server's /jobs/sweep to resume cut-off jobs and resend lost answers. The server also does
+this on start; this catches what goes missing between starts."""
 import json
 import os
 import sys

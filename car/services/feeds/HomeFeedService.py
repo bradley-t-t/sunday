@@ -1,28 +1,6 @@
 #!/usr/bin/env python3
-"""The live feed behind the Sunday app's Home tab: what Sunday is working on and thinking about
-now, what finished, and what needs the owner's attention, already shaped for the app to draw.
-
-Sources (nothing here asks the truck anything):
-    voice and tools   the voice server's popup websocket (ws://127.0.0.1:8794/events): each turn as
-                      it is heard, thought about and answered, the tool work under it, the Claude
-                      conversations in progress, and the mind
-    jobs              the voice server's job list, every few seconds
-    weather, sites    ~/voice-assistant/data/live.json and the uptime monitor's state
-    truck             the gateway's cached status (files only), for low tires
-    calendar, mail    the Mac, over ssh, every few minutes (services/briefings/BriefingService.py)
-    actions           what the truck routine did lately
-
-A source that fails keeps what it had. The result is data["home"], pushed over server-sent events
-the moment it changes.
-
-One model is in the path, for one field: home["thought"], one to three sentences on what Sunday is
-working on and thinking about, said to the owner with what matters to him first. While the page is
-being watched (a stream open, or a snapshot asked for in the last WATCHED_S seconds) a small model
-rewrites it from the same sources: THOUGHT_CHANGED_S after the last one when the sources have
-changed, and every THOUGHT_FRESH_S regardless. Nobody watching, no model runs. A failed run keeps
-the thought there was and waits THOUGHT_FAILED_S. Times are epoch seconds, so the app words them itself and a copy it kept
-from its last visit still reads right.
-"""
+"""The app's Home feed (data["home"], pushed over server-sent events), built from cached sources only.
+A small model rewrites home["thought"] only while someone is watching; times are epoch seconds."""
 import datetime
 import json
 import os
@@ -232,7 +210,6 @@ class Feed:
         with self.lock:
             s = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in self.src.items()}
 
-        # voice turns and tool work
         turns = sorted(s["turns"].values(), key=lambda t: t["at"], reverse=True)
         live_turn = next((t for t in turns if t["state"] not in ("Done", "Answered") and now - t["at"] < 180), None)
         tasks = sorted(s["tasks"].values(), key=lambda t: t.get("started") or 0, reverse=True)

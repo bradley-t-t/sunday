@@ -1,0 +1,84 @@
+# The voice server
+
+`server/VoiceServer.py` listens on port 8794. Know which service decides what before changing one.
+
+## The pipeline, in order
+
+- **Hearing.** Silero VAD finds speech. `TurnEndService.py` decides the speaker has finished: the
+  transcript reads finished and Smart Turn v3 hears a sentence's end, or 1.8 s of silence passes.
+  Parakeet TDT 0.6B (int8, sherpa-onnx) transcribes it. `SpeakerIDService.py` scores the voice
+  against the owner's TitaNet-small voiceprint. `NonspeechService.py` drops coughs and clicks.
+- **Answering.** `InstantAnswerService.py` answers from code what has one right answer (the time, a
+  sum, a unit, the weather at home, a timer). `LivePictureService.py` keeps what's true now in
+  `data/live.json` (weather, the truck's last status from the gateway's files, sites down, the
+  Mac's push), so most "what's" questions need no lookup. `ClaudeCLIService.py` starts model
+  processes ahead of time. `FastAnswerService.py`'s quick voice answers settled knowledge while the
+  full agent starts. `SplitService.py` answers a request that is really several separate things as
+  parts side by side. Claude Code on the Pi answers the rest, with the recent conversation from
+  `memory.sqlite3` (`HistoryService.py`).
+- **Jobs.** Real work (a fix, research, a change to a site) never runs inside a spoken turn.
+  `JobService.py` starts a job, the turn says what started, and the job's result is said when it
+  lands. Jobs run on the Pi or on the Mac, side by side, and are kept in `data/jobs.sqlite3`; work
+  cut off by a restart is picked back up. A job works in a clone and releases its change, never in
+  the running copies.
+- **Before anything is spoken.** `SpeechGateService.py` checks every answer against Sunday's
+  speaking rules (code first, a Haiku judge for the rest). `BrevityUtility.py` holds a reply to four
+  English sentences. `RepeatGuardService.py` stops anything being said twice. `SpokenFormUtility.py`
+  and `PronunciationService.py` rewrite a line the way a person says it. `CanvasService.py` puts the
+  detail of an answer on screen instead of saying it.
+- **Acting.** `ActionGateService.py` is a PreToolUse hook on Sunday's own sessions. A send, a
+  payment or a deletion runs without a spoken yes only when the owner's words started it (the
+  voiceprint's verdict, or a question from the owner's phone or keyboard) and a separate model,
+  given the owner's preferences and the exact command, says it makes sense. It fails closed. Every
+  decision lands in `data/decisions.jsonl` (`ActionGateService.py why`).
+- **Talking over it.** Sunday ducks instead of stopping, and `BargeInService.py` sorts what was said
+  into stop, redirect or continue.
+
+## Around the pipeline
+
+- `TalkModeService.py`: the conversation windows and who holds the conversation (`local`, `grok`
+  or `elevenlabs`; `/talk/<mode>`, kept in `data/talk_mode.json`). Also always-listening
+  (`/always/on`, `/always/off`, `data/always_listen.json`): one device at a time keeps its mic open
+  while quiet (the one talked to or used last, else a home cube while the owner is home) and
+  answers only what was said to Sunday.
+- `FollowUpService.py`: late answers for the iPhone.
+- `ChatService.py`: every Claude Code session on the Pi, the Mac and the PC.
+- `RoutineService.py`: every routine on the Pi and in Claude.
+- `RhythmService.py`: what Sunday looks into on its own between exchanges.
+- `TranscriptService.py`: indexes Claude Code transcripts (`transcripts-sync.timer`, every five minutes).
+- `FactService.py`: maps each kind of information to where it lives.
+- `SpeechAuditService.py`: reads the speech log hourly for repeats.
+- `MemoryService.py`: folds quiet sessions into long-term notes.
+- `OutboxService.py`: keeps each device's recent sentences so a dropped link resumes where it left off.
+- `ClaudeCLIService.py`, `FileUtility.py`, `TextUtility.py`, `CommandUtility.py`,
+  `EnvironmentUtility.py` and `ServerConstants.py`: the helpers the rest share.
+
+## Voices and personality
+
+- Kokoro by default (`deploy/voice.conf`), a Piper voice if set there, or ElevenLabs
+  (`ElevenTTSService.py`; `/voice/elevenlabs`, `/voice/local`, or by voice).
+- The ElevenLabs key comes from the credential store at start (`deploy/voice-start.sh`).
+- The personality is `server/constants/prompts/system_prompt.md`.
+
+## Configuration
+
+- **The profile** holds every machine name: `~/.claude/profile/mtoa.json`,
+  `~/.config/mtoa/mtoa.json`, or the file `MTOA_CONFIG` names. Read a key with
+  `python3 server/constants/profiles/MTOAConfig.py get <key>`. It sets `host.ssh`, `host.user`,
+  `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh`, `pc.ssh`, `voice.home_ssid`,
+  `voice.home_gateways` and the rest.
+- **Secrets** stay in the credential store and reach one process's environment through
+  `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the routine mail key. Claude
+  Code runs on the Pi's own login (`~/.claude/machine.env`, the service's environment file).
+- **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
+  the car gateway and the popups all use it.
+- **Voice settings** are environment variables in `deploy/voice.conf`. The rest of the server's
+  knobs are in `server/constants/voices/VoiceConfig.py`.
+
+| Variable | What it does |
+| --- | --- |
+| `VOICE_HOST` | the host `deploy/deploy-server.sh` deploys to (default `host.ssh`) |
+| `VOICE_TTS`, `VOICE_TTS_SPEAKER` | the local voice model and speaker (`deploy/voice.conf`) |
+| `SUNDAY_EAR_SERVER`, `SUNDAY_EAR_DEVICE` | `MicEarService.py`'s server (default from the profile) and name (default `mic`) |
+| `SUNDAY_EAR_INPUT`, `SUNDAY_EAR_OUTPUT` | `MicEarService.py`'s mic and speaker, by number or name |
+| `SUNDAY_EAR_DUPLEX=1` | `MicEarService.py` keeps listening while it talks, for a speakerphone that cancels its own echo |

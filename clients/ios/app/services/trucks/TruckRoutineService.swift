@@ -13,9 +13,8 @@ enum RoutineSlot: String, AppEnum {
     ]
 }
 
-/// A truck routine run by hand (the Pi runs both slots on its own clock): hands the Pi where the
-/// phone is, and shows what the Pi did as a notification. The Pi decides everything
-/// (car/CarRoutine.py); the app never opens for it.
+/// Runs a truck routine by hand: sends the phone's location to the Pi, which decides everything
+/// (car/CarRoutine.py), and shows the result as a notification without opening the app.
 struct RunTruckRoutineIntent: AppIntent {
     static let title: LocalizedStringResource = "Run Truck Routine"
     static let description = IntentDescription(
@@ -40,9 +39,8 @@ struct RunTruckRoutineIntent: AppIntent {
 enum TruckRoutine {
     static let thread = "sunday-truck"
 
-    /// Ask the Pi, show its answer, and keep waiting on a run that's starting the truck so the
-    /// notification ends on what happened. If iOS stops this first, the Pi sends the result as
-    /// a follow-up instead.
+    /// Waits on a run that starts the truck so the notification shows the result. If iOS stops
+    /// this first, the Pi sends the result as a follow-up.
     static func run(slot: RoutineSlot, location: CLLocation?, test: Bool) async {
         await FollowUpFeed.askForNotifications()
         var place = location

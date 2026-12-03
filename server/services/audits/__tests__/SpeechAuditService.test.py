@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""SpeechAuditService.py's test: speech logs it has to read the same way every time, each written
-the way the server writes one. Run it by path:
-
-    python3 services/audits/__tests__/SpeechAuditService.test.py [--only TEXT]
-"""
+"""SpeechAuditService.py against speech logs written the way the server writes them.
+Run by path: python3 services/audits/__tests__/SpeechAuditService.test.py [--only TEXT]"""
 import sys
 import time
 from pathlib import Path
@@ -36,9 +33,8 @@ def gave_way(t):
 
 
 CASES = [
-    # He said the one word three times over while Sunday was still working out the first answer.
-    # Each one dropped the reply before it was spoken, which is what the server is built to do,
-    # and the last one was answered: the quiet between them is him talking over his own answer.
+    # One word said three times while the first answer was being worked out: each drops the reply
+    # before it, by design, and the last is answered, so this is not a fault.
     ("talked over his own answer", [
         heard(0, "No.", "q1"),
         said(0, "q1", "No.", [], 0, cut=gave_way(7)),
@@ -47,14 +43,14 @@ CASES = [
         heard(11, "No.", "q3"),
         said(11, "q3", "No.", ["The card finished a few minutes ago."], 1),
     ], []),
-    # The same shape, and the last turn never speaks: he asked twice and got nothing either time.
+    # The same shape, but the last turn never speaks: asked twice, answered neither time.
     ("asked twice and never answered", [
         heard(0, "Turn the lamp off.", "q1"),
         said(0, "q1", "Turn the lamp off.", [], 0, cut=gave_way(7)),
         heard(7, "Turn the lamp off.", "q2"),
         said(7, "q2", "Turn the lamp off.", [], 0),
     ], ["double-heard"]),
-    # The gate held words it did have, twice over, so he went unanswered and said it again.
+    # The gate dropped real words twice, so the speaker went unanswered.
     ("dropped by the gate twice", [
         heard(0, "Put the kettle on.", "q1", "not plainly his voice, and not said to Sunday"),
         heard(6, "Put the kettle on.", "q2", "not plainly his voice, and not said to Sunday"),
@@ -67,8 +63,7 @@ CASES = [
         heard(4, "It was from nine eleven.", "q2", "not plainly his voice, and not said to Sunday",
               listen="always listening"),
     ], []),
-    # Always listening again, but nothing read the words as said to someone else: the voiceprint
-    # dropped him on its own, twice over, so he went unanswered.
+    # Always listening again, but only the voiceprint dropped the words, twice: a fault.
     ("dropped on the voiceprint while it listens", [
         heard(0, "Put the kettle on.", "q1", "not his voice", listen="always listening"),
         heard(6, "Put the kettle on.", "q2", "not his voice", listen="always listening"),
@@ -90,7 +85,7 @@ CASES = [
         heard(5, "The card finished a few minutes ago.", "q2"),
         said(5, "q2", "The card finished a few minutes ago.", ["I did say that."], 1),
     ], ["echo-leak"]),
-    # An answer that reached the speaker after he had asked something else.
+    # An answer that played after the speaker had asked something else.
     ("answered after a newer question", [
         heard(0, "What's the weather?", "q1"),
         heard(5, "Never mind, what time is it?", "q2"),

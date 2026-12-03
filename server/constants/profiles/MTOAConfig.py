@@ -59,9 +59,8 @@ DEFAULTS = {
         "elsewhere": {},
     },
     "host": {
-        # How this machine reaches the always-on host: an ssh alias, its public
-        # URL, the account and home the services run under, and the port the
-        # voice server listens on.
+        # How this machine reaches the always-on host: ssh alias, public URL, service
+        # account and home, and the voice server's port.
         "ssh": "",
         "url": "",
         "user": "",
@@ -75,9 +74,8 @@ DEFAULTS = {
     },
     # Outreach tables the attention board watches, where there are any.
     "outreach": {"supabase_url": ""},
-    # The owner's own computer as the host reaches it (an ssh alias), and its home
-    # directory, for the assistant's errands on it; and the session id of the standing
-    # chat there that takes voice work, found by that id whatever it is titled.
+    # The owner's computer as the host reaches it (ssh alias, home), and the session id of
+    # the chat there that takes voice work, found by id whatever its title.
     "desk": {"ssh": "", "home": "", "session": ""},
     # The owner's other computer, when there is one (an ssh alias and the Python it
     # runs), whose Claude chats join the list the voice server keeps (ChatService.py).
@@ -125,13 +123,8 @@ def _merge(base, over):
 
 
 def load():
-    """DEFAULTS with the settings file laid over them.
-
-    Read again whenever the file changes, so a long-lived service picks up an
-    edit without a restart. A file that does not parse is reported once on
-    stderr and treated as absent: a typo in the profile must not take down a
-    hook that runs on every tool call.
-    """
+    """DEFAULTS with the settings file over them, reread when the file changes. A file that won't
+    parse is reported once and ignored, so a typo can't break the hook that runs on every tool call."""
     found = path()
     key = None
     if found is not None:
@@ -178,17 +171,8 @@ def _cap(s: str) -> str:
 
 
 def render(text, extra=None):
-    """Fill the profile's names into a prompt or a message.
-
-    The placeholders are `{user}`, `{assistant}`, `{he}`, `{him}` and `{his}`;
-    `{git_name}` and `{git_email}`, the identity commits are made under;
-    `{tickets}` and `{mirror}`, the two repositories; `{host_ssh}`, `{host_lan}`,
-    `{host_url}` and `{host_home}`; `{desk_ssh}` and `{pc_ssh}`; `{agency}` and
-    `{agency_domain}`; plus any key `extra` adds. Each also fills in capitalized
-    (`{He}`, `{His}`). Only those exact tokens are replaced, so braces that belong
-    to code or JSON in the same text are left alone. Where the owner has no name
-    set, `{user}` reads "the owner".
-    """
+    """Fill each {key} of `values` below, plus `extra`, into text; {Key} fills capitalized. Only these
+    exact tokens change, so braces in code or JSON are left alone."""
     pron = get("user.pronouns") or {}
     values = {
         "user": get("user.name") or "the owner",
@@ -239,9 +223,8 @@ def main(argv):
         print(json.dumps(load(), indent=2))
         return 0
     if verb == "render" and len(argv) >= 3:
-        # A routine's prompt as the routine reads it: the file with every
-        # placeholder filled, plus that routine's own passages from the profile
-        # (`routines.<name>`), each standing where its {placeholder} stands.
+        # A routine's prompt with every placeholder filled, including its own
+        # passages from the profile (`routines.<name>`).
         try:
             text = Path(argv[2]).read_text(encoding="utf-8")
         except OSError as problem:

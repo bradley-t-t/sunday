@@ -1,28 +1,6 @@
 #!/usr/bin/env python3
-"""The Mac's ear for Sunday.
-
-Listens for "sunday" on the Mac's built-in microphone with the same microWakeWord model as the
-cube. Audio stays on the Mac until the brain clears a wake. The cube has priority: a wake heard
-here is only reported, and the brain waits a moment for the cube. If the cube heard it too, the
-brain says "standdown" and nothing is sent. If not (the cube is muted, unreachable, or the speaker
-is away from home), the brain says "go", and the Mac chimes and sends the wake word (for the brain's
-check of whose voice it is), what it held since the wake, then the live stream. With "hold" in
-the "go", the ding waits for the brain's "speech", so a voice that is not the owner's gets none. The
-reply plays here; a wake during it ducks the reply until the brain decides from the speaker's words
-whether to stop it.
-
-While a reply plays, and while quiet too when the brain says {"type":"always","on":true}, the
-ear is open: the mic goes to the brain with no wake word and no ding, between {"type":"ear"} on
-and off, and the brain decides what was said to it.
-
-The ear-audio helper (popup/services/ears/EarAudioService.swift) does the audio and the playback. It sends
-the microphone twice: through macOS voice processing, which cancels what this Mac plays, and
-plain. Voice processing also reduces a voice from across the room to scraps nothing can read,
-so the ear listens to the plain microphone, turned up, and to the voice-processed one only while
-sound plays here: Sunday's reply and a second after it, or anything else this Mac plays.
-
-Sunday.app starts this at login:  MacEarService.py <ear-audio helper> <wake model dir>
-"""
+"""Audio stays on the Mac until the brain says "go"; the cube has priority. Hears the plain mic,
+since voice processing wrecks far voices, and the echo-cancelled one only while this Mac plays sound."""
 
 import asyncio
 import base64
@@ -70,9 +48,8 @@ DUCK_VOLUME = float(os.environ.get("SUNDAY_EAR_DUCK", "0.35"))   # its reply whi
 DUCK_LIMIT_S = 45            # ducked with no word from the brain this long after the speaker stopped: full volume again
 PREROLL_S = 6.0              # held while a wake waits for its verdict
 WAKE_WORD_S = 1.5            # the wake word itself, sent once cleared for the brain's check of whose voice it is
-# What it heard before the wake word fired, sent at the head of what follows it: "Sunday, what
-# time is it?" said in one breath is at "is it" when the wake word fires, and the brain skips
-# the first 0.2 s it is sent as the click of a mic opening.
+# Seconds of audio from before the wake fired, sent first: a quick "Sunday, what time is it" is
+# already at "is it" by then, and the brain drops the first 0.2 s as a mic click.
 LEAD_S = 0.8
 EAR_HANG_S = 1.0             # the open ear stays open this long after a reply ends, for a sentence the speaker began over it
 FOLLOWUP_WAIT_S = 6.0        # a listen still open when a reply ends: its follow-up window waits this long for it to close
@@ -86,11 +63,8 @@ PLAIN_STALE_S = 0.5          # no plain audio this long: the voice-processed one
 # Its own ding reads as this Mac playing sound for about two seconds (the meter cannot leave out
 # an afplay started after it), which would put the rest of what the speaker says through voice processing.
 DING_HOLD_S = 3.0
-# The wake word hears the plain microphone turned down until the room sits this low. The model
-# knows the cube's feed, denoised and quiet between words, and misses a voice from across the
-# room at the plain microphone's own room level (about -65 dBFS). It wakes on more coughs and
-# televisions this way; the brain drops those without a sound. Set from the room's level, not
-# fixed, so a new input volume moves both alike.
+# The wake model was trained on the cube's quiet, denoised feed, so the plain mic is turned down
+# until the room sits this low. It is set from the room's level, so a new input volume moves both alike.
 WAKE_ROOM_DB = float(os.environ.get("SUNDAY_EAR_WAKE_ROOM_DB", "-92"))
 TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
 
@@ -153,8 +127,6 @@ def ding():
 
 
 class Audio:
-    """The ear-audio helper: microphone frames in, reply audio out."""
-
     def __init__(self, on_audio, on_event):
         self.proc = subprocess.Popen([HELPER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.on_audio, self.on_event = on_audio, on_event
@@ -210,9 +182,8 @@ class Ear:
     def __init__(self):
         self.wake = MicroWakeWord.from_config(WAKE_DIR / "sunday.json")
         self.wake.probability_cutoff = WAKE_CUTOFF
-        # One front end per microphone, each fed every frame of its own: a front end learns its
-        # stream's room level, and one set to the plain microphone's quiet room takes the
-        # voice-processed residual of Sunday's own reply for speech and wakes on it.
+        # One front end per mic: each learns its stream's room level, and a shared one would take
+        # the echo left in Sunday's own reply for speech and wake on it.
         self.features = MicroWakeWordFeatures()
         self.vp_features = MicroWakeWordFeatures()
         self.loop = None
@@ -426,16 +397,14 @@ class Ear:
             self.held = bytearray()
 
     async def go(self, hold: bool = False):
-        """The brain cleared the wake: chime, then send what was held and keep streaming.
-        hold: the brain checks whose voice it is first, and says "speech" once it is the owner's;
-        the ding waits for that, and a voice that isn't the owner's never gets one."""
+        """The brain cleared the wake: chime, send what was held, keep streaming. With hold, the
+        chime waits for the brain's "speech", so a voice that isn't the owner's never gets one."""
         if self.state != "pending":
             return
         waited = time.monotonic() - self.pending_since
         if self.speaking or time.monotonic() < self.playing_until:
-            # Talking: carry on, quieter, while the speaker talks. The brain decides from the words. The
-            # follow-up window after the reply stays, unless the words are taken ("speech") or
-            # the reply is stopped: most wakes here are its own voice, which the brain lets go.
+            # Keep the follow-up window unless the words are taken or the reply stopped: most
+            # wakes here are Sunday's own voice, which the brain lets go.
             self.duck(True, "listening over its own reply")
         else:
             self.followup_gen += 1

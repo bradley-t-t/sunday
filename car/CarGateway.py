@@ -1,34 +1,6 @@
 #!/usr/bin/env python3
-"""The car gateway: Sunday from the iPhone anywhere, the truck included. Tailscale Funnel carries
-https://<pi>.ts.net/car to 127.0.0.1:8795 here.
-
-Every route but /health needs the voice server's phone key (~/voice-assistant/data/phone_key) in
-X-Sunday-Key. Funnel hands every request over from 127.0.0.1, so the address is never trusted, and
-an address that sends a wrong key BAD_KEYS times is shut out for SHUT_OUT_S. A truck command
-("start the truck", "is the truck locked") runs services/trucks/TruckService.py with no model; any other question goes to
-the voice server's /phone. Every route may also be asked without the /car prefix.
-
-    GET /phone?text=<q>                    the answer as one WAV (the Sunday shortcut)
-    GET /phone/stream?sid=<n>&text=<q>     the first sentence's WAV, words in X-Sunday-Said; &chat=1
-                                           is a typed question: answered as a chat reply, never voiced
-    GET /phone/next?sid=<n>                the next piece's WAV, or the text "done" once there is none
-    GET /briefing/arm                      CarPlay connected: arm the briefing and prepare its words
-    GET /briefing                          the briefing as a WAV (silence unless armed); ?force=1
-    GET /briefing/text                     the same words as JSON {said, skipped}
-    GET /status                            the widgets' JSON, from files on the Pi only
-    GET /home, /home/stream                the app's Home feed, as JSON or server-sent events
-    GET /followups?after=<n>&wait=<s>      follow-ups newer than n, waiting up to 25 s for one
-    GET /followups/audio?n=<n>             one follow-up's words as a WAV
-    GET /routine?slot=morning|evening&wait=<s>[&test=1]   a truck routine run (CarRoutine.py), with
-                                           the phone's place in X-Sunday-Lat and X-Sunday-Lon
-    GET /routine/result?id=<run>&wait=<s>, /routine/status
-    GET /truck?do=start|stop|lock|unlock|horn|status     {"ok", "say", "action", "status"}
-    GET /jobs, /jobs/stop?id=<job>         the voice server's background jobs
-    GET /routines, /routines/log?id=, /routines/chat?id=<id|new>[&text=][&reset=1], /routines/delete?id=
-    GET /health
-
-    CarGateway.py                 serve
-"""
+"""The phone's gateway to Sunday and the truck, reached through Tailscale Funnel at /car on port 8795.
+Every route but /health needs the phone key in X-Sunday-Key; Funnel hides the caller's address, so it is never trusted."""
 import hmac
 import json
 import queue
@@ -98,9 +70,8 @@ def phone_key():
 
 
 def widget_command(cmd, brief, now=None):
-    """The last command as the widgets should show it. A remote start is only "running" for
-    its 15-minute cycle, or while the truck is still being driven; after that the truck has shut off, so
-    the widget gets an "off" at the time it shut off instead of a start from hours ago."""
+    """The last command for the widgets. A remote start counts as running only for its 15-minute cycle
+    or while driven; after that the widget shows "off" at the time it shut off."""
     if not cmd or cmd.get("action") != "start" or not cmd.get("ok") or not cmd.get("at"):
         return cmd
     now = time.time() if now is None else now
@@ -115,9 +86,8 @@ def widget_command(cmd, brief, now=None):
 
 
 def cached_status():
-    """What the phone's widgets show: only files already on the Pi. It never runs TruckService.py,
-    so it never asks Uconnect or wakes the truck; the truck part is the last status read and
-    the last command Sunday sent, each with its time."""
+    """The widgets' data, from files on the Pi only. It never runs TruckService.py, so it never asks
+    Uconnect or wakes the truck."""
     truck = read_json(TRUCK_STATUS)
     events = read_json(TRUCK_EVENTS).get("events") or []
     brief = read_json(BRIEFING_FILE)
@@ -210,9 +180,8 @@ def voice_get(path, what, timeout=15):
 
 
 def noted(heard, said):
-    """`said`, once the exchange is in Sunday's conversation (the voice server's /phone/note): a
-    question answered here never reached the voice server, which would answer the next one as if
-    it had never been asked."""
+    """Return `said` after logging the exchange to the voice server (/phone/note), so its next answer
+    knows this question was asked."""
     if heard and said:
         try:
             voice_request("/phone/note", {"heard": heard, "said": said}, timeout=5, key=phone_key())
@@ -283,10 +252,8 @@ streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "count",
 
 
 def stream_start(sid, heard, chat=False):
-    """Start answering `heard` for the streaming shortcut under its sid. The answer is spoken a
-    piece at a time, every piece at once, each kept in order as soon as it is ready. A question
-    typed in the app (`chat`) is answered as a chat reply and never voiced: its one piece is a
-    moment of silence, and the words go to the app in X-Sunday-Said."""
+    """Start answering `heard` for the streaming shortcut, one WAV piece at a time in order. A typed
+    question (`chat`) is never voiced: one piece of silence, words in X-Sunday-Said."""
     job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time()}
     with lock:
         for old in [k for k, v in streams.items() if time.time() - v["at"] > STREAM_KEEP_S]:

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""JobService.py's test: the job list offline, with a fake Claude and a fake Mac. Run it by path:
-
-    python3 services/jobs/__tests__/JobService.test.py
-"""
+"""JobService.py's job list offline, with a fake Claude and a fake Mac.
+Run by path: python3 services/jobs/__tests__/JobService.test.py"""
 
 import asyncio
 import json

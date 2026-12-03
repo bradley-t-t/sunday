@@ -1,10 +1,7 @@
 "use strict";
-// The popup's Conversations page.
 
-// Every conversation the user has had, everywhere, in one list: the live ones from the Core's list, the
-// last month of past sessions from every machine (the Core reads them on demand), and the chats
-// kept on claude.ai, read by this app with the user's own sign-in. The one picked opens over the list:
-// where it stands, the whole conversation, and the way back into it.
+// One list from three sources: live ones from the Core, the last month of sessions on every machine
+// (the Core reads them on demand), and claude.ai chats read with the user's own sign-in.
 const DAY_MS = 86400000;
 let convoPast = null, convoPastAt = 0, convoPastError = "";
 let webChats = null, webState = "unknown", webError = "";   // unknown | connected | signin | error
@@ -34,7 +31,6 @@ async function loadConvos(force) {
   if (tab === "conversations" && !page && shown.visible) convoTimer = setTimeout(() => loadConvos(), 60000);
 }
 
-// One list, the most recent first, wherever each one is.
 function allConvos() {
   const out = [], ids = new Set();
   for (const c of chats) { ids.add(c.id); out.push({ ...c, live: true }); }
@@ -118,7 +114,6 @@ function pickConvo(id, scroll) {
   if (scroll) scrollToRow("cList", id);
 }
 
-// A conversation picked in the list opens over it, with the way back in the header.
 function openConvoDetail(id) {
   convoPick = id;
   convoOpen = true;
@@ -149,8 +144,6 @@ function renderConvos(force) {
   if (!force && list.dataset.key === key) return;
   list.dataset.key = key;
 
-  // The list, newest first, grouped by day and month.
-  // While searching, one heading says how many matched in place of the day groups.
   const out = q
     ? (shownList.length ? [el("div", "cl-group", plural(shownList.length, "conversation", "conversations")), ...shownList.slice(0, convoShown).map(convoRow)] : [])
     : groupedRows(shownList.slice(0, convoShown), (c) => bucket(c, now), convoRow);

@@ -32,11 +32,8 @@ run_loop() {
 }
 
 wifi_watch() {
-    # Wi-Fi drops two ways: the router deauths it, or the link stays associated while traffic
-    # stops. Checked every 5 s against the gateway and the brain; either answering counts. A
-    # bounce of the link brings back the second kind where reassociating doesn't, so it comes
-    # early. DHCP is renewed through the running udhcpc (SIGUSR1), since starting a second one
-    # first clears the address. Reboots after about 2.5 minutes of misses.
+    # Wi-Fi can stay connected while traffic stops; only a link bounce fixes that, so it comes early.
+    # Renew DHCP with SIGUSR1 to the running udhcpc: starting a second one clears the address first.
     misses=0
     brain=$(sed -n 's|.*"server": *"ws://\([0-9.]*\).*|\1|p' $HOME_DIR/config.json 2>/dev/null)
     while true; do

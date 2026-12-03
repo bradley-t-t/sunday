@@ -1,6 +1,5 @@
-/* The details sheet: the detail of an answer, laid out as a document, in a view MenuBarService.js lays
-   over the popup's Details page, straight on the popup's glass. A toolbar along the top and a
-   reading column down the middle. Light and dark follow the system. */
+/* The details sheet, a view MenuBarService.js lays over the popup's Details page, drawn straight on
+   the popup's glass. */
 
 /* Black, white and glass: ink is black in light and white in dark, every colour in a chart is a
    grey of it, and code is told apart by weight and shade rather than hue. */

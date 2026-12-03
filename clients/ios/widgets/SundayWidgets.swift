@@ -13,8 +13,6 @@ struct SundayWidgetBundle: WidgetBundle {
     }
 }
 
-// MARK: Timeline: the Pi's read-only /car/status, every 15 minutes
-
 struct StatusEntry: TimelineEntry {
     var date: Date
     var status: StatusSnapshot
@@ -61,8 +59,6 @@ private extension View {
     }
 }
 
-// MARK: Talk to Sunday (home small, lock-screen circle)
-
 struct SundayTalkWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "SundayTalk", provider: StatusProvider()) { _ in
@@ -85,8 +81,6 @@ struct TalkFace: View {
         }
     }
 }
-
-// MARK: Status (home small/medium, lock-screen circle/rectangle/inline)
 
 struct SundayStatusWidget: Widget {
     var body: some WidgetConfiguration {
@@ -113,8 +107,6 @@ struct StatusFace: View {
     }
 }
 
-// MARK: Control Center / Action button / Lock Screen control
-
 struct SundayTalkControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.trentontaylor.sunday.talk") {
@@ -132,8 +124,6 @@ struct SundayTalkControl: ControlWidget {
         .description("Opens Sunday listening.")
     }
 }
-
-// MARK: Live Activity while the mic is open: the sun mark and the voice state's words
 
 struct ListeningLiveActivity: Widget {
     var body: some WidgetConfiguration {

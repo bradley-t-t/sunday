@@ -1,14 +1,5 @@
-// Sunday on a computer: its mark in the menu bar (the Mac) or the notification area (Windows), and
-// the popup that opens from it with everything Sunday in it (views/popups/PopupView.html). The popup sits by the mark,
-// over everything, and goes on a click elsewhere; it widens for the details of an answer
-// (views/details/DetailsView.html, in a view laid over its Details page). A second small window is the live caption
-// by the mark while the speaker talks to Sunday with the popup closed. There is no other window, no Dock
-// icon and no hotkey.
-//
-// The page owns the connection to Sunday. This side places the windows, draws the mark, and asks
-// the Core what the page can't reach itself: the phone gateway (the truck, the jobs) and the voice
-// server's own routes, through the Mac's SSH tunnel or, on Windows, over the tailnet, with the
-// phone key read from the Core over SSH.
+// The menu bar mark, its popup and caption windows. It also calls the Core routes the page can't reach
+// (the phone gateway, voice server routes), via the Mac's SSH tunnel or the tailnet on Windows.
 
 const { execFile } = require("child_process");
 const path = require("path");
@@ -197,7 +188,6 @@ module.exports = function startMenuBar(ctx) {
     placeCaption();
   }
 
-  // The details widen it where it stands, and it narrows again when they go.
   function setWide(on) {
     if (on === wide) return;
     wide = on;
@@ -388,10 +378,8 @@ module.exports = function startMenuBar(ctx) {
     return out;
   });
 
-  // The chats in the Claude app's chat (not the Code sessions, which the Core reads off
-  // each machine) live on claude.ai, so Sunday reads their list there with the owner's sign-in, made
-  // once in a window of its own and kept in its own cookie jar. Nothing is read but the list and,
-  // for the one the user opens on the Conversations page, the whole of it.
+  // Claude app chats live on claude.ai, read with a one-time sign-in kept in this app's own cookie jar.
+  // Only the list is read, plus the one chat opened on the Conversations page.
   const CLAUDE = "https://claude.ai";
   const PART = "persist:sunday-chats";
   let chatJar = null;
@@ -444,10 +432,8 @@ module.exports = function startMenuBar(ctx) {
     }
   });
 
-  // The last question in one chat and the last thing said back, for the page's detail.
-  // Only a message's text blocks are words: claude.ai's flattened text stands a fenced "This block
-  // is not supported on your current device yet." in for every tool call, artifact or widget, and
-  // a reply made of those read as a wall of that line.
+  // Read only text blocks: claude.ai's flattened text puts a "This block is not supported" line in
+  // place of every tool call or artifact.
   const NOT_SHOWN = /`{3}\s*This block is not supported on your current device yet\.?\s*`{3}/gi;
   const blocksOf = (m) => Array.isArray(m?.content) && m.content.length
     ? m.content.filter((b) => b?.type === "text").map((b) => b?.text || "") : null;
@@ -471,11 +457,8 @@ module.exports = function startMenuBar(ctx) {
     }
   });
 
-  // The routines in Claude: the Claude app's scheduled tasks, which belong to the account rather
-  // than a machine. Read with the same sign-in and handed to the Core (RoutineService.py keep), which
-  // says each schedule in words and keeps the list for the phone; the page then reads the whole
-  // list from the Core like everything else. claude.ai's routines list first, and its older list
-  // of scheduled tasks where that one is not there.
+  // Claude's routines belong to the account, not a machine, so they are read here with the same sign-in
+  // and handed to the Core (RoutineService.py keep), which keeps the list for the phone.
   const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null && o[k] !== "") return o[k]; return undefined; };
   async function claudeRoutinesOf(org) {
     try {
@@ -568,7 +551,6 @@ module.exports = function startMenuBar(ctx) {
     app.focus({ steal: true });
   }));
 
-  // Opening a conversation: in the Claude app, where it lives.
   ipcMain.on("mb:open-link", (_e, url) => {
     url = String(url || "");
     if (/^claude:\/\/claude\.ai\/(epitaxy\/local_|chat\/)[0-9a-zA-Z_-]+$/.test(url) || /^https:\/\/claude\.ai\/chat\/[0-9a-f-]{36}$/.test(url)) {
@@ -658,7 +640,6 @@ module.exports = function startMenuBar(ctx) {
 
   return {
     send,
-    // The connection came or went: the mark shows it.
     update: () => setTray(trayKind),
     // Another copy was opened: the popup opens, on --tab=<name> if one is given.
     opened(argv) {

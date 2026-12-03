@@ -82,11 +82,8 @@ def over_claim(seg: dict, dev) -> bool:
 
 
 def over_woken():
-    """A wake (its word, or a follow-up window) takes over: what the open ears are following
-    is the speaker's question to it now, not something said over it. Each is still read to its end,
-    for a plain stop only: the words before the wake are not the wake's to hear (a stop can
-    set the wake word off itself), and a stop is the same whoever acts on it. Each gives
-    back the volume it took unless the wake's barge-in holds it."""
+    """A wake takes over from the open ears: each still finishes, but only a plain stop counts, and
+    each gives back the volume it took unless the wake's barge-in holds it."""
     for c in list(cubes):
         seg = c.over_seg
         if seg is not None and not seg["dropped"] and not seg["ignore"]:
@@ -120,13 +117,8 @@ def home_cubes() -> list:
 
 
 def cubes_hearing(at: float | None = None) -> list:
-    """Home cubes whose own voice the Mac could have heard as a wake that arrived at `at`
-    (now by default): connected, not muted by the button, and audible in the room as the cube
-    reports it - playing, or quiet for less than EAR_FIRE_LAG, its echo tail included. While
-    one is, a Mac wake stands down. Once it has gone quiet the Mac's wake is the speaker's, and the
-    usual wait for the cube to report the same wake decides. A cube that has never reported
-    goes by the clock here: open ear on, speech being sent, or playback not yet over plus
-    the ear tail."""
+    """Home cubes still audible at `at` (playing, or quiet under EAR_FIRE_LAG), so the Mac may have heard
+    their voice as a wake; while any is, a Mac wake stands down."""
     now = time.monotonic()
     at = now if at is None else at
     return [c for c in home_cubes()
@@ -135,21 +127,16 @@ def cubes_hearing(at: float | None = None) -> list:
 
 
 def cubes_listening(at: float | None = None) -> list:
-    """Home cubes already taking down what the speaker says: connected, not muted by the button, with a
-    listen open that the speaker's words have cleared, or that its name opened less than
-    EAR_CUBE_LISTENING before `at` (now by default) and that is still waiting for them. While
-    one is, a Mac wake stands down: the speaker is in that cube's hearing, and its mic is open."""
+    """Home cubes with a listen open (cleared by words, or opened by name under EAR_CUBE_LISTENING before
+    `at`). While any is, a Mac wake stands down: that cube's mic is already taking it down."""
     at = time.monotonic() if at is None else at
     return [c for c in home_cubes() if c.vad is not None
             and (c.words_ok or (c.named and at - c.listen_started < EAR_CUBE_LISTENING))]
 
 
 def said_lately(since: float, listener=None, own_after: float | None = None) -> str:
-    """What every device has played that was still playing at `since` or began after it, up
-    to now, oldest first, by the clock its speech was sent on. With own_after, what the
-    listening device itself had finished playing by then is left out: a device woken while
-    quiet, or opening a follow-up window once its playback is over, cannot have heard it, and
-    the speaker's answer to its own offer or question repeats its words."""
+    """Everything played since `since`, oldest first. own_after drops what the listening device finished
+    by then: it can't have heard it, and an answer to its own question repeats its words."""
     now = time.monotonic()
     mine = listener.live().timeline if listener is not None else None
     seen, out = set(), []

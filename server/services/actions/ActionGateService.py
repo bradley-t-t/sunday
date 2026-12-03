@@ -60,11 +60,8 @@ REVIEW_MODEL = env_str("SUNDAY_REVIEW_MODEL", SONNET)
 REVIEW_TIMEOUT = env_int("SUNDAY_REVIEW_TIMEOUT", 75)
 PREFS_MAX = 8000           # characters of the owner's preferences the reviewer reads
 
-# What counts as acting in the world: what sends, pays, deletes or starts work, by the routes its
-# prompt gives it for acting on the owner's behalf. Everything else it runs (lookups, reading, opening an
-# app or a page on the owner's Mac, its own files) passes untouched and as fast as ever. A route counts
-# only where it runs as a command, never where it is only written down: in an echo, in a file a
-# heredoc writes, in a draft of what it will say.
+# Acting in the world: a route that sends, pays, deletes or starts work, matched only where it runs as
+# a command (not inside an echo, a heredoc or a draft). Everything else passes untouched.
 _START = r"(?:^|[;&|(`\n]|\$\(|\b(?:then|do|else)\b|-c\s+['\"])\s*(?:\w+=\S*\s+)*(?:(?:sudo|nohup|exec)\s+|timeout\s+\S+\s+)*"
 _CONSEQUENCE = r"(messages|mail|send|delete|keystroke|empty\s+the\s+trash|pay|post|reply|text)"
 ACTIONS = [

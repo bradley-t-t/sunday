@@ -118,9 +118,8 @@ def desk_title() -> str:
 
 
 def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
-    """Run a shell script on the chat's machine. On the Mac, Claude Code cannot
-    reach its keychain login over SSH, so this Pi's own token is handed over on
-    stdin (never on a command line) and exported there for the one command."""
+    """Run a shell script on the chat's machine. Claude Code on the Mac can't reach its keychain over
+    SSH, so the Pi's token goes over stdin (never the command line) for that one command."""
     if machine == "mac":
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
@@ -271,9 +270,8 @@ def _run(sid, machine, cwd, title, message):
 
 
 def on_mac(folder: str) -> str:
-    """The folder as the Mac names it. The voice's shell runs here, so ~/Development/x arrives
-    already expanded to this host's home, which the Mac doesn't have: that home, or a ~, becomes
-    the Mac's."""
+    """The folder as the Mac names it. A path arrives with this host's home already expanded, which
+    the Mac doesn't have, so that home (or a ~) becomes the Mac's."""
     mac, host = mtoa_config.get("desk.home", "").rstrip("/"), mtoa_config.get("host.home", "").rstrip("/")
     folder = folder.strip()
     if mac and folder in ("~", "$HOME"):
@@ -373,14 +371,8 @@ STATUS = re.compile(
 
 
 def route(sid: str, question: str):
-    """Where a question really goes: (row, question to put, why it was moved or "").
-
-    A question about where work stands goes to the desk, which holds the owner's accounts and checks
-    the work itself, whichever chat it was aimed at. A session that never did any work - a
-    judge, a delivery run, a test bench - answers nothing at all, so whatever is asked of it
-    goes to the desk too. No chat's report, of finishing or of anything else, is carried as
-    evidence: the answer is checked at the source now (LIVE). With no desk to be found, a
-    status question stays with the chat it was asked of rather than dying."""
+    """Where a question really goes: (row, question, why it was moved or ""). Status questions, and
+    anything asked of a session that did no work, go to the desk; with no desk, they stay put."""
     row = session(sid)
     if is_desk(row):
         return row, question, ""
@@ -427,9 +419,8 @@ def save(key: str, st: dict):
 
 
 def asked_from() -> str:
-    """Where the question this lookup serves was asked: "phone" when the voice session running
-    it (SUNDAY_THREAD) is answering one from the phone, read from the turn file VoiceServer
-    writes for it. A late answer to a phone question goes to the phone alone."""
+    """"phone" when this lookup's voice session (SUNDAY_THREAD) is answering a phone question, read from
+    VoiceServer's turn file. A late answer to a phone question goes to the phone alone."""
     thread = os.environ.get("SUNDAY_THREAD", "")
     if not re.fullmatch(r"[\w-]+", thread):
         return ""
@@ -437,9 +428,8 @@ def asked_from() -> str:
 
 
 def ask(sid: str, question: str) -> str:
-    """Put a question to one of the owner's chats and wait up to ASK_WAIT for its answer, so the
-    speaker can tell the listener in its own words. The asking itself runs on in the background:
-    an answer that lands after the wait is said on its own, if no question took it."""
+    """Ask one of the owner's chats and wait up to ASK_WAIT for the answer. The asking runs on in the
+    background; an answer that lands later is said on its own if no question took it."""
     aimed = session(sid)
     source = asked_from()
     row, put, why = route(sid, question)

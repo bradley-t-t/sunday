@@ -1,39 +1,6 @@
 #!/usr/bin/env python3
-"""Sunday's own rhythm: the small things it does on its own between exchanges.
-
-Every few minutes Sunday picks something to look into (the sky, the day ahead, the
-conversations, the truck, the sites, the mail, the operations it is running, itself), does
-it, and keeps the thought it came away with. Nothing here asks a model or reaches out: each
-pursuit reads what is already on hand (the live picture in DATA/live.json, the conversation
-list, the operations, the machine's own temperature, load, memory and disk), so it costs the
-voice nothing.
-
-What it picks is chance, weighed by the moment:
-  - the hour: the day ahead and the sky in the morning, the sites and the mail through the
-    working day, the truck in the evening, rest and a look at itself at night, when it also
-    looks less often;
-  - what is going on: a conversation waiting pulls it to the conversations, an unlocked or
-    running truck to the truck, a site down to the sites, rain on the way to the sky, an
-    event within the hour to the day ahead, operations running to them, the owner being away to
-    keeping watch; a pursuit with nothing to look at is not a candidate at all;
-  - what it did lately: it seldom does the same thing twice running;
-  - how the owner reacts: each thought can be answered "more" or "less". More raises that
-    pursuit's pull and less lowers it; a pursuit that keeps finding something worth saying
-    slowly gains pull and one that keeps finding nothing slowly loses it, and every pull
-    drifts back toward even over weeks. The pulls live in DATA/rhythm.json with the last
-    thoughts, so what Sunday attends to changes with the owner and survives a restart.
-
-A new conversation waiting on the owner wakes the rhythm early, straight to the conversations.
-
-The popups get {"type": "mind", "mind": view()} on every change, and the snapshot carries it:
-    {"mood", "doing", "thought": {"id", "kind", "said", "at", "notable", "open", "reaction"} | None,
-     "lately": [thought, ...], "attention": {kind: pull}}
-"open" is the page of the app the thought belongs to ("conversations", "truck", "activity" or
-"").
-
-    RhythmService.py          think once from this machine's DATA and print the view
-    RhythmService.py pulls    print the pulls as they stand
-"""
+"""Every few minutes, pick something to look into from data already on hand (no model calls), weighted
+by hour, events, recent picks and the pulls in DATA/rhythm.json. Usage: RhythmService.py [pulls]."""
 
 import asyncio
 import json

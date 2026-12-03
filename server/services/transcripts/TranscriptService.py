@@ -1,23 +1,6 @@
 #!/usr/bin/env python3
-"""Searchable record of every Claude Code chat on this machine and the Mac.
-
-Keeps a compact full-text index of what was said in each session - the
-person's messages and Claude's replies, without tool output - so the voice
-assistant can answer what was said: what the speaker asked for, what a chat reported,
-what was decided. It is a record of words, each with when it was written, and
-never a source for what is true now: a fact found here is checked at its source
-before it is said, and nothing here decides where that source is.
-
-    TranscriptService.py sync                 pull new and changed sessions from both machines
-    TranscriptService.py search "query"       the lines that best match, each dated, newest weighted up
-    TranscriptService.py recent [--days 3]    sessions touched lately, with titles
-    TranscriptService.py read <session> [--tail 30]   the end of one conversation
-    TranscriptService.py desk                 the chat that takes voice work: its id, title and machine
-
-The extractor below runs on each machine as plain Python with no
-dependencies; the Mac is read over `ssh <desk.ssh>`, so nothing is
-installed there.
-"""
+"""Full-text index of what was said in every Claude Code chat here and on the Mac: a record of words,
+never a source for what is true now. Usage: sync | search "q" | recent | read <session> | desk."""
 
 import argparse
 import calendar
@@ -165,11 +148,8 @@ def ago(iso: str) -> str:
     return f"{int(d // 86400)} days ago"
 
 
-# Sessions that are machinery rather than work: the stop-check and speech-gate judges,
-# the relay's own delivery runs, the news and barge checks, test benches. Their titles
-# echo the work they judged ("Garden Club end-to-end check and fix"), so a title search
-# finds them, but they never did any of it: resumed and asked for status, they answer
-# from the brief they judged.
+# Judge, relay and test sessions: their titles echo the work they judged, but they never did it,
+# so asking them for status gets an answer from the brief alone.
 MACHINERY_CWDS = ("/gate-test", "/barge-test", "/voice-assistant/data")
 MACHINERY_OPENERS = (
     "Call ListAgents.", "You are the second stage of a stop-check", "You check one", "Reply with JSON only",
@@ -197,9 +177,8 @@ def machinery(c: sqlite3.Connection, sid: str, cwd: str) -> bool:
     return first.startswith(MACHINERY_OPENERS)
 
 
-# The standing chat on the Mac that takes voice work. It is found by its session id, set in the
-# profile as desk.session, so renaming it changes nothing; the title is the fallback for a
-# profile without one.
+# The Mac chat that takes voice work, found by the profile's desk.session id; this title is the
+# fallback when the profile has none.
 DESK_TITLE = "Sunday Desk"
 NO_DESK = "the desk chat can't be found: set desk.session in the profile to its session id"
 
@@ -252,9 +231,8 @@ def where(cwd: str) -> str:
 
 
 def search(args):
-    """The sessions whose lines best match, each shown by its best line with when that line was
-    written and who wrote it. Ranked by the line's own age, never the session's: a chat still
-    open today holds lines from last week, and those read as last week's."""
+    """The best-matching sessions, each by its best line with when and who. Ranked by the line's age,
+    not the session's, since an open chat holds week-old lines."""
     c = db()
     q = " OR ".join(f'"{w}"' for w in args.query.replace('"', " ").split() if len(w) > 2) or '""'
     rows = c.execute("""

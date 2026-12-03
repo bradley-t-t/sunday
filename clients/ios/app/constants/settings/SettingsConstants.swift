@@ -1,8 +1,7 @@
 import Foundation
 
-/// The key Sunday wants and how it listens. The key is kept in the Keychain (in the group the
-/// widgets share); a build carries the Pi's phone key (the PhoneKey file scripts/phone-key.sh
-/// puts in the bundle), so a fresh install works without typing it.
+/// The key lives in the Keychain group the widgets share. A build also carries the PhoneKey file
+/// from scripts/phone-key.sh, so a fresh install works without typing the key.
 enum Settings {
     static var key: String {
         let saved = SharedStore.key

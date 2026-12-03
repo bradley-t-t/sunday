@@ -1,7 +1,5 @@
-// Sunday's desktop app: one popup from its mark, in the menu bar on the Mac and in the notification
-// area on Windows, with everything Sunday in it (services/menus/MenuBarService.js, views/popups/PopupView.html), and a live caption beside
-// the mark while the speaker talks to Sunday with the popup closed. This process keeps the audio meter, the
-// screen frame and, on the Mac, the SSH tunnel to the Core and the ear.
+// The desktop app's main process: the popup and caption windows, the audio meter, the screen frame,
+// and on the Mac the SSH tunnel to the Core and the ear.
 
 const { spawn } = require("child_process");
 const { app, BrowserWindow, screen, ipcMain, nativeImage, nativeTheme } = require("electron");
@@ -15,9 +13,8 @@ const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
-// Where the voice server is: `host` in the owner's profile (server/constants/profiles/MTOAConfig.py), read
-// from this machine's profile or, for a copy built elsewhere, the host.json `npm run host`
-// bakes in beside this file.
+// The voice server's address: `host` from this machine's profile, or from the host.json that
+// `npm run host` writes beside this file for a copy built elsewhere.
 function hostSettings() {
   const home = os.homedir();
   const files = process.env.MTOA_CONFIG ? [process.env.MTOA_CONFIG]
@@ -37,9 +34,8 @@ const HOST = hostSettings();
 const VOICE_PORT = HOST.voice_port || 8794;
 const CAR_PORT = HOST.car_port || 8795;
 const SERVERS = DEV ? [DEV] : process.platform === "darwin"
-  // On the Mac a new app needs Local Network permission to reach the LAN, and
-  // this Mac's Tailscale is a localhost proxy. An SSH tunnel through the same
-  // route `ssh <host.ssh>` uses avoids both, at home or away.
+  // On the Mac, an SSH tunnel avoids the Local Network permission prompt and the Tailscale
+  // localhost proxy, at home or away.
   ? [`ws://127.0.0.1:${TUNNEL_PORT}/events`]
   : [HOST.lan_ip, HOST.tailnet_ip].filter(Boolean).map((ip) => `ws://${ip}:${VOICE_PORT}/events`);
 
@@ -51,7 +47,6 @@ let audioPlaying = false;
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
 if (!app.requestSingleInstanceLock()) app.quit();
-// Light or dark, as the system is: every page follows prefers-color-scheme.
 nativeTheme.themeSource = "system";
 
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
@@ -69,11 +64,8 @@ function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.error("saving the settings failed", e); }
 }
 
-// The sun, drawn here as pixels so nothing depends on an image file or an SVG decoder: a disc and
-// eight short rounded rays on a 32-unit grid. Dimmed while the brain can't be reached; a
-// struck-through microphone while the microphone is off. While Sunday listens or speaks its rays rise and fall like a
-// voice, and while it thinks a longer ray goes round. On the Mac it is a template image the menu
-// bar tints; on Windows it is white or black to suit the taskbar.
+// The sun is drawn as pixels so nothing depends on an image file or an SVG decoder. On the Mac it
+// is a template image the menu bar tints; on Windows it is white or black to suit the taskbar.
 const SUN_FRAMES = 24;
 const MOVING = new Set(["listening", "thinking", "speaking"]);
 const sunCache = new Map();
@@ -166,9 +158,8 @@ ipcMain.on("light", (_e, on) => setLight(!!on));
 ipcMain.handle("servers", () => SERVERS);
 ipcMain.handle("machine", () => os.hostname().replace(/\.local$/, ""));
 
-// While the cube's ring is lit, a thin line runs around the edge of every screen: white with a
-// dark rim, so it reads on anything. One click-through window per display, above everything, on
-// every space, while the switch for it in Settings is on.
+// While the cube's ring is lit, outline every screen (white with a dark rim, so it shows on anything),
+// one click-through window per display, if the Settings switch is on.
 const FRAME_HTML = `<!doctype html><html><head><style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   body::before { content: ""; position: fixed; inset: 0; border: 3px solid rgba(255, 255, 255, 0.92);
@@ -247,7 +238,6 @@ function setLight(on) {
   } else hideFrames();
 }
 
-// The Mac's switch for the frame changed while the speaker's ring may be lit.
 function frameChanged() {
   if (!lit) return;
   if (frameWanted()) { clearTimeout(unlitTimer); showFrames(); }
@@ -260,10 +250,8 @@ function rebuildFrames() {
   makeFrames();
 }
 
-// A small helper per platform prints 1 or 0 whenever this computer starts or stops
-// playing sound; the page passes it to the server, which then won't take that sound
-// for the speaker. Mac: the level of a system audio process tap. Windows: the output
-// endpoint's peak meter.
+// A helper prints 1 or 0 when this computer starts or stops playing sound, so the server
+// won't mistake that sound for the speaker.
 function sendAudio() {
   menubar?.send("computer-audio", audioPlaying);
 }
@@ -298,9 +286,8 @@ function startMeter() {
   proc.on("error", (e) => { console.error("the audio meter failed", e); if (!proc.pid) again(); });
 }
 
-// MacEarService.py listens for "sunday" on this Mac and defers to the cube: see popup/services/ears.
-// It runs from its own Python environment, made once beside the settings, and
-// reaches the brain through the same tunnel as the page.
+// The Mac ear (MacEarService.py) runs in its own Python environment, made once beside the
+// settings, and reaches the server through the same tunnel as the page.
 const EAR_PACKAGES = ["pymicro-wakeword==2.5.0", "numpy", "websockets"];
 let ear = null;
 let earRetry = 5000;
@@ -401,9 +388,8 @@ function openTunnel() {
     "-L", `127.0.0.1:${CAR_TUNNEL_PORT}:127.0.0.1:${CAR_PORT}`, HOST.ssh,
   ], { stdio: "ignore" });
   tunnel = proc;
-  // A connect can hang inside the Tailscale SOCKS proxy without ever failing, so
-  // ssh stays alive with no local port and the app sits offline. Check the port
-  // every 30 seconds and start the tunnel over when nothing answers.
+  // A connect can hang forever inside the Tailscale SOCKS proxy, so check the port every
+  // 30 seconds and restart the tunnel when nothing answers.
   const check = setInterval(() => {
     if (tunnel !== proc) { clearInterval(check); return; }
     const sock = net.connect(TUNNEL_PORT, "127.0.0.1");
@@ -426,7 +412,6 @@ function updateTray() {
   menubar?.update();
 }
 
-// The Mac's glass (services/windows/GlassService.m), when it loads.
 function loadGlass() {
   try {
     return require(app.isPackaged ? path.join(process.resourcesPath, "glass.node") : path.join(__dirname, "services", "windows", "GlassService.node"));

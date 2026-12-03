@@ -1,10 +1,8 @@
 import BackgroundTasks
 import UserNotifications
 
-/// Anything that took longer than its question could wait, from wherever it was asked (the
-/// Pi's FollowUpService.py, through the gateway's /car/followups). SundayContext reads it while the
-/// app runs, which with Always listen on is most of the time, and a background refresh reads
-/// it while the app is asleep. Apple's push isn't used: a personal team gets none.
+/// Late answers from the gateway's /car/followups, read while the app runs and by background
+/// refresh while it sleeps. No Apple push: a personal developer team doesn't get it.
 enum FollowUpFeed {
     struct Item: Codable {
         let n: Int
@@ -19,10 +17,8 @@ enum FollowUpFeed {
     private static let seenKey = "followups-seen"
     private static let stashKey = "followups-stash"
 
-    /// The ones newer than what this phone has seen, oldest first. The first time, none: it
-    /// starts from now, not from everything the Pi has kept. Nothing is marked seen here, only
-    /// once it is in the thread or a notification (markSeen), so one that lands as the app stops
-    /// is read again next time.
+    /// Unseen ones, oldest first; none on the first call. Doesn't mark them seen (markSeen does,
+    /// once shown), so one that arrives as the app stops is read again next time.
     static func fetchNew(wait: Int) async throws -> [Item] {
         let defaults = UserDefaults.standard
         let seen = defaults.object(forKey: seenKey) as? Int
@@ -59,8 +55,6 @@ enum FollowUpFeed {
             return []
         }
     }
-
-    // MARK: Notifications
 
     static func askForNotifications() async {
         do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) } catch {
@@ -99,8 +93,6 @@ enum FollowUpFeed {
         }
         return out
     }
-
-    // MARK: Background refresh, while the app is asleep
 
     static func registerRefresh() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: nil) { task in
