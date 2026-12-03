@@ -21,7 +21,7 @@ except ImportError:  # run with -I (see main), which leaves this directory off s
     _spec.loader.exec_module(mtoa_config)
 
 HOUSTON = ZoneInfo("America/Chicago")
-ROUTINE = Path(os.environ.get("VOICE_PREVIEWS_ROUTINE", Path.home() / "work" / "previews" / "scripts" / "routine.py"))
+ROUTINE = Path(os.environ.get("VOICE_PREVIEWS_ROUTINE", Path.home() / "work" / "previews" / "scripts" / "services" / "letters" / "LetterService.py"))
 WITH = Path.home() / "bin" / "with-credential.py"
 KEY = "supabase-service-role-sunday=SUPABASE_SERVICE_ROLE_KEY"
 
