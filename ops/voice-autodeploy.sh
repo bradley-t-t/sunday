@@ -126,7 +126,7 @@ fi
 # installed. A deploy that failed left the old server/ running, and copying this release's jobs over
 # it points them at files that aren't there. On a failed deploy the jobs stay on the last release that was installed,
 # and the next deploy that goes through brings them and server/ forward together.
-# design-upkeep-run.sh installs itself from develop.
+# design-upkeep-run.sh installs itself from main each run.
 if [ -n "$installed" ]; then
   for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh; do
     [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue

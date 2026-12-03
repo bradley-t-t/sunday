@@ -4,12 +4,12 @@
     Pi        the voice server (voice-assistant) and the car gateway (sunday-car) are up, port
               8794 is listening, and the public /car/health the iPhone uses answers. A stopped
               service is restarted.
-    Windows   Sunday.exe is running, connected to the Pi, and its app code matches develop. Not
+    Windows   Sunday.exe is running, connected to the Pi, and its app code matches main. Not
               running: started through its "Sunday" task. Not connected two checks in a row:
-              restarted. Behind develop: the changed files are packed into its app.asar (the old
+              restarted. Behind main: the changed files are packed into its app.asar (the old
               one kept as app.asar.bak-<time>) and the app is restarted.
     Mac       Sunday.app is running and its tunnel to the Pi answers. Not running: opened. Tunnel
-              down two checks in a row: restarted. Behind develop: the Mac builds develop in a
+              down two checks in a row: restarted. Behind main: the Mac builds main in a
               throwaway worktree, signs it with its Apple Development certificate (a stable
               signature keeps macOS's microphone permission across updates), swaps it into
               /Applications and opens it; the old app comes back if the new one won't start.
@@ -20,11 +20,11 @@ Nothing is emailed. The current picture is one file, updated in place:
     ~/sunday-device-check/report.md
 History: ~/routine-logs/sunday-device-check.log
 
-What gets compared comes from develop's own popup/package.json, so it follows any reorganisation:
+What gets compared comes from main's own popup/package.json, so it follows any reorganisation:
 the app code is every file its `build.files` ships (paths relative to popup/, possibly nested like
 views/home/HomeView.js), less vendor/** and host.json; the resources are the `to` names in
 SHIPPED_RES, their sources read from `build.mac/win.extraResources` `from` paths. A code file the
-installed app still has but develop no longer ships (an old flat app.js) is removed from the
+installed app still has but main no longer ships (an old flat app.js) is removed from the
 Windows app.asar when it is repacked.
 
     sunday-device-check.py            check and repair everything
@@ -46,7 +46,7 @@ STATE = DIR / "state.json"
 REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
-BRANCH = "origin/develop"
+BRANCH = "origin/main"
 # App code from build.files is compared, except these (vendor is copied in at build, host.json baked).
 SKIP_CODE = ("vendor/**", "host.json")
 CODE_EXT = (".js", ".html", ".css")
@@ -98,7 +98,7 @@ def last_json(out):
 
 
 def popup_file(path):
-    """A file of develop's popup/, or None when it isn't there."""
+    """A file of main's popup/, or None when it isn't there."""
     p = subprocess.run(["git", "-C", str(REPO), "show", f"{BRANCH}:popup/{path}"], capture_output=True)
     return p.stdout if p.returncode == 0 else None
 
@@ -135,10 +135,10 @@ def res_source(entries, shipped):
     return None
 
 
-def develop():
-    """(tree, app code paths, files, resources) of develop's popup/, all read from develop itself.
+def main_popup():
+    """(tree, app code paths, files, resources) of main's popup/, all read from main itself.
     files: code path -> bytes, and "res:<mac shipped name>" -> bytes; res: win shipped name -> bytes."""
-    run(["git", "-C", str(REPO), "fetch", "-q", "origin", "develop"], 120)
+    run(["git", "-C", str(REPO), "fetch", "-q", "origin", "main"], 120)
     rc, tree = run(["git", "-C", str(REPO), "rev-parse", f"{BRANCH}:popup"])
     try:
         build = json.loads(popup_file("package.json") or b"{}").get("build", {})
@@ -281,33 +281,33 @@ def check_windows(state, tree, app, files, res):
         if missing:
             out["problems"].append("watchers not running: " + ", ".join(missing))
 
-    # Code: compared when develop's popup moves, and once a day regardless.
+    # Code: compared when main's popup moves, and once a day regardless.
     day = now().strftime("%Y-%m-%d")
     if tree and (state.get("win_tree") != tree or state.get("win_day") != day):
         script = WIN_HASHES.replace("__FILES__", ps_list(app)).replace("__RES__", ps_list(SHIPPED_RES["win"]))
         have = last_json(ps(script, 240)[1])
         if have is None:
-            out["problems"].append("couldn't read the installed app's code to compare it with develop")
+            out["problems"].append("couldn't read the installed app's code to compare it with main")
         else:
             app_changed = [n for n in app if files.get(n) is not None and have.get(n) != sha(files[n])]
             res_changed = [n for n in SHIPPED_RES["win"] if res.get(n) is not None and have.get("res:" + n) != sha(res[n])]
             installed = have.get("__installed__") or []
             if isinstance(installed, str):
                 installed = [installed]
-            # Code develop no longer ships (an old flat app.js after a move) leaves the asar.
+            # Code main no longer ships (an old flat app.js after a move) leaves the asar.
             app_gone = sorted(n for n in installed if n.endswith(CODE_EXT) and n not in app
                               and not n.startswith(("vendor/", "node_modules/")))
             if app_changed or res_changed or app_gone:
                 what = ", ".join(app_changed + res_changed + ["-" + n for n in app_gone])
                 ok, msg = deploy_windows(files, res, app_changed, res_changed, app_gone)
                 if ok:
-                    out["fixed"].append("updated the app to develop (" + what + ") and restarted it; " + msg)
+                    out["fixed"].append("updated the app to main (" + what + ") and restarted it; " + msg)
                     state["win_tree"], state["win_day"] = tree, day
                 else:
-                    out["problems"].append("app is behind develop (" + what + ") and the update failed: " + msg)
+                    out["problems"].append("app is behind main (" + what + ") and the update failed: " + msg)
             else:
                 state["win_tree"], state["win_day"] = tree, day
-    out["code"] = "matches develop" if state.get("win_tree") == tree else "not confirmed"
+    out["code"] = "matches main" if state.get("win_tree") == tree else "not confirmed"
     return out
 
 
@@ -387,19 +387,19 @@ def check_mac(state, tree, app, files):
         want = app + ["res:" + n for n in SHIPPED_RES["mac"]]
         have = {l.split()[0]: (l.split()[1].upper() if len(l.split()) > 1 else "") for l in txt.splitlines() if l.split() and l.split()[0] in want}
         if not any(have.get(n) for n in app):
-            out["problems"].append("couldn't read the Mac app's code to compare it with develop")
+            out["problems"].append("couldn't read the Mac app's code to compare it with main")
         else:
             behind = [n.removeprefix("res:") for n in want if files.get(n) is not None and have.get(n) != sha(files[n])]
             if behind:
                 ok, msg = deploy_mac()
                 if ok:
-                    out["fixed"].append("Mac app was behind develop (" + ", ".join(behind) + "); " + msg)
+                    out["fixed"].append("Mac app was behind main (" + ", ".join(behind) + "); " + msg)
                     state["mac_popup"], state["mac_day"] = tree, day
                 else:
-                    out["problems"].append("Mac app is behind develop (" + ", ".join(behind) + ") and the update failed: " + msg)
+                    out["problems"].append("Mac app is behind main (" + ", ".join(behind) + ") and the update failed: " + msg)
             else:
                 state["mac_popup"], state["mac_day"] = tree, day
-    out["code"] = "matches develop" if state.get("mac_popup") == tree else "not confirmed"
+    out["code"] = "matches main" if state.get("mac_popup") == tree else "not confirmed"
     return out
 
 
@@ -407,10 +407,10 @@ MAC_DEPLOY = r"""
 set -euo pipefail
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 R=$HOME/Development/GitHub/AI/Sunday
-git -C "$R" fetch -q origin develop
+git -C "$R" fetch -q origin main
 T=$(mktemp -d /tmp/sunday-mac.XXXXXX); W=$T/w
 trap 'git -C "$R" worktree remove --force "$W" 2>/dev/null; rm -rf "$T"' EXIT
-git -C "$R" worktree add -q --detach "$W" origin/develop
+git -C "$R" worktree add -q --detach "$W" origin/main
 cat > "$T/build.sh" <<'B'
 set -e
 W=$1; R=$2
@@ -446,11 +446,11 @@ cd "$W/clients/ios" && scripts/gui-run.sh zsh "$T/build.sh" "$W" "$R"
 
 
 def deploy_mac():
-    """(ok, what happened): develop's Mac app built, signed and put in /Applications on the Mac."""
+    """(ok, what happened): main's Mac app built, signed and put in /Applications on the Mac."""
     rc, txt = run(SSH + [MAC, "zsh -s"], 1200, inp=MAC_DEPLOY)
     if "deployed=1" in txt:
-        log("mac deploy: develop's app installed")
-        return True, "updated the app to develop and restarted it"
+        log("mac deploy: main's app installed")
+        return True, "updated the app to main and restarted it"
     return False, (txt.strip()[-300:] or f"exit {rc}")
 
 
@@ -470,7 +470,7 @@ def main():
     except (OSError, ValueError) as e:
         log(f"state not read, started afresh: {type(e).__name__}: {e}")
         state = {}
-    tree, app, files, res = develop()
+    tree, app, files, res = main_popup()
     results = [check_pi()]
     results.append(check_windows(state, tree, app, files, res))
     results.append(check_mac(state, tree, app, files))
@@ -478,7 +478,7 @@ def main():
     STATE.write_text(json.dumps(state, indent=1))
 
     stamp = now().strftime("%b %-d, %Y %-I:%M %p CT")
-    lines = ["# Sunday on every device", "", f"Last check: {stamp} (every 3 minutes; develop popup {(tree or '?')[:7]})", ""]
+    lines = ["# Sunday on every device", "", f"Last check: {stamp} (every 3 minutes; main popup {(tree or '?')[:7]})", ""]
     for r in results:
         if not r["online"]:
             status = "offline"

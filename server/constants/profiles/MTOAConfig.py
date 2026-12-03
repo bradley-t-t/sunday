@@ -48,7 +48,7 @@ DEFAULTS = {
     },
     "assistant": {"name": "Sunday", "wake_word": "sunday"},
     "github": {
-        # Owners whose repositories follow the develop/main workflow. Anything
+        # Owners whose repositories follow the one-branch (main) workflow. Anything
         # else is somebody else's and is left alone.
         "owners": [],
         # The private repository the setup sync reconciles ~/.claude against.

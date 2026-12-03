@@ -452,7 +452,7 @@ def _deny_live(path: str) -> str:
     return (f"Stopped before it ran: {path} is the running copy on this Pi (or the autodeploy's checkout of main), "
             f"and the next release overwrites it, so a change made there is lost. Make the change in a clone of the "
             f"project's repository instead (for Sunday: `git clone https://github.com/bradley-t-t/Sunday "
-            f"~/work/<branch> && cd ~/work/<branch> && git checkout -b <branch> origin/develop`), land it through a pull request into develop, release develop into main, "
+            f"~/work/<branch> && cd ~/work/<branch> && git checkout -b <branch> origin/main`), land it through one squash pull request into main as /home/sunday/ship/SHIP.md says, "
             f"then wait in the foreground for the Pi's autodeploy to put it live (~/routine-logs/voice-autodeploy.log "
             f"says 'deployed <sha>') and check it there.")
 

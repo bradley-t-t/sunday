@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # The design upkeep routine: one careful improvement a day to Sunday's design system (design/) and
-# the apps built on it (popup/, clients/ios/), landed on develop. Installed at
+# the apps built on it (popup/, clients/ios/), landed on main. Installed at
 # /home/sunday/bin/design-upkeep-run.sh and fired by cron:
 #
 #   30 4 * * *  flock -n /home/sunday/routine-logs/design-upkeep.lock /home/sunday/bin/design-upkeep-run.sh
 #
-# It works in its own clone at /home/sunday/work/sunday-design, reset to develop every run, and
-# installs itself again from that develop. One Claude turn follows ops/design-upkeep.prompt.md,
+# It works in its own clone at /home/sunday/work/sunday-design, reset to main every run, and
+# installs itself again from that main. One Claude turn follows ops/design-upkeep.prompt.md,
 # makes one change, checks it in ops/popup-preview/, writes the commit's subject and body to
 # .design-upkeep/commit.txt and ends on a ROUTINE-STATUS line; it never commits. This script keeps
 # the change to the folders the routine owns (OWNED), checks the code still parses, and lands it on
-# develop: a branch, a pull request, a squash merge.
+# main through SHIP.md: a branch, a pull request, its check, a squash merge. Landing on main is
+# live on the Pi and the iPhone within a minute and on the Mac and the PC within three.
 #
 # The outcome goes to routine-logs/design-upkeep.status.json, one line per run to
 # design-upkeep-history.log, and routine-deliver.py hears of a run that failed or needs a person.
@@ -80,28 +81,28 @@ fi
 cd "$WORK" || finish 1 attention "no clone at $WORK"
 git fetch -q --prune origin >> "$LOG" 2>&1 || finish 1 attention "could not fetch the Sunday repository"
 BRANCH="design/upkeep-$(date +%Y-%m-%d)"
-git checkout -q -B "$BRANCH" origin/develop >> "$LOG" 2>&1 && git reset -q --hard origin/develop && git clean -fdqx -e node_modules \
-  || finish 1 attention "could not reset the clone to develop"
+git checkout -q -B "$BRANCH" origin/main >> "$LOG" 2>&1 && git reset -q --hard origin/main && git clean -fdqx -e node_modules \
+  || finish 1 attention "could not reset the clone to main"
 grep -qx '.design-upkeep/' .git/info/exclude 2>/dev/null || echo '.design-upkeep/' >> .git/info/exclude
 mkdir -p .design-upkeep
 
-# Installed again from the develop just reset to. It lands by rename, which leaves the copy of
+# Installed again from the main just reset to. It lands by rename, which leaves the copy of
 # this script bash is reading untouched.
 if [ -f ops/design-upkeep-run.sh ]; then
   { cp ops/design-upkeep-run.sh /home/sunday/bin/.design-upkeep-run.sh && chmod 755 /home/sunday/bin/.design-upkeep-run.sh \
     && mv /home/sunday/bin/.design-upkeep-run.sh /home/sunday/bin/design-upkeep-run.sh; } >> "$LOG" 2>&1 \
-    || say "could not reinstall design-upkeep-run.sh from develop"
+    || say "could not reinstall design-upkeep-run.sh from main"
 fi
-[ -f ops/design-upkeep.prompt.md ] || finish 1 attention "develop has no ops/design-upkeep.prompt.md"
+[ -f ops/design-upkeep.prompt.md ] || finish 1 attention "main has no ops/design-upkeep.prompt.md"
 
 {
   printf '[SCHEDULED TASK %s]\n\n' "$ID"
   cat ops/design-upkeep.prompt.md
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
-  printf '```\n\n## Design changes on develop, the last three weeks\n\n```\n'
-  git log origin/develop --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design clients/ios | head -40
-  printf '```\n\nToday is %s. You are in %s, on the branch %s, at develop.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
+  printf '```\n\n## Design changes on main, the last three weeks\n\n```\n'
+  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design clients/ios | head -40
+  printf '```\n\nToday is %s. You are in %s, on the branch %s, at main.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
 } > "$LOGS/$ID.prompt"
 
 START_EPOCH=$(date +%s)
@@ -123,13 +124,13 @@ if [ "$WORD" = attention ]; then
   finish 0 attention "${TOLD:-the design turn needs a person}"
 fi
 if [ "$WORD" = nothing ]; then
-  git reset -q --hard origin/develop && git clean -fdq
+  git reset -q --hard origin/main && git clean -fdq
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
 fi
 
 # A commit the turn made anyway is folded back into the working tree, so the checks below see it all.
-if [ "$(git rev-list --count origin/develop..HEAD)" -gt 0 ]; then
-  git reset -q --soft origin/develop
+if [ "$(git rev-list --count origin/main..HEAD)" -gt 0 ]; then
+  git reset -q --soft origin/main
 fi
 owned() {
   local o
@@ -189,23 +190,28 @@ EMAIL=$(python3 "$CONFIG" get user.git_email)
 git add -A -- $OWNED
 git -c user.name="$NAME" -c user.email="$EMAIL" commit -q -m "$SUBJECT" -m "$BODY" >> "$LOG" 2>&1 \
   || finish 1 attention "the design change could not be committed"
-git diff --stat origin/develop..HEAD >> "$LOG"
+git diff --stat origin/main..HEAD >> "$LOG"
 if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
   git branch -m "$BRANCH-$(git rev-parse --short HEAD)" && BRANCH=$(git rev-parse --abbrev-ref HEAD)
 fi
 git push -q -u origin "$BRANCH" >> "$LOG" 2>&1 || finish 1 attention "the design branch could not be pushed"
-URL=$(gh pr create --repo "$REPO" --base develop --head "$BRANCH" --title "$SUBJECT" \
+URL=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$SUBJECT" \
   --body "$BODY
 
 From the daily design upkeep on the Core." 2>> "$LOG") || finish 1 attention "the pull request for $BRANCH could not be opened"
 say "opened $URL"
-# Checks are waited on where the repository has any.
-CHECKS=$(gh pr checks "$URL" --watch 2>&1)
-CHECKED=$?
+# The repository's check (.github/workflows/ci.yml) is waited on. It takes a few seconds to show
+# up on a new pull request, so its absence is read again for up to two minutes before it counts.
+for _ in $(seq 12); do
+  CHECKS=$(gh pr checks "$URL" --watch 2>&1)
+  CHECKED=$?
+  grep -q 'no checks reported' <<< "$CHECKS" || break
+  sleep 10
+done
 printf '%s\n' "$CHECKS" >> "$LOG"
 if [ "$CHECKED" -ne 0 ]; then
   if grep -q 'no checks reported' <<< "$CHECKS"; then
-    say "no checks on $URL"
+    finish 0 attention "no check ever started on $URL, so it was left open"
   elif grep -qE $'\t(fail|cancel)(\t|$)' <<< "$CHECKS"; then
     say "checks failed on $URL"
     finish 1 attention "checks failed on $URL, so it was not merged"
@@ -216,6 +222,6 @@ fi
 if ! gh pr merge "$URL" --squash --delete-branch >> "$LOG" 2>&1; then
   finish 0 attention "the design change is open as $URL but could not be merged"
 fi
-git checkout -q --detach origin/develop 2>/dev/null
+git checkout -q --detach origin/main 2>/dev/null
 git branch -D "$BRANCH" >/dev/null 2>&1
 finish 0 ok "$SUBJECT"
