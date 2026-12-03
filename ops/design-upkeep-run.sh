@@ -28,7 +28,7 @@ LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 # The popup's page scripts, checked with node --check below.
 PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js popup/components/drawings/DrawingParts.js"
-OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design server/agents/Design.md clients/ios/app clients/ios/app-group clients/ios/widgets"
+OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design agents/Design.md clients/ios/app clients/ios/app-group clients/ios/widgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -117,7 +117,7 @@ STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.md 2>
   printf '```\n\n## The stop list: kinds of change the judge keeps refusing\n\n'
   cat tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null || echo "(none yet)"
   printf '\n\n## Design changes on main, the last three weeks\n\n```\n'
-  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design server/agents/Design.md clients/ios | head -40
+  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design agents/Design.md clients/ios | head -40
   printf '```\n\n'
   [ -z "$REMOVAL" ] || printf '## Today is a removal run\n\nToday remove one thing (dead CSS, an unused token, a duplicate style); add nothing. The judge fails anything added.\n\n'
   printf 'Today is %s. You are in %s, on the branch %s, at main.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"

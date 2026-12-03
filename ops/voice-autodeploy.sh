@@ -88,7 +88,7 @@ fi
 # The server is deployed when its code moved (server/ or deploy/), or on --force.
 server=1
 if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
-   && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy ':(exclude)server/agents'; then
+   && git cat-file -e "$PREV" 2>/dev/null && git diff --quiet "$PREV" HEAD -- server deploy; then
   server=
 fi
 if [ -n "$server" ]; then

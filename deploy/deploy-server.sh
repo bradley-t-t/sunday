@@ -20,12 +20,11 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
 # No --delete: data/, models/, venv/ and voice.log live only on the host and must survive.
-# agents/ holds instructions, not code, so it isn't copied.
 rsync -a --exclude __pycache__ --exclude '*.pyc' deploy/voice-start.sh "$HOST":voice-assistant/
-rsync -a --exclude __pycache__ --exclude '*.pyc' --exclude /agents server/ "$HOST":voice-assistant/
+rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant/
 # What this deploy copied, as paths under server/: FactService.py compares it with the latest commit,
 # the autodeploy checks it for drift, and the old-layout cleanup below keeps only these.
-git ls-files server ':!server/agents' | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
+git ls-files server | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
 ssh "$HOST" "cd ~/voice-assistant && chmod +x voice-start.sh VoiceServer.py services/relays/RelayService.py services/actions/ActionGateService.py services/transcripts/TranscriptService.py services/facts/FactService.py services/jobs/JobService.py services/pictures/LivePictureService.py services/answers/InstantAnswerService.py services/utterances/TurnEndService.py"
 # The desk the relay hands work to, and the database the probes read.
 ssh "$HOST" 'cd ~/voice-assistant && ./services/relays/RelayService.py doctor && ./services/facts/FactService.py mailbox >/dev/null' \
