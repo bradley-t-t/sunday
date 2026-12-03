@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 #if !SUNDAY_APP
 import WidgetKit
@@ -17,8 +18,8 @@ struct WidgetFaceView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     #endif
 
-    /// The Home Screen's clear and tinted looks draw everything in one color, so the mic's disc
-    /// goes translucent there instead of solid ink, or the mic would vanish into it.
+    /// The Home Screen's clear and tinted looks draw everything in one color, so the sun's disc
+    /// goes translucent there instead of solid ink, or the sun would vanish into it.
     private var oneColor: Bool {
         #if SUNDAY_APP
         false
@@ -42,26 +43,25 @@ struct WidgetFaceView: View {
     private var answer: String { status.lastAnswer ?? "Say “Sunday” and ask anything." }
     private var onlineWord: String { status.piOnline ? "Online" : "Offline" }
 
-    private var statusDot: some View {
-        HStack(spacing: 4) {
-            StatusDot(up: status.piOnline, size: 7)
-            Text(onlineWord).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+    /// The sun disc, translucent in the one-color looks (see oneColor).
+    @ViewBuilder private func sunDisc(_ size: CGFloat) -> some View {
+        if oneColor {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.22))
+                Image(systemName: "sun.max.fill")
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(Color.white)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        } else {
+            SunDisc(size: size)
         }
-    }
-
-    private func micDisc(_ size: CGFloat) -> some View {
-        ZStack {
-            Circle().fill(oneColor ? Color.white.opacity(0.22) : Theme.accent)
-            Image(systemName: "mic.fill")
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(oneColor ? Color.white : Theme.onAccent)
-        }
-        .frame(width: size, height: size)
     }
 
     private var talkSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
-            micDisc(46)
+            sunDisc(46)
             Spacer(minLength: 8)
             Text("Talk to Sunday")
                 .font(.headline)
@@ -77,51 +77,110 @@ struct WidgetFaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
+    private var readyWord: String { status.piOnline ? Mood.idle.label : "Offline" }
+
+    /// "Ready" or "Offline" in an outlined capsule, so it reads in every look.
+    private var readyPill: some View {
+        Text(readyWord)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1) }
+    }
+
+    private var hasCounts: Bool { status.needsYou + status.working + status.failingRoutines > 0 }
+
+    private var countsLine: String {
+        let failing = status.failingRoutines
+        return "\(status.working) in progress, \(failing) \(failing == 1 ? "routine" : "routines") failing"
+    }
+
     private var statusSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Image(systemName: "sun.max.fill")
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
+            HStack(alignment: .top) {
+                sunDisc(32)
                 Spacer()
-                statusDot
+                readyPill
             }
             Spacer(minLength: 6)
-            Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Sunday")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Text(answer)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(4)
-                .minimumScaleFactor(0.9)
-                .padding(.top, 2)
+            if hasCounts {
+                Text("\(status.needsYou) need you")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(countsLine)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .padding(.top, 1)
+            } else {
+                Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Sunday")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(answer)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.9)
+                    .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// A black-and-white mark for each kind of row, in place of the mockup's colored dots.
+    private func rowMark(_ kind: String) -> some View {
+        let name: String
+        switch kind {
+        case "needs": name = "exclamationmark.circle.fill"
+        case "working": name = "circle.dotted.circle"
+        case "failed": name = "xmark.circle"
+        default: name = "clock"
+        }
+        return Image(systemName: name)
+            .font(.caption.weight(.semibold))
+            .frame(width: 14)
+    }
+
     private var medium: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sun.max.fill").foregroundStyle(Theme.accent)
-                    Text("Sunday").font(.subheadline.weight(.semibold))
-                    statusDot.padding(.leading, 4)
-                }
+                sunDisc(40)
                 Spacer(minLength: 6)
-                Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Last answer")
+                Text("Sunday").font(.subheadline.weight(.semibold))
+                Text(readyWord)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                Text(answer)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(3)
-                    .padding(.top, 2)
+            }
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 0) {
+                if status.rows.isEmpty {
+                    Text(status.lastAnswerAt.map { "Last answer · " + $0.shortTime } ?? "Last answer")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(answer)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(3)
+                        .padding(.top, 2)
+                } else {
+                    ForEach(Array(status.rows.prefix(4).enumerated()), id: \.offset) { _, row in
+                        HStack(spacing: 6) {
+                            rowMark(row.kind)
+                            Text(row.title)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(row.side)
+                                .font(.caption2.weight(row.kind == "failed" ? .bold : .regular))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxHeight: .infinity)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            VStack(spacing: 6) {
-                micDisc(54)
-                Text("Talk").font(.caption.weight(.semibold))
-            }
         }
     }
 
@@ -141,27 +200,55 @@ struct WidgetFaceView: View {
         .accessibilityLabel("Talk to Sunday")
     }
 
-    private var circularStatus: some View {
-        ZStack {
-            accessoryBackground
-            VStack(spacing: 1) {
-                Image(systemName: "sun.max.fill").font(.system(size: 18, weight: .semibold))
-                Text(status.piOnline ? "On" : "Off").font(.system(size: 11, weight: .semibold))
+    @ViewBuilder private var circularStatus: some View {
+        if status.needsYou > 0 {
+            ZStack {
+                accessoryBackground
+                VStack(spacing: 0) {
+                    Text("\(status.needsYou)").font(.system(size: 20, weight: .bold))
+                    Text("need you").font(.system(size: 9, weight: .semibold))
+                }
             }
+            .accessibilityLabel("\(status.needsYou) need you")
+        } else {
+            ZStack {
+                accessoryBackground
+                VStack(spacing: 1) {
+                    Image(systemName: "sun.max.fill").font(.system(size: 18, weight: .semibold))
+                    Text(status.piOnline ? "On" : "Off").font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .accessibilityLabel("Sunday is \(onlineWord.lowercased())")
         }
-        .accessibilityLabel("Sunday is \(onlineWord.lowercased())")
     }
 
-    private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Label("Sunday · \(onlineWord)", systemImage: "sun.max.fill")
-                .font(.headline)
-                .lineLimit(1)
-            Text(answer)
-                .font(.subheadline)
-                .lineLimit(2)
+    @ViewBuilder private var rectangular: some View {
+        if status.needsYou == 0 && status.nextRoutine.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                Label("Sunday · \(onlineWord)", systemImage: "sun.max.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(answer)
+                    .font(.subheadline)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 1) {
+                Label("Sunday", systemImage: "sun.max.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                Text("\(status.needsYou) need you")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if !status.nextRoutine.isEmpty {
+                    Text("Next: \(status.nextRoutine)")
+                        .font(.subheadline)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var inline: some View {
@@ -170,10 +257,14 @@ struct WidgetFaceView: View {
 }
 
 /// The Live Activity while the mic is open, on the Lock Screen and in the expanded Dynamic
-/// Island: the sun mark, what the voice is doing in its words, and its mark.
+/// Island: the sun mark, what the voice is doing in its words with a detail under it, and its
+/// mark, or a Stop button while it speaks.
 struct LiveActivityFace: View {
     var mood: Mood
     var line: String
+    var detail: String = ""
+    /// Off in the expanded Dynamic Island, which has its own Stop button in the row below.
+    var showsStop: Bool = true
     var discSize: CGFloat = 44
     var markSize: CGFloat = 20
 
@@ -181,17 +272,32 @@ struct LiveActivityFace: View {
         HStack(spacing: 12) {
             SunDisc(size: discSize)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Sunday")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
                 Text(line)
                     .font(.headline)
                     .foregroundStyle(mood.active ? mood.color : Color.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
-            VoiceMark(mood: mood, size: markSize)
+            if mood == .speaking && showsStop {
+                Button(intent: StopSundayIntent()) {
+                    Text("Stop")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Theme.accent, in: .capsule)
+                }
+                .buttonStyle(.plain)
+            } else {
+                VoiceMark(mood: mood, size: markSize)
+            }
         }
     }
 }

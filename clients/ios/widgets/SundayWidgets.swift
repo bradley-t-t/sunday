@@ -50,6 +50,15 @@ private extension View {
     func clearBackground() -> some View {
         containerBackground(for: .widget) { Color.clear }
     }
+
+    /// One of the expanded Dynamic Island's two buttons, a full-width half of the row.
+    func islandCapsule(fill: Color, ink: Color) -> some View {
+        font(.subheadline.weight(.semibold))
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(fill, in: .capsule)
+    }
 }
 
 // MARK: Talk to Sunday (home small, lock-screen circle)
@@ -85,7 +94,7 @@ struct SundayStatusWidget: Widget {
             StatusFace(status: entry.status).widgetURL(listenURL)
         }
         .configurationDisplayName("Sunday Status")
-        .description("Whether Sunday is up and the last answer.")
+        .description("Who needs you, what's running and the next routine, or the last answer.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -109,8 +118,14 @@ struct StatusFace: View {
 struct SundayTalkControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.trentontaylor.sunday.talk") {
+            // A button has no valueLabel, so the second Text in the title is its subtitle.
             ControlWidgetButton(action: TalkToSundayIntent()) {
-                Label("Talk to Sunday", systemImage: "waveform")
+                Label {
+                    Text("Sunday")
+                    Text("Talk")
+                } icon: {
+                    Image(systemName: "mic.fill")
+                }
             }
         }
         .displayName("Talk to Sunday")
@@ -123,7 +138,7 @@ struct SundayTalkControl: ControlWidget {
 struct ListeningLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningAttributes.self) { context in
-            LiveActivityFace(mood: context.state.mood, line: context.state.line)
+            LiveActivityFace(mood: context.state.mood, line: context.state.line, detail: context.state.detail)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .activitySystemActionForegroundColor(.primary)
@@ -132,8 +147,27 @@ struct ListeningLiveActivity: Widget {
             let mood = context.state.mood
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
-                    LiveActivityFace(mood: mood, line: context.state.line, discSize: 40, markSize: 18)
-                        .padding(.horizontal, 4)
+                    VStack(alignment: .leading, spacing: 10) {
+                        LiveActivityFace(mood: mood, line: "Sunday", detail: context.state.line, showsStop: false, discSize: 40, markSize: 18)
+                        if !context.state.said.isEmpty {
+                            Text("“\(context.state.said)”")
+                                .font(.subheadline)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        HStack(spacing: 8) {
+                            Button(intent: StopSundayIntent()) {
+                                Label("Stop", systemImage: "stop.fill")
+                                    .islandCapsule(fill: .white.opacity(0.18), ink: .white)
+                            }
+                            .buttonStyle(.plain)
+                            Link(destination: listenURL) {
+                                Label("Open Sunday", systemImage: "arrow.up.right")
+                                    .islandCapsule(fill: .white, ink: .black)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 Island.Leading()
