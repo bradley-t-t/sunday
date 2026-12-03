@@ -4,7 +4,7 @@
 // Everything Sunday has going this second, across every computer, the Core, the routines and the
 // truck: what waits on the user first, then the rest newest first. Each shows the step it's on, from
 // the Core's live list, with the controls that act on it. With nothing going, Home is all but
-// empty: what finished lately and the next two things Sunday starts on its own.
+// empty: a Ready pill, how to ask, and the next two things Sunday starts on its own.
 const TRUCK_LIVE_MS = 15 * 60000;
 let homeTimer = null;
 
@@ -33,6 +33,7 @@ function liveItems() {
 
 function liveLine() {
   if (!connected) return statusLine();
+  if (muted) return "Microphone off";
   const items = liveItems();
   const waiting = items.filter((i) => i.kind === "wait").length;
   if (!items.length) return "Nothing going";
@@ -110,23 +111,44 @@ const clock = (ms) => {
     : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
 };
 
+// The centered block on Home: "All quiet" with nothing going, or why Sunday can't hear the user
+// right now, with the one thing to do about it.
+const QUIET_TITLES = { idle: "All quiet", muted: "The microphone is off", offline: "Out of reach" };
+
+function quietAct(kind) {
+  if (kind === "offline") {
+    const wait = el("span", "quiet-wait");
+    wait.innerHTML = SPINNER;
+    return [wait];
+  }
+  if (kind !== "muted") return [];
+  const b = button("pillbtn ink");
+  b.innerHTML = icon("mic", "sm");
+  b.append(document.createTextNode("Turn it on"));
+  b.addEventListener("click", () => send({ type: "unmute" }));
+  return [b];
+}
+
 function renderLive() {
   const items = liveItems();
-  const idle = liveState(ANSWER_LINGER_MS).kind === "idle";
-  const finished = (jobs?.jobs || []).filter((j) => j.status === "done" && Date.now() - (toMs(j.ended) || 0) < 12 * 3600000)
-    .sort((a, b) => (toMs(b.ended) || 0) - (toMs(a.ended) || 0)).slice(0, 3).map((j) => j.label).filter(Boolean);
+  const kind = liveState(ANSWER_LINGER_MS).kind;
   const next = (routines ? allRoutines() : []).filter((r) => r.next && msOf(r.next) > Date.now() && r.enabled !== false)
     .sort((a, b) => msOf(a.next) - msOf(b.next)).slice(0, 2);
   const key = JSON.stringify([items.map((i) => [i.kind, i.c?.id || i.r?.id || "truck", i.c?.status, i.c?.doing, i.c?.said, i.c?.title, i.r?.summary, i.t?.at]),
-    idle, connected, finished, next.map((r) => [r.id, r.next])]);
+    kind, connected, next.map((r) => [r.id, r.next])]);
   const box = $("aLive");
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   box.replaceChildren(...items.map(liveRow));
-  const quiet = connected && !items.length && idle;
-  $("aQuiet").hidden = !quiet;
-  setText($("aQuietSaid"), finished.length ? `Finished lately: ${finished.join(", ")}.` : "Nothing running right now.");
-  $("aNextBlock").hidden = !quiet || !next.length;
+  const allQuiet = connected && !items.length && kind === "idle";
+  const shown = kind in QUIET_TITLES ? kind : "idle";
+  $("aQuiet").hidden = !allQuiet && shown === "idle";
+  const view = describe({ kind: shown });
+  setPill($("aQuietPill"), view);
+  setText($("aQuietTitle"), QUIET_TITLES[shown]);
+  setText($("aQuietSaid"), view.said);
+  $("aQuietAct").replaceChildren(...quietAct(shown));
+  $("aNextBlock").hidden = !allQuiet || !next.length;
   $("aNext").replaceChildren(...next.map((r) => {
     const b = button("row");
     b.append(el("span", "what", r.name), el("span", "sub2", clock(msOf(r.next))));

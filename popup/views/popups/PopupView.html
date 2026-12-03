@@ -32,13 +32,15 @@
             <div class="asked" id="aAsked"></div>
             <div class="said" id="aSaid"></div>
             <div class="steps" id="aSteps"></div>
+            <button class="pillbtn ask-again" id="aAgain" type="button" hidden></button>
+          </div>
+          <div class="quiet-home" id="aQuiet" hidden>
+            <span class="pill" id="aQuietPill"></span>
+            <div class="quiet-title" id="aQuietTitle"></div>
+            <div class="quiet-said" id="aQuietSaid"></div>
+            <div class="quiet-act" id="aQuietAct"></div>
           </div>
           <div class="live" id="aLive"></div>
-          <div class="quiet-home" id="aQuiet" hidden>
-            <div class="quiet-mark" aria-hidden="true"></div>
-            <div class="quiet-title">All quiet</div>
-            <div class="quiet-said" id="aQuietSaid"></div>
-          </div>
           <div class="block" id="aNextBlock" hidden>
             <div class="group-title"><span>Next</span></div>
             <div class="card rows-card" id="aNext"></div>
@@ -57,6 +59,7 @@
               <label class="cl-search">
                 <span class="cl-search-glyph" id="cSearchGlyph" aria-hidden="true"></span>
                 <input id="cSearch" type="search" placeholder="Search conversations" spellcheck="false" autocomplete="off" aria-label="Search conversations">
+                <button class="cl-clear" id="cClear" type="button" hidden aria-label="Clear search"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
                 <kbd>/</kbd>
               </label>
             </div>
