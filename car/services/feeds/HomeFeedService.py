@@ -51,8 +51,9 @@ mind for the Home page of his phone: one to three short sentences, said to him, 
 leading with whatever matters most to him at this moment and why it matters to him. Say what the work is for, not \
 which tools it uses. Plain words a person would say out loud: no lists, no Markdown, no quotes, no emoji, no IDs, \
 file names or code. Never invent anything that isn't in the facts, and don't guess at causes or consequences. Only say you are working \
-on something when a job or a conversation line says so; anything else you are only watching. If you are given your last thought, don't repeat \
-it: say what has moved since, or, when nothing has, take another thing from the facts that he would care about. \
+on something when a job or a conversation line says so; anything else you are only watching. Keep each sentence under twenty words. If you are given \
+your last thought, don't repeat it and never mention it: say what has moved since, or, when nothing has, take another \
+thing from the facts that he would care about. \
 Reply with the sentences alone."""
 
 
