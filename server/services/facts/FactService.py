@@ -141,7 +141,7 @@ def blob(path: Path) -> str:
 def voice():
     """Whether voice server work is finished and live: uncommitted Mac changes are open work, and a file
     here that differs from the latest commit is not yet deployed."""
-    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/Sunday"
+    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/sunday"
     p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", mtoa_config.get("desk.ssh", ""),
                         f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree -r HEAD server/ && echo -- "
                         f"&& git status --short"], capture_output=True, text=True, timeout=40)

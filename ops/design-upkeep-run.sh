@@ -4,7 +4,7 @@
 set -uo pipefail
 
 ID=design-upkeep
-REPO=bradley-t-t/Sunday
+REPO=bradley-t-t/sunday
 WORK=/home/sunday/work/sunday-design
 LOGS=/home/sunday/routine-logs
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
