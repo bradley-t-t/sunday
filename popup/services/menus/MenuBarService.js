@@ -91,7 +91,7 @@ module.exports = function startMenuBar(ctx) {
   }
 
   // It moves with the voice: the rays pulse while Sunday hears or speaks and turn while it thinks.
-  // It is hollow while the Core can't be reached and struck through while the microphone is off.
+  // It is dimmed while the Core can't be reached and a struck-through microphone while the microphone is off.
   let trayKind = "idle";
   let trayTimer = null;
   let trayFrame = 0;
@@ -260,7 +260,7 @@ module.exports = function startMenuBar(ctx) {
     shownDetails = payload;
     if (fresh) {
       send("mb:canvas-report", { id: payload.id, shown: true });
-      send("mb:canvas-open", { id: payload.id, open: true, title: payload.title || "" });
+      send("mb:canvas-open", { id: payload.id, open: true, title: payload.title || "", question: payload.question || "" });
     }
     if (!win.isVisible()) { autoDetails = true; wide = true; open("details", true); }
     else send("mb:tab", "details");
@@ -626,11 +626,12 @@ module.exports = function startMenuBar(ctx) {
       { role: "about", label: "About Sunday" },
       { type: "separator" },
       { label: "Settings…", accelerator: "Command+,", click: () => open("settings", false) },
-      { label: "Close", accelerator: "Command+W", click: () => hide() },
       { type: "separator" },
+      { label: "Close", accelerator: "Command+W", click: () => hide() },
       { role: "quit", label: "Quit Sunday" },
     ] },
     { role: "editMenu" },
+    { role: "windowMenu" },
   ]) : null);
 
   tray = new Tray(ctx.sunImage("offline", 0));

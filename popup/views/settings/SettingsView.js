@@ -76,14 +76,22 @@ function renderSettings() {
   const h = health || {};
   const up = Number(h.uptime_s) || 0;
   const devs = deviceList().map((d) => d.name + (d.on ? "" : " (muted)")).join(", ");
-  about.append(group("Core", [
-    kv("State", connected ? "Online" : unreachableSaid ? "Offline" : "Reaching…"),
+  // With the Core out of reach, only what this computer still knows: when it last heard from it.
+  const away = !connected && unreachableSaid;
+  const seen = typeof lastSeenAt !== "undefined" && lastSeenAt;
+  about.append(group("Core", away ? [
+    kv("State", "Out of reach"),
+    ...(seen ? [kv("Last seen", ago(seen))] : []),
+    kv("Version", settings.version || ""),
+  ] : [
+    kv("State", connected ? "Online" : "Reaching…"),
     kv("Mood", connected ? mind?.mood || "" : ""),
     kv("Senses", devs || (connected ? "None" : "")),
     kv("Voice", h.tts ? (h.tts.elevenlabs ? "Natural" : "Core") : ""),
     kv("Awake for", up ? (up > 86400 ? `${Math.floor(up / 86400)} d ${Math.floor(up / 3600) % 24} h` : `${Math.floor(up / 3600)} h ${Math.floor(up / 60) % 60} min`) : ""),
     kv("Version", settings.version || ""),
   ]));
+  if (away) about.append(el("div", "note-line", "Sunday’s own settings come back when the Core does."));
   // What Sunday pays attention to on its own, as it stands: each pursuit's pull, which the owner's
   // reactions and what it keeps finding move over time.
   const attention = el("div", "card-group");
@@ -101,9 +109,11 @@ function renderSettings() {
     })), el("div", "note-line", "Shifts with what it keeps finding and how you react to its thoughts."));
   }
   const quit = el("div", "card-group");
-  const q = button("pillbtn", "Quit on this computer");
+  const q = button("pillbtn");
+  q.innerHTML = icon("power", "sm");
+  q.append(document.createTextNode("Quit on this computer"));
   q.addEventListener("click", () => api.quit());
   quit.append(q);
-  box.append(mac, voice, talking, about, attention, quit);
+  box.append(...(away ? [mac, about, quit] : [mac, voice, talking, about, attention, quit]));
   scroller.scrollTop = scroll;
 }

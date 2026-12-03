@@ -91,9 +91,11 @@ function longWhen(ms) {
 function convoRow(c) {
   const line = c.summary || c.asked || c.said || "";
   let sub = null;
-  if (c.project || line) {
+  // While searching, the bold lead is the state; otherwise it's the project.
+  const lead = convoQuery.trim() ? STATE_WORDS[c.status] : c.project;
+  if (lead || line) {
     sub = el("span", "c-sub");
-    if (c.project) sub.append(el("b", null, c.project), document.createTextNode(line ? ` · ${line}` : ""));
+    if (lead) sub.append(el("b", null, lead), document.createTextNode(line ? ` · ${line}` : ""));
     else sub.textContent = line;
   }
   return listRow({ id: c.id, picked: convoPick === c.id, dot: c.status, title: c.title, time: shortWhen(c.at), sub,
@@ -133,6 +135,13 @@ function renderConvos(force) {
   const now = Date.now();
   const every = allConvos();
   const q = convoQuery.trim().toLowerCase();
+  // The clear button shows in place of the "/" key while there's a search.
+  const clear = document.getElementById("cClear");
+  if (clear) {
+    clear.hidden = !q;
+    const kbd = $("cSearch").parentElement.querySelector("kbd");
+    if (kbd) kbd.hidden = !!q;
+  }
   const shownList = every.filter((c) => matches(c, q));
   const key = JSON.stringify([shownList.map((c) => [c.id, c.status, c.title, c.at, c.summary]), convoPick, q,
     convoShown, webState, connected, !!convoPast, convoPastError, Math.floor(now / 60000)]);
@@ -141,7 +150,10 @@ function renderConvos(force) {
   list.dataset.key = key;
 
   // The list, newest first, grouped by day and month.
-  const out = groupedRows(shownList.slice(0, convoShown), (c) => bucket(c, now), convoRow);
+  // While searching, one heading says how many matched in place of the day groups.
+  const out = q
+    ? (shownList.length ? [el("div", "cl-group", plural(shownList.length, "conversation", "conversations")), ...shownList.slice(0, convoShown).map(convoRow)] : [])
+    : groupedRows(shownList.slice(0, convoShown), (c) => bucket(c, now), convoRow);
   if (shownList.length > convoShown) {
     const more = button("cl-more", `Show ${Math.min(120, shownList.length - convoShown)} more`);
     more.addEventListener("click", () => { convoShown += 120; renderConvos(true); });
@@ -157,13 +169,17 @@ function renderConvos(force) {
   list.replaceChildren(...out);
   list.scrollTop = scrollTop;
 
-  // The foot: how many there are, and the chats' sign-in while there isn't one.
+  // The foot: the chats' sign-in while there isn't one, and a note when something couldn't be read.
+  // There's no foot while searching, nor when everything was read.
+  const foot = $("cFoot");
+  const failed = convoPastError || webState === "error";
+  foot.hidden = !!q || (webState === "connected" && !failed);
   if (webState === "signin" || webState === "unknown") {
-    signInFoot($("cFoot"), "Bring in the rest", "Sign in once and every conversation joins this list.",
+    signInFoot(foot, "Bring in the rest", "Sign in once and every conversation joins this list.",
       webState === "unknown", () => loadConvos(true));
-  } else {
-    countFoot($("cFoot"), `${plural(every.length, "conversation", "conversations")}.`,
-      convoPastError || webState === "error" ? convoPastError || webError || "Some couldn’t be read." : "", () => loadConvos(true));
+  } else if (failed) {
+    countFoot(foot, `${plural(every.length, "conversation", "conversations")}.`,
+      convoPastError || webError || "Some couldn’t be read.", () => loadConvos(true));
   }
 
   renderConvoDetail(every.find((c) => c.id === convoPick) || null);
@@ -249,6 +265,13 @@ function renderConvoDetail(c) {
 
 $("cSearchGlyph").innerHTML = icon("search");
 $("cSearch").addEventListener("input", (e) => { convoQuery = e.target.value; convoShown = 120; renderConvos(true); });
+document.getElementById("cClear")?.addEventListener("click", () => {
+  convoQuery = "";
+  $("cSearch").value = "";
+  convoShown = 120;
+  renderConvos(true);
+  $("cSearch").focus();
+});
 listKeys("conversations", $("cSearch"), $("cList"), {
   query: () => convoQuery,
   clear: () => { convoQuery = ""; renderConvos(true); },

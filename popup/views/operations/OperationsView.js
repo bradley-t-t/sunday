@@ -43,25 +43,35 @@ let threadSize = 0;
 function renderThread() {
   const list = [...cards.values()].filter((c) => (c.heard && c.you) || (c.reply && !c.filler) || c.state === "thinking")
     .sort((a, b) => a.at - b.at);
-  threadSize = list.length;
-  const key = list.map((c) => `${c.id}:${c.heard}:${c.you}:${c.reply}:${c.state}:${c.filler}`).join("|");
+  const key = list.map((c) => `${c.id}:${c.heard}:${c.you}:${c.reply}:${c.state}:${c.filler}:${c.finished}:${c.status}`).join("|");
   const thread = $("thread");
   if (thread.dataset.key === key) return;
   thread.dataset.key = key;
   const nearEnd = isNearEnd();
   const out = [];
-  let day = "";
+  let day = "", bubbles = 0;
   for (const c of list) {
     const d = new Date(c.at).toDateString();
     if (d !== day) { day = d; out.push(el("div", "day", dayOf(c.at))); }
     if (c.heard && c.you) {
       out.push(el("div", "bubble you", c.you));
+      bubbles++;
       out.push(el("div", "bubble-meta you", (c.ear ? "Heard here · " : "") + timeOf(c.at)));
     }
-    const answer = c.reply && !c.filler ? c.reply : !c.finished ? "…" : c.note || "";
+    const replied = c.reply && !c.filler;
+    if (!replied && !c.finished) {
+      // Sunday is still working on it: a spinner and what it's doing, not a bubble.
+      const s = el("div", "thread-status");
+      s.innerHTML = SPINNER;
+      s.append(el("span", null, c.status || "Thinking"));
+      out.push(s);
+      continue;
+    }
+    const answer = replied ? c.reply : c.note || "";
     if (answer) {
       const cls = `bubble them${!c.reply || c.filler ? " quiet" : ""}`;
       out.push(c.reply && !c.filler ? markdownBubble(answer, cls) : el("div", cls, answer));
+      bubbles++;
       const label = c.kind === "announce" ? "Announcement" : c.kind === "late" ? "Follow-up" : c.state === "error" ? "Couldn’t answer" : "";
       out.push(el("div", "bubble-meta", [label, c.doneAt ? timeOf(c.doneAt) : ""].filter(Boolean).join(" · ")));
     }
@@ -79,6 +89,7 @@ function renderThread() {
     empty.append(m, el("div", "empty-title", "Nothing said yet"), asks);
     out.push(empty);
   }
+  threadSize = bubbles;
   thread.replaceChildren(...out);
   if (nearEnd) scrollThread();
 }
@@ -158,6 +169,9 @@ function renderLiveTasks(running) {
   }))));
 }
 
+// Operations the owner asked to stop that are still underway: they read "Stopping…" until they end.
+const stoppingJobs = new Set();
+
 function renderJobs() {
   const live = $("actJobs"), done = $("actDone");
   live.replaceChildren();
@@ -168,25 +182,35 @@ function renderJobs() {
   }
   const list = jobs.jobs || [];
   const going = list.filter(underway);
+  for (const id of stoppingJobs) if (!going.some((j) => j.id === id)) stoppingJobs.delete(id);
   const finished = list.filter((j) => !underway(j))
     .sort((a, b) => (toMs(b.ended) || 0) - (toMs(a.ended) || 0));
   const refresh = button("link", jobsError ? "Try again" : `Updated ${ago(jobsAt)}`);
   refresh.addEventListener("click", loadJobs);
-  live.append(group("Operations", going.length ? going.map((j) => {
+  if (!going.length && !runningTasks().length) {
+    const empty = el("div", "empty");
+    empty.append(iconEl("div", "empty-mark", "activity"), el("div", "empty-title", "Nothing underway"),
+      el("div", "empty-text", "Work Sunday does on this computer shows here while it runs."), refresh);
+    live.append(empty);
+  } else live.append(group("Operations", going.length ? going.map((j) => {
     const stop = button("pillbtn", "Stop");
     stop.addEventListener("click", async () => {
       if (!armed(stop)) return;
       stop.disabled = true;
+      stoppingJobs.add(j.id);
       const r = await pi("jobStop", { id: j.id });
-      if (!r.ok || r.data?.ok === false) { jobsError = r.data?.reason || r.error || "Sunday couldn’t stop that operation."; }
+      if (!r.ok || r.data?.ok === false) { stoppingJobs.delete(j.id); jobsError = r.data?.reason || r.error || "Sunday couldn’t stop that operation."; }
       loadJobs();
     });
     const started = toMs(j.started) || toMs(j.created);
+    const stopping = stoppingJobs.has(j.id);
+    const spin = el("span");
+    if (stopping) spin.innerHTML = SPINNER;
     return item({
       lead: j.status === "running" ? "activity" : "clock", leadInk: j.status === "running",
       title: j.label || j.asked || "An operation",
-      text: [j.status === "queued" ? "Waiting" : "Running", j.where === "mac" ? "on this computer" : "in the Core"].join(" ") + (j.asked && j.asked !== j.label ? ` · “${j.asked}”` : ""),
-      track: j.status === "running", side: started ? { started } : null, actions: [stop],
+      text: stopping ? "Stopping…" : [j.status === "queued" ? "Waiting" : "Running", j.where === "mac" ? "on this computer" : "in the Core"].join(" ") + (j.asked && j.asked !== j.label ? ` · “${j.asked}”` : ""),
+      track: j.status === "running", side: started ? { started } : null, actions: [stopping ? spin : stop],
     });
   }) : [el("div", "note-line", "Nothing underway.")], refresh));
   if (jobsError && jobs) live.append(el("div", "note-line", jobsError));
@@ -200,7 +224,7 @@ function renderJobs() {
   }
 }
 
-let truck = null, truckAt = 0, truckBusy = null, routine = null, routineError = "";
+let truck = null, truckError = false, truckAt = 0, truckBusy = null, routine = null, routineError = "";
 const TRUCK_ACTIONS = [
   ["start", "Start", "engine", "Start the truck now?"],
   ["stop", "Stop", "stop", "Turn the truck off?"],
@@ -216,7 +240,7 @@ function truckWords(t) {
   if (t.ignition_on && Date.now() - toMs(t.at) > TRUCK_LIVE_MS) t = { ...t, ignition_on: null };
   const state = t.ignition_on ? "Running" : t.locked === true ? "Locked" : t.locked === false ? "Unlocked" : "Truck";
   const facts = [];
-  if (t.ignition_on && t.locked != null) facts.push(t.locked ? "Locked" : "Unlocked");
+  if (t.ignition_on) facts.push("On");
   if (!t.ignition_on && t.ignition_on != null) facts.push("Off");
   if (t.range_miles != null) facts.push(`${Math.round(t.range_miles)} mi range`);
   if (Array.isArray(t.low_tires) ? t.low_tires.length : t.low_tires) facts.push("Low tire");
@@ -232,7 +256,12 @@ function oldness(t) {
   return h < 48 ? `${Math.round(h)} hr ago` : `${Math.round(h / 24)} d ago`;
 }
 
+const TRUCK_BUSY = { start: "Starting…", stop: "Stopping…", lock: "Locking…", unlock: "Unlocking…",
+  horn: "Sounding the horn…", status: "Refreshing…" };
+
 function truckLine() {
+  if (truckBusy) return TRUCK_BUSY[truckBusy] || "Working…";
+  if (truckError) return "No answer";
   const t = truck?.truck;
   if (!t) return "Status";
   const w = truckWords(t);
@@ -244,6 +273,7 @@ async function loadTruck(force) {
   if (!force && Date.now() - truckAt < TRUCK_FRESH_MS) return;
   truckAt = Date.now();
   const r = await pi("status");
+  truckError = !r.ok;
   if (r.ok && r.data) truck = r.data;
   renderTruck();
   dirty();
@@ -263,10 +293,18 @@ function renderTruck() {
   const t = truck?.truck;
   const w = truckWords(t);
   hero.replaceChildren();
-  const g = iconEl("div", "big-glyph", t?.ignition_on ? "engine" : t?.locked === false ? "unlock" : t?.locked ? "lock" : "truck");
   const body = el("div");
-  body.append(el("div", "state", t ? w.state : truck ? "No status yet" : "Truck"), el("div", "facts", t ? w.facts : "Sunday hasn’t read the truck yet."));
-  if (t?.say) body.append(el("div", "say", t.say));
+  let g;
+  if (truckError) {
+    const at = toMs(t?.at);
+    g = iconEl("div", "big-glyph", "alert");
+    body.append(el("div", "state", "No answer"), el("div", "facts", at ? `last read ${ago(at)}` : ""),
+      el("div", "say", "The truck service didn’t answer. Sunday will try again when you press Refresh."));
+  } else {
+    g = iconEl("div", "big-glyph", t?.ignition_on ? "engine" : t?.locked === false ? "unlock" : t?.locked ? "lock" : "truck");
+    body.append(el("div", "state", t ? w.state : truck ? "No status yet" : "Truck"), el("div", "facts", t ? w.facts : "Sunday hasn’t read the truck yet."));
+    if (t?.say) body.append(el("div", "say", t.say));
+  }
   hero.append(g, body);
 
   const box = $("truckButtons");
@@ -276,15 +314,19 @@ function renderTruck() {
     gl.innerHTML = truckBusy === key ? SPINNER : icon(glyph);
     b.append(gl, el("span", "t1", confirming[key] ? "Tap to confirm" : label));
     b.classList.toggle("confirm", !!confirming[key]);
-    b.disabled = !!truckBusy;
+    // The busy tile stays full strength; truckAction still ignores clicks while a command runs.
+    b.disabled = !!truckBusy && truckBusy !== key;
     b.title = ask || label;
     b.addEventListener("click", () => truckAction(key, ask));
     return b;
   }));
   const res = $("truckResult");
-  res.hidden = !truckResult;
-  if (truckResult) {
-    res.textContent = truckResult.say;
+  res.hidden = !truckResult && !truckBusy;
+  if (truckBusy) {
+    res.textContent = "Waiting on the truck. This can take up to a minute.";
+    res.classList.remove("bad");
+  } else if (truckResult) {
+    res.replaceChildren(iconEl("span", "glyph-sm", truckResult.ok ? "check" : "alert"), document.createTextNode(truckResult.say));
     res.classList.toggle("bad", !truckResult.ok);
   }
 }
@@ -302,11 +344,12 @@ async function truckAction(key, ask) {
   truckBusy = key;
   truckResult = null;
   renderTruck();
+  dirty();
   const r = await pi("truck", { do: key });
   truckBusy = null;
   if (r.ok && r.data) {
     truckResult = { ok: r.data.ok !== false, say: r.data.say || (r.data.ok ? "Done." : "The truck didn’t answer.") };
-    if (r.data.status) { truck = r.data.status; truckAt = Date.now(); }
+    if (r.data.status) { truck = r.data.status; truckAt = Date.now(); truckError = false; }
   } else truckResult = { ok: false, say: r.error || "The truck didn’t answer." };
   renderTruck();
   dirty();
