@@ -18,6 +18,10 @@ REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/main"
+# voice-autodeploy.sh fetches this same checkout every minute under its own lock. Two fetches at
+# once make git refuse the ref update ("cannot lock ref 'refs/remotes/origin/main'"), so both wait
+# on this one instead.
+FETCH_LOCK = HOME / "routine-logs" / "sunday-src-fetch.lock"
 # App code from build.files is compared, except these (vendor is copied in at build, host.json baked).
 SKIP_CODE = ("vendor/**", "host.json")
 CODE_EXT = (".js", ".html", ".css")
@@ -109,7 +113,8 @@ def res_source(entries, shipped):
 def main_popup():
     """(tree, app code paths, files, resources) of main's popup/, all read from main itself.
     files: code path -> bytes, and "res:<mac shipped name>" -> bytes; res: win shipped name -> bytes."""
-    run(["git", "-C", str(REPO), "fetch", "-q", "origin", "main"], 120)
+    run(["flock", "-w", "150", str(FETCH_LOCK),
+         "git", "-C", str(REPO), "fetch", "-q", "origin", "main"], 180)
     rc, tree = run(["git", "-C", str(REPO), "rev-parse", f"{BRANCH}:popup"])
     try:
         build = json.loads(popup_file("package.json") or b"{}").get("build", {})

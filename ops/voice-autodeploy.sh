@@ -8,7 +8,16 @@ STATE=$HOME/voice-assistant/data/autodeploy.sha
 # commit isn't retried every minute) and would make the next release skip the server.
 ISTATE=$HOME/voice-assistant/data/server-installed.sha
 LOG=$HOME/routine-logs/voice-autodeploy.log
+# routine-run.py reads a run's output from the file cron pointed stdout at, and cron pipes this
+# job's output rather than writing it to a file, so everything below the exec is invisible to it:
+# a failed run reached its ticket as a bare "exit 1" with no reason in it. Note where this run's
+# lines start in the shared log, so status() can leave just those lines in the latest log, which
+# is the other place routine-run.py looks.
+LATEST=$HOME/routine-logs/voice-autodeploy-latest.log
 mkdir -p "$HOME/routine-logs"
+MARK=0      # the redirect, not wc, is what complains on a machine whose log is not there yet
+[ -f "$LOG" ] && MARK=$(wc -c < "$LOG" | tr -d " ")
+[ -n "$MARK" ] || MARK=0
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing. The iPhone
@@ -17,13 +26,23 @@ IOS_FAIL=$HOME/routine-logs/ios-install.failed
 WHY=
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
-  [ -z "$WHY" ] || echo "ROUTINE-STATUS: attention $WHY"
+  if [ -n "$WHY" ]; then
+    echo "ROUTINE-STATUS: attention $WHY"
+    tail -c "+$((MARK + 1))" "$LOG" > "$LATEST.new" 2>/dev/null \
+      && mv "$LATEST.new" "$LATEST" || rm -f "$LATEST.new"
+  fi
+  return 0      # the last line of the script is a bare `status`, so its code is the run's code
 }
 # The voice server can't run crontab itself (its service allows no setgid helper), so its
 # Routines list reads this copy, refreshed every run.
 crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
   && mv "$HOME/voice-assistant/data/crontab.tmp" "$HOME/voice-assistant/data/crontab.txt"
-git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
+# sunday-device-check.py fetches this same checkout every three minutes, and two fetches at once
+# make git refuse the ref update ("cannot lock ref 'refs/remotes/origin/main'"), which failed this
+# run at 20:06 on 2 December and 13:15 on 3 December, both minutes divisible by three. Both
+# fetchers wait on one lock instead.
+FETCH_LOCK=$HOME/routine-logs/sunday-src-fetch.lock
+flock -w 150 "$FETCH_LOCK" git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
 WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
 # The iPhone install runs in the background under its own lock and is retried every run until
 # it succeeds.
