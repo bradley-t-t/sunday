@@ -83,7 +83,8 @@ plus `filter=`, `q=`, `pick=` (a conversation opened) and `rpick=` (a routine op
 Conversations and Routines, `web=1` for the claude.ai chats, `chats=0`, `mind=0` and `thread=0`
 for empty states, `live=1` for an exchange under way, `platform=win` for Windows. Compare before
 and after in both themes. If the after is not clearly better, put it back and choose something
-else, or stop.
+else, or stop. This is only a first filter: a separate judge decides whether your change lands.
+It sees the before and after shots, the diff and your commit subject, never this conversation.
 
 There is no Xcode here. Keep Swift changes small and copy patterns already in the same file
 exactly; read every line you change twice; never rename a type or add a file. When a change
