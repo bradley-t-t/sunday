@@ -129,9 +129,11 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .switch[aria-checked="true"] { background: var(--ink); }
 .switch[aria-checked="true"]::after { transform: translateX(15px); background: var(--switch-knob); }
 /* one of several: a check on the chosen row, nothing on the rest */
-.pick { width: 38px; flex: none; display: flex; justify-content: flex-end; padding-right: 3px; color: var(--ink); }
-.pick svg.i { width: 18px; height: 18px; stroke-width: 2.2; visibility: hidden; }
-[aria-checked="true"] > .pick svg.i { visibility: visible; }
+/* A choice: an empty ring, filled with ink and a check when picked. It sits where a switch's knob ends. */
+.pick { width: 18px; height: 18px; margin: 0 3px 0 17px; flex: none; align-self: center; display: grid; place-items: center; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--hair-2); color: var(--on-ink); }
+.pick svg.i { width: 12px; height: 12px; stroke-width: 2.4; visibility: hidden; }
+.pick.on, [aria-checked="true"] > .pick { background: var(--ink); box-shadow: none; }
+.pick.on svg.i, [aria-checked="true"] > .pick svg.i { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 
 /* ---- the popup's tabs */
@@ -149,8 +151,14 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
 .status.off .dot { background: none; box-shadow: inset 0 0 0 1.2px var(--text-2); }
-.result-bad { font-size: 13px; line-height: 1.45; }
-.result-bad::before { content: "Couldn\2019t do it. "; font-weight: 650; }
+.truck-result { margin: 0 4px; font-size: 13px; line-height: 1.45; display: flex; align-items: flex-start; gap: 6px; }
+.truck-result:has(.glyph-sm) { font-weight: 600; }
+.truck-result .glyph-sm { display: inline-flex; flex: none; margin-top: 2px; }
+.truck-result .glyph-sm svg.i { width: 15px; height: 15px; }
+/* A failed command, without a colour: bold like a failed run's time, its alert glyph on a disc of ink. */
+.truck-result.bad { font-weight: 650; }
+.truck-result.bad .glyph-sm { width: 19px; height: 19px; margin-top: 0; align-items: center; justify-content: center; border-radius: var(--radius-full); color: var(--on-ink); background: var(--ink); }
+.truck-result.bad .glyph-sm svg.i { width: 12px; height: 12px; stroke-width: 2; }
 
 @media (prefers-reduced-motion: reduce) {
   .bars i, .spinner, .track::after { animation: none; }

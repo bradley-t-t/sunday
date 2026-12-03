@@ -70,8 +70,8 @@ function saveSettings() {
 }
 
 // The sun, drawn here as pixels so nothing depends on an image file or an SVG decoder: a disc and
-// eight short rounded rays on a 32-unit grid. Hollow while the brain can't be reached, struck
-// through while the microphone is off. While Sunday listens or speaks its rays rise and fall like a
+// eight short rounded rays on a 32-unit grid. Dimmed while the brain can't be reached; a
+// struck-through microphone while the microphone is off. While Sunday listens or speaks its rays rise and fall like a
 // voice, and while it thinks a longer ray goes round. On the Mac it is a template image the menu
 // bar tints; on Windows it is white or black to suit the taskbar.
 const SUN_FRAMES = 24;
@@ -79,10 +79,19 @@ const MOVING = new Set(["listening", "thinking", "speaking"]);
 const sunCache = new Map();
 
 function sunShapes(kind, f) {
+  if (kind === "muted") {
+    // A microphone in place of the sun: a capsule body, a U-shaped holder, a stem and a base.
+    const mic = [{ seg: [16, 8, 16, 14.5, 4.2] }, { seg: [8.4, 11.5, 8.4, 14.5, 1.4] }, { seg: [23.6, 11.5, 23.6, 14.5, 1.4] }];
+    for (let i = 0; i < 12; i++) {
+      const a0 = (i / 12) * Math.PI, a1 = ((i + 1) / 12) * Math.PI;
+      mic.push({ seg: [16 + 7.6 * Math.cos(a0), 14.5 + 7.6 * Math.sin(a0), 16 + 7.6 * Math.cos(a1), 14.5 + 7.6 * Math.sin(a1), 1.4] });
+    }
+    mic.push({ seg: [16, 22.1, 16, 26.5, 1.4] }, { seg: [11.5, 26.5, 20.5, 26.5, 1.4] });
+    return mic;
+  }
   const t = (f / SUN_FRAMES) * Math.PI * 2;
   const shapes = [];
-  if (kind === "offline") shapes.push({ ring: [16, 16, 5.6, 0.95] });
-  else shapes.push({ disc: [16, 16, 6.3] });
+  shapes.push({ disc: [16, 16, 6.3] });
   for (let i = 0; i < 8; i++) {
     let len = 3.2;
     if (kind === "listening") len = 1.8 + 2.4 * (0.5 + 0.5 * Math.sin(t * 2 + i * 0.8));
@@ -118,10 +127,9 @@ function sunImage(kind, frame = 0) {
       let d = Infinity;
       for (const sh of shapes) {
         if (sh.disc) d = Math.min(d, Math.hypot(ux - sh.disc[0], uy - sh.disc[1]) - sh.disc[2]);
-        else if (sh.ring) d = Math.min(d, Math.abs(Math.hypot(ux - sh.ring[0], uy - sh.ring[1]) - sh.ring[2]) - sh.ring[3]);
         else d = Math.min(d, segDist(ux, uy, ...sh.seg.slice(0, 4)) - sh.seg[4]);
       }
-      let a = Math.max(0, Math.min(1, 0.5 - d * s));
+      let a = Math.max(0, Math.min(1, 0.5 - d * s)) * (kind === "offline" ? 0.4 : 1);
       if (slash) {
         const sd = segDist(ux, uy, ...slash);
         a *= 1 - Math.max(0, Math.min(1, 0.5 - (sd - 2.9) * s));

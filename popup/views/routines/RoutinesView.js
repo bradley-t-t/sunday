@@ -88,16 +88,22 @@ function untilLong(ms) {
   const at = new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
   if (s < 60) return "Any moment";
   if (s < 3600) return `In ${Math.round(s / 60)} min · ${at}`;
-  if (s < 86400 && new Date(ms).getDate() === new Date().getDate()) return `Today at ${at}`;
-  if (s < 2 * 86400) return `Tomorrow at ${at}`;
+  if (s < 86400 && new Date(ms).getDate() === new Date().getDate()) return `Today ${at}`;
+  if (s < 2 * 86400) return `Tomorrow ${at}`;
   return longWhen(ms);
 }
 
 function routineRow(r) {
+  let sub = el("span", "c-sub", r.schedule || "");
+  if (routineFilter === "failing" && r.summary) {
+    const both = document.createDocumentFragment();
+    both.append(sub, el("span", "c-sub", r.summary));
+    sub = both;
+  }
   const hot = r.result === "running" || r.result === "failed";
   return listRow({ id: r.id, picked: routinePick === r.id, dot: ROUTINE_DOT[r.result] || "idle", title: r.name,
     time: hot ? ROUTINE_WORDS[r.result] : r.result === "paused" ? "Paused" : untilShort(msOf(r.next)),
-    timeCls: r.result === "failed" ? " failed" : "", sub: el("span", "c-sub", r.schedule || ""),
+    timeCls: r.result === "failed" ? " failed" : "", sub,
     onOpen: () => openRoutineDetail(r.id) });
 }
 
@@ -132,18 +138,22 @@ function renderRoutines(force) {
     b.setAttribute("aria-selected", String(routineFilter === k));
     b.className = routineFilter === k ? "on" : "";
     const n = found.filter(routinePasses[k]).length;
-    b.append(document.createTextNode(label), el("span", `n${k === "failing" && n ? " bad" : ""}`, n ? String(n) : ""));
+    b.append(document.createTextNode(label), el("span", `n${k === "failing" && n ? " bad" : ""}`, n || k === "failing" ? String(n) : ""));
     b.addEventListener("click", () => { routineFilter = k; renderRoutines(true); });
     return b;
   }));
 
   const out = groupedRows(shownList, (r) => routineBucket(r, now), routineRow);
   if (!out.length) {
-    const why = !routines ? (routinesError || "Reading the routines…")
-      : q ? `Nothing matches “${routineQuery.trim()}”.`
-      : routineFilter === "failing" ? "Nothing is failing."
-      : "No routines yet.";
-    out.push(el("div", "cl-empty", why));
+    if (routines && !q && routineFilter === "failing") {
+      const empty = el("div", "empty");
+      empty.append(iconEl("div", "empty-mark", "check"), el("div", "empty-title", "Nothing is failing"),
+        el("div", "empty-text", "Every routine ran clean last time."));
+      out.push(empty);
+    } else {
+      out.push(el("div", "cl-empty", !routines ? (routinesError || "Reading the routines…")
+        : q ? `Nothing matches “${routineQuery.trim()}”.` : "No routines yet."));
+    }
   }
   const top = list.scrollTop;
   list.replaceChildren(...out);

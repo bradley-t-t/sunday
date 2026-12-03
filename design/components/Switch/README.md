@@ -6,6 +6,6 @@ Off, the track is `fill-2` with a white knob; on, the track is ink. On the Mac t
 
 ## One of several
 
-When only one of a card's rows can be on (who holds the conversation: Core, Realtime or Natural realtime), the rows are not switches, which read as if each could be on alone. The chosen row carries an ink check where the switch would sit and the others carry nothing, as in the platform's own lists. Each row is `role="radio"` with `aria-checked`, and the card is a `radiogroup` named by its heading.
+When only one of a card's rows can be on (who holds the conversation: Core, Realtime or Natural realtime), the rows are not switches, which read as if each could be on alone. Each row carries an 18px ring (1.5px `hair-2`) where the switch would sit; the chosen one is filled with ink with a check in `on-ink`. Each row is `role="radio"` with `aria-checked`, and the card is a `radiogroup` named by its heading.
 
 A title with no line under it sits on the middle of its glyph.
