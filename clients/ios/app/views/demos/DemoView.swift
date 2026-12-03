@@ -177,7 +177,20 @@ extension RoutineList {
 
 /// Every widget face, the Live Activity and the Dynamic Island, drawn the way the system shows them.
 struct WidgetGallery: View {
-    private let status = StatusSnapshot.sample
+    private let status: StatusSnapshot = {
+        var s = StatusSnapshot.sample
+        s.needsYou = 2
+        s.working = 3
+        s.failingRoutines = 1
+        s.rows = [
+            WidgetRow(title: "Approve the tire order", side: "Needs you", kind: "needs"),
+            WidgetRow(title: "Speech audit", side: "12m", kind: "working"),
+            WidgetRow(title: "RH grow", side: "Failed", kind: "failed"),
+            WidgetRow(title: "Morning start", side: "in 7m", kind: "next"),
+        ]
+        s.nextRoutine = "Speech audit in 7m"
+        return s
+    }()
 
     var body: some View {
         NavigationStack {
@@ -207,8 +220,8 @@ struct WidgetGallery: View {
 
                     header("Live Activity")
                     VStack(spacing: 10) {
-                        activity(.idle, "Listening for “Sunday”")
-                        activity(.speaking, Mood.speaking.label)
+                        activity(.idle, "Listening for “Sunday”", "Say its name, or tap to talk")
+                        activity(.speaking, Mood.speaking.label, "The truck is locked, with 290 miles of range.")
                     }
                     .padding(12)
                     .background(wallpaper, in: .rect(cornerRadius: 24, style: .continuous))
@@ -223,7 +236,16 @@ struct WidgetGallery: View {
                         .padding(.horizontal, 14)
                         .frame(width: 250, height: 37)
                         .background(.black, in: .capsule)
-                        LiveActivityFace(mood: .thinking, line: Mood.thinking.label, discSize: 40, markSize: 18)
+                        VStack(alignment: .leading, spacing: 10) {
+                            LiveActivityFace(mood: .thinking, line: "Sunday", detail: Mood.thinking.label, discSize: 40, markSize: 18)
+                            Text("“Is the truck locked, and how much range does it have?”")
+                                .font(.subheadline)
+                                .lineLimit(2)
+                            HStack(spacing: 8) {
+                                islandButton("Stop", "stop.fill", fill: .white.opacity(0.18), ink: .white)
+                                islandButton("Open Sunday", "arrow.up.right", fill: .white, ink: .black)
+                            }
+                        }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 18)
                             .frame(width: 340)
@@ -266,8 +288,18 @@ struct WidgetGallery: View {
             }
     }
 
-    private func activity(_ mood: Mood, _ line: String) -> some View {
-        LiveActivityFace(mood: mood, line: line)
+    /// The expanded island's buttons, drawn only: the demo has no Live Activity to stop.
+    private func islandButton(_ title: String, _ symbol: String, fill: Color, ink: Color) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(fill, in: .capsule)
+    }
+
+    private func activity(_ mood: Mood, _ line: String, _ detail: String) -> some View {
+        LiveActivityFace(mood: mood, line: line, detail: detail)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .glassPane()

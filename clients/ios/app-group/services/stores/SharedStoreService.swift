@@ -74,7 +74,7 @@ enum SharedStore {
 
 /// Last-known status. Nothing here ever comes from asking the truck: the Pi's /car/status
 /// reads only what it already has on file. It's saved as JSON, so a new field must be optional
-/// for a saved snapshot to still decode.
+/// or read with decodeIfPresent in init(from:), for a saved snapshot to still decode.
 struct StatusSnapshot: Codable, Equatable {
     var piOnline = false
     var truckState: String?        // "Locked", "Unlocked", "Running", "Off"
@@ -87,6 +87,15 @@ struct StatusSnapshot: Codable, Equatable {
     var truckSay: String?
     /// Tires reading low in that report ("front left"), empty when all are fine.
     var lowTires: [String]?
+    /// From the app: how many Home items need the owner, how many are being worked on, and how
+    /// many routines failed their last run.
+    var needsYou: Int = 0
+    var working: Int = 0
+    var failingRoutines: Int = 0
+    /// Up to four lines for the medium widget: needs first, then working, failed, next.
+    var rows: [WidgetRow] = []
+    /// The routine that runs next with when ("Speech audit in 7m"), "" when none.
+    var nextRoutine: String = ""
 
     static let sample = StatusSnapshot(piOnline: true, truckState: "Locked",
                                        truckAt: Date().addingTimeInterval(-3600 * 2), truckFromCommand: true,
@@ -137,6 +146,34 @@ struct StatusSnapshot: Codable, Equatable {
         }
         return s
     }
+}
+
+extension StatusSnapshot {
+    /// A snapshot saved before a field existed still decodes, with that field at its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        piOnline = try c.decodeIfPresent(Bool.self, forKey: .piOnline) ?? false
+        truckState = try c.decodeIfPresent(String.self, forKey: .truckState)
+        truckAt = try c.decodeIfPresent(Date.self, forKey: .truckAt)
+        truckFromCommand = try c.decodeIfPresent(Bool.self, forKey: .truckFromCommand) ?? false
+        rangeMiles = try c.decodeIfPresent(Int.self, forKey: .rangeMiles)
+        lastAnswer = try c.decodeIfPresent(String.self, forKey: .lastAnswer)
+        lastAnswerAt = try c.decodeIfPresent(Date.self, forKey: .lastAnswerAt)
+        truckSay = try c.decodeIfPresent(String.self, forKey: .truckSay)
+        lowTires = try c.decodeIfPresent([String].self, forKey: .lowTires)
+        needsYou = try c.decodeIfPresent(Int.self, forKey: .needsYou) ?? 0
+        working = try c.decodeIfPresent(Int.self, forKey: .working) ?? 0
+        failingRoutines = try c.decodeIfPresent(Int.self, forKey: .failingRoutines) ?? 0
+        rows = try c.decodeIfPresent([WidgetRow].self, forKey: .rows) ?? []
+        nextRoutine = try c.decodeIfPresent(String.self, forKey: .nextRoutine) ?? ""
+    }
+}
+
+/// One line of the medium widget. `kind` is "needs", "working", "failed" or "next".
+struct WidgetRow: Codable, Hashable {
+    var title: String
+    var side: String
+    var kind: String
 }
 
 /// Forgiving reads of the gateway's JSON: a field that's missing, null or of another type than
