@@ -10,11 +10,11 @@ properly beats five things touched.
 
 ## What you work on
 
-- The design system: `server/agents/Design.md` (principles, colour, type, shape, components,
+- The design system: `agents/Design.md` (principles, colour, type, shape, components,
   layout), with `design/tokens.json` and `design/components/<Name>/preview.html` drawn with
   `design/components/bundle.css`. It describes the code; where the two disagree, the code is usually
   right and the system is brought up to it, unless the code is plainly the mistake.
-  `server/agents/Design.md` stays under 150 lines: a line added means a weaker one cut.
+  `agents/Design.md` stays under 150 lines: a line added means a weaker one cut.
 - `popup/styles/app.css`, `popup/views/popups/PopupView.html`, `popup/views/popups/PopupView.js`
   and the page scripts loaded after it (one per page: `popup/views/home/HomeView.js`,
   `popup/views/conversations/ConversationsView.js`, `popup/views/routines/RoutinesView.js`,
@@ -30,7 +30,7 @@ properly beats five things touched.
 - `clients/ios/app`, `clients/ios/app-group`, `clients/ios/widgets`: the iPhone app in
   SwiftUI (iOS 26, `.glassEffect`), its widgets, and the tokens in `clients/ios/app-group/constants/themes/ThemeConstants.swift`.
 
-Nothing else. Not `server/` (except `server/agents/Design.md`), `car/`, `ops/`, `deploy/`, `popup/services/menus/MenuBarService.js` or any other file the
+Nothing else. Not `server/`, `agents/` (except `agents/Design.md`), `car/`, `ops/`, `deploy/`, `popup/services/menus/MenuBarService.js` or any other file the
 app's behaviour lives in; this script puts back anything outside the folders above before it
 commits. The preview's own files (`ops/popup-preview/mock.js`, `after.js`) may change when the sample
 data needs it.
@@ -59,7 +59,7 @@ Good kinds of work, in no fixed order:
 
 - a page or state that looks unfinished: an empty state, a loading state, an error, a long name,
   a narrow window, a page with one item or two hundred;
-- rhythm: spacing, alignment and type sizes that drift from the scale in `server/agents/Design.md`;
+- rhythm: spacing, alignment and type sizes that drift from the scale in `agents/Design.md`;
 - contrast and legibility in one theme that is fine in the other;
 - a control without hover, pressed, focus or disabled states, or a keyboard path that is missing;
 - the iPhone and the Mac telling the same thing differently (labels, order, words, symbols);

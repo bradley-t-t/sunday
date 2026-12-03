@@ -74,8 +74,8 @@ gating ones on the Pi (Deploy.md).
 
 ## Other files
 
-- `server/agents/Server.md`: read before changing the voice server, its configuration or its voices.
-- `server/agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
-- `server/agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
-- `server/agents/IOS.md`: read before changing `clients/ios/`.
-- `server/agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, `design/`).
+- `agents/Server.md`: read before changing the voice server, its configuration or its voices.
+- `agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
+- `agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
+- `agents/IOS.md`: read before changing `clients/ios/`.
+- `agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, `design/`).

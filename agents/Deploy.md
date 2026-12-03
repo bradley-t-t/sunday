@@ -13,12 +13,12 @@
 ## What deploys what
 
 - **The Pi.** `ops/voice-autodeploy.sh` checks every minute. When `main` moves it runs
-  `deploy/deploy-server.sh` if `server/` (outside `server/agents/`) or `deploy/` moved, runs
+  `deploy/deploy-server.sh` if `server/` or `deploy/` moved, runs
   `deploy/deploy-car.sh`, and refreshes the `ops/` jobs in `~/bin`. A file changed on the Pi
   outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
 - **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/VoiceServer.test.py replay`
-  passes. Then it copies the `server/` tree as it is into `~/voice-assistant`, except
-  `server/agents/` (old flat files there are cleared), checks the desk and the database are
+  passes. Then it copies the `server/` tree as it is into `~/voice-assistant`
+  (old flat files there are cleared), checks the desk and the database are
   reachable, installs Python packages and models, and runs the Mac wake replay, the one-answer
   check, the phone check, the fast path tests and the action check on the Pi before it restarts
   the server. After the restart it checks `/phone` refuses a request without the key and runs a
