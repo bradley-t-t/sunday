@@ -5,4 +5,7 @@ Description=Index Claude Code chat transcripts from this host and the Mac for th
 Type=oneshot
 User=@USER@
 Environment=HOME=@HOME@
-ExecStart=/usr/bin/python3 @HOME@/voice-assistant/services/transcripts/TranscriptService.py sync
+ExecStart=@HOME@/bin/routine-run.py transcripts-sync -- /usr/bin/python3 @HOME@/voice-assistant/services/transcripts/TranscriptService.py sync
+KillMode=process
+StandardOutput=append:@HOME@/routine-logs/transcripts-sync-out.log
+StandardError=inherit
