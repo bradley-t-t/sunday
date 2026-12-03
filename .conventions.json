@@ -18,7 +18,7 @@
     "popup/build": "electron-builder's buildResources folder, a name the tool looks up; popup/package.json build.mac.icon is build/icon.icon and build.win.icon is build/icon.ico. icon.icon/Assets/ is the Icon Composer document layout.",
     "cube/lib": "Vendored binary libspeexdsp.so.1, not our code; deploy/deploy-cube.sh copies cube/lib/* to /data/sunday/lib on the cube.",
     "clients/ios/app/Assets.xcassets": "Xcode asset catalog, a bundle name Xcode requires; clients/ios/project.yml compiles everything under app/.",
-    "clients/MacLive.py": "A job defined outside this repo: ~/Library/LaunchAgents/com.sunday.live.plist on the Mac runs /usr/bin/python3 ~/Development/GitHub/AI/Sunday/clients/MacLive.py push every minute, and nothing in a release rewrites that plist.",
+    "clients/MacLive.py": "A job defined outside this repo: ~/Library/LaunchAgents/com.sunday.live.plist on the Mac runs /usr/bin/python3 ~/Development/GitHub/AI/sunday/clients/MacLive.py push every minute, and nothing in a release rewrites that plist.",
     "popup/services/audio/AudioPlayingService": "Generated output: the swiftc build of AudioPlayingService.swift (popup/package.json build:native), shipped by build.mac.extraResources.",
     "popup/services/ears/EarAudioService": "Generated output: the swiftc build of EarAudioService.swift (popup/package.json build:native), shipped by build.mac.extraResources.",
     "popup/services/windows/GlassService.node": "Generated output: the clang build of GlassService.m (popup/package.json build:native), shipped by build.mac.extraResources as glass.node."

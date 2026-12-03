@@ -377,7 +377,7 @@ def check_mac(state, tree, app, files):
 MAC_DEPLOY = r"""
 set -euo pipefail
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
-R=$HOME/Development/GitHub/AI/Sunday
+R=$HOME/Development/GitHub/AI/sunday
 git -C "$R" fetch -q origin main
 T=$(mktemp -d /tmp/sunday-mac.XXXXXX); W=$T/w
 trap 'git -C "$R" worktree remove --force "$W" 2>/dev/null; rm -rf "$T"' EXIT
