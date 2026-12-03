@@ -500,11 +500,8 @@ _KINDS = (_cancel, _timer, _time, _calendar, _weather, _convert, _math)
 
 
 def answer(heard: str, now: float | None = None, data_dir: str | Path | None = None) -> dict | None:
-    """The spoken answer to what the speaker said when no model is needed for it, else None.
-
-    {"say", "kind"} with kind one of time, date, math, convert, weather, timer, cancel_timer;
-    a timer also carries "timer": {"seconds", "line", and "label" when one was named}, and a
-    cancel "cancel_timers": True, "say_if_none", and "label" when the speaker named one."""
+    """{"say", "kind"} when no model is needed, else None. A timer adds "timer": {seconds, line, label?};
+    a cancel adds "cancel_timers", "say_if_none" and maybe "label"."""
     try:
         text = clean(heard)
         if not text:
@@ -520,9 +517,8 @@ def answer(heard: str, now: float | None = None, data_dir: str | Path | None = N
     return None
 
 
-# "What did you say?" and "Did you get the last message?" are answered from the conversation's
-# own record (the turns table, HistoryService.py's rows), which holds what was said: a model asked
-# them goes looking through transcripts and the owner's accounts instead.
+# "What did you say?" is answered from the turns table: a model asked it goes searching transcripts
+# and accounts instead.
 
 _REPEAT = re.compile(r"^(?:sorry |huh |what |pardon )?(?:what did you (?:just )?say|what was it you (?:just )?said|"
                      r"say that again|say it again|repeat that|repeat it|repeat that again|come again)(?: please)?$")

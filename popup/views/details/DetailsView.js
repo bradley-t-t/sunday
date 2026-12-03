@@ -1,8 +1,6 @@
 "use strict";
-// The details sheet, laid over the popup's Details page by MenuBarService.js. Everything in it came from
-// a model, so nothing in it is ever run: markdown is rendered with raw HTML off and then sanitized
-// to a short list of tags, code is highlighted from its text, and charts are drawn from numbers
-// alone.
+// Everything here came from a model, so nothing is ever run: markdown has raw HTML off and is
+// sanitized to a short tag list, and charts are drawn from numbers alone.
 
 const host = window.canvasHost;
 const scrollEl = $("scroll");
@@ -345,7 +343,6 @@ function destroyCharts(node) {
   }
 }
 
-// The system turned light or dark: the charts are drawn again in the new colours, at once.
 darkScheme.addEventListener?.("change", () => {
   for (const w of blocksEl.querySelectorAll(".b-chart")) {
     if (!w._chart) continue;
@@ -460,7 +457,6 @@ host.onState((st) => {
 $("close").addEventListener("click", () => closeSheet("button", true));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet("esc", true); });
 
-// A hairline under the toolbar once the column has scrolled under it.
 scrollEl.addEventListener("scroll", () => topEl.classList.toggle("scrolled", scrollEl.scrollTop > 2), { passive: true });
 
 host.ready();

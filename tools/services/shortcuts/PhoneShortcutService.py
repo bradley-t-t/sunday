@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-"""Build the iPhone's Sunday shortcuts, signed so the phone will import them. Run on a Mac signed in
-to iCloud, since signing goes through Apple.
-
-    tools/services/shortcuts/PhoneShortcutService.py [--stream] [--briefing] [--arm] [--unsigned] [out.shortcut] [base URL]
-
-Plain, it builds the Sunday shortcut: dictate the question, ask <base>/phone with the voice
-server's phone key (read from data/phone_key on the host, never printed), and play the WAV. The
-base defaults to http://<host.lan_ip>:<host.voice_port> from the profile, the file to
-Sunday.shortcut in iCloud Drive. Pass the car gateway's address (https://<pi>.ts.net/car) to use
-it away from home.
-
---stream builds the shortcut that starts talking after the first sentence, for the car gateway:
-it asks /phone/stream under a random number of its own and plays the first sentence, then asks
-/phone/next and plays each piece until the piece, read as text, is "done".
-
---briefing builds Sunday Briefing (asks /briefing and plays it) and --arm Sunday Briefing Arm
-(asks /briefing/arm and plays nothing), for CarPlay and Driving Focus automations made on the
-phone. Their base defaults to the car gateway's Funnel address, their files to ~/Documents/Shortcuts
-(or iCloud Drive if that folder is missing).
-
---unsigned writes the plist without signing, so the Pi can build it and a Mac can sign it.
-"""
+"""Build the iPhone's Sunday shortcuts. Signing goes through Apple, so run on a Mac signed in to iCloud,
+or pass --unsigned. Usage: [--stream] [--briefing] [--arm] [--unsigned] [out.shortcut] [base URL]"""
 import importlib.util
 import plistlib
 import subprocess

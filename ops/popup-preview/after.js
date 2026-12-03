@@ -1,8 +1,5 @@
-// Runs after PopupStart.js in the preview: puts the sample data in place and opens the page the
-// query names (tab=home|conversations|routines|activity|truck|dialogue|settings|details,
-// theme=light|dark, plus each page's own: filter (routines), q, pick, rpick, web=1, chats=0,
-// mind=0, thread=0, live=1, task=1, doing=1).
-// Light: drop the stylesheet's dark rules, since headless Chrome follows the Mac's own appearance.
+// Runs after PopupStart.js: loads sample data and opens the page named by the query (tab=, theme=).
+// For light, drop the dark rules: headless Chrome follows the Mac's own appearance.
 if (Q.get("theme") === "light") {
   for (const sheet of document.styleSheets) {
     try {

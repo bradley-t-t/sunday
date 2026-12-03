@@ -25,10 +25,8 @@ struct Exchange: Identifiable, Codable, Equatable {
     /// Still being answered.
     var live: Bool { status == .waiting || status == .speaking }
 
-    /// One request, one entry. When the same question comes in twice in a row within a couple of
-    /// minutes (said with "Sunday" and then again by tap, the shortcut, a retry), only one is kept:
-    /// the newest one that's answered or still being answered, or else the newest one. So a question
-    /// that was cut off or went unanswered never sits next to its answered twin.
+    /// The same question twice in a row within `within` seconds keeps one entry: the newest answered
+    /// one, else the newest. So an unanswered copy never sits next to its answered twin.
     static func merged(_ list: [Exchange], within: TimeInterval = 120) -> [Exchange] {
         var out: [Exchange] = []
         for e in list {
@@ -55,7 +53,6 @@ final class SundayContext: ObservableObject {
     @Published var busy = false
     @Published var error: String?
     @Published var status = SharedStore.snapshot ?? StatusSnapshot()
-    /// The tab in front.
     @Published var tab: AppTab = .home
 
     let voice = Voice()
@@ -120,14 +117,10 @@ final class SundayContext: ObservableObject {
         await refreshStatus()
     }
 
-    // MARK: Follow-ups
-
     private var followUpTask: Task<Void, Never>?
 
-    /// Anything that took longer than its question could wait, from wherever it was asked (the
-    /// Pi's FollowUpService.py): it goes in the thread, and it's a notification only while the app
-    /// isn't open in front of the user. It's said aloud only when the question came by voice and
-    /// the speaker is still talking to the app (`stillTalking`). The Pi holds each request open until one lands.
+    /// Late answers from the Pi's FollowUpService.py: a notification only when the app isn't in front,
+    /// and said aloud only while `stillTalking`. The Pi holds each request open until one arrives.
     private func startFollowUps() {
         guard followUpTask == nil, !demo else { return }
         caughtUp()
@@ -189,9 +182,8 @@ final class SundayContext: ObservableObject {
     /// The last thing asked on this phone (by voice, tap or typing), when, and whether it was said.
     private var lastAsked: (id: UUID, at: Date, spoken: Bool)?
 
-    /// The speaker is talking to the app: it's open in front, nothing else is being said or heard,
-    /// and `id` is the question said (not typed) to it a moment ago, still the last thing in
-    /// the thread. Only then is a late answer said aloud.
+    /// True when the app is in front, nothing else is being said or heard, and `id` is a spoken
+    /// question that is still the last thing in the thread.
     private func stillTalking(_ id: UUID) -> Bool {
         guard UIApplication.shared.applicationState == .active, !busy, !speaking,
               voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id,
@@ -252,8 +244,6 @@ final class SundayContext: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    // MARK: What the widgets list
-
     /// The Home page as HomeStore keeps it on disk (HomeStore.file, written on every update).
     private static var homeFile: URL { URL.cachesDirectory.appending(path: "home-page.json") }
     private struct SavedHome: Decodable {
@@ -312,8 +302,6 @@ final class SundayContext: ObservableObject {
         await voice.setAlwaysListen(on)
         updateActivity()
     }
-
-    // MARK: Talking
 
     /// The mic button: stop Sunday talking, stop listening, or start listening.
     func tapMic() async {
@@ -461,8 +449,6 @@ final class SundayContext: ObservableObject {
         change(&history[i])
         save()
     }
-
-    // MARK: Live Activity (lock screen and Dynamic Island while the mic is open)
 
     func updateActivity() {
         guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }

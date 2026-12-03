@@ -1,9 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The conversation: the user's questions on the right in ink, Sunday's answers on the left on glass, and
-/// the glass composer floating at the bottom with the mic. With Always listen on, saying "Sunday"
-/// works from here too.
 struct ChatView: View {
     @EnvironmentObject var model: SundayContext
 
@@ -42,8 +39,6 @@ private struct ChatBody: View {
         }
     }
 }
-
-// MARK: - The thread
 
 private struct ChatThread: View, Equatable {
     @EnvironmentObject var model: SundayContext
@@ -109,7 +104,6 @@ private struct DaySeparator: View {
     }
 }
 
-/// One question and its answer.
 private struct ExchangeRow: View {
     @EnvironmentObject var model: SundayContext
     var exchange: Exchange
@@ -226,8 +220,6 @@ private struct TypingBubble: View {
     }
 }
 
-// MARK: - Empty state
-
 private struct EmptyChat: View, Equatable {
     @EnvironmentObject var model: SundayContext
     var waiting: Bool
@@ -281,8 +273,6 @@ private struct EmptyChat: View, Equatable {
         }
     }
 }
-
-// MARK: - Composer
 
 /// The bottom of the chat: the voice strip while something is happening, the "Ask Sunday" field
 /// and the mic button. Tap the mic to talk, tap again to stop.

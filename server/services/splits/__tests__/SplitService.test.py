@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""SplitService.py's test: the code judge, the parser and the lines, no model calls. Run it by path:
-
-    python3 services/splits/__tests__/SplitService.test.py
-"""
+"""SplitService.py's code judge, parser and lines, with no model calls.
+Run by path: python3 services/splits/__tests__/SplitService.test.py"""
 import asyncio
 import sys
 from pathlib import Path

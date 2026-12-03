@@ -1,5 +1,4 @@
 "use strict";
-// The popup's settings page.
 
 let health = null;
 

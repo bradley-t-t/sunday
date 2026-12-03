@@ -45,8 +45,6 @@ struct TruckView: View {
         }
     }
 
-    // MARK: Status
-
     private var statusSection: some View {
         let s = model.status
         let look = TruckLook(s.truckState)
@@ -96,8 +94,6 @@ struct TruckView: View {
         return names.prefix(1).uppercased() + names.dropFirst() + " low"
     }
 
-    // MARK: Controls
-
     private var controlsSection: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 2 : 3)
         return GlassSection("Controls", panel: false) {
@@ -130,8 +126,6 @@ struct TruckView: View {
             if let status = await pi.truck(action) { model.apply(status) }
         }
     }
-
-    // MARK: Routine
 
     private var routineSection: some View {
         GlassSection("Routine") {
@@ -260,8 +254,6 @@ private struct SlotRow: View {
         .accessibilityElement(children: .combine)
     }
 }
-
-// MARK: - Recent runs
 
 /// The routine's latest runs, by day, newest first.
 struct RoutineRunsView: View {

@@ -1,10 +1,8 @@
 #if DEBUG
 import SwiftUI
 
-/// The design check: `-demo <state>` shows a screen with sample data, no mic and no network.
-/// States: chat, chat-empty, chat-listening, chat-thinking, chat-speaking, chat-trouble, truck,
-/// truck-running, truck-done, routine-runs, followup, routines, routine-detail and widgets.
-/// `-bottom` starts the long screens scrolled to the end.
+/// `-demo <state>` shows a screen with sample data, no mic and no network; `-bottom` starts
+/// long screens scrolled to the end.
 enum DemoLaunch {
     static var name: String?
     static var bottom = false
@@ -41,8 +39,6 @@ private extension Date {
         Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: days, to: Date())!)
     }
 }
-
-// MARK: Sample data
 
 extension SundayContext {
     /// Puts the sample data for `-demo <name>` in place: no mic, nothing sent anywhere.
@@ -172,8 +168,6 @@ extension RoutineList {
         return list
     }
 }
-
-// MARK: Widgets
 
 /// Every widget face, the Live Activity and the Dynamic Island, drawn the way the system shows them.
 struct WidgetGallery: View {

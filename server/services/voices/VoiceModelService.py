@@ -219,9 +219,8 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
 
 
 def voice_rules(text: str, first: bool) -> str:
-    """The spoken rules, enforced here rather than trusted to the prompt: no opening
-    acknowledgement, no narration of what is being done, the session wording for
-    handed-off work, and nothing that only makes sense written down."""
+    """The spoken rules, enforced in code rather than trusted to the prompt: no opening "okay", no
+    narration, and nothing that only makes sense written down."""
     # A canvas is for the screen and never for the voice, whichever way it arrived.
     if "canvas" in text.lower():
         text = canvases.split(text)[0]
@@ -266,9 +265,8 @@ def speakable(text: str) -> str:
     return " ".join(text.split())
 
 
-# The pauses a person leaves: at a comma, at a colon, semicolon or dash, and between sentences.
-# Each voice ends a clip on about the same silence at a comma as at a full stop, so the silence
-# a clip already ends on is measured and only the rest is added.
+# Pauses in seconds at a comma, a colon or dash, and between sentences. A clip already ends on some
+# silence, so that is measured and only the rest is added.
 PAUSE_COMMA = env_float("VOICE_PAUSE_COMMA", 0.2)
 PAUSE_CLAUSE = env_float("VOICE_PAUSE_CLAUSE", 0.3)
 PAUSE_SENTENCE = env_float("VOICE_PAUSE_SENTENCE", 0.45)

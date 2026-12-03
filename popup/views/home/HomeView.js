@@ -1,10 +1,7 @@
 "use strict";
-// The popup's Home: what Sunday is doing now.
 
-// Everything Sunday has going this second, across every computer, the Core, the routines and the
-// truck: what waits on the user first, then the rest newest first. Each shows the step it's on, from
-// the Core's live list, with the controls that act on it. With nothing going, Home is all but
-// empty: a Ready pill, how to ask, and the next two things Sunday starts on its own.
+// Everything running now across the computers, the Core, the routines and the truck: what
+// waits on the user first, then the rest newest first.
 const TRUCK_LIVE_MS = 15 * 60000;
 let homeTimer = null;
 

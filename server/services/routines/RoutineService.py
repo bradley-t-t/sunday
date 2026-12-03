@@ -1,38 +1,6 @@
 #!/usr/bin/env python3
-"""Every routine Sunday knows of, as one list: the Core's own and the ones in Claude.
-
-The Core's routines are what this machine runs on a clock: every line of its crontab, and
-every systemd timer an owner installed (the operating system's own housekeeping timers are
-left out). Each is read where it already lives, so nothing has to be registered here:
-
-  name      the first sentence of the comment written above the crontab line ("# The
-            speech audit. Hourly check ...") with "The" and "routine" taken off, or, for a
-            comment shared by several lines, the script the line runs; a timer's Description
-  about     the rest of that comment, as prose
-  schedule  the crontab's five fields said in words ("Weekdays at 7:00 AM")
-  next      when it fires next, worked out from those fields; systemd's own answer for a timer
-  last      when it last ran: the routine's status file (routine-logs/<id>.status.json, which
-            the Claude routines write), else its log's last change; systemd's for a timer
-  result    "running" while its script is in the process list, else "ok" or "failed" from the
-            status file or the service's result, else "" where nothing says
-  summary   the status file's one-line summary of the last run, where it has one
-
-The routines in Claude (the scheduled tasks of the Claude app, which follow the account
-rather than a machine) are not readable from here: they are read through the Sunday app's
-own claude.ai sign-in on a computer, which passes its list on to this machine
-(data/claude-routines.json) so the phone sees the same list.
-
-    RoutineService.py list           the whole list as JSON
-    RoutineService.py log <id>       the end of one routine's latest log
-    RoutineService.py keep           keep the Claude routines a computer read (JSON on stdin)
-    RoutineService.py run <id>       run one routine made in the app (what its cron line starts)
-
-The app can also change the Core's crontab routines: edit one by chatting with Claude about it,
-delete one, or make a new one with Claude's help (see "Changing routines" below). The crontab
-is only writable outside the voice service (which allows no setgid helper), so every change goes
-through `ssh sunday crontab`, the way the autodeploy reaches this machine; the old crontab is
-kept first in data/crontab-backups/. Timers and the routines in Claude are not changed from here.
-"""
+"""Every routine as one list: crontab lines (named by the first sentence of the comment above each),
+owner systemd timers, and the claude.ai routines a computer passes in. Usage: list | log <id> | keep | run <id>."""
 import fcntl
 import json
 import logging
@@ -57,9 +25,8 @@ HOME = Path.home()
 LOGS = HOME / "routine-logs"
 DATA = Path(os.environ.get("VOICE_DATA", Path(__file__).resolve().parents[2] / "data"))
 CLAUDE_FILE = DATA / "claude-routines.json"
-# The voice server's service allows no setgid helper, so `crontab -l` fails inside it; cron keeps
-# a copy of the crontab here for it (ops/voice-autodeploy.sh, every minute), and every read
-# that works outside the service refreshes it.
+# `crontab -l` fails inside the voice service (no setgid helper), so it reads this copy, which
+# ops/voice-autodeploy.sh refreshes every minute.
 CRONTAB_COPY = DATA / "crontab.txt"
 AI_DIR = HOME / "ai-routines"          # the routines made in the app: <id>.json (what they do) and <id>.sh (what cron starts)
 CHATS = DATA / "routine-chats"         # the conversation about each routine (and "new") the app has open
@@ -173,7 +140,6 @@ def say_schedule(fields):
             return f"{when} at {_clock(hours[0], mins[0])}"
         return when
     on_days = f", {days.lower() if days in ('Weekdays', 'Weekends') else days}" if days else ""
-    # Several times an hour.
     if len(mins) > 1:
         gaps = {b - a for a, b in zip(mins, mins[1:])}
         if len(gaps) == 1 and (60 - mins[-1] + mins[0]) in gaps:
@@ -503,10 +469,8 @@ def _when(v):
 
 
 def keep_claude(rows):
-    """The routines a computer read from claude.ai, kept for the phone and said in words here.
-
-    Each row as the computer passes it: {id, name, enabled, cron, next, last, prompt, model,
-    kind}, where cron may carry claude.ai's CRON_TZ= prefix."""
+    """Keep the routines a computer read from claude.ai, for the phone. Rows: {id, name, enabled, cron
+    (may carry a CRON_TZ= prefix), next, last, prompt, model, kind}."""
     clean = []
     for r in rows[:200]:
         if not isinstance(r, dict) or not r.get("name"):
@@ -545,9 +509,8 @@ _SMALL = {"a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "to",
 
 
 def title_case(name):
-    """A routine's name in title case ("Transcripts Sync", "Call List to Pipeline"), every
-    screen alike. A word already carrying a capital past its first letter (RH, OneTickBot,
-    iPhone) is kept as written; small joining words stay lower unless they open or close it."""
+    """A routine's name in title case ("Call List to Pipeline"). Words with inner capitals (iPhone) stay
+    as written; small joining words stay lower unless first or last."""
     words = str(name or "").split()
     out = []
     for i, w in enumerate(words):

@@ -1,7 +1,5 @@
 "use strict";
-// The live caption: a small glass strip by Sunday's mark while the speaker talks to Sunday with the popup
-// closed. Sunday's mark, then the state and who is talking, then the speaker's words as they are heard and
-// the answer for a moment. Clicking it opens the popup. PopupView.js decides what it says.
+// The caption strip shown by the mark while the popup is closed. PopupView.js decides what it says.
 const api = window.sunday;
 $("mark").innerHTML = SUN;
 $("pill").innerHTML = pillHTML();

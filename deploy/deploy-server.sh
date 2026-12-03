@@ -1,7 +1,6 @@
 #!/bin/sh
-# Push the voice server to the host and restart it. The host is VOICE_HOST, or host.ssh in the
-# owner's profile; the units are rendered for host.user and host.home there. Every check before the
-# restart leaves the running server alone when it fails.
+# The host is VOICE_HOST, else host.ssh in the profile. If any check before the restart fails,
+# the running server is left alone.
 set -e
 cd "$(dirname "$0")/.."
 profile() { python3 server/constants/profiles/MTOAConfig.py get "$@"; }
@@ -20,13 +19,13 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
-# The installed copy mirrors server/: the whole tree goes over as it is. data/, models/, venv/ and
-# voice.log on the host are not in server/, so nothing here touches them (and no --delete).
+# No --delete: data/, models/, venv/ and voice.log live only on the host and must survive.
+# agents/ holds instructions, not code, so it isn't copied.
 rsync -a --exclude __pycache__ --exclude '*.pyc' deploy/voice-start.sh "$HOST":voice-assistant/
-rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant/
+rsync -a --exclude __pycache__ --exclude '*.pyc' --exclude /agents server/ "$HOST":voice-assistant/
 # What this deploy copied, as paths under server/: FactService.py compares it with the latest commit,
 # the autodeploy checks it for drift, and the old-layout cleanup below keeps only these.
-git ls-files server | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
+git ls-files server ':!server/agents' | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
 ssh "$HOST" "cd ~/voice-assistant && chmod +x voice-start.sh VoiceServer.py services/relays/RelayService.py services/actions/ActionGateService.py services/transcripts/TranscriptService.py services/facts/FactService.py services/jobs/JobService.py services/pictures/LivePictureService.py services/answers/InstantAnswerService.py services/utterances/TurnEndService.py"
 # The desk the relay hands work to, and the database the probes read.
 ssh "$HOST" 'cd ~/voice-assistant && ./services/relays/RelayService.py doctor && ./services/facts/FactService.py mailbox >/dev/null' \
@@ -70,9 +69,8 @@ ssh "$HOST" 'cd ~/voice-assistant && python3 services/actions/__tests__/ActionGa
 # The speech audit reading a log the same way every time: what it has to raise, and what it must not.
 ssh "$HOST" 'cd ~/voice-assistant && python3 services/audits/__tests__/SpeechAuditService.test.py' \
   || { echo "the speech audit check failed on the host, so the server was not restarted" >&2; exit 1; }
-# Clear the old flat layout: every code file in ~/voice-assistant that this deploy did not put there
-# (old top-level modules and prompts, stale files under the code folders, the old fixtures/ folder).
-# data/, models/, venv/, voice.log and voice-start.sh are never touched. A failed cleanup only warns.
+# Removes code files this deploy didn't put there, never data/, models/, venv/, voice.log or
+# voice-start.sh. A failed cleanup only warns.
 ssh "$HOST" 'cd ~/voice-assistant && L=data/deployed.txt && [ -s $L ] || exit 1
 for f in *.py *.md; do [ -f "$f" ] && ! grep -qxF "$f" $L && rm -f "$f"; done
 find services utils constants __tests__ -type f ! -path "*/__pycache__/*" 2>/dev/null | while read -r f; do grep -qxF "$f" $L || rm -f "$f"; done

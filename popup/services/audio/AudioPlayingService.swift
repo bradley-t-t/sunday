@@ -1,15 +1,5 @@
-// Prints "1" when this Mac is audibly playing sound and "0" when it stops, once per
-// change. The popup app reads it so the speaker can tell sound from the computer apart
-// from the owner talking. The popup itself makes no sound.
-//
-// It listens to what is actually coming out: a CoreAudio process tap (a stereo mixdown
-// of every process except the popup and everything it started, which includes the
-// Mac ear playing Sunday's own replies) feeds a private
-// aggregate device, and its IOProc measures the level. Whether the output device is
-// merely open says nothing, since browsers, Teams and Electron apps hold it open in
-// silence. Needs macOS 14.2 and the "System Audio Recording" permission, which macOS
-// asks the popup for once; until it is allowed the tap delivers silence and this
-// reports "0".
+// Prints "1"/"0" when this Mac starts/stops playing sound, measured by a process tap since apps hold the
+// output open in silence. Needs macOS 14.2 and System Audio Recording permission; reports "0" without it.
 
 import AudioToolbox
 import CoreAudio
@@ -186,10 +176,8 @@ while true {
     let stalled = Date().timeIntervalSince(lastCallback) > 3
     levelLock.unlock()
 
-    // A new default output (headphones, AirPods) or a device that stopped clocking
-    // leaves the aggregate dead; build it again around the current one.
-    // Once a second, see whether one of the popup's own processes started or stopped
-    // using audio; the tap is built again to leave it out.
+    // Rebuild the tap when the output device changes or stops clocking, or when one of the
+    // popup's own processes starts or stops using audio, so it stays excluded.
     tick += 1
     let ownChanged = tick % 10 == 0
         && Array(Set([getpid(), getppid()].compactMap(processObject) + ownAudioProcesses())).sorted() != meter.excludedNow

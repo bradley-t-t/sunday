@@ -1,10 +1,5 @@
-"""Whether the owner is at this Mac and whether the Mac is at home, for the Mac ear (services/ears/MacEarService.py, shipped beside
-this file in Sunday.app) and the Mac's live push (clients/MacLive.py, from the repo). Standard
-library only, and kept parseable by macOS's own python (3.9), which runs MacLive.py.
-
-Home is the network the owner's profile names (voice.home_ssid, voice.home_gateways), or
-SUNDAY_HOME_SSID and SUNDAY_HOME_GATEWAYS (comma-separated) when set.
-"""
+"""Standard library only and Python 3.9 syntax: macOS's own python runs clients/MacLive.py, which imports this.
+Home comes from SUNDAY_HOME_SSID / SUNDAY_HOME_GATEWAYS (comma-separated), else the profile's voice block."""
 import ctypes
 import ctypes.util
 import ipaddress
@@ -74,9 +69,8 @@ def _eui64_mac(addr: str):
 
 
 def router_macs(summary: str) -> set:
-    """The Wi-Fi router's hardware address, every way the Mac sees it without a permission: its
-    DHCPv6 server id, the source of its router advertisements, and ARP for its IPv4 address. Read
-    from en0's summary, not the default route, which a VPN takes over."""
+    """The router's hardware addresses seen without a permission (DHCPv6 id, router adverts, ARP).
+    Read from en0, not the default route, which a VPN takes over."""
     found = {_norm_mac(m) for m in re.findall(r"SERVERID .*?DUID LLT? HW \d+ (?:Time \d+ )?Addr ([0-9a-f:]+)", summary)}
     found |= {m for a in re.findall(r"RouterAdvertisement : from (fe80::[0-9a-f:]+)", summary) if (m := _eui64_mac(a))}
     gw = re.search(r"^\s*Router : ([0-9.]+)\s*$", summary, re.M)
@@ -88,9 +82,8 @@ def router_macs(summary: str) -> set:
 
 
 def at_home() -> bool:
-    """On the home network; True when the profile names no home. By the Wi-Fi's name where macOS
-    shows it (it shows "<redacted>" to a process without Location access), else by the home
-    router's hardware address (router_macs). Needs no permission."""
+    """True when no home is set. Falls back from the Wi-Fi name to the router's address, since
+    macOS shows "<redacted>" as the name to a process without Location access."""
     if not HOME_SSID and not HOME_GATEWAYS:
         return True
     try:

@@ -4,9 +4,8 @@ import SwiftUI
 import WidgetKit
 #endif
 
-/// The widgets' faces, shared so the app's design check can show them too. They only show what
-/// the Pi already had on file; nothing here reaches the truck. System fonts, black and white
-/// only: the sun mark and the mic in ink on a pale pane in light, white on a dark one in dark.
+/// Shared so the app's design check can show the widgets too. They show only what the Pi already
+/// has on file; nothing here reaches the truck.
 enum WidgetFace: String, CaseIterable {
     case talkSmall, statusSmall, medium, circularTalk, circularStatus, rectangular, inline
 }
@@ -129,7 +128,7 @@ struct WidgetFaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// A black-and-white mark for each kind of row, in place of the mockup's colored dots.
+    /// A black-and-white mark for each kind of row, so it reads in every look.
     private func rowMark(_ kind: String) -> some View {
         let name: String
         switch kind {
@@ -256,9 +255,7 @@ struct WidgetFaceView: View {
     }
 }
 
-/// The Live Activity while the mic is open, on the Lock Screen and in the expanded Dynamic
-/// Island: the sun mark, what the voice is doing in its words with a detail under it, and its
-/// mark, or a Stop button while it speaks.
+/// The Live Activity while the mic is open, on the Lock Screen and the expanded Dynamic Island.
 struct LiveActivityFace: View {
     var mood: Mood
     var line: String

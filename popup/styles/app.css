@@ -1,10 +1,5 @@
-/* Sunday on a computer: one popup, opened from its mark in the menu bar on the Mac and in the
-   notification area on Windows. Drawn with the Sunday design system: black, white and Liquid Glass.
-   Ink is black in light and white in dark, every surface is a film on the glass with the specular
-   edge and the soft lift, and the type, radii and spacing are the system's. The one colour is the
-   status dot beside a state's word (in progress, waiting on the user, stopped, at rest).
-   The window is the platform's own glass (macOS Liquid Glass through services/windows/GlassService.m, Windows
-   acrylic); the popup draws on it with a clear background. Light and dark follow the system. */
+/* The window is the platform's own glass (services/windows/GlassService.m on the Mac, acrylic on
+   Windows), so the popup draws on it with a clear background. The one colour is the status dot. */
 
 /* Colour values mirror design/tokens.json; change them there. */
 :root {

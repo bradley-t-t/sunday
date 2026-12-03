@@ -88,9 +88,8 @@ _RAINY = re.compile(r"rain|drizzle|shower|storm|thunder", re.I)
 
 
 def _weather_when(rest: str, place: str | None):
-    """(when, future) for the words after a weather question: when is None, now, today, tomorrow
-    or a part of a day; None when anything there is not about here or names two times ("in Paris",
-    "on Mars", "this weekend")."""
+    """(when, future) for the words after a weather question (when: None, now, today, tomorrow or a part
+    of a day). None if they name another place or a span ("in Paris", "this weekend")."""
     rest = rest.strip()
     names = {n for n in (*HOME_PLACES, str(place or "").lower().strip()) if n}
     home = re.compile(r"in (?:" + "|".join(re.escape(n) for n in names) + r")(?= |$)")
@@ -174,7 +173,6 @@ def _sun(weather: dict, ev: str, when: str | None, local: datetime) -> dict | No
 
 
 def _raining(nowish: dict, when: str | None) -> dict | None:
-    """Is it raining."""
     if when not in (None, "now") or not _desc(nowish.get("desc")):
         return None
     desc = _desc(nowish["desc"])

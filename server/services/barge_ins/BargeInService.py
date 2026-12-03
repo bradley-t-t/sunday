@@ -92,7 +92,6 @@ REDIRECT = re.compile(
 # Words that can mean a correction rather than asking something new.
 CORRECTION_CUE = re.compile(r"\b(?:no|nope|not|wrong|meant|mean|instead|other|actually|rather|that one|didn'?t|"
                             r"said|incorrect|misheard|i asked|stop|wait|hold|cancel|never ?mind|enough|quiet)\b", re.I)
-# Plainly a new question or request.
 NEW_ASK = re.compile(
     _LEAD + r"(?:also|and|oh and|one more thing|another thing|after that|when you'?re done|then)?[,]?\s*"
     r"(?:what|what'?s|when|when'?s|where|where'?s|who|who'?s|why|how|how'?s|which|is|are|was|were|do|does|did|"
@@ -103,20 +102,15 @@ NEW_ASK = re.compile(
 
 ECHO_RUN = 3          # this many words in a row that Sunday is saying are its own voice, not the speaker's
 ECHO_LEFT = 2         # fewer of the speaker's words than this left over: the whole thing was echo
-# A transcript that is mostly Sunday's own recent speech is dropped whole and never answered:
-# more than this share of its words in stretches of what it said (two or more words in a row,
-# in the same order), or a residue of fewer than ECHO_FRAGMENT words that are all words it said.
+# A transcript with more than this share of its words in runs of Sunday's recent speech (2+ words in
+# order), or under ECHO_FRAGMENT words left that it all said, is dropped unanswered.
 ECHO_SHARE = 0.5
 ECHO_FRAGMENT = 4
 # Its name, which it cannot have said itself when it was not saying it: the speaker calling it.
 _NAME = re.compile(r"\bsunday\b", re.I)
 
-# Sunday writes "seven o clock", "twenty eight" and "three forty seven"; the recognizer writes
-# what it hears back as "7 o'clock", "28" and "3:47", and as often runs numbers together:
-# "one twenty eight" comes back as "128", "twenty eight forty seven" as "2847", "twenty twenty
-# six" as "2026". So both sides are put in one form before they are compared: every number,
-# written or said, as its digits, one token each ("3:47" and "three forty seven" are both
-# 3 4 7), "o'clock" however it is written, contractions spelled out, punctuation and case gone.
+# Sunday says numbers as words, but the recognizer writes them back as digits, often run together
+# ("one twenty eight" as "128"). So both sides become digit tokens before they are compared.
 
 _UNITS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine".split())}
 _TEENS = {w: n + 10 for n, w in enumerate(
@@ -173,9 +167,8 @@ def _pieces(raw: str) -> list:
 
 
 def _read_numbers(words: list, k: int) -> tuple:
-    """Number words from words[k] on, as said: "three forty seven" is 3 and 47, "twenty twenty
-    six" is 20 and 26, "two thousand twenty six" is 2026. (index after them, [(digits,
-    ordinal)])."""
+    """Number words from words[k] on ("three forty seven" is 3 and 47, "two thousand twenty six" is
+    2026). Returns (index after them, [(digits, ordinal)])."""
     numbers, total, chunk, last = [], 0, 0, None
 
     def close(ordinal=False):
@@ -236,9 +229,8 @@ def _read_numbers(words: list, k: int) -> tuple:
 
 
 def _tokens(text: str) -> list:
-    """(raw word, its tokens, number of each token or None, lead) for each word as written.
-    Number words said across several raw words ("twenty eight") are read as one, and their
-    tokens belong to the first of them; the others have none and name it as lead."""
+    """(raw word, its tokens, number of each token or None, lead) per word. A number said in several
+    words ("twenty eight") gives its tokens to the first; the rest have none and name it as lead."""
     raws = _RAW.findall(text or "")
     flat = [(p, i) for i, raw in enumerate(raws) for p in _pieces(raw)]
     toks = [[] for _ in raws]
@@ -311,11 +303,8 @@ def _streams(words: list) -> list:
 
 
 def _runs(toks: list, said: list, whole: bool = True) -> list:
-    """The stretches of the heard words that are, in order, what Sunday said: one set of token
-    positions (into the flattened form) per stretch. With whole, a raw word only counts when
-    all of it matched, so taking a run out never cuts a number in half: "1950" against
-    "nineteen ninety one" is not its own. Without, part of a number counts too: the recognizer
-    writes "one twenty eight" as "128"."""
+    """Token positions of each run of heard words that matches what Sunday said, in order. whole: a
+    raw word counts only if all of it matched, so a number is never cut in half."""
     flat, owner = [], []
     for i, (_, words, _, _) in enumerate(toks):
         flat += words
@@ -370,19 +359,8 @@ _MUTE = re.compile(r"\b(?:un-?)?mute[ds]?\b", re.I)
 
 
 def own_voice(heard: str, recent: str) -> dict | None:
-    """Why this transcript is Sunday's own recent speech coming back, or None if it is the speaker's.
-    recent: what Sunday was saying around when the speaker spoke, on every device. Dropped whole when:
-      - more than ECHO_SHARE of its telling words (not those too common to tell its voice from
-        the speaker's) sit in stretches of what it said - two or more tokens in a row, in its order, at
-        least one of them telling - and either there are several such stretches (its voice
-        written down badly keeps whole pieces of it in order: "7 o'clock one 28 hour we loans
-        47") or the one stretch leaves nothing new beside it (a correction like "founded in
-        1950" against "founded in nineteen ninety one" adds something new and is kept);
-        single shared words never count, so a question that reuses its words ("how many went
-        out at seven?") is the speaker's;
-      - or what is left once runs of its words are taken out is under ECHO_FRAGMENT words, all
-        of them things it said ("o'clock 28 47").
-    A stop, a correction, a mute and a bare yes or no are never dropped."""
+    """Why this transcript is Sunday's own recent speech (on any device) coming back, or None if it is
+    the speaker's. A stop, a correction, a mute and a bare yes or no are never dropped."""
     text = " ".join((heard or "").split())
     said = canon(recent)
     toks = _tokens(text)
@@ -421,17 +399,8 @@ def own_voice(heard: str, recent: str) -> dict | None:
 _COMMON = set("a an the is are was were be been to of in on at for and or but it its this that these those i you he "
               "she we they me my your our so do does did not no as by with from".split()) | {ORDINAL_MARK}
 
-# The recognizer can write Sunday's own sentence back as different words that sound like it
-# ("Abel Jimenez now has Plant Manager access at Plant 402 in Corner Shop" as "Both commanders
-# now has client manager access and client forward too"), which own_voice, matching words
-# exactly, keeps. So what was heard is also aligned against every stretch of what it was
-# saying, word by word, with words counting as the same when they sound alike (spelled alike,
-# or alike once the vowels are gone: "client" and "plant", "commanders" and "Jimenez", "too"
-# and "tools"; numbers when all but one digit agree).
-# The share of what was heard that lines up that way is the match. A real question about the
-# same thing reuses its words too ("Who is the plant manager at 406?" lines up as well as the
-# mishearing does), so a match never drops a question or a request, and never makes a stop or
-# a correction out of anything: it only keeps what sounds like its own sentence from cutting it.
+# Catches Sunday's own sentence heard back as sound-alike words ("client" for "plant"), which
+# own_voice misses. A match only stops that line from cutting Sunday off; it never drops a question.
 
 FUZZY_ECHO = float(os.environ.get("VOICE_FUZZY_ECHO", "0.6"))   # this share lined up is its own voice
 FUZZY_MIN = 5          # under this many words, too short to tell
@@ -499,10 +468,8 @@ def _root(w: str) -> str:
 
 
 def his_words(heard: str, around: str) -> list:
-    """The words in what the mic heard that are not Sunday's own: each that does not closely
-    match a word it was saying around then. The recognizer writes its residual voice back
-    approximately ("here's" for "here is", "fitting" as "fitted"), so the match is loose,
-    and words too common to tell apart never count as the speaker's."""
+    """Heard words that are not Sunday's own. Matched loosely, since the recognizer writes its residual
+    voice back approximately ("fitting" as "fitted"); common words never count as the speaker's."""
     pool = sorted({_root(w) for w in canon(around)})
     return [w for w in (_root(w) for w in canon(heard)) if w and w not in _COMMON and not _said(w, pool)]
 
@@ -579,13 +546,8 @@ def has_cue(text: str) -> bool:
 
 async def decide(heard: str, saying: str = "", question: str = "", addressed: bool = True,
                  recent: str = "", strict: bool = False) -> dict:
-    """{"decision": "stop"|"redirect"|"continue", "reason", "by": "echo"|"regex"|"judge"|"fallback", "ms",
-    "text": the heard words with Sunday's own taken out, "echo": how many words were its own}.
-    addressed=False: heard with no wake word, so only a plain stop or a plain correction counts.
-    recent: everything Sunday said lately on any device, besides what it is saying now.
-    strict: a device woke on its own speech while it was talking, which its own voice can do:
-    only a plain stop or a plain correction acts, and the judge is not asked.
-    by "echo" means the whole transcript was its own voice: never answered, never acknowledged."""
+    """{"decision": stop|redirect|continue, "reason", "by": echo|regex|judge|fallback, "ms", "text", "echo"}.
+    addressed=False or strict (woke on its own voice): only a plain stop or correction acts."""
     t0 = time.monotonic()
     v = await _decide(heard, saying, question, t0, addressed, recent, strict)
     if v["decision"] == "redirect" and v["by"] == "judge" and not has_cue(v.get("text") or heard):

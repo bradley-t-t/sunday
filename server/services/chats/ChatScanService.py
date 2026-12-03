@@ -319,9 +319,8 @@ if MODE == "live":
         info, mtime = transcript_info(sid)
         out.append(from_app(a, info, mtime, app_status(a, info)))
 else:
-    # The history: every Code tab session the app holds from the last HISTORY_FOR, archived or
-    # not, and every terminal session. What each transcript says is cached by its size and time
-    # in ~/.cache/sunday/chat-history.json, so a scan reads only what changed.
+    # The history. Each transcript's summary is cached by size and time, so a scan rereads only
+    # what changed.
     cache_file = H / ".cache" / "sunday" / "chat-history.json"
     try:
         cache = json.loads(cache_file.read_text(encoding="utf-8"))

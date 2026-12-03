@@ -1,7 +1,5 @@
-"""The hook that keeps spoken turns short: it runs before each tool call of the voice sessions
-and refuses real work, and in a job session refuses a change to the running copy. JobService.py's
-docstring says what it refuses and why. It imports only the standard library, ServerConstants.py, FileUtility.py and EnvironmentUtility.py.
-JobService.py imports this; it imports nothing from JobService.py."""
+"""PreToolUse hook: refuses real work in a voice turn and running-copy edits in a job (see JobService.py).
+Runs on every tool call, so keep its imports to the standard library and the three small utilities."""
 
 import json
 import os
@@ -67,9 +65,8 @@ def _roots(call: dict) -> list:
 
 
 def _outside(path: str, cwd: str, roots: list) -> bool:
-    """Whether a path a command writes lands outside scratch space. A path that can't be known
-    here (a shell variable other than HOME or TMPDIR) counts as inside: the hook only refuses
-    what it is sure of."""
+    """Whether a written path lands outside scratch space. An unknowable path (a shell variable other
+    than HOME or TMPDIR) counts as inside: the hook refuses only what it is sure of."""
     p = path.strip()
     if not p or p == "-":
         return False
@@ -149,9 +146,8 @@ def _remote_path(arg: str) -> str:
     return m.group(1) if m.group(1).startswith("/") else "~/" + m.group(1)
 
 
-# What each family of commands does that is real work, in a few words, or None. All take the
-# command's name and arguments, where it runs, the paths it may write under, and how many
-# commands deep (ssh, bash -c) it is.
+# Each returns the real work a command family does, in a few words, or None. Args: name, arguments,
+# where it runs, writable paths, and nesting depth (ssh, bash -c).
 
 def _git_work(cmd: str, args: list, cwd: str, roots: list, depth: int):
     i = 0
@@ -458,9 +454,8 @@ def _deny_live(path: str) -> str:
 
 
 def live_write(call: dict, home: str | None = None) -> str:
-    """The running-copy path a job's tool call would change, or "". Edits and writes by path, the
-    shell's redirects, copies, moves and deletions, in-place edits, git commands that change a
-    working tree, and scripts that write a file named in them or run from inside one."""
+    """The running-copy path a job's tool call would change, or "": by edits, redirects, copies, moves,
+    deletes, tree-changing git commands, or scripts that write there or run from inside it."""
     home = home or str(Path.home())
     tool = call.get("tool_name") or ""
     tin = call.get("tool_input") or {}
@@ -576,9 +571,8 @@ def hook() -> int:
 
 
 def voice_hook(python: str = sys.executable) -> dict:
-    """The PreToolUse entry the voice sessions' settings add beside action_gate's. It runs the
-    hook as an import, so Python keeps JobService.py compiled in __pycache__ rather than compiling
-    all of it on every tool call (about 50 ms on the Pi)."""
+    """The PreToolUse entry for the voice sessions' settings. It runs the hook as an import so
+    JobService.py stays compiled in __pycache__ (saves about 50 ms per tool call on the Pi)."""
     code = f"import sys; sys.path.insert(0, {str(HERE)!r}); from services.jobs import JobService as jobs"
     return {"matcher": "*", "hooks": [{"type": "command", "timeout": 10,
                                        "command": f"SUNDAY_JOBS_HOOK=1 {shlex.quote(python)} -c {shlex.quote(code)}"}]}

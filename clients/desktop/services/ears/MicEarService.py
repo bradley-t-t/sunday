@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-"""Any computer's microphone and speaker as one of Sunday's ears: Linux, Windows, a Mac without
-the app, a Raspberry Pi with a USB speakerphone. It is the Mac ear (popup/services/ears/MacEarService.py) with its
-audio done by PortAudio through sounddevice instead of the Mac's helper, so it hears the same wake
-word, defers to a cube the same way and speaks the same protocol to the voice server.
-
-There is no echo cancellation here, so by default it stops listening while it talks:
-what it plays is never heard back as a question, and a reply cannot be talked over. A
-speakerphone that cancels its own echo can listen throughout with SUNDAY_EAR_DUPLEX=1.
-
-    pip install numpy sounddevice websockets pymicro-wakeword
-    python3 clients/desktop/services/ears/MicEarService.py                       # the host in the profile
-    SUNDAY_EAR_SERVER=ws://voice-host:8794 SUNDAY_EAR_DEVICE=kitchen python3 clients/desktop/services/ears/MicEarService.py
-
-  SUNDAY_EAR_SERVER     the voice server; defaults to host.lan_ip (or host.lan_name) and
-                        host.voice_port from the owner's profile
-  SUNDAY_EAR_DEVICE     the name this ear goes by on the server (default "mic")
-  SUNDAY_EAR_INPUT      the microphone, by number or part of its name
-  SUNDAY_EAR_OUTPUT     the speaker, the same way (python3 -m sounddevice lists both)
-  SUNDAY_EAR_PLAIN_GAIN_DB  gain on the microphone (default 0 here; the Mac ear uses 12)
-
-Everything else the Mac ear reads from its environment applies here too.
-"""
+"""The Mac ear (MacEarService.py) on any computer, with audio through sounddevice. It has no echo
+cancelling, so it stops listening while it talks unless SUNDAY_EAR_DUPLEX=1."""
 import os
 import sys
 import threading
@@ -65,12 +45,8 @@ def _device(var: str):
 
 
 class DeviceAudio:
-    """The Mac helper's interface over PortAudio: microphone frames in, reply audio out.
-
-    The microphone goes to the ear twice, as the Mac's does: as the plain microphone, and
-    as the stream it listens to while sound plays here. Without echo cancellation that
-    second stream is silence while anything plays, which is what makes it half duplex.
-    """
+    """The Mac helper's interface over PortAudio. The second mic stream is silent while anything plays,
+    since there is no echo cancelling; that is what makes it half duplex."""
 
     def __init__(self, on_audio, on_event):
         self.on_audio, self.on_event = on_audio, on_event

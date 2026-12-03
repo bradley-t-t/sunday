@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""LivePictureService.py's test: live.json's schema, the staleness rules, text() and the atomic write,
-all from fixtures, with no network. Run it by path:
-
-    python3 services/pictures/__tests__/LivePictureService.test.py
-"""
+"""LivePictureService.py's schema, staleness rules, text() and atomic write, from fixtures, no network.
+Run by path: python3 services/pictures/__tests__/LivePictureService.test.py"""
 import asyncio
 import json
 import logging

@@ -1,33 +1,6 @@
 #!/usr/bin/env python3
-"""Sunday's logo, drawn here and rendered into every icon the app and the phone use.
-
-The mark is a plain sun: a round core and eight short rounded rays, white on a black glass
-tile (black at the bottom to a soft graphite at the top, with a sheen across its upper half and a
-thin light rim).
-
-    popup/services/builds/IconService.py
-
-Writes, beside this file:
-  logo.svg              the logo: the white sun on its black glass tile
-  logo.png              that, 1024 px, transparent round the tile
-  icon.icon/            the Mac app's icon for macOS 26, an Icon Composer document: a black fill
-                        and the white sun as one layer of Liquid Glass. electron-builder compiles
-                        it with Xcode's actool, so the Dock and Finder draw it as real glass, in
-                        light, dark, clear and tinted
-  icon.icns, icon.png   the same icon the old way, the tile sized to Apple's grid (824 px of a
-                        1024 canvas) with Apple's soft drop shadow, for anything that reads .icns
-  icon.ico              the Windows app's icon, the tile at 16 to 256 px
-
-    popup/services/builds/IconService.py ios
-
-Writes only the iPhone app's icon, into clients/ios/app/Assets.xcassets/AppIcon.appiconset:
-  icon.png              the white sun on the black glass, 1024 px and opaque, as iOS wants it
-  icon-dark.png         the white sun on nothing, for the dark Home Screen
-  icon-tinted.png       the sun in white on nothing, which iOS tints
-That needs Pillow as well (`python3 -m pip install pillow`).
-
-Rendering uses Google Chrome headless, sips and iconutil, so it runs on a Mac.
-"""
+"""Writes every app icon beside this file; with `ios`, only the iPhone icons (needs Pillow).
+Mac only: renders with headless Google Chrome, sips and iconutil."""
 import json
 import math
 import shutil

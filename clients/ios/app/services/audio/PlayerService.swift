@@ -8,11 +8,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     var onChange: ((Bool) -> Void)?
 
-    /// One session for listening and talking. It always mixes with other audio, so opening
-    /// the app never interrupts music or moves it to another speaker: no default-to-speaker
-    /// option, and no output override at launch. Music ducks only while Sunday talks. The
-    /// phone's own mic is used (no Bluetooth hands-free mode), so music in headphones or the
-    /// truck stays full quality.
+    /// Always mixes and never overrides the output, so opening the app never stops or moves music.
+    /// No Bluetooth hands-free mode, so music in headphones or the truck stays full quality.
     static func activateSession(ducking: Bool) {
         let s = AVAudioSession.sharedInstance()
         var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .allowAirPlay]

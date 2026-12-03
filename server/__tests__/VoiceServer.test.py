@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-"""The tests of VoiceServer.py, one part per run. Exits 0 only when every check in the part passes.
-
-    VoiceServer.test.py replay [--offline] [--live]   the conversation in fixtures/conversation-replay.json
-    VoiceServer.test.py mac-wake                      real Mac wakes: only a wake that heard its name is answered
-    VoiceServer.test.py one-answer                    one question, one answer between a cube and a Mac ear
-    VoiceServer.test.py phone                         the iPhone's question, answered in time, late or not at all
-
-replay runs on plain python3 with no speech libraries; mac-wake, one-answer and phone load
-VoiceServer and run from the server directory with a data folder of their own, e.g.
-
-    VOICE_DATA=/tmp/mac-wake-test venv/bin/python __tests__/VoiceServer.test.py mac-wake
-
-Part replay: everything that went wrong in the conversation is checked against the code that keeps
-it from happening again, and deploy-server.sh copies nothing while it fails. The times below
-(1:14, 1:15, ...) name the fixture's exchanges.
-
-    replay            the code checks, then the speech gate's judge on each case, three times
-    replay --offline  the code checks alone: no judge, no network
-    replay --live     on the host, after a deploy: the desk is found, the probes read the
-                      database, and the 1:14 question asked of the running server comes
-                      back with the number the database holds
-"""
+"""VoiceServer.py's tests, one part per run: replay [--offline|--live] | mac-wake | one-answer | phone.
+Exits 0 only if all pass; parts other than replay need VOICE_DATA and the venv, run from server/."""
 
 import asyncio
 import io

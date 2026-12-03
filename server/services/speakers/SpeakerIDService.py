@@ -69,9 +69,8 @@ CANDIDATES_MAX = 60          # turns kept as possibly the owner's before there i
 BOOTSTRAP_MIN = 8            # a voiceprint is started from this many mutually alike candidates
 ANCHOR_ALIKE = 0.25          # ...and, with a thin voiceprint already there, this much like it on average
 BOOTSTRAP_ALIKE = 0.5       # how alike two candidates must be to count as one voice
-# One enrollment is one sitting, one room, one mood: cut into ~3 s stretches, its samples are all
-# alike and would set the line too high for the owner's everyday voice. Once real wakes are in, only
-# this many of them are kept.
+# Enrollment samples come from one sitting, so they are too alike and set the line too high.
+# Once real wakes are in, only this many of them are kept.
 ENROLL_KEPT = 3
 NOT_HIS_DEVICES = ("overlay-check",)  # wakes that are checks played through a speaker, never the owner
 # Until there are enough samples to set a line, a new one must still be this like the ones
@@ -238,9 +237,8 @@ class SpeakerCheck:
         return f"kept ({sc:.2f}), {len(self.samples)} samples"
 
     def _bootstrap(self, anchor=None) -> bool:
-        """No voiceprint yet (or one too thin to trust): the one voice that keeps coming back in
-        followed-up turns is the owner's. Start one from the largest group of candidates that are
-        all alike, and with anchor, that are at least somewhat like the samples there are."""
+        """With no trusted voiceprint, start one from the largest group of alike candidates: the voice that
+        keeps coming back is the owner's. With anchor, they must also resemble the existing samples."""
         if len(self.candidates) < BOOTSTRAP_MIN:
             return False
         e = np.stack([c["emb"] for c in self.candidates])
@@ -294,10 +292,8 @@ class SpeakerCheck:
             self.samples.pop(passive[0] if passive else 0)
 
     def rebuild(self) -> dict:
-        """The samples made again from what really happened: the owner's answered wakes (the questions
-        asked that were answered, on a real ear) join the samples from the owner's own turns, the
-        enrollment is cut to ENROLL_KEPT, and the line is set again. Run with the server stopped:
-        it keeps the samples in memory and would write its own back."""
+        """Rebuild the samples from answered wakes and the owner's turns, cut enrollment to ENROLL_KEPT and
+        reset the line. Run with the server stopped, or it writes its in-memory samples back over these."""
         have = {s.get("qid") for s in self.samples if s.get("qid")}
         added = 0
         for j in sorted((self.dir / "wakes").glob("*.json")):

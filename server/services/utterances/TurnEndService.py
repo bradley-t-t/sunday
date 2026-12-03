@@ -53,9 +53,8 @@ EARLIEST_S = 0.5
 # Smart Turn's own cut-off is 0.5. Here a word check has to agree as well, so the model only has
 # to rule out the pauses the words cannot see.
 THRESHOLD = 0.5
-# Smart Turn runs in Pipecat 200 ms after the voice detector hears silence and was trained on
-# clips that end about that long after the last word. However long the silence has run, the model
-# is shown only that much of the silence, so a longer wait does not look like a different clip.
+# Smart Turn was trained on clips ending about 0.2 s after the last word, so it is shown only that
+# much silence however long the pause has run.
 KEEP_SILENCE_S = 0.2
 
 MODEL_NAME = "smart-turn-v3.2-cpu.onnx"
@@ -69,10 +68,8 @@ def model_path(models_dir) -> Path:
     return Path(models_dir) / "smart-turn" / MODEL_NAME
 
 
-# Words a sentence goes on from. Parakeet closes audio cut mid-thought with a period as readily
-# as a finished one ("Call Mom at." for "call Mom at... noon"), so the last word is the
-# tell. Treating a real ending as unfinished only costs the wait up to the ceiling; the reverse
-# cuts the speaker off, so the lists lean long.
+# Words a sentence goes on from. Parakeet adds a period mid-thought ("Call Mom at."), so the last word
+# decides. The lists lean long: a wrong "unfinished" costs a short wait, a wrong "done" cuts the speaker off.
 CONJUNCTIONS = {
     "and", "but", "or", "nor", "so", "because", "cause", "cuz", "coz", "although", "whereas",
     "unless", "until", "till", "til", "whether", "if", "than", "as", "while", "whilst", "plus",
@@ -271,9 +268,8 @@ _WINDOW = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(N_FFT) / N_FFT)  # periodic H
 
 
 def features(audio: np.ndarray) -> np.ndarray:
-    """Smart Turn's input for this audio, (1, 80, 800): Whisper's log-mel spectrogram of the last
-    8 s, with zeros in front of anything shorter, exactly as WhisperFeatureExtractor(chunk_length=8)
-    makes it with do_normalize=True."""
+    """Smart Turn's input, shape (1, 80, 800): the log-mel of the last 8 s, zero-padded in front, matching
+    WhisperFeatureExtractor(chunk_length=8, do_normalize=True)."""
     x = np.asarray(audio, dtype=np.float64).reshape(-1)[-N_SAMPLES:]
     if len(x) < N_SAMPLES:
         x = np.concatenate([np.zeros(N_SAMPLES - len(x)), x])
@@ -348,10 +344,8 @@ class TurnEnd:
         return self.session is not None
 
     def probability(self, audio: np.ndarray, silence_s: float = 0.0) -> float:
-        """Smart Turn's probability that the turn is over, `silence_s` being the silence at the end
-        of `audio`. Of that silence it is shown only keep_silence_s, the way it was trained, so the
-        answer is the same at any silence past that: asked as soon as the speaker has been quiet 0.2 s,
-        beside the transcription, it is ready (and remembered) by the time decide() wants it."""
+        """Smart Turn's probability that the turn is over; `silence_s` is the silence at the end of `audio`.
+        The answer is the same past keep_silence_s, so it is cached and asked early, beside transcription."""
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
         cut = int(round(max(0.0, silence_s - self.keep_silence_s) * RATE))
         if 0 < cut < len(audio):
@@ -369,11 +363,8 @@ class TurnEnd:
         return p
 
     def decide(self, audio: np.ndarray, text: str, silence_s: float, quiet_s: float | None = None) -> dict:
-        """Whether the turn is over. `audio` is the utterance so far at 16 kHz, its trailing silence
-        included; `text` is Parakeet's transcript of it; `silence_s` is how long the speaker has been quiet.
-        `quiet_s` is how much of that silence is at the end of `audio`, when the audio was taken
-        earlier than now (a snapshot from the start of the pause); it defaults to silence_s.
-        Returns {"done", "p" (the model's probability, or None when it was not asked), "why", "ms"}."""
+        """{"done", "p" (None if the model wasn't asked), "why", "ms"} for 16 kHz `audio` and its `text`.
+        `quiet_s`: the silence at the end of `audio` if it was taken earlier (default silence_s)."""
         t0 = time.perf_counter()
         quiet_s = silence_s if quiet_s is None else quiet_s
 

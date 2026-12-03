@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Hourly check of Sunday's speech log for repeats and stale answers (server/services/audits/SpeechAuditService.py,
-# no model). Installed by deploy/deploy-server.sh from ops/speech-audit-run.sh at
-# ~/bin/speech-audit-run.sh, refreshed there by ops/voice-autodeploy.sh, and fired by cron:
-#
-#   17 * * * *  flock -n ~/routine-logs/speech-audit.lock ~/bin/speech-audit-run.sh
-#
-# A run that fails or ends on "ROUTINE-STATUS: attention" goes through routine-deliver.py like
-# the other routines; a clean run opens no vault and sends nothing.
+# Runs from a copy in ~/bin that ops/voice-autodeploy.sh refreshes. A clean run opens no vault
+# and sends nothing.
 set -uo pipefail
 
 ID=speech-audit

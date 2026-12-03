@@ -80,9 +80,8 @@ REPLIES = HERE / "data" / "replies"     # RelayService.py's record of each looku
 
 
 def lookups_out(tools: list) -> list:
-    """The lookups this turn was told are still out, as they stand now. One that has come
-    back since - to a later asking of the same question, or on its own - is no longer
-    in progress, so the speech gate is never told an answered lookup is still out."""
+    """The lookups this turn was told are still out, minus any that came back since, so the speech
+    gate is never told an answered lookup is still out."""
     out = []
     for key in dict.fromkeys(re.findall(r"STILL CHECKING \(lookup ([0-9a-f]{16})\)", "\n".join(tools))):
         try:
@@ -95,8 +94,7 @@ def lookups_out(tools: list) -> list:
 
 
 def in_progress() -> list:
-    """Work not finished yet, as the speech gate reads it for rule D: everything in the
-    queue except the questions themselves."""
+    """Unfinished work for the speech gate's rule D: the queue minus the questions themselves."""
     return [f"{e['kind']}: {e['label']} ({e['status']})" for e in active.values() if e.get("kind") != "Question"]
 
 
@@ -136,8 +134,7 @@ def queued(utt: dict, text: str) -> asyncio.Queue:
 
 def log_said(utt: dict, cause: str = "", unheard: bool = False):
     """Write the utterance once: what was meant, what played, and where and why it stopped.
-    unheard: a late answer turned down or cut off, so none of it reached the listener and none
-    of it counts as said, however much of it finished playing."""
+    unheard: a late answer turned down or cut off; none of it counts as said."""
     if utt.get("logged"):
         return
     utt["logged"] = True
@@ -157,10 +154,8 @@ def log_said(utt: dict, cause: str = "", unheard: bool = False):
     # What never finished playing was not heard, so it no longer counts as said.
     guard.settle(utt["qid"], utt.get("device"), [t for t, _, end in sent if not cause or end <= now])
     if utt.get("source") not in ("reply", "followup", "late") and played and utt["qid"] not in recorded:
-        # Said on its own - an announcement, finished work, a command's line - and heard: into
-        # the conversation, so "what did you say?" finds it. A reply is written by its turn, with
-        # what it answered; a late lookup by late_play. Once per announcement, however many
-        # speakers played it.
+        # An announcement that was heard goes into the conversation once, so "what did you say?"
+        # finds it. Replies and late lookups are written by their own paths.
         recorded[utt["qid"]] = time.time()
         for q in [q for q, at in recorded.items() if time.time() - at > 3600]:
             del recorded[q]
@@ -171,11 +166,8 @@ def log_said(utt: dict, cause: str = "", unheard: bool = False):
 recorded: dict = {}      # announcements already written into the conversation: qid -> when
 
 
-#
-# Nothing goes out of a speaker that repeats or restates what the listener has already heard since
-# last asking for it: RepeatGuardService.py holds the rule, and CubeSession.speak puts every line
-# through vet_line, whichever path produced it. The guard learns what was asked from the
-# speech log (speech_log above) and what was said from speak itself.
+# Every line from every path goes through vet_line, so nothing repeats what the listener already
+# heard (the rule is in RepeatGuardService.py). The guard learns what was asked from speech_log.
 
 guard = repeats.Guard()
 REPEAT_LOCK = asyncio.Lock()     # one line decided at a time, across every speaker
@@ -196,14 +188,8 @@ def repeat_refused(v: dict, line, utt: dict | None, since: float):
 
 
 async def vet_line(chunk: str, text: str, utt: dict | None, device: str, final: bool = True) -> bool:
-    """The repeat guard on one line about to go out of this speaker: True to say it.
-
-    Not final, it is the free check made before the voice is synthesized, so an obvious
-    repeat costs nothing. Final, it runs with the speaker held, just before the line's first
-    sound, so it compares against what has really been said by then on every speaker; the
-    judge is asked if the words call for it (with the rest of the utterance, so one answer
-    costs one call at most), and a line it lets through is recorded as said. A refused line
-    is logged with what it repeats, taken out of the utterance's sentences, and never said."""
+    """The repeat guard on one line about to go out of this speaker: True to say it. Not final: the free
+    check before synthesis. Final: just before playback, may ask the judge, and records the line."""
     utt = utt if utt is not None else {"qid": None, "source": "say", "filler": [], "sentences": []}
     kind = "filler" if chunk in utt.get("filler", ()) else "greeting" if repeats.is_greeting(text) else "content"
     async with REPEAT_LOCK:
@@ -235,9 +221,8 @@ async def vet_line(chunk: str, text: str, utt: dict | None, device: str, final: 
 
 async def precheck(text: str, since: float, qid: str, source: str, use_judge: bool = True,
                    quiet: bool = False) -> tuple:
-    """(what of an announcement or late answer may be said, the verdicts on what may not),
-    sentence by sentence and before any speaker is sent it, so the caller learns what reached
-    the listener. Every speaker checks each line again as it goes out. quiet: refusals are not logged."""
+    """(what of an announcement or late answer may be said, the verdicts on what may not), checked
+    before any speaker gets it; each speaker checks again on the way out. quiet: no refusal logs."""
     now = time.time()
     parts = sentences(text)
     lines = [repeats.Line(speakable(p), now, qid, "", "greeting" if repeats.is_greeting(p) else "content", source)
@@ -255,14 +240,8 @@ async def precheck(text: str, since: float, qid: str, source: str, use_judge: bo
     return " ".join(kept), refused
 
 
-#
-# An answer that comes back after its question was answered - a lookup's reply handed on by
-# RelayService.py (/late), or a chat reading its answer out through /say?answer=1 - waits here until
-# the listener can hear it: no mic open on any device, nothing talking, any newer question
-# answered, then LATE_QUIET of quiet. It is said on the device last spoken to, and counts as
-# said only once the last of it has played at full volume. Turned down, cut off or
-# lost on the way, none of it counts, and it is said again in full once the speaker is done. The same
-# answer arriving both ways is one late answer, said once. A stop or mute while it plays ends it.
+# A late answer (from /late or /say?answer=1) waits until the listener can hear it, and counts as
+# said only once all of it played at full volume; otherwise it is said again in full later.
 
 TURNS_DOWN = {"duck": "turned down for him", "speech": "turned down while it listened to him",
               "go": "turned down while it listened to him", "stop_audio": "stopped"}
@@ -324,9 +303,8 @@ def late_add(item: LateItem):
 
 
 def late_busy(since: float) -> str:
-    """Why the listener cannot hear a late answer now, leaving aside what is playing: an open mic,
-    a follow-up window about to open, or a newer question still being answered (waited on
-    for LATE_TURN_WAIT from `since`)."""
+    """Why the listener cannot hear a late answer now (ignoring playback): an open mic, a follow-up
+    window, or a newer question still being answered (waited on for LATE_TURN_WAIT from `since`)."""
     now = time.monotonic()
     devs = list(cubes)
     for c in devs:
@@ -353,10 +331,8 @@ def late_hold(since: float) -> str:
 
 
 def late_targets() -> list:
-    """Where something that comes back on its own is said (a late answer, an announcement):
-    where the listener was last - the device last spoken to within LATE_HERE (a cube only while
-    at home), or the computer last typed or pointed at within AT_COMPUTER, whichever was later -
-    or else the cubes, and the Mac only when away from home."""
+    """Devices for a late answer or announcement: where the listener was last (spoken to within
+    LATE_HERE, or used within AT_COMPUTER), else the cubes, and the Mac only when away."""
     devs = [c for c in speakers() if c.is_open()]
     away = he_is_away()
     now = time.time()

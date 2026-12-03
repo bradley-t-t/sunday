@@ -86,9 +86,8 @@ struct SundayClient {
                      said: said?.isEmpty == false ? said : nil)
     }
 
-    /// Starts an answer and returns its first spoken piece, with the answer's words when the
-    /// Pi sends them. A typed question (`chat`) is answered as a chat reply, Markdown and four
-    /// sentences at most, and its one piece is silence.
+    /// Returns the first spoken piece and the answer's words if the Pi sends them. With `chat`,
+    /// the reply is Markdown of four sentences at most, and the piece is silence.
     func start(_ sid: String, text: String, chat: Bool = false) async throws -> (Data, String?) {
         var query: [URLQueryItem] = [.init(name: "sid", value: sid), .init(name: "text", value: text)]
         if chat { query.append(.init(name: "chat", value: "1")) }
@@ -148,8 +147,6 @@ struct SundayClient {
         return try reply.decoded()
     }
 
-    // MARK: The Truck screen
-
     /// What a truck button asked for, as the Pi answered: whether it went through, one sentence
     /// to show, and the status after it.
     struct TruckReply {
@@ -173,8 +170,6 @@ struct SundayClient {
     func routineStatus() async throws -> RoutineStatus {
         RoutineStatus(json: try await fetch("/routine/status", timeout: 20).object())
     }
-
-    // MARK: The Routines screen
 
     /// Every routine on the Core and in the cloud (`/car/routines`).
     func routines() async throws -> RoutineList {

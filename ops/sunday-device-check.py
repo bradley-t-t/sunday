@@ -1,35 +1,6 @@
 #!/usr/bin/env python3
-"""Keeps Sunday working on every device, every 3 minutes (cron, under flock).
-
-    Pi        the voice server (voice-assistant) and the car gateway (sunday-car) are up, port
-              8794 is listening, and the public /car/health the iPhone uses answers. A stopped
-              service is restarted.
-    Windows   Sunday.exe is running, connected to the Pi, and its app code matches main. Not
-              running: started through its "Sunday" task. Not connected two checks in a row:
-              restarted. Behind main: the changed files are packed into its app.asar (the old
-              one kept as app.asar.bak-<time>) and the app is restarted.
-    Mac       Sunday.app is running and its tunnel to the Pi answers. Not running: opened. Tunnel
-              down two checks in a row: restarted. Behind main: the Mac builds main in a
-              throwaway worktree, signs it with its Apple Development certificate (a stable
-              signature keeps macOS's microphone permission across updates), swaps it into
-              /Applications and opens it; the old app comes back if the new one won't start.
-    Cube      the speaker is connected to the voice server.
-
-A machine that is off (the Mac or the PC asleep) is reported as offline, not as broken.
-Nothing is emailed. The current picture is one file, updated in place:
-    ~/sunday-device-check/report.md
-History: ~/routine-logs/sunday-device-check.log
-
-What gets compared comes from main's own popup/package.json, so it follows any reorganisation:
-the app code is every file its `build.files` ships (paths relative to popup/, possibly nested like
-views/home/HomeView.js), less vendor/** and host.json; the resources are the `to` names in
-SHIPPED_RES, their sources read from `build.mac/win.extraResources` `from` paths. A code file the
-installed app still has but main no longer ships (an old flat app.js) is removed from the
-Windows app.asar when it is repacked.
-
-    sunday-device-check.py            check and repair everything
-    sunday-device-check.py --report   check and repair, then print the report
-"""
+"""Checks and repairs Sunday on the Pi, PC, Mac and cube. A sleeping machine counts as offline, not broken.
+The file list comes from main's popup/package.json `build.files`, so it follows any reorganization."""
 import base64
 import datetime as dt
 import hashlib

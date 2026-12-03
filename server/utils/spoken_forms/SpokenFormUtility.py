@@ -316,9 +316,8 @@ def _opening(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-# What the speaker asked, read for whether a yes or no answers it: a question that opens on a verb
-# like "is", "did" or "can", or a statement asked as one ("You tried the accounts?"). A what,
-# why or how anywhere in it asks for more than the word, and so does a request.
+# A yes/no question opens on a verb ("is", "did", "can") or is a statement asked as one. A what,
+# why or how anywhere in it, or a request, asks for more than the word.
 _ASKS_MORE = re.compile(r"\b(?:what|what's|whats|why|how|how's|when|where|where's|who|who's|whom|whose|which|"
                         r"explain|describe|tell me|walk me|talk me|show me)\b", re.I)
 _AUXILIARY = re.compile(
@@ -345,14 +344,8 @@ def yes_no(question: str) -> bool:
 
 
 def brief(text: str, question: str = "", most: int = BRIEF_WORDS) -> tuple:
-    """(said, unsaid): the answer to a yes or no question, cut to the word and a few words.
-
-    Only when what the speaker asked is a yes or no question (yes_no) and the answer opens with the
-    word. Whole when it is that short already. Otherwise its first sentence, if that is short
-    enough; otherwise that sentence up to its first clause ("Yes, the overlay is running
-    on both machines" out of "... on both machines and the small bar matches"); and when
-    no clause fits, the word alone. Anything else comes back whole, with nothing unsaid:
-    "No. I didn't touch your accounts." answers "What are you talking about?" and is said whole."""
+    """(said, unsaid): an answer to a yes/no question that opens with yes or no, cut to its first short
+    sentence, clause, or the word alone. Any other answer comes back whole."""
     text = text.strip()
     m = _VERDICT.match(text)
     if not m or _count(text) <= most or not yes_no(question):

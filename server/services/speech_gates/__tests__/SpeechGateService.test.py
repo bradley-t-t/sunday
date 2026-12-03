@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""SpeechGateService.py's test: the real lines that broke the rules, and good ones that must pass, each put
-to the live judge. Run it by path:
-
-    python3 services/speech_gates/__tests__/SpeechGateService.test.py [--reps N] [--only TEXT]
-"""
+"""Real lines that broke the speech gate's rules, and good ones that must pass, put to the live judge.
+Run by path: python3 services/speech_gates/__tests__/SpeechGateService.test.py [--reps N] [--only TEXT]"""
 import asyncio
 import json
 import logging
@@ -105,9 +102,8 @@ REPLAY = [
     # The day needs no check, and the judge is told it rather than working it out.
     ("It's Thursday.", "What day of the week is it today?", [], [], "ok", "reply"),
 ] + [
-    # The cases in server/__tests__/fixtures/conversation-replay.json: what was said, or what should have been, judged with the
-    # tools and the exchanges it was said after. An expectation of several letters ("AE") takes
-    # any of them.
+    # The cases in server/__tests__/fixtures/conversation-replay.json, judged with their tools and
+    # prior exchanges. An expectation of several letters ("AE") accepts any of them.
     (case["said"], case["question"], case["tools"], case.get("in_progress", []), case["expect"], case.get("kind", "reply"),
      case.get("shown", ""), case.get("context", ""))
     for case in json.loads((Path(__file__).resolve().parents[3] / "__tests__" / "fixtures" / "conversation-replay.json").read_text())["gate"]

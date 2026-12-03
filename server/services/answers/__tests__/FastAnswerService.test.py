@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""FastAnswerService.py's test: the waiting lines and the responder's filters, no model calls. Run it by path:
-
-    python3 services/answers/__tests__/FastAnswerService.test.py
-"""
+"""FastAnswerService.py's waiting lines and responder filters, with no model calls.
+Run by path: python3 services/answers/__tests__/FastAnswerService.test.py"""
 import asyncio
 import time
 import sys

@@ -1,22 +1,5 @@
-// The Mac ear's audio. Captures the built-in microphone twice: through macOS voice
-// processing, which cancels whatever this process plays, so Sunday's own replies
-// played here never reach the wake word or the transcript, and plain, as the
-// microphone hears the room. Voice processing also reduces a voice from across the
-// room to unintelligible scraps, so MacEarService.py listens to the plain one except while
-// sound plays here. Plays the replies.
-//
-// Framing on both pipes: one type byte, a little-endian UInt32 length, the payload.
-//   stdout  'A'  16 kHz mono s16le microphone audio, echo cancelled
-//           'R'  16 kHz mono s16le microphone audio, plain: the built-in mic as a recording app gets it
-//           'E'  one JSON event: {"event": "started" | "plain started" | "asking" | "drained" |
-//                "recovering" | "restarted" | "error", ...}
-//   stdin   'P'  48 kHz mono s16le audio to play
-//           'F'  the end of what is to be played; "drained" follows once it has
-//           'S'  stop playing now and drop what is queued
-//           'V'  a little-endian Float32: the reply volume, 1 for full, lower while the speaker talks over it
-//
-// It is started by MacEarService.py, which owns the wake word and the connection. The
-// microphone permission is asked for, and granted to, Sunday.app.
+// Pipes: type byte, LE UInt32 length, payload. Out: A echo-cancelled mic, R plain mic (16 kHz s16le), E JSON event.
+// In: P 48 kHz s16le audio, F end ("drained" follows), S stop, V Float32 volume. Mic permission belongs to Sunday.app.
 
 import AVFoundation
 import CoreAudio
@@ -76,10 +59,8 @@ func defaultDevice(output: Bool) -> AudioDeviceID {
     return id
 }
 
-// The built-in microphone with nothing done to it, through a capture session of its own
-// (as any recording app gets it): voice processing on the engine does not reach it. An
-// AVAudioEngine beside the voice-processing one shares the output device with it, and
-// the two stop each other.
+// The plain mic uses its own capture session: a second AVAudioEngine would share the output
+// device with the voice-processing one, and the two stop each other.
 final class PlainMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     let queue = DispatchQueue(label: "sunday.plain-mic", qos: .userInitiated)
@@ -324,10 +305,8 @@ default:
     break
 }
 
-// A new default output, a device that went away, or the voice-processing unit resetting itself
-// stops the engine; build it again. Watched before anything starts: starting the plain microphone
-// changes the voice-processing unit's configuration, and a change before the watch is set would
-// leave the engine stopped.
+// Rebuild the engine when the configuration changes. Watch before anything starts: starting the
+// plain mic changes the configuration, and a missed change leaves the engine stopped.
 NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ear.recover("configuration changed") }
 }

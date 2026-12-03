@@ -1,11 +1,6 @@
 "use strict";
-// Sunday's popup on the Mac and Windows (PopupView.html): the tabs Now, Conversations, Routines,
-// Operations and Truck, with the dialogue, the settings and the details of an answer pushed over
-// them. It owns the connection to the voice server's /events and keeps running while hidden, so
-// the mark and the live caption by it always know what Sunday is doing; main.js and MenuBarService.js
-// place the windows. The words on screen stay general on purpose: the Pi is the Core, Claude
-// sessions are conversations, computers are this computer, the laptop or the desktop, and no
-// service or model is ever named.
+// Keeps the /events connection while hidden, so the mark and caption stay current. On-screen words: the Pi is
+// "the Core", sessions are "conversations", computers are "this computer", "the laptop" or "the desktop"; never a service or model name.
 
 const api = window.sunday;
 
@@ -50,9 +45,8 @@ function toMs(v) {
   return Number.isFinite(t) ? t : null;
 }
 
-// Every question gets its own card, keyed by the id the server puts on each event about it: one
-// state at a time, the user's words as they were heard, one plain line of what is being done while it
-// works, and the answer.
+// One card per question, keyed by the id on each server event: its state, the words heard, one
+// status line while it works, and the answer.
 const STATES = {
   listening: ["Listening", "listening"],
   thinking: ["Thinking", "thinking"],
@@ -504,9 +498,6 @@ async function pi(kind, args) {
   }
 }
 
-// One window, opened from Sunday's mark: a row of tabs (Home, Conversations, Routines, Operations,
-// Truck) and, pushed over them with a way back, the dialogue, the settings and the details of an
-// answer. A conversation or a routine picked in its list opens over that list the same way.
 let tab = "home";
 let page = null;                    // dialogue | settings | details, over the tab
 const shown = { visible: false };
@@ -537,7 +528,6 @@ api.onShown((visible) => {
   render();
 });
 
-// Where the user is: a tab, or a page over it.
 function showTab(t) {
   if (PAGES[t]) page = t;
   else if (TABS.some(([k]) => k === t)) { tab = t; page = null; }
@@ -584,7 +574,6 @@ function placePage() {
   if (on === "dialogue") scrollThread(true);
 }
 
-// The header names where the user is, and says one thing about it.
 function headline() {
   const on = page || tab;
   const title = page ? PAGES[page] : tab === "home" ? "Sunday" : TABS.find(([k]) => k === tab)[1];
@@ -645,10 +634,8 @@ for (const [key, label, ic] of TABS) {
   nav.append(b);
 }
 
-// Stop, beside the voice state while Sunday is talking or working.
 $("aStop").addEventListener("click", () => stopTalking());
 
-// Ask again, under a question Sunday couldn't answer: sends the same words once more.
 $("aAgain").innerHTML = icon("refresh", "sm") + "Ask again";
 $("aAgain").addEventListener("click", async () => {
   const again = $("aAgain"), note = $("aAskNote");
@@ -746,7 +733,6 @@ function render() {
   const state = liveState(ANSWER_LINGER_MS);
   const view = describe(state);
 
-  // The mark: lit while something is going on, hollow while offline.
   $("aMark").classList.toggle("live", ["listening", "thinking", "speaking"].includes(state.kind));
   $("aMark").classList.toggle("offline", state.kind === "offline");
   renderNow(view, state);
@@ -834,9 +820,6 @@ function setChats(list) {
   dirty();
 }
 
-// Conversations and Routines are each a searchable list, rows under headings with a count, and
-// the one picked opened over the list with its state pill, facts and sections.
-
 function listRow({ id, picked, dot, title, time, timeCls = "", sub, onOpen }) {
   const row = button(`c-row${picked ? " sel" : ""}`);
   row.dataset.id = id;
@@ -851,7 +834,6 @@ function listRow({ id, picked, dot, title, time, timeCls = "", sub, onOpen }) {
   return row;
 }
 
-// The rows under a heading for each run of items that fall in the same group, with its count.
 function groupedRows(items, groupOf, rowOf) {
   const out = [];
   let group = "", head = null, count = 0;

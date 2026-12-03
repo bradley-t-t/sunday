@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""Stand in for the cube: speak a sentence with macOS `say`, stream it to the
-brain as a cube would, save the reply to reply.wav and report the latency.
-
-    tools/ask "What's a good name for a cat?" [ws://<host>:8794]
-"""
+"""Act as a cube: speak a sentence with macOS `say`, send it to the server, save the reply to reply.wav.
+Usage: tools/Ask.sh "What's a good name for a cat?" [ws://<host>:8794]"""
 
 import asyncio
 import json

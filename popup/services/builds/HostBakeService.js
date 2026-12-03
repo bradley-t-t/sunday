@@ -1,6 +1,5 @@
-// Bakes the voice host's address into host.json beside main.js, so a copy built here
-// and installed on a machine that holds no profile still finds the server. Only the
-// `host` block of the owner's profile (server/constants/profiles/MTOAConfig.py) is copied.
+// Copies only the profile's `host` block into host.json, so a build installed on a machine
+// with no profile still finds the server.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");

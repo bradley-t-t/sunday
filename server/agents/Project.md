@@ -1,0 +1,81 @@
+# Sunday
+
+A home voice assistant for one house. Say "Sunday" to a ThirdReality speaker cube, the Mac or the
+iPhone, and Claude answers out loud. The brain runs on a Raspberry Pi: speech recognition and the
+default voice are local models there, and Claude Code on the Pi does the thinking. There is no Home
+Assistant and no cloud speech service. Everything Sunday draws is black, white and Liquid Glass.
+
+## Where things live
+
+- `server/`: the voice server and everything an answer goes through. Runs on the Pi in `~/voice-assistant`.
+- `cube/`: the cube's agent (wake word, echo cancelling, audio in and out). Runs on the cube in `/data/sunday`.
+- `popup/`: the desktop app, one glass popup from Sunday's mark in the Mac's menu bar and the
+  Windows notification area. `popup/services/ears/` is the Mac's wake word.
+- `clients/ios/`: the iPhone app, its widgets and its Control Center control.
+- `clients/MacLive.py`: the Mac's push of calendar, mail and presence to the Pi every minute (LaunchAgent).
+- `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
+- `car/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
+  truck routine). Runs on the Pi in `~/sunday-car`.
+- `ops/`: the cron jobs that keep Sunday deployed and healthy. Run on the Pi from copies in `~/bin`.
+- `deploy/`: deploy scripts, systemd units and the voice settings. Run from a checkout.
+- `design/`: design tokens, component previews and their stylesheet.
+- `tools/`: the iPhone shortcut builder and a stand-in cube for testing. Run on the Mac.
+
+## How the parts talk
+
+```
+cube ─────────── websocket :8794 ──────────┐
+Mac popup + ear ─ SSH tunnel (18794) ──────┤
+Windows popup ── tailnet ──────────────────┼──> voice server (Pi :8794) ──SSH──> Mac, PC
+other ears ───── websocket :8794 ──────────┘          ▲  (chats, desk relay, Mac jobs)
+                                                      │ HTTP on 127.0.0.1
+iPhone app, shortcuts ── HTTPS, Tailscale Funnel /car ──> car gateway (Pi 127.0.0.1:8795) ──> TruckService.py ──> Uconnect
+Mac LaunchAgent (MacLive.py) ── SSH push ──> ~/voice-assistant/data/live-mac.json
+```
+
+- **Cube and ears.** One websocket each to the voice server. The device sends 16 kHz mono s16le
+  PCM as binary frames and small JSON messages (`hello`, `wake`, `ear`, `playing`, `stopped`, ...).
+  The server sends speech back as 48 kHz PCM between JSON messages (`speak_start`, `sentence`,
+  `sentence_end`, `speak_end`, `stop_audio`, `duck`, `listen`, ...).
+- **One answer per "Sunday".** The cube and the Mac hear the same word, so one stands down. The
+  cube wins unless the speaker typed on or pointed at the Mac in the last minute. An ear's wake
+  waits 400 ms (`VOICE_EAR_WAIT`) for the cube to report the same word; while the speaker is at the
+  Mac, a cube wake waits for the Mac's instead. An ear away from home skips the wait. Home or away
+  is the Mac's reading of the network every 15 seconds: the home router's hardware address
+  (`voice.home_gateways`) seen in DHCPv6, router advertisements or ARP. Announcements and late
+  answers go to the device used last, and to a cube only at home.
+- **Popups.** The Mac app reaches the voice server and the car gateway through one SSH tunnel to
+  the Pi; the Windows app goes over the tailnet. Both subscribe to the server's `/events`
+  websocket. Both read the phone key from the Pi over SSH and keep it in memory only.
+- **iPhone.** The app and the shortcuts talk only to the car gateway at
+  `https://sunday.tail1f78d7.ts.net/car`, with the phone key in the `X-Sunday-Key` header. The
+  gateway runs truck commands itself and passes everything else to the voice server's localhost
+  routes (`/phone`, `/phone/text`, `/speak`, `/jobs`, `/routines`, ...).
+- **The Mac and the PC.** The server reaches them over SSH (`desk.ssh` and `pc.ssh` in the profile)
+  to list their Claude Code sessions (`ChatService.py`), hand work to the standing desk chat
+  (`RelayService.py`), and run jobs on the Mac.
+
+## Never
+
+- On the cube, never read `/dev/mtd0` or `/dev/mtd1`. A raw read of the bootloader locks the flash
+  controller until a power cycle.
+- Never land a change without its review: `main` is live within minutes on the Pi, the iPhone, the
+  Mac and the PC (see Deploy.md).
+
+## Checks
+
+```sh
+python3 server/__tests__/VoiceServer.test.py replay --offline
+```
+
+Most server modules have their own test in a `__tests__` folder beside them, run directly
+(`python3 server/utils/spoken_forms/__tests__/SpokenFormUtility.test.py`). The deploy runs the
+gating ones on the Pi (Deploy.md).
+
+## Other files
+
+- `server/agents/Server.md`: read before changing the voice server, its configuration or its voices.
+- `server/agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
+- `server/agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
+- `server/agents/IOS.md`: read before changing `clients/ios/`.
+- `server/agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, `design/`).

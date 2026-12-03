@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Sunday's tokens: black, white and glass, and no other color. The ink is black in light and
-/// white in dark, with the system's own labels on top. A state (online, the truck locked, a run
-/// that failed) is told by its symbol and its words, never by a color. Light and dark follow the
-/// phone.
+/// Black, white and glass only: a state (online, locked, failed) is shown by its symbol and
+/// words, never by a color.
 enum Theme {
     /// The ink: the user's bubble, the main buttons, the active voice state, links. Black in light,
     /// white in dark. The app's asset catalog has the same as AccentColor.
@@ -70,8 +68,6 @@ enum Mood: String, Codable, Hashable {
     /// Something is happening: hearing a question, working on it, or saying the answer.
     var active: Bool { self == .listening || self == .thinking || self == .speaking }
 }
-
-// MARK: Times in words
 
 extension Date {
     /// "4:55 PM".

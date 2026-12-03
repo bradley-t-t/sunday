@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""SpokenFormUtility.py's test: the tables against their expected outputs. Run it by path:
-
-    python3 utils/spoken_forms/__tests__/SpokenFormUtility.test.py
-"""
+"""SpokenFormUtility.py's tables against their expected outputs.
+Run by path: python3 utils/spoken_forms/__tests__/SpokenFormUtility.test.py"""
 import sys
 from pathlib import Path
 

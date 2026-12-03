@@ -1,7 +1,5 @@
-"""The cube's audio and its line to the brain, for SundayCube.py (both are copied to /data/sunday by
-deploy/deploy-cube.sh): the echo canceller, what its own speaker sounds like in the room, the
-speaker, and a minimal websocket client.
-"""
+"""The cube's echo canceller, speaker, and a minimal websocket client, for SundayCube.py. Both
+files are copied to /data/sunday by deploy/deploy-cube.sh."""
 
 import asyncio
 import base64
@@ -22,18 +20,13 @@ RATE = 16000
 FRAME = 160                 # 10 ms at 16 kHz, the unit everything below works in
 OUT_RATE = 48000
 OUT_FRAME = 480             # 10 ms at 48 kHz
-# The jitter buffer. Speech from the brain starts once this much is queued or its whole
-# sentence is in. Run dry mid-sentence (the network fell behind) and it goes quiet and waits
-# for more before going on, longer each time in one reply, rather than playing the scraps
-# that arrive as they come, which is what sounds robotic.
+# Seconds of speech queued before playback starts. If it runs dry mid-sentence it waits longer
+# each time, because playing scraps as they arrive sounds robotic.
 PREBUFFER_S = 0.3
 REBUFFER_S = 0.8
 REBUFFER_MAX_S = 4.0
-# Its speaker is heard in the room from the first 10 ms its loopback carries sound until the
-# room has gone back to its own level after the last: the echo tail, timed at the end of every
-# stretch of playback as how long the mic takes to fall to within ROOM_DB of the room's quiet
-# level. The tail used is the 90th percentile of the last 20 measured, or ROOM_TAIL_S (that
-# percentile on this cube) until there are 3 of them.
+# Echo tail: how long the room stays loud after playback stops. The 90th percentile of the last 20
+# measured is used; this default holds until 3 have been measured.
 ROOM_TAIL_S = 0.16
 ROOM_DB = 3.0
 
@@ -176,10 +169,8 @@ class Speaker:
         return np.repeat(np.clip(a, -32768, 32767).astype("<i2"), 2).tobytes()
 
     def play(self, pcm_mono_48k: bytes, final: bool = True, seq=None):
-        """Queue audio in whole 10 ms frames. A partial frame waits for the next
-        packet rather than being padded, because padding mid-stream is a click;
-        only the end of a stream (final) is padded out with silence. seq is the
-        brain's sentence the audio belongs to; None is the cube's own sound."""
+        """Queue audio in whole 10 ms frames; a partial frame waits, since padding mid-stream clicks.
+        seq is the brain's sentence number; None is the cube's own sound."""
         stereo = self.stereo(pcm_mono_48k)
         size = OUT_FRAME * 4
         with self.lock:

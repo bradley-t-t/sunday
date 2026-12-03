@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# The design upkeep routine: one careful improvement a day to Sunday's design system (design/) and
-# the apps built on it (popup/, clients/ios/), landed on main. Installed at
-# /home/sunday/bin/design-upkeep-run.sh and fired by cron:
-#
-#   30 4 * * *  flock -n /home/sunday/routine-logs/design-upkeep.lock /home/sunday/bin/design-upkeep-run.sh
-#
-# It works in its own clone at /home/sunday/work/sunday-design, reset to main every run, and
-# installs itself again from that main. One Claude turn follows ops/design-upkeep.prompt.md,
-# makes one change, checks it in ops/popup-preview/, writes the commit's subject and body to
-# .design-upkeep/commit.txt and ends on a ROUTINE-STATUS line; it never commits. This script keeps
-# the change to the folders the routine owns (OWNED), checks the code still parses, has a second
-# turn that never saw the first judge the change from before-and-after shots, and lands it on
-# main through SHIP.md: a branch, a pull request, its check, a squash merge. Landing on main is
-# live on the Pi and the iPhone within a minute and on the Mac and the PC within three.
-#
-# The outcome goes to routine-logs/design-upkeep.status.json, one line per run to
-# design-upkeep-history.log, and routine-deliver.py hears of a run that failed or needs a person.
+# The Claude turn makes one design change but never commits. This script limits it to OWNED, has a
+# separate judge review before-and-after shots, and lands it on main through SHIP.md.
 set -uo pipefail
 
 ID=design-upkeep
@@ -43,7 +28,7 @@ LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 # The popup's page scripts, checked with node --check below.
 PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js popup/components/drawings/DrawingParts.js"
-OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design clients/ios/app clients/ios/app-group clients/ios/widgets"
+OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design server/agents/Design.md clients/ios/app clients/ios/app-group clients/ios/widgets"
 
 mkdir -p "$LOGS"
 set -a
@@ -101,10 +86,8 @@ git checkout -q -B "$BRANCH" origin/main >> "$LOG" 2>&1 && git reset -q --hard o
 grep -qx '.design-upkeep/' .git/info/exclude 2>/dev/null || echo '.design-upkeep/' >> .git/info/exclude
 mkdir -p .design-upkeep
 
-# Installed again from the main just reset to. It lands by rename, which leaves the copy of
-# this script bash is reading untouched. When main's copy differs, the new copy is run once in
-# place of this one (DESIGN_UPKEEP_REEXEC stops a second time), so a change lands the same night.
-# A copy that does not parse is never installed: this copy runs on, and the run ends attention.
+# Reinstall by rename so bash keeps reading the old file; a newer copy runs once in its place
+# (DESIGN_UPKEEP_REEXEC prevents a loop). A copy that doesn't parse is never installed.
 if [ -f ops/design-upkeep-run.sh ] && ! bash -n ops/design-upkeep-run.sh 2>> "$LOG"; then
   BADCOPY="main's design-upkeep-run.sh does not parse, so the installed copy ran"
   say "$BADCOPY"
@@ -121,20 +104,20 @@ elif [ -f ops/design-upkeep-run.sh ]; then
     say "could not reinstall design-upkeep-run.sh from main"
   fi
 fi
-[ -f ops/design-upkeep.prompt.md ] || finish 1 attention "main has no ops/design-upkeep.prompt.md"
+[ -f tools/constants/designs/DesignUpkeepPrompt.md ] || finish 1 attention "main has no tools/constants/designs/DesignUpkeepPrompt.md"
 # The stop list holds at most 20 lines below its rule; a longer one needs a person to prune it.
-STOP_LINES=$(sed '1,/^---$/d' ops/design-upkeep.stop.md 2>/dev/null | grep -c '[^[:space:]]')
+STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null | grep -c '[^[:space:]]')
 [ "$STOP_LINES" -le 20 ] || finish 0 attention "the stop list has $STOP_LINES lines, over its cap of 20"
 
 {
   printf '[SCHEDULED TASK %s]\n\n' "$ID"
-  cat ops/design-upkeep.prompt.md
+  cat tools/constants/designs/DesignUpkeepPrompt.md
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
   printf '```\n\n## The stop list: kinds of change the judge keeps refusing\n\n'
-  cat ops/design-upkeep.stop.md 2>/dev/null || echo "(none yet)"
+  cat tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null || echo "(none yet)"
   printf '\n\n## Design changes on main, the last three weeks\n\n```\n'
-  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design clients/ios | head -40
+  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design server/agents/Design.md clients/ios | head -40
   printf '```\n\n'
   [ -z "$REMOVAL" ] || printf '## Today is a removal run\n\nToday remove one thing (dead CSS, an unused token, a duplicate style); add nothing. The judge fails anything added.\n\n'
   printf 'Today is %s. You are in %s, on the branch %s, at main.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
@@ -163,9 +146,8 @@ if [ "$WORD" = nothing ]; then
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
 fi
 
-# HEAD is put back on $BRANCH at main, whatever branch the turn left it on or committed to, and
-# anything it committed or staged is unstaged and kept in the working tree. So the checks below see
-# it all, only OWNED is ever staged again, and the one commit pushed is the script's own.
+# Undo any commits or staging the turn made but keep its edits, so the checks see everything and
+# only OWNED gets staged into the one commit this script makes.
 git symbolic-ref HEAD "refs/heads/$BRANCH" && git reset -q origin/main \
   || finish 1 attention "could not put the clone back on $BRANCH at main"
 owned() {
@@ -232,20 +214,15 @@ if [ -n "$REMOVAL" ]; then
   fi
 fi
 
-# A second turn, not the maker, decides whether the change lands. It runs in a fresh folder
-# outside the clone, with only the Read tool and no project settings or CLAUDE.md, and that folder
-# holds only: shots of main and of the change in both themes, the diff, the commit's subject, and
-# the judge's prompt and stop list from main. Both sets of shots are drawn by main's
-# ops/popup-preview, so a maker-edited preview cannot fake them. A fail, no answer, a timeout, an
-# answer that cannot be read, or a shot that did not render all put main back.
+# A separate judge turn, with only Read, decides. Shots come from main's popup-preview so the maker
+# can't fake them; any fail, timeout, unreadable answer or missing shot puts main back.
 JUDGE_LIMIT=900
 JUDGE_TABS="home conversations routines activity settings"
 JROOT=$(mktemp -d "${TMPDIR:-/tmp}/$ID-judge.XXXXXX") || finish 1 attention "no temporary folder for the judge"
 JDIR="$JROOT/judge"
 JLOG="$JROOT/answer.txt"   # outside the judge's folder; kept in $LOG with a "judge| " prefix
-# The judge names the kind of change it fails (KIND). When the history already holds a refusal of
-# that kind and the stop list doesn't name it, the run prints STOP-LINE and finishes attention, so
-# a person or the nightly review sees it. Only a pull request changes the list itself.
+# A second refusal of the same KIND not on the stop list prints STOP-LINE for review. Only a pull
+# request changes the stop list.
 KIND=
 refuse() {
   local why=$2
@@ -255,7 +232,7 @@ refuse() {
   if [ -n "$KIND" ]; then
     why="(kind: $KIND) $why"
     if grep -F 'judge:fail' "$HISTORY" 2>/dev/null | grep -qF "(kind: $KIND)" \
-       && ! grep -qiF "$KIND" ops/design-upkeep.stop.md 2>/dev/null; then
+       && ! grep -qiF "$KIND" tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null; then
       echo "STOP-LINE: $KIND" >> "$LOG"
       finish 0 attention "stop-list proposal: $KIND; judge refused: $why"
     fi
@@ -284,8 +261,8 @@ git add -A -- $OWNED
 git diff --cached origin/main > "$JDIR/change.diff"
 [ "$(wc -c < "$JDIR/change.diff")" -le 200000 ] || refuse none "the diff is over 200 KB, too big to judge"
 head -n 1 .design-upkeep/commit.txt 2>/dev/null | cut -c1-100 > "$JDIR/subject.txt"
-git show origin/main:ops/design-upkeep.judge.md > "$JDIR/judge.md"
-git show origin/main:ops/design-upkeep.stop.md > "$JDIR/stop.md" 2>/dev/null || echo "(none)" > "$JDIR/stop.md"
+git show origin/main:tools/constants/designs/DesignUpkeepJudgePrompt.md > "$JDIR/judge.md"
+git show origin/main:tools/constants/designs/DesignUpkeepStopList.md > "$JDIR/stop.md" 2>/dev/null || echo "(none)" > "$JDIR/stop.md"
 {
   cat "$JDIR/judge.md"
   [ -z "$REMOVAL" ] || printf '\n\n## This is a removal run\n\nThe change had to remove one thing and add nothing. Fail anything added.\n'
@@ -298,9 +275,8 @@ git show origin/main:ops/design-upkeep.stop.md > "$JDIR/stop.md" 2>/dev/null || 
   (cd "$JDIR" && ls shots/*.png)
 } > "$JDIR/prompt.md"
 say "judge starting ($MODEL, limit ${JUDGE_LIMIT}s)"
-# The claude CLI has no working-directory flag, so the subshell starts it in the judge's folder.
-# --safe-mode drops CLAUDE.md, skills, hooks and plugins; --restricted drops user and project
-# settings and keeps the file tools inside that folder; --tools and --allowedTools leave only Read.
+# The claude CLI has no working-directory flag, so cd first. --safe-mode and --restricted drop all
+# settings, CLAUDE.md, skills and hooks and keep file tools inside the folder.
 ( cd "$JDIR" && timeout "$JUDGE_LIMIT" "$CLAUDE" -p --model "$MODEL" --safe-mode --restricted \
     --strict-mcp-config --tools Read --allowedTools Read --permission-prompts none \
     < prompt.md > "$JLOG" 2>> "$LOG" )

@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Every routine Sunday knows of: what the Core runs on a clock (its crontab and timers) and the
-/// Claude app's scheduled tasks in the cloud, as one list grouped by what is happening and what
-/// runs next. Each opens to its schedule, its last run and what it does.
+/// One list of the Core's crontab and timers plus the Claude app's cloud scheduled tasks.
 struct RoutinesView: View {
     @EnvironmentObject var pi: PiContext
     @State private var path: [String] = []

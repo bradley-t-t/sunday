@@ -1,20 +1,6 @@
 #!/usr/bin/env python3
-"""Whether what the microphones heard holds any words.
-
-A cough, a throat clear, a click, a sneeze or a dish set down can set the wake word off, and
-the follow-up window and the open ear hear them too. The recognizer turns a sound like that
-into nothing, a filler ("Uh", "Hmm"), an annotation ("[cough]", "(coughs)"), a phrase it makes
-up from noise ("Thank you."), or a short word it is not sure of (a cough as "Yeah." or
-"Okay."). None of that is said to Sunday: it never reaches Claude, chimes, lights the ring or
-shows on the popup.
-
-The test is deterministic. Lowercase the transcript, take out bracketed and parenthesized
-annotations, punctuation and filler sounds, and at least one real word must be left. A lone
-sound word ("cough"), a lone function word ("the") and the phrases a recognizer makes up from
-noise do not count. Given how sure the recognizer was of each word, at least one real word must
-also be one it was sure of, except a stop or a mute, which always counts. Single words that
-matter survive: "stop", "yes", "no", "mute", "Sunday" and numbers.
-"""
+"""Whether a transcript holds real words: coughs and clicks come back as fillers, "[cough]", made-up
+phrases or unsure short words, and none of that may reach Claude, chime or show."""
 
 import re
 import sys

@@ -1,25 +1,6 @@
 #!/usr/bin/env python3
-"""The truck routine: the truck started, then unlocked once it confirms it's running, at two set
-times on the Pi's own clock (cron), decided by where the truck is parked.
-
-    morning   Monday to Friday at 6:25, not on a holiday (holidays() below; one on a weekend is
-              also observed on a weekday), only with the truck parked at home (or, asked from the
-              app, the phone at home).
-    evening   Every day at 4:55 PM, only when the truck last parked at work by Ram's service, or
-              by where the phone is when Ram's service can't say. No holiday check.
-
-Ram's service failing is tried again for about two minutes (TRIES, TRY_GAP_S). Each slot runs once
-a day: a second ask the same day gets the first run's result, marked repeat. A run on the Pi's
-clock sends what it did to the phone as a follow-up (the voice server's /late, from=phone), a skip
-excepted. The app's Run Truck Routine action asks the gateway's /car/routine with where the phone
-is, for a run by hand; /car/routine answers once the run is decided ("starting") or finished, and
-a result the app hasn't collected FOLLOWUP_AFTER_S after it's ready goes to the follow-ups too.
-test=1 makes every check and sends nothing to the truck.
-
-Home and work live on the Pi only, in state/places.json:
-{"home": {"lat", "lon"}, "work": {"lat", "lon"}, "radius_m": 400}. Runs are kept in
-state/routine.json.
-"""
+"""Start then unlock the truck by cron: weekday mornings when parked at home (not on holidays), evenings
+when parked at work. Each slot runs once a day; home and work live only in state/places.json on the Pi."""
 import datetime
 import json
 import math
@@ -68,9 +49,8 @@ def _nth_weekday(year, month, weekday, n):
 
 
 def holidays(year) -> dict:
-    """{date: name} for the mornings skipped in `year`. One that falls on a Saturday is also
-    observed on the Friday before, and one on a Sunday on the Monday after, except Christmas
-    Eve, which goes back to the Friday because the Monday is Christmas."""
+    """{date: name} of skipped mornings in `year`. Saturday holidays move to Friday, Sunday ones to
+    Monday, except Christmas Eve, which moves to Friday because Monday is Christmas."""
     out = {}
 
     def add(d, name, back=False):
@@ -118,10 +98,8 @@ def places() -> dict:
 
 
 def plan(slot, phone, when, where_truck, known=None) -> dict:
-    """{"go": bool, "why": str}: whether this run starts the truck, and why in words. phone is
-    (lat, lon) or None; when is an aware datetime; where_truck() asks Ram's service where the
-    truck last parked, (lat, lon) or None: for the evening, and for a morning run with no phone
-    (the Pi's own clock)."""
+    """{"go": bool, "why": str} for this run. phone is (lat, lon) or None; when is an aware datetime;
+    where_truck() returns where the truck last parked, or None."""
     p = places() if known is None else known
     radius = float(p.get("radius_m") or RADIUS_M)
     day = when.astimezone(CT).date()
@@ -163,9 +141,8 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
 
 
 def truck(action, confirm_s=45, tries=TRIES) -> dict:
-    """TruckService.py's answer for one command, tried again while Ram's service is failing. Only a
-    failure TruckService.py marks with an error is tried again (the service, not the truck refusing
-    or a wrong PIN)."""
+    """Run one TruckService.py command, retrying only service errors, never a truck refusal or a
+    wrong PIN."""
     env = dict(os.environ, SUNDAY_TRUCK_CONFIRM_S=str(confirm_s))
     out = {}
     for i in range(tries):

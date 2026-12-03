@@ -299,9 +299,8 @@ def instructions(render, where: str, live: str, recent: str) -> str:
 
 
 class Said(str):
-    """One stretch of the talk brain's own speech, put in the speaker's queue in place of a
-    sentence (VoiceServer's speak takes it as audio, not as words to voice). Its audio comes
-    as it is made; its words as they are written, for the record and the popup."""
+    """One stretch of the talk brain's speech, queued in place of a sentence: speak() plays its audio
+    as it streams, and its words go to the record and the popup."""
 
     def __new__(cls):
         s = super().__new__(cls, "…")
@@ -552,10 +551,8 @@ class Grok(_Brain):
             self.log.info("%s: a note was not sent", self.label, exc_info=True)
 
     async def turn(self, *, audio: bytes | None, text: str, instructions: str, run_tool, wait_played):
-        """One answer to what the speaker said: yields ("start",), ("audio", pcm48), ("text", delta),
-        ("tool", name, args) and ("end",) for each stretch of speech, running its tool calls
-        through run_tool in between. Unavailable before anything is yielded means nothing was
-        sent that it answered."""
+        """Yields ("start",), ("audio", pcm48), ("text", delta), ("tool", name, args), ("end",) per stretch,
+        running tools through run_tool. Unavailable before the first yield means nothing was answered."""
         async with self.lock:
             await self._ready(15)
             await self._ask(audio, text, instructions)

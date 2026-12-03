@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# Renders the app with sample data in headless Chrome or Chromium, for a design check without
-# the Core, the menu bar or a signed-in Claude.
-#
-#   ops/popup-preview/shot.sh <name> "<query>" <width> <height> [light|dark]
-#
-# The query is after.js's: tab=home|conversations|routines|activity|truck|dialogue|settings|details,
-# and each page's own (filter=, q=, pick=, rpick=, web=1 ...). The popup is 400 wide (680 for the
-# details) and at most 640 tall. The PNG lands at
-# ops/popup-preview/out/<name>.png and its path is printed. CHROME names the browser where it isn't
-# found on its own.
+# Renders the app with sample data in headless Chrome, with no Core or sign-in needed. Set CHROME
+# if the browser isn't found. The popup is 400 wide (680 with details) and at most 640 tall.
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd)
 P=$(cd "$H/../../popup" && pwd)

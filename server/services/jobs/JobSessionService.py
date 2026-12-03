@@ -147,9 +147,8 @@ class JobSession:
 
     async def _session(self, n: int, live: _Live, argv: list, cwd, env, prompt: str, preamble: bytes = b"",
                        fresh_turn: bool = False, unreachable_ok: bool = False):
-        """Run one stream-json Claude session to its end and settle the job by it. With
-        unreachable_ok, a session that never got through to its machine settles nothing and
-        returns "unreachable", for the caller to wait and try again."""
+        """Run one Claude session to its end and settle the job by it. unreachable_ok: if the machine was
+        never reached, settle nothing and return "unreachable" so the caller retries."""
         row = self._row(n)
         live.sent = live.replayed = 0
         proc = await asyncio.create_subprocess_exec(
