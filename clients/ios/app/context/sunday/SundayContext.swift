@@ -49,7 +49,9 @@ struct Exchange: Identifiable, Codable, Equatable {
 @MainActor
 final class SundayContext: ObservableObject {
     @Published var history: [Exchange] = []
-    @Published var speaking = false
+    /// True while audio is playing; it goes false in the gaps between streamed pieces too. The
+    /// Live Activity skips those gaps (see `updateActivity`).
+    @Published var speaking = false { didSet { if speaking != oldValue { updateActivity() } } }
     @Published var busy = false
     @Published var error: String?
     @Published var status = SharedStore.snapshot ?? StatusSnapshot()
@@ -62,13 +64,21 @@ final class SundayContext: ObservableObject {
     private var current: Task<Void, Never>?
     private var started = false
     private var activity: Activity<ListeningAttributes>?
+    /// The entry being answered or played, for the Live Activity's lines.
+    private var playing: UUID?
+    /// The Live Activity's last state, so an update that changes nothing isn't sent.
+    private var sent: ListeningAttributes.ContentState?
     var demo = false
+
+    /// The app's one SundayContext, for the Live Activity's Stop button (StopSundayIntent).
+    static weak var running: SundayContext?
 
     private static var saved: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("history.json")
     }
 
     init() {
+        Self.running = self
         do {
             let old = try JSONDecoder().decode([Exchange].self, from: Data(contentsOf: Self.saved))
             history = old.map { var e = $0; if e.live { e.status = .failed; e.note = "Interrupted" }; return e }
@@ -203,6 +213,7 @@ final class SundayContext: ObservableObject {
         }
         guard stillTalking(id) else { return }
         replays[id] = [wav]
+        playing = id
         voice.hold()
         player.enqueue(wav)
         finishOnceDrained()
@@ -222,10 +233,71 @@ final class SundayContext: ObservableObject {
         }
     }
 
+    /// Publishes the Pi's status and the Home counts at once, then adds the routine lines when
+    /// that slower request comes back, into whatever is newest by then.
     func refreshStatus() async {
         guard !demo else { return }
-        status = await StatusFetch.fetch()
+        var s = await StatusFetch.fetch()
+        fillHomeLines(&s)
+        status = s
+        SharedStore.snapshot = s
         WidgetCenter.shared.reloadAllTimelines()
+        guard let list = try? await SundayClient().routines() else { return }
+        let before = SharedStore.snapshot ?? status
+        var stored = before
+        fillRoutineLines(list, &stored)
+        fillRoutineLines(list, &status)
+        guard stored != before else { return }
+        SharedStore.snapshot = stored
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    // MARK: What the widgets list
+
+    /// The Home page as HomeStore keeps it on disk (HomeStore.file, written on every update).
+    private static var homeFile: URL { URL.cachesDirectory.appending(path: "home-page.json") }
+    private struct SavedHome: Decodable {
+        struct Body: Decodable { var home: HomePage? }
+        var data: Body?
+    }
+
+    /// Fills the Home counts and their rows from the Home page's last copy, keeping the routine
+    /// rows. Left as is when the copy can't be read.
+    private func fillHomeLines(_ s: inout StatusSnapshot) {
+        guard let data = try? Data(contentsOf: Self.homeFile),
+              let page = (try? JSONDecoder().decode(SavedHome.self, from: data))?.data?.home else { return }
+        s.needsYou = page.attention.count
+        s.working = page.working.count
+        let needs = page.attention.map { WidgetRow(title: $0.title, side: "Needs you", kind: "needs") }
+        let working = page.working.map { item in
+            // Home shows a running item's time since it started; a widget can't tick, so minutes.
+            var side = ""
+            if item.state == "running", let d = item.date, d < .now {
+                let m = Int(Date.now.timeIntervalSince(d) / 60)
+                side = m < 60 ? "\(m)m" : "\(m / 60)h"
+            }
+            return WidgetRow(title: item.title, side: side, kind: "working")
+        }
+        let routines = s.rows.filter { $0.kind == "failed" || $0.kind == "next" }
+        s.rows = Array((needs + working + routines).prefix(4))
+    }
+
+    /// Fills the failing count, the next routine and their rows from the routine list, keeping
+    /// the Home rows.
+    private func fillRoutineLines(_ list: RoutineList, _ s: inout StatusSnapshot) {
+        let all = list.all
+        let failing = all.filter { $0.result == "failed" }
+        s.failingRoutines = failing.count
+        let failed = failing.map { WidgetRow(title: $0.name, side: $0.sideText, kind: "failed") }
+        var next: [WidgetRow] = []
+        if let r = all.first(where: { $0.next != nil && !["running", "failed", "paused"].contains($0.result) }) {
+            s.nextRoutine = "\(r.name) \(r.sideText)"
+            next = [WidgetRow(title: r.name, side: r.sideText, kind: "next")]
+        } else {
+            s.nextRoutine = ""
+        }
+        let home = s.rows.filter { $0.kind == "needs" || $0.kind == "working" }
+        s.rows = Array((home + failed + next).prefix(4))
     }
 
     /// A status the Pi sent with something else (a truck button's answer).
@@ -292,6 +364,7 @@ final class SundayContext: ObservableObject {
         history.append(exchange)
         save()
         let id = exchange.id
+        playing = id
         busy = true
         updateActivity()
         current = Task {
@@ -344,6 +417,7 @@ final class SundayContext: ObservableObject {
     func replay(_ id: UUID) {
         guard let pieces = replays[id] else { return }
         stopSpeaking(resume: false)
+        playing = id
         voice.hold()
         pieces.forEach(player.enqueue)
         finishOnceDrained()
@@ -393,11 +467,23 @@ final class SundayContext: ObservableObject {
     func updateActivity() {
         guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let open = voice.phase != .off
+        let entry = history.first { $0.id == playing }
+        // A spoken reply that is still streaming counts as speaking, even while the player waits
+        // for its next piece. Stop clears `current` and the end of the reply marks the entry done.
+        let mood = current != nil && entry?.status == .speaking ? .speaking : self.mood
         let line = mood.active ? mood.label : "Listening for “Sunday”"
-        let state = ListeningAttributes.ContentState(mood: mood, line: line)
+        let detail: String
+        switch mood {
+        case .idle, .listening: detail = "Say its name, or tap to talk"
+        case .speaking: detail = entry?.said ?? ""
+        default: detail = ""
+        }
+        let said = mood == .thinking || mood == .speaking ? (entry?.asked ?? "") : ""
+        let state = ListeningAttributes.ContentState(mood: mood, line: line, detail: Self.short(detail), said: Self.short(said))
         let content = ActivityContent(state: state, staleDate: nil)
         if open {
             if let activity {
+                guard state != sent else { return }
                 Task { await activity.update(content) }
             } else {
                 activity = Activity<ListeningAttributes>.activities.first
@@ -408,9 +494,16 @@ final class SundayContext: ObservableObject {
                     }
                 }
             }
+            sent = state
         } else if let a = activity ?? Activity<ListeningAttributes>.activities.first {
             activity = nil
+            sent = nil
             Task { await a.end(content, dismissalPolicy: .immediate) }
         }
+    }
+
+    /// At most 200 characters, ending in "…" when cut, so an update stays under ActivityKit's 4 KB.
+    private static func short(_ text: String) -> String {
+        text.count <= 200 ? text : String(text.prefix(199)) + "…"
     }
 }
