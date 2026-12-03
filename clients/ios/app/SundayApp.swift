@@ -50,7 +50,7 @@ struct SundayApp: App {
     @ViewBuilder private var root: some View {
         #if DEBUG
         if let name = DemoLaunch.name {
-            DemoRoot(name: name).onAppear { model.setUpDemo(name, pi: pi) }
+            DemoView(name: name).onAppear { model.setUpDemo(name, pi: pi) }
         } else {
             ContentView()
         }

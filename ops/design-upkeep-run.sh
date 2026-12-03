@@ -161,8 +161,7 @@ owned() {
 STRAY=$(git status --porcelain --untracked-files=all | awk '{print $NF}' | while read -r f; do owned "$f" || echo "$f"; done)
 if [ -n "$STRAY" ]; then
   say "put back, outside what this routine owns: $(echo $STRAY)"
-  # Tracked strays are restored and untracked ones cleaned, as two steps: one untracked path
-  # would stop a single restore from putting back any of them.
+  # Restore tracked strays and clean untracked ones apart: one untracked path stops a whole restore.
   # shellcheck disable=SC2086
   TRACKED=$(git ls-files -- $STRAY)
   # shellcheck disable=SC2086

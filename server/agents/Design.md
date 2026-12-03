@@ -3,7 +3,7 @@
 Sunday is black, white and Liquid Glass, the same on the iPhone app, its widgets and the popup on
 the Mac and Windows. The values come from the code: `popup/styles/app.css` (Mac and Windows),
 `clients/ios/app-group/constants/themes/ThemeConstants.swift` and
-`clients/ios/app/components/glass/Glass.swift` (iPhone), `popup/build/logo.svg` (the mark).
+`clients/ios/app/components/glass/` (iPhone), `popup/build/logo.svg` (the mark).
 Where this file and the code disagree, the code is usually right; bring this file up to it.
 
 - Tokens: `design/tokens.json`. Previews: `design/components/<Name>/preview.html`, drawn with
