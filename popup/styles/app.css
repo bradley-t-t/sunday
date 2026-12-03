@@ -161,6 +161,7 @@ svg.i.sm { width: 14px; height: 14px; stroke-width: 1.7; }
 .now .said.quiet { color: var(--text-2); font-size: 13px; line-height: 18px; }
 .now .said.tail { color: var(--text-2); }
 .now .steps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.now .ask-again { margin-top: 10px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; color: var(--text-2); background: var(--fill); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .chip.cur { color: var(--text); background: var(--fill-2); }
 
@@ -296,6 +297,7 @@ button.row:hover { background: var(--fill); }
 .bubble.them.quiet { color: var(--text-2); }
 .bubble-meta { font-size: 11px; color: var(--text-3); margin: -5px 6px 0; }
 .bubble-meta.you { align-self: flex-end; }
+.thread-status { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); padding: 2px 6px; }
 
 .empty { margin: auto; text-align: center; max-width: 320px; padding: 26px 18px; }
 .empty-mark { margin: 0 auto 14px; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--on-ink); background: var(--ink); box-shadow: var(--mark-shadow); }
@@ -344,6 +346,9 @@ button.row:hover { background: var(--fill); }
 .cl-search input::-webkit-search-cancel-button { display: none; }
 .cl-search kbd { font: 600 10.5px/1 var(--font-text); color: var(--text-3); padding: 3px 6px; border-radius: 5px; box-shadow: inset 0 0 0 0.5px var(--hair-2); }
 .cl-search:focus-within kbd { display: none; }
+.cl-clear { flex: none; width: 22px; height: 22px; border-radius: var(--radius-full); display: grid; place-items: center; color: var(--text-3); }
+.cl-clear:hover { color: var(--text); background: var(--fill-2); }
+.cl-search:has(.cl-clear:not([hidden])) kbd { display: none; }
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); }
 .seg button {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 6px;
@@ -422,15 +427,23 @@ button.row:hover { background: var(--fill); }
 .truck-buttons .tile .t1 { font-size: 13px; }
 .truck-buttons .tile.confirm { background: var(--ink); color: var(--on-ink); }
 .truck-buttons .tile.confirm .glyphs { background: var(--on-ink); color: var(--ink); }
-.truck-result { margin: 0 4px; font-size: 13px; line-height: 1.45; }
-.truck-result.bad::before { content: "Couldn\2019t do it. "; font-weight: 650; }
+.truck-result { margin: 0 4px; font-size: 13px; line-height: 1.45; display: flex; align-items: flex-start; gap: 6px; }
+.truck-result:has(.glyph-sm) { font-weight: 600; }
+.truck-result .glyph-sm { display: inline-flex; flex: none; margin-top: 2px; }
+.truck-result .glyph-sm svg.i { width: 15px; height: 15px; }
+/* A failed command, without a colour: bold like a failed run's time, its alert glyph on a disc of ink. */
+.truck-result.bad { font-weight: 650; }
+.truck-result.bad .glyph-sm { width: 19px; height: 19px; margin-top: 0; align-items: center; justify-content: center; border-radius: var(--radius-full); color: var(--on-ink); background: var(--ink); }
+.truck-result.bad .glyph-sm svg.i { width: 12px; height: 12px; stroke-width: 2; }
 
 .switch { position: relative; width: 38px; height: 23px; flex: none; border-radius: 12px; background: var(--fill-2); box-shadow: inset 0 0 0 0.5px var(--hair-2); transition: background 0.2s ease; align-self: center; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: var(--knob); transition: transform 0.25s var(--spring); }
 .switch.on { background: var(--ink); }
 .switch.on::after { transform: translateX(15px); background: var(--switch-knob); }
-.pick { width: 38px; flex: none; align-self: center; display: flex; justify-content: flex-end; padding-right: 3px; color: var(--ink); }
-.pick svg.i { width: 18px; height: 18px; stroke-width: 2.2; visibility: hidden; }
+/* A choice: an empty ring, filled with ink and a check when picked. It sits where a switch's knob ends. */
+.pick { width: 18px; height: 18px; margin: 0 3px 0 17px; flex: none; align-self: center; display: grid; place-items: center; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--hair-2); color: var(--on-ink); }
+.pick svg.i { width: 12px; height: 12px; stroke-width: 2.4; visibility: hidden; }
+.pick.on { background: var(--ink); box-shadow: none; }
 .pick.on svg.i { visibility: visible; }
 button.item { width: 100%; text-align: left; }
 /* A title alone sits on the middle of its glyph, like the rows with a line under it. */
@@ -456,12 +469,12 @@ body.arriving .pop { animation: arrive 0.28s var(--ease); }
 }
 
 body.caption-page { height: auto; }
-.cap { padding: 11px 14px 12px; }
+.cap { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px 12px; }
+.cap .mark { width: 28px; height: 28px; }
+.cap .mark .sun { width: 17px; height: 17px; }
+.cap-body { flex: 1; min-width: 0; }
 .cap .now-top { gap: 9px; min-width: 0; }
-.cap .asked { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cap .asked:not(.plain):not(:empty)::before { content: "\201c"; }
-.cap .asked:not(.plain):not(:empty)::after { content: "\201d"; }
-.cap .meta { margin-left: 0; }
+.cap .who { font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
 .cap .said { margin-top: 7px; font-size: 14px; line-height: 19px; text-wrap: pretty; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cap .said:empty { display: none; }
 .cap .said.quiet, .cap .said.tail { color: var(--text-2); }
@@ -480,7 +493,10 @@ body.caption-page { height: auto; }
 .glyph-xs { display: inline-grid; place-items: center; }
 .glyph-xs svg.i { width: 11px; height: 11px; }
 .quiet-home { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 34px 18px 18px; }
-.quiet-mark { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: var(--sheen), var(--film-2); box-shadow: var(--edge), 0 0 0 10px var(--fill); margin-bottom: 8px; }
-.quiet-mark .sun { width: 30px; height: 30px; }
 .quiet-title { font-size: 15px; font-weight: 600; }
 .quiet-said { font-size: 12.5px; line-height: 17px; color: var(--text-2); max-width: 290px; }
+.quiet-home .pill { margin-bottom: 6px; }
+.quiet-act { display: flex; justify-content: center; margin-top: 8px; }
+.quiet-act:empty { display: none; }
+.quiet-wait { display: grid; color: var(--text-2); }
+.quiet-wait .spinner { width: 16px; height: 16px; }

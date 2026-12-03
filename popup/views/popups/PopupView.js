@@ -21,11 +21,6 @@ const UNREACHABLE_AFTER_MS = 4000;
 const JOBS_EVERY_MS = 10000;
 const TRUCK_FRESH_MS = 60000;
 
-// Sunday's mark: a solid sun with eight short rounded rays.
-const SUN = `<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${
-  Array.from({ length: 8 }, (_, i) => `<path d="M12 2.4v2.2" transform="rotate(${i * 45} 12 12)"/>`).join("")
-}</g></svg>`;
-
 const pad2 = (n) => String(n).padStart(2, "0");
 const timeOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const dayOf = (ms) => new Date(ms).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
@@ -204,7 +199,7 @@ function liveState(linger) {
 
 const QUIET = {
   idle: "Say “Sunday,” or type below.",
-  muted: "The microphone is off. Sunday listens only for “unmute” until it’s back on.",
+  muted: "Sunday listens only for “unmute” until it’s back on.",
   offline: "The Core is out of reach. Trying again…",
 };
 
@@ -261,7 +256,19 @@ let talkMode = null;   // who holds the conversation: "local", "grok" or "eleven
 let alwaysOn = null;   // whether Sunday listens all the time, without its name (server/services/modes/TalkModeService.py Always)
 let devices = null;
 
-function setMuted(on) { muted = !!on; dirty(); }
+// When the mic was last turned off, for the caption that says so for a moment (captionFor).
+let mutedAt = 0, mutedTimer = null;
+// turnedOff is false for the state the Core reports on connecting, which is not the mic turning off now.
+function setMuted(on, turnedOff = true) {
+  const was = muted;
+  muted = !!on;
+  clearTimeout(mutedTimer);
+  if (muted && !was && turnedOff) {
+    mutedAt = Date.now();
+    mutedTimer = setTimeout(render, CAPTION_LINGER_MS + 30);
+  } else if (!muted) mutedAt = 0;
+  dirty();
+}
 function setVoice(on) { elevenlabs = !!on; dirty(); }
 function toggleVoice() { if (elevenlabs != null) send({ type: "voice", elevenlabs: !elevenlabs }); }
 function setTalk(mode) { talkMode = mode || null; dirty(); }
@@ -317,7 +324,7 @@ function letGoOfEverything() {
 
 // The events that aren't about one card, by type.
 const EVENTS = {
-  hello(e) { reconcile(e); setMuted(e.muted); setVoice(e.elevenlabs); setTalk(e.talk); setAlways(e.always); api.light(!!e.light); },
+  hello(e) { reconcile(e); setMuted(e.muted, false); setVoice(e.elevenlabs); setTalk(e.talk); setAlways(e.always); api.light(!!e.light); },
   sync(e) { reconcile(e); },
   light(e) { api.light(!!e.on); },
   voice(e) { setVoice(e.elevenlabs); },
@@ -412,7 +419,7 @@ const CARD_EVENTS = {
     else if (e.interrupted) finish(card, e.cause === "superseded" || e.cause === "redirect" ? "skipped" : "stopped");
     else if (e.error) {
       finish(card, "error");
-      card.note = "Sunday ran into a problem with that one. Ask again.";
+      card.note = "Sunday ran into a problem with that one.";
     } else finish(card);
   },
   idle(e) {
@@ -431,6 +438,7 @@ function handle(e) {
 let socket = null, machine = "mac", connected = false;
 let audioPlaying = false;
 let unreachableTimer = null, unreachableSaid = false, everConnected = false;
+let lastSeenAt = 0;                 // when the Core last sent anything; 0 before it ever has (Settings shows it)
 
 function send(msg) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
@@ -461,6 +469,7 @@ async function connect() {
     };
     ws.onmessage = (m) => {
       heardAt = Date.now();
+      lastSeenAt = heardAt;
       let e;
       try { e = JSON.parse(m.data); } catch (err) { console.warn("an event that isn't JSON was dropped", err); return; }
       try { handle(e); } catch (err) { console.error("handling an event failed", e?.type, err); }
@@ -586,8 +595,8 @@ function headline() {
   else if (on === "activity") sub = workLine();
   else if (on === "truck") sub = truckLine();
   else if (on === "dialogue") sub = threadSize ? plural(threadSize, "message", "messages") : "Since Sunday opened here";
-  else if (on === "settings") sub = settings.version ? `Version ${settings.version}` : "";
-  else if (on === "details") sub = detailsShown?.title || "";
+  else if (on === "settings") sub = !connected && unreachableSaid ? "Not connected" : settings.version ? `Version ${settings.version}` : "";
+  else if (on === "details") sub = detailsShown?.question || detailsShown?.title || "";
   setText($("aTitle"), title);
   setText($("aSub"), sub);
 }
@@ -605,7 +614,6 @@ function refreshTab() {
 }
 
 $("aMark").innerHTML = SUN;
-$("aQuiet").querySelector(".quiet-mark").innerHTML = SUN;
 $("pBack").innerHTML = icon("back", "sm");
 $("pSettings").innerHTML = icon("gear", "sm");
 for (const f of document.querySelectorAll(".send")) f.innerHTML = icon("send", "sm") + SPINNER;
@@ -639,6 +647,22 @@ for (const [key, label, ic] of TABS) {
 
 // Stop, beside the voice state while Sunday is talking or working.
 $("aStop").addEventListener("click", () => stopTalking());
+
+// Ask again, under a question Sunday couldn't answer: sends the same words once more.
+$("aAgain").innerHTML = icon("refresh", "sm") + "Ask again";
+$("aAgain").addEventListener("click", async () => {
+  const again = $("aAgain"), note = $("aAskNote");
+  const text = liveState(ANSWER_LINGER_MS).card?.you;
+  if (!text || again.disabled) return;
+  again.disabled = true;
+  note.hidden = true;
+  const r = await pi("ask", { text });
+  again.disabled = false;
+  if (!r.ok) {
+    note.hidden = false;
+    note.textContent = r.error || "Sunday didn’t answer that. Try again.";
+  }
+});
 
 async function stopTalking() {
   const r = await pi("stop");
@@ -695,17 +719,18 @@ function renderNow(view, state) {
   setText(said, view.said || "");
   said.classList.toggle("quiet", !!view.quiet);
   said.classList.toggle("tail", !!view.partial);
-  setText($("aMeta"), state.card && !view.quiet ? (state.card.ear ? "Heard here · " : "") + timeOf(state.card.at) : "");
+  setText($("aMeta"), state.card && (!view.quiet || state.kind === "error") ? (state.card.ear ? "Heard here · " : "") + timeOf(state.card.at) : "");
   const steps = $("aSteps");
   const key = JSON.stringify(view.steps || []);
   if (steps.dataset.key !== key) {
     steps.dataset.key = key;
     steps.replaceChildren(...(view.steps || []).map((s, i, all) => el("span", `chip${i === all.length - 1 ? " cur" : ""}`, s)));
   }
+  $("aAgain").hidden = state.kind !== "error";
 }
 
 function statusLine() {
-  if (!connected) return unreachableSaid ? "Core offline" : "Reaching the Core…";
+  if (!connected) return unreachableSaid ? "Not connected" : "Reaching the Core…";
   const waiting = chats.filter((c) => c.status === "waiting").length;
   const working = chats.filter((c) => c.status === "working").length;
   if (waiting) return `${plural(waiting, "conversation needs", "conversations need")} you`;
@@ -725,8 +750,8 @@ function render() {
   $("aMark").classList.toggle("live", ["listening", "thinking", "speaking"].includes(state.kind));
   $("aMark").classList.toggle("offline", state.kind === "offline");
   renderNow(view, state);
-  // Home shows the voice only while there's something to see: an exchange, the mic off, offline.
-  $("aNow").hidden = state.kind === "idle";
+  // Home shows the voice only during an exchange; the mic off and offline have their own block (HomeView.js).
+  $("aNow").hidden = ["idle", "muted", "offline"].includes(state.kind);
   $("aNow").classList.toggle("quiet", !!view.quiet);
 
   const running = runningTasks();
@@ -763,6 +788,7 @@ function render() {
 
 // What each tab's header says about it, and Home's ways into them.
 function convoLine() {
+  if (webState === "connected") return `${chats.length} open · ${allConvos().length} in all`;
   if (chats.length) return `${plural(chats.length, "conversation", "conversations")} open`;
   return connected ? "None open right now" : "Reaching the Core…";
 }
@@ -781,15 +807,21 @@ function workLine() {
   return running ? `${plural(running, "thing", "things")} in progress` : jobsLine();
 }
 
-// The caption by the mark: only for an exchange the user started, never an announcement.
+// The caption by the mark: only for an exchange the user started, never an announcement, and for a
+// moment after the mic is turned off. who is the one talking: the user while listening or thinking.
 const EXCHANGE = new Set(["listening", "thinking", "speaking", "answered", "error"]);
+const WHO = { listening: "You", thinking: "You", speaking: "Sunday" };
 function captionFor() {
   const state = liveState(CAPTION_LINGER_MS);
+  if (state.kind === "muted") {
+    if (!mutedAt || Date.now() - mutedAt >= CAPTION_LINGER_MS) return null;
+    return { kind: "muted", label: "Mic off", on: false, look: "glyph", glyph: "micOff", who: "",
+      said: QUIET.muted, partial: false, quiet: true };
+  }
   if (!EXCHANGE.has(state.kind) || !state.card || state.card.kind === "announce" || state.card.kind === "late") return null;
   const view = describe(state);
-  const step = view.steps?.length ? view.steps[view.steps.length - 1] : "";
-  return { label: view.label, on: !!view.on, look: view.look, glyph: view.glyph || "", asked: step || view.asked || "",
-    step: !!step, said: view.said || "", partial: !!view.partial, quiet: !!view.quiet, at: timeOf(state.card.at) };
+  return { label: view.label, on: !!view.on, look: view.look, glyph: view.glyph || "", who: WHO[state.kind] || "",
+    said: view.said || "", partial: !!view.partial, quiet: !!view.quiet };
 }
 
 // Every Claude session running on the Pi, the Mac and the PC, as one list from the Pi (ChatService.py),
@@ -923,10 +955,10 @@ function listKeys(name, search, list, { query, clear, isOpen, picked, pick, ente
 
 // The detail of an answer (tables, steps, code, charts) opens over the popup as Details, the popup
 // widening for it, drawn by DetailsView.html in a view MenuBarService.js lays over the slot here.
-let detailsShown = null;            // { id, title } while details are up
+let detailsShown = null;            // { id, title, question } while details are up
 
-api.onCanvasOpen(({ id, open, title }) => {
-  if (open) detailsShown = { id, title: title || "Details" };
+api.onCanvasOpen(({ id, open, title, question }) => {
+  if (open) detailsShown = { id, title: title || "Details", question: question || "" };
   else if (detailsShown?.id === id) detailsShown = null;
   document.querySelector('.view[data-view="details"]').classList.toggle("has-details", !!detailsShown);
   if (open) showTab("details");

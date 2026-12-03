@@ -61,6 +61,11 @@ function iconEl(tag, cls, name) {
   return e;
 }
 
+// Sunday's mark: a solid sun with eight short rounded rays.
+const SUN = `<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${
+  Array.from({ length: 8 }, (_, i) => `<path d="M12 2.4v2.2" transform="rotate(${i * 45} 12 12)"/>`).join("")
+}</g></svg>`;
+
 const SPINNER = `<svg class="spinner" viewBox="0 0 16 16" aria-hidden="true">${
   Array.from({ length: 8 }, (_, i) => `<path d="M8 1.6v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity="${(1 - i * 0.11).toFixed(2)}" transform="rotate(${-i * 45} 8 8)"/>`).join("")
 }</svg>`;
