@@ -67,6 +67,9 @@ ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && export VOICE_DATA=$d && f
 # The action check that stands in for a spoken yes before a send, a payment or a deletion.
 ssh "$HOST" 'cd ~/voice-assistant && python3 services/actions/__tests__/ActionGateService.test.py' \
   || { echo "the action check failed on the host, so the server was not restarted" >&2; exit 1; }
+# The speech audit reading a log the same way every time: what it has to raise, and what it must not.
+ssh "$HOST" 'cd ~/voice-assistant && python3 services/audits/__tests__/SpeechAuditService.test.py' \
+  || { echo "the speech audit check failed on the host, so the server was not restarted" >&2; exit 1; }
 # Clear the old flat layout: every code file in ~/voice-assistant that this deploy did not put there
 # (old top-level modules and prompts, stale files under the code folders, the old fixtures/ folder).
 # data/, models/, venv/, voice.log and voice-start.sh are never touched. A failed cleanup only warns.
