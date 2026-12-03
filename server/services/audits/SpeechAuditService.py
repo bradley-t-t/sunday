@@ -15,7 +15,8 @@ and why it was cut off). This reads the last few hours of both and flags:
   self-heard   a "heard" line the server kept that is Sunday's own recent speech picked
                up by the mic
   double-heard the same words heard twice within a minute with no answer in between,
-               both copies carrying words the server could have answered
+               both copies carrying words the server could have answered, and the run of
+               turns they started never speaking
   echo-leak    words dropped as Sunday's own voice, then heard again and answered
   stale        a reply that started playing after a newer question had been heard
   late-relay   a relayed reply spoken more than once
@@ -158,6 +159,39 @@ def had_no_words(rec: dict) -> bool:
     return bool(NOTHING_TO_ANSWER.match(str(rec.get("discarded") or "")))
 
 
+def dropped_for_newer(turn: dict) -> float:
+    """The moment the server threw this reply away unspoken to answer newer words, if it did."""
+    cut = turn.get("interrupted") or {}
+    return float(cut.get("at") or 0) if cut.get("cause") == "superseded" else 0.0
+
+
+# Only the newest words are worth answering, so words said again while the reply to the first
+# try is still being worked out drop that reply rather than have it spoken late - the late answer
+# is the fault `stale` raises. A line dropped that way was taken up, not lost, and the quiet after
+# it is the speaker talking over his own answer. Following the turns forward keeps the fault
+# underneath: asked over and over and never answered at all.
+def took_its_place(rec: dict, turns: dict, opened: list, limit: int = 8) -> bool:
+    """The turn these words started spoke, or gave way to the turn that did."""
+    qid = rec.get("qid")
+    for _ in range(limit):
+        turn = turns.get(qid)
+        if not turn:
+            return False
+        if turn.get("played", 0) > 0 or turn.get("filler_played"):
+            return True
+        at = dropped_for_newer(turn)
+        if not at:
+            return False
+        # The turn it gave way to: the one opened on the words it was dropped for.
+        nxt = next((t for t in opened if t.get("qid") != qid
+                    and turn.get("at", 0) <= (t.get("asked_at") or t.get("at", 0))
+                    and abs((t.get("asked_at") or t.get("at", 0)) - at) <= 2), None)
+        if not nxt:
+            return False
+        qid = nxt.get("qid")
+    return False
+
+
 def spoken_text(rec: dict) -> str:
     sentences = rec.get("sentences") or []
     played = rec.get("played", len(sentences))
@@ -268,8 +302,10 @@ def _self_heard(heard, said) -> list:
 # answered, saying it again is conversation. Words first dropped as its own voice and
 # then answered are an echo-leak (the echo guard read the same words twice and changed its
 # mind); caught both times, there is nothing to raise. A line dropped for holding no words
-# (had_no_words) is not the speaker either, and neither is a second copy of one.
-def _heard_twice(heard, answered_back) -> list:
+# (had_no_words) is not the speaker either, and neither is a second copy of one. Words the
+# server did take up, whose reply it then dropped for the turn that answered (took_its_place),
+# are the speaker talking over himself rather than going unanswered.
+def _heard_twice(heard, answered_back, turns, opened) -> list:
     """The same words heard twice, unanswered, or dropped as an echo and then answered."""
     found = []
     for i, a in enumerate(heard):
@@ -288,6 +324,8 @@ def _heard_twice(heard, answered_back) -> list:
                                                         f'{when(a["at"])}: "{clip(b.get("text"))}"'))
                 break
             if had_no_words(a):
+                break
+            if took_its_place(a, turns, opened):
                 break
             if had_no_words(b) or was_echo(b):
                 continue
@@ -318,6 +356,15 @@ def audit(rows, window_start):
     answered_back = [r for r in rows if r.get("kind") == "said"
                      and (r.get("played", 0) > 0 or r.get("filler_played"))]
     heard = [r for r in rows if r.get("kind") == "heard"]
+    # Every turn the server opened, in order and by the words that started it, so one dropped
+    # before it spoke can be followed to the turn that took its place. A turn that spoke takes
+    # the qid: one announcement reaches every speaker, and only the copies that played were heard.
+    opened = [r for r in rows if r.get("kind") == "said"]
+    turns = {}
+    for t in opened:
+        q = t.get("qid")
+        if q and (q not in turns or (t.get("played", 0) > 0 and not turns[q].get("played", 0))):
+            turns[q] = t
     # What the speaker said that started each turn, by qid. A line the server threw away
     # started nothing, so it is not an ask.
     asked_for = {}
@@ -326,7 +373,7 @@ def audit(rows, window_start):
             asked_for.setdefault(h["qid"], h["text"])
 
     found = (_said_twice(said, asked_for) + _self_heard(heard, said)
-             + _heard_twice(heard, answered_back) + _stale(heard, said))
+             + _heard_twice(heard, answered_back, turns, opened) + _stale(heard, said))
     found = [f for f in found if f[0] >= window_start]
     found.sort()
     return found
