@@ -92,7 +92,7 @@ in the commit body that the iPhone follows next time.
 
 ## Finishing
 
-Do not commit, push or open anything; the script lands your change on develop. Write
+Do not commit, push or open anything; the script lands your change on main, which is live on every device within minutes. Write
 `.design-upkeep/commit.txt`: line one the subject (imperative, sentence case, under 70
 characters, naming what changed in the project's own words, no prefix, no tool or model named
 anywhere), a blank line, then two to four sentences on what was off and what is better now.

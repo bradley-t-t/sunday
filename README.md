@@ -124,10 +124,14 @@ drive briefing's two shortcuts (see `car/README.md`).
 
 ## Deploying and updating
 
-Work lands on `develop`; `main` is what the Pi runs.
+Sunday has one long-lived branch, `main`. Work goes on a short branch cut from `origin/main` and
+lands as one squash pull request into `main`; that merge is the release. There is no `develop`, no
+release pull request and no version bump. Land work the way `SHIP.md` says (on the Pi,
+`/home/sunday/ship/SHIP.md`); `.github/workflows/ci.yml` runs the shared check on every pull request.
 
-- **Releases.** `ops/work-pickup.py` releases saved work: when `develop` holds changes `main`
-  doesn't and has been still for two minutes, it opens and merges a pull request into `main`.
+Every piece is live minutes after it lands: within a minute on the Pi and the iPhone, and within
+three on the Mac and the PC. So every piece is risky and gets its review before it lands.
+
 - **The Pi.** `ops/voice-autodeploy.sh` checks every minute. When `main` moves it runs
   `deploy/deploy-server.sh` on the Pi if `server/` or `deploy/` moved, runs `deploy/deploy-car.sh`
   to copy changed `car/` files into `~/sunday-car` at the same paths and restarts `sunday-car`, and refreshes the `ops/` jobs in `~/bin`. A file
@@ -139,14 +143,14 @@ Work lands on `develop`; `main` is what the Pi runs.
   checks `/phone` refuses a request without the key and runs a live replay.
 - **The iPhone.** When `clients/ios` moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
-- **The Mac and Windows apps** follow `develop`: `ops/sunday-device-check.py`, every three minutes,
+- **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py`, every three minutes,
   keeps both running and connected, has the Mac build, sign and install its own app, and patches the
   Windows app's `app.asar` with the changed files.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
   init script, installs `config.json` only when missing (the volume buttons write to it), retires
   the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
 - **Design.** `ops/design-upkeep-run.sh` makes one design improvement a day and lands it on
-  `develop`.
+  `main` through a pull request and its check.
 
 ## Configuration
 

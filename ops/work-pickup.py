@@ -10,19 +10,14 @@ restart or a crash cut off, start any that are due, and send again any finished 
 never reached the listener. The server does the same on every start; this catches what goes missing between
 starts. A server that doesn't answer is tried three times, twenty seconds apart.
 
-It also releases saved work: the Pi runs main, so work landed on develop goes live only once it
-is released. When develop holds work main doesn't, no release is already on its way, and develop has
-been still for two minutes (so a session landing several pieces finishes first), it opens a pull
-request from develop into main and merges it; one left open for fifteen minutes is merged too. The
-autodeploy puts it live within a minute.
+There is no release step: Sunday has one branch, main, and a pull request merged into main is the
+release. voice-autodeploy.sh puts it on the Pi and the iPhone within a minute.
 
 Every run writes ~/routine-logs/work-pickup.status.json for the Routines list, and a run that
 found something adds one line to ~/routine-logs/work-pickup.log.
 """
-import calendar
 import json
 import os
-import subprocess
 import sys
 import time
 import urllib.request
@@ -32,63 +27,6 @@ LOGS = Path.home() / "routine-logs"
 PORT = int(os.environ.get("VOICE_PORT", "8794"))
 URL = f"http://127.0.0.1:{PORT}/jobs/sweep"
 TRIES, GAP = 3, 20
-CHECKOUT = Path.home() / "voice-src" / "Sunday"     # the autodeploy's checkout, read only for its remote
-SETTLE_S = 120
-
-
-def gh(*args) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
-
-
-def epoch(stamp: str) -> int:
-    """GitHub's UTC time, in seconds."""
-    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
-
-
-def release() -> tuple:
-    """(ok, what happened): develop released into main when it holds work main doesn't."""
-    try:
-        url = subprocess.run(["git", "-C", str(CHECKOUT), "remote", "get-url", "origin"], capture_output=True,
-                             text=True, timeout=20).stdout.strip()
-        repo = url.split("github.com", 1)[1].lstrip(":/").removesuffix(".git")
-        cmp = gh("api", f"repos/{repo}/compare/main...develop")
-        if cmp.returncode:
-            return False, f"couldn't compare develop with main ({cmp.stderr.strip()[:120]})"
-        cmp = json.loads(cmp.stdout)
-        work = [c for c in cmp.get("commits") or [] if len(c.get("parents") or []) == 1]
-        if not cmp.get("ahead_by") or not work:
-            return True, ""
-        saved = f"{len(work)} saved change{'s' if len(work) != 1 else ''}"
-        head = gh("api", f"repos/{repo}/commits/develop", "--jq", ".commit.committer.date")
-        stamp = epoch(head.stdout.strip())
-        if time.time() - stamp < SETTLE_S:
-            return True, f"{len(work)} change{'s' if len(work) != 1 else ''} saved, released once develop is still."
-        open_ = gh("pr", "list", "--repo", repo, "--base", "main", "--state", "open",
-                   "--json", "number,headRefName,createdAt")
-        if open_.returncode:
-            return False, f"couldn't list the releases on their way ({open_.stderr.strip()[:120]})"
-        if waiting := json.loads(open_.stdout or "[]"):
-            # One already on its way is left to whoever opened it, unless it has sat fifteen minutes.
-            stale = [p for p in waiting if p.get("headRefName") == "develop" and time.time() - epoch(p["createdAt"]) > 900]
-            if not stale:
-                return True, "a release is already on its way."
-            merged = gh("pr", "merge", str(stale[0]["number"]), "--repo", repo, "--merge")
-            if merged.returncode:
-                return False, f"the release left open couldn't be merged ({merged.stderr.strip()[:120]})"
-            return True, f"Released {saved} to the Pi."
-        subjects = [c["commit"]["message"].splitlines()[0] for c in work]
-        title = "Release: " + (subjects[-1] if len(subjects) == 1 else f"{len(subjects)} saved changes")
-        body = "Released by the work pickup, so saved work reaches the Pi:\n\n" + "\n".join(f"- {s}" for s in subjects)
-        pr = gh("pr", "create", "--repo", repo, "--base", "main", "--head", "develop", "--title", title[:120],
-                "--body", body)
-        if pr.returncode:
-            return False, f"couldn't open the release ({pr.stderr.strip()[:120]})"
-        merged = gh("pr", "merge", pr.stdout.strip().splitlines()[-1], "--repo", repo, "--merge")
-        if merged.returncode:
-            return False, f"the release couldn't be merged ({merged.stderr.strip()[:120]})"
-        return True, f"Released {saved} to the Pi."
-    except Exception as e:
-        return False, f"the release check failed ({type(e).__name__}: {str(e)[:120]})"
 
 
 def ask() -> dict:
@@ -133,16 +71,12 @@ def main() -> int:
     out = ask()
     ok = bool(out.get("ok"))
     said = summary(out)
-    released_ok, released = release()
-    if released:
-        said = f"{said} {released}"
-    ok = ok and released_ok
     status = {"routine": "work-pickup", "exit": 0 if ok else 1, "at": time.time(), "summary": said,
               "log": "work-pickup.log"}
     tmp = LOGS / "work-pickup.status.tmp"
     tmp.write_text(json.dumps(status))
     tmp.replace(LOGS / "work-pickup.status.json")
-    if not ok or released.startswith("Released") or any(out.get(k) for k in ("picked", "failed", "started", "resent")):
+    if not ok or any(out.get(k) for k in ("picked", "failed", "started", "resent")):
         with open(LOGS / "work-pickup.log", "a") as f:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}  {said}\n")
     return 0 if ok else 1
