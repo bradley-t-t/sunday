@@ -39,12 +39,12 @@ struct HomePage: Equatable, Decodable {
     var headline = ""
     var detail = ""
     var working: [HomeEntry] = []
-    var thinking: [HomeEntry] = []
+    var thought: HomeEntry?
     var finished: [HomeEntry] = []
     var attention: [HomeEntry] = []
     var today: [HomeEntry] = []
 
-    private enum Key: String, CodingKey { case state, headline, detail, working, thinking, finished, attention, today }
+    private enum Key: String, CodingKey { case state, headline, detail, working, thought, finished, attention, today }
 
     init() {}
 
@@ -54,7 +54,7 @@ struct HomePage: Equatable, Decodable {
         headline = c.loose(.headline) ?? ""
         detail = c.loose(.detail) ?? ""
         working = c.loose(.working) ?? []
-        thinking = c.loose(.thinking) ?? []
+        thought = c.loose(.thought)
         finished = c.loose(.finished) ?? []
         attention = c.loose(.attention) ?? []
         today = c.loose(.today) ?? []
@@ -291,15 +291,8 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var thinking: some View {
-        let items = Array(store.page.thinking.prefix(3))
-        if !items.isEmpty {
-            HomeSection("Thinking about") {
-                Pane(items) { item in
-                    Row(symbol: "sparkles", title: item.text, detail: "", titleLines: 2) {
-                        if let d = item.date, d.timeIntervalSince1970 > 1_000_000 { Stamp(date: d) }
-                    }
-                }
-            }
+        if let thought = store.page.thought, !thought.text.isEmpty {
+            HomeSection("Thinking about") { Thought(entry: thought) }
         }
     }
 
@@ -434,6 +427,45 @@ private struct Row<Trailing: View>: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What's on Sunday's mind, in its own one to three sentences. The Pi rewrites it while the page is
+/// open; each new one blurs in over the last, and the pane grows or shrinks to fit it.
+private struct Thought: View {
+    var entry: HomeEntry
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "sparkles")
+                .font(.body.weight(.medium))
+                .symbolEffect(.bounce, value: entry.id)
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(entry.text)
+                    .font(.subheadline.weight(.medium))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(entry.id)
+                    .transition(.blurReplace)
+                if let d = entry.date, d.timeIntervalSince1970 > 1_000_000 {
+                    // Worded again every half minute, so a thought that stays reads its true age.
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text(d.relativeName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPane()
+        .animation(.smooth(duration: 0.6), value: entry.id)
         .accessibilityElement(children: .combine)
     }
 }

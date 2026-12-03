@@ -2,9 +2,10 @@
 """The live feed behind the Sunday app's Home tab: what Sunday is working on and thinking about
 now, what finished, and what needs the owner's attention, already shaped for the app to draw.
 
-Sources (nothing here asks the truck anything, and no model is involved):
+Sources (nothing here asks the truck anything):
     voice and tools   the voice server's popup websocket (ws://127.0.0.1:8794/events): each turn as
-                      it is heard, thought about and answered, the tool work under it, and the mind
+                      it is heard, thought about and answered, the tool work under it, the Claude
+                      conversations in progress, and the mind
     jobs              the voice server's job list, every few seconds
     weather, sites    ~/voice-assistant/data/live.json and the uptime monitor's state
     truck             the gateway's cached status (files only), for low tires
@@ -12,13 +13,23 @@ Sources (nothing here asks the truck anything, and no model is involved):
     actions           what the truck routine did lately
 
 A source that fails keeps what it had. The result is data["home"], pushed over server-sent events
-the moment it changes. Times are epoch seconds, so the app words them itself and a copy it kept
+the moment it changes.
+
+One model is in the path, for one field: home["thought"], one to three sentences on what Sunday is
+working on and thinking about, said to the owner with what matters to him first. While the page is
+being watched (a stream open, or a snapshot asked for in the last WATCHED_S seconds) a small model
+rewrites it from the same sources: THOUGHT_CHANGED_S after the last one when the sources have
+changed, and every THOUGHT_FRESH_S regardless. Nobody watching, no model runs. A failed run keeps
+the thought there was and waits THOUGHT_FAILED_S. Times are epoch seconds, so the app words them itself and a copy it kept
 from its last visit still reads right.
 """
 import datetime
 import json
+import os
 import queue
 import re
+import subprocess
+import tempfile
 import threading
 import time
 import traceback
@@ -27,6 +38,22 @@ from utils.cars.CarUtility import HOME, VOICE_DATA, clock, read_json
 
 UPTIME = HOME / "uptime-monitor"
 VOICE_WS = "ws://127.0.0.1:8794/events"
+
+THOUGHT_MODEL = "haiku"
+THOUGHT_CHANGED_S = 20      # the sources changed: this long after the last thought
+THOUGHT_FRESH_S = 75        # nothing changed: a fresh take this often
+THOUGHT_FAILED_S = 60       # after a run that failed
+THOUGHT_TIMEOUT_S = 45
+WATCHED_S = 90              # a snapshot counts as someone watching for this long
+THOUGHT_PROMPT = """You are Sunday, Trenton's own assistant, which runs his jobs, watches his sites, truck, mail and \
+calendar, and works alongside his Claude conversations. You are given what is true right now. Write what is on your \
+mind for the Home page of his phone: one to three short sentences, said to him, in the first person ("I'm ..."), \
+leading with whatever matters most to him at this moment and why it matters to him. Say what the work is for, not \
+which tools it uses. Plain words a person would say out loud: no lists, no Markdown, no quotes, no emoji, no IDs, \
+file names or code. Never invent anything that isn't in the facts, and don't guess at causes or consequences. Only say you are working \
+on something when a job or a conversation line says so; anything else you are only watching. If you are given your last thought, don't repeat \
+it: say what has moved since, or, when nothing has, take another thing from the facts that he would care about. \
+Reply with the sentences alone."""
 
 
 def _clip(text, n=140):
@@ -40,17 +67,19 @@ class Feed:
         self.calendar_fn, self.mail_fn = calendar_fn, mail_fn
         self.log = log
         self.lock = threading.Lock()
-        self.src = {"turns": {}, "tasks": {}, "mind": None, "jobs": [], "live": {}, "uptime": {}, "truck": None,
+        self.src = {"turns": {}, "tasks": {}, "mind": None, "chats": [], "jobs": [], "live": {}, "uptime": {}, "truck": None,
                     "calendar": [], "mail": [], "routine": []}
         self.rev = 0
         self.data = {}
         self.subs = set()
         self._last_json = ""
         self._dirty = threading.Event()
+        self.thought = None         # {"id", "text", "at"}
+        self._watched = 0.0         # when a snapshot was last asked for
 
 
     def start(self):
-        for fn in (self._ws_loop, self._poll_loop, self._slow_loop, self._push_loop):
+        for fn in (self._ws_loop, self._poll_loop, self._slow_loop, self._push_loop, self._thought_loop):
             threading.Thread(target=fn, daemon=True).start()
 
     def _safe(self, name, fn):
@@ -92,6 +121,12 @@ class Feed:
                 for a in e.get("active") or []:
                     tasks[a.get("id")] = a
                 self.src["mind"] = e.get("mind")
+                self.src["chats"] = e.get("chats") or []
+            elif t == "sync":
+                self.src["mind"] = e.get("mind") or self.src["mind"]
+                self.src["chats"] = e.get("chats") or []
+            elif t == "chats":
+                self.src["chats"] = e.get("chats") or []
             elif t == "mind":
                 self.src["mind"] = e.get("mind")
             elif t == "task":
@@ -183,6 +218,16 @@ class Feed:
     def build(self):
         """`data["home"]`: every source as what the page shows."""
         now = time.time()
+        home, _ = self._picture(now)
+        with self.lock:
+            thought = self.thought
+        # Until the model's first thought: what the mind noticed last, as it said it.
+        home["thought"] = thought or _noticed(home.pop("noticed"))
+        home.pop("noticed", None)
+        return {"now": now, "home": home}
+
+    def _picture(self, now):
+        """(the page without its thought, the sources it was drawn from)."""
         with self.lock:
             s = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in self.src.items()}
 
@@ -202,8 +247,33 @@ class Feed:
         attention = _attention(s, ended, events, now)
 
         today = _today(s["live"].get("weather") or {}, events, now)
-        return {"now": now, "home": {"state": state, "headline": headline, "detail": detail, "working": working,
-                                     "thinking": thinking, "doing": doing, "finished": finished, "attention": attention, "today": today}}
+        return {"state": state, "headline": headline, "detail": detail, "working": working, "noticed": thinking,
+                "doing": doing, "finished": finished, "attention": attention, "today": today}, s
+
+    def _thought_loop(self):
+        """Rewrites home["thought"] while the page is being watched."""
+        last, seen, wait = 0.0, "", 0.0
+        while True:
+            time.sleep(2)
+            now = time.time()
+            with self.lock:
+                watched = bool(self.subs) or now - self._watched < WATCHED_S
+                was = self.thought
+            if not watched or now < wait:
+                continue
+            try:
+                facts = _facts(*self._picture(now))
+                if not (now - last >= THOUGHT_FRESH_S or (facts != seen and now - last >= THOUGHT_CHANGED_S)):
+                    continue
+                text = _think(facts, was["text"] if was else "")
+            except Exception as e:
+                self._failed("thought", e)
+                wait = time.time() + THOUGHT_FAILED_S
+                continue
+            last, seen = time.time(), facts
+            with self.lock:
+                self.thought = {"id": "%x" % int(last * 1000), "text": text, "at": last}
+            self._dirty.set()
 
 
     def _push_loop(self):
@@ -236,6 +306,7 @@ class Feed:
                         self.data = data
                         self.rev += 1
         with self.lock:
+            self._watched = time.time()
             return {"rev": self.rev, "data": self.data}
 
     def subscribe(self):
@@ -286,6 +357,48 @@ def _thoughts(mind):
             thinking.append({"id": str(l.get("id") or len(thinking)), "text": said, "at": (l.get("at") or 0) / 1000,
                              "notable": bool(l.get("notable"))})
     return sorted(thinking[:3], key=lambda t: -t["at"])
+
+
+def _noticed(thinking):
+    """The mind's newest two thoughts as one, for the page before the model has written its first."""
+    if not thinking:
+        return None
+    return {"id": "n-" + thinking[0]["id"], "text": " ".join(t["text"] for t in thinking[:2]), "at": thinking[0]["at"]}
+
+
+def _facts(home, s):
+    """What is true right now, in lines the model reads. No clock times, so the same picture reads the same."""
+    lines = ["Right now: %s. %s" % (home["headline"], home["detail"])]
+    for j in s["jobs"]:
+        if j.get("status") in ("running", "queued"):
+            lines.append("Job %s: %s. He asked: %s. Latest step: %s" % (
+                "running" if j["status"] == "running" else "waiting its turn", _title(j),
+                _clip(j.get("task") or j.get("asked"), 320), _activity(j.get("progress")) or "starting"))
+    for c in s["chats"]:
+        if isinstance(c, dict) and c.get("status") in ("working", "waiting"):
+            lines.append("Claude conversation (%s): %s. %s" % (c.get("status"), _clip(c.get("title"), 90),
+                         _clip(c.get("doing") or c.get("summary") or c.get("asked"), 200)))
+    for f in home["finished"][:3]:
+        lines.append("Finished job (%s): %s. %s" % (f["state"], f["title"], f["detail"]))
+    for a in home["attention"]:
+        lines.append("Needs him: %s. %s" % (a["title"], a["detail"]))
+    for t in home["today"]:
+        lines.append("Today: %s. %s" % (t["title"], t["detail"]))
+    for n in home["noticed"]:
+        lines.append("Noticed lately: %s" % n["text"])
+    return "\n".join(lines)
+
+
+def _think(facts, last):
+    """The model's one to three sentences from the facts. Raises when the run failed or said nothing."""
+    prompt = facts + ("\n\nYour last thought: " + last if last else "")
+    r = subprocess.run(["claude", "-p", "--model", THOUGHT_MODEL, "--setting-sources", "", "--strict-mcp-config", "--tools", "",
+                        "--system-prompt", THOUGHT_PROMPT], input=prompt, capture_output=True, text=True,
+                       timeout=THOUGHT_TIMEOUT_S, cwd=tempfile.gettempdir(), env={**os.environ, "MAX_THINKING_TOKENS": "0"})
+    text = re.sub(r"[`*#_]", "", " ".join((r.stdout or "").split())).strip(' "“”')
+    if r.returncode != 0 or not text:
+        raise RuntimeError((r.stderr or r.stdout or "exit %d" % r.returncode).strip()[-300:])
+    return _clip(" ".join(re.split(r"(?<=[.!?])\s", text)[:3]), 360)
 
 
 def _headline(live_turn, tasks, running, working, thinking, doing, mind):
