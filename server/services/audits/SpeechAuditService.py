@@ -15,8 +15,9 @@ and why it was cut off). This reads the last few hours of both and flags:
   self-heard   a "heard" line the server kept that is Sunday's own recent speech picked
                up by the mic
   double-heard the same words heard twice within a minute with no answer in between,
-               both copies carrying words the server could have answered, and the run of
-               turns they started never speaking
+               both copies carrying words the server could have answered and neither of them
+               the room talking past it while it listens, and the run of turns they started
+               never speaking
   echo-leak    words dropped as Sunday's own voice, then heard again and answered
   stale        a reply that started playing after a newer question had been heard
   late-relay   a relayed reply spoken more than once
@@ -150,13 +151,29 @@ def was_echo(rec: dict) -> bool:
 # nothing in the line to act on: the quiet after it is the gate holding rather than the speaker going
 # unanswered, and the same empty line twice is the room repeating itself. Every other reason
 # ("not said to Sunday", "heard while talking, not addressed") is the server holding words it
-# did have, and that landing the same way twice inside a minute is the gate dropping the speaker.
+# did have, and that landing the same way twice inside a minute is the gate dropping the speaker -
+# unless always listening is what heard them, which `room_repeating` reads instead.
 NOTHING_TO_ANSWER = re.compile(r"^(?:no words\b|under \d+ words?\b|filler\b)")
 
 
 def had_no_words(rec: dict) -> bool:
     """The server dropped this line for having nothing in it to answer."""
     return bool(NOTHING_TO_ANSWER.match(str(rec.get("discarded") or "")))
+
+
+# Always listening takes the speaker's words out of the room on its own: no wake word and no window
+# of his opened the listen, and nearly everything it hears is the room, which it is built to stay
+# quiet about. So a line it picked up that the directed judge then read as said to someone else was
+# answered right by saying nothing, and the same line again is the room repeating itself - the
+# television saying it twice, or one unbroken stretch of talk read by two listens - rather than the
+# speaker going unanswered. Only that pair of findings: dropped on the voiceprint alone ("not his
+# voice"), or with no verdict from the judge in time, nothing says the words were not for Sunday,
+# and words taken from a wake or a follow-up window he opened are his by the fact he opened it, so
+# both of those stay faults.
+def room_repeating(rec: dict) -> bool:
+    """Always listening heard this line, and the judge read it as said to someone else."""
+    return (rec.get("speaker") or {}).get("kind") == "always listening" \
+        and "not said to Sunday" in str(rec.get("discarded") or "")
 
 
 def dropped_for_newer(turn: dict) -> float:
@@ -302,7 +319,9 @@ def _self_heard(heard, said) -> list:
 # answered, saying it again is conversation. Words first dropped as its own voice and
 # then answered are an echo-leak (the echo guard read the same words twice and changed its
 # mind); caught both times, there is nothing to raise. A line dropped for holding no words
-# (had_no_words) is not the speaker either, and neither is a second copy of one. Words the
+# (had_no_words), and one always listening took from the room and the judge read as said to
+# someone else (room_repeating), are not the speaker either, and neither is a second copy of
+# one of those. Words the
 # server did take up, whose reply it then dropped for the turn that answered (took_its_place),
 # are the speaker talking over himself rather than going unanswered.
 def _heard_twice(heard, answered_back, turns, opened) -> list:
@@ -323,11 +342,11 @@ def _heard_twice(heard, answered_back, turns, opened) -> list:
                     found.append((b["at"], "echo-leak", f'{when(b["at"])} answered words it had dropped as its own voice at '
                                                         f'{when(a["at"])}: "{clip(b.get("text"))}"'))
                 break
-            if had_no_words(a):
+            if had_no_words(a) or room_repeating(a):
                 break
             if took_its_place(a, turns, opened):
                 break
-            if had_no_words(b) or was_echo(b):
+            if had_no_words(b) or was_echo(b) or room_repeating(b):
                 continue
             found.append((b["at"], "double-heard", f'{when(b["at"])} heard the same words twice in a minute with nothing '
                                                    f'said back: "{clip(b.get("text"))}"'))

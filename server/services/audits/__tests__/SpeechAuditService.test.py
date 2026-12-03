@@ -15,9 +15,11 @@ T0 = time.time() - 600
 HEARD_TO_TURN = 0.13        # the server opens the turn a moment after the words land
 
 
-def heard(t, text, qid, discarded=None):
+def heard(t, text, qid, discarded=None, listen="follow-up"):
+    """A line the server wrote down. listen: which kind of listen heard it, as the speaker record
+    carries it ("wake", "follow-up", "always listening")."""
     return {"kind": "heard", "at": T0 + t, "qid": qid, "device": "mac", "text": text,
-            "followup": True, "discarded": discarded}
+            "followup": True, "discarded": discarded, "speaker": {"kind": listen}}
 
 
 def said(t, qid, question, sentences, played, cut=None, source="followup", at=None):
@@ -56,6 +58,20 @@ CASES = [
     ("dropped by the gate twice", [
         heard(0, "Put the kettle on.", "q1", "not plainly his voice, and not said to Sunday"),
         heard(6, "Put the kettle on.", "q2", "not plainly his voice, and not said to Sunday"),
+    ], ["double-heard"]),
+    # Always listening took both copies out of the room, and the judge read both as said to
+    # someone else: a television saying its line twice while Sunday rightly stayed quiet.
+    ("the room saying it twice while it listens", [
+        heard(0, "It was from nine eleven.", "q1", "not plainly his voice, and not said to Sunday",
+              listen="always listening"),
+        heard(4, "It was from nine eleven.", "q2", "not plainly his voice, and not said to Sunday",
+              listen="always listening"),
+    ], []),
+    # Always listening again, but nothing read the words as said to someone else: the voiceprint
+    # dropped him on its own, twice over, so he went unanswered.
+    ("dropped on the voiceprint while it listens", [
+        heard(0, "Put the kettle on.", "q1", "not his voice", listen="always listening"),
+        heard(6, "Put the kettle on.", "q2", "not his voice", listen="always listening"),
     ], ["double-heard"]),
     # Nothing in either line to answer: the room repeating itself, not the speaker.
     ("nothing in it to answer", [
