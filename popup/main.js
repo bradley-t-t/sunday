@@ -1,15 +1,14 @@
-// The desktop app's main process: the popup and caption windows, the audio meter, the screen frame,
-// and on the Mac the SSH tunnel to the Core and the ear.
+// The desktop app's main process: the popup and its mark, the audio meter, the screen frame, and on
+// the Mac the SSH tunnel to the Core and the ear.
 
 const { spawn } = require("child_process");
-const { app, BrowserWindow, screen, ipcMain, nativeImage, nativeTheme } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, nativeTheme } = require("electron");
 const fs = require("fs");
 const net = require("net");
 const os = require("os");
 const path = require("path");
 
 const TUNNEL_PORT = 18794;
-const CAR_TUNNEL_PORT = 18795;
 // SUNDAY_EVENTS points a development copy at another events server. It keeps its own settings
 // and leaves the tunnel, the ear, the meter and the login item to the installed app.
 const DEV = process.env.SUNDAY_EVENTS || "";
@@ -32,7 +31,6 @@ function hostSettings() {
 }
 const HOST = hostSettings();
 const VOICE_PORT = HOST.voice_port || 8794;
-const CAR_PORT = HOST.car_port || 8795;
 const SERVERS = DEV ? [DEV] : process.platform === "darwin"
   // On the Mac, an SSH tunnel avoids the Local Network permission prompt and the Tailscale
   // localhost proxy, at home or away.
@@ -42,7 +40,6 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 let menubar = null;       // the popup and its mark (services/menus/MenuBarService.js)
-let connected = false;
 let audioPlaying = false;
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
@@ -50,9 +47,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 nativeTheme.themeSource = "system";
 
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-// ear: listen for "Sunday" on this Mac. live: the caption beside the mark while the speaker talks to Sunday.
-// frame: the line round the screen while the speaker listens.
-let settings = { ear: true, live: true, frame: true };
+// ear: listen for "Sunday" on this Mac. frame: the line round the screen while the speaker listens.
+let settings = { ear: true, frame: true };
 
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (e) {
@@ -62,79 +58,6 @@ function loadSettings() {
 
 function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.error("saving the settings failed", e); }
-}
-
-// The sun is drawn as pixels so nothing depends on an image file or an SVG decoder. On the Mac it
-// is a template image the menu bar tints; on Windows it is white or black to suit the taskbar.
-const SUN_FRAMES = 24;
-const MOVING = new Set(["listening", "thinking", "speaking"]);
-const sunCache = new Map();
-
-function sunShapes(kind, f) {
-  if (kind === "muted") {
-    // A microphone in place of the sun: a capsule body, a U-shaped holder, a stem and a base.
-    const mic = [{ seg: [16, 8, 16, 14.5, 4.2] }, { seg: [8.4, 11.5, 8.4, 14.5, 1.4] }, { seg: [23.6, 11.5, 23.6, 14.5, 1.4] }];
-    for (let i = 0; i < 12; i++) {
-      const a0 = (i / 12) * Math.PI, a1 = ((i + 1) / 12) * Math.PI;
-      mic.push({ seg: [16 + 7.6 * Math.cos(a0), 14.5 + 7.6 * Math.sin(a0), 16 + 7.6 * Math.cos(a1), 14.5 + 7.6 * Math.sin(a1), 1.4] });
-    }
-    mic.push({ seg: [16, 22.1, 16, 26.5, 1.4] }, { seg: [11.5, 26.5, 20.5, 26.5, 1.4] });
-    return mic;
-  }
-  const t = (f / SUN_FRAMES) * Math.PI * 2;
-  const shapes = [];
-  shapes.push({ disc: [16, 16, 6.3] });
-  for (let i = 0; i < 8; i++) {
-    let len = 3.2;
-    if (kind === "listening") len = 1.8 + 2.4 * (0.5 + 0.5 * Math.sin(t * 2 + i * 0.8));
-    else if (kind === "speaking") len = 1.5 + 2.9 * (0.5 + 0.5 * Math.sin(t * 3 + i * 1.7));
-    else if (kind === "thinking") {
-      const d = (((i - (f / SUN_FRAMES) * 8) % 8) + 8) % 8;
-      len = 1.3 + 3.1 * Math.pow(1 - d / 8, 2);
-    }
-    const a = (i * 45 - 90) * Math.PI / 180, r0 = 9.8, r1 = r0 + len;
-    shapes.push({ seg: [16 + r0 * Math.cos(a), 16 + r0 * Math.sin(a), 16 + r1 * Math.cos(a), 16 + r1 * Math.sin(a), 1.4] });
-  }
-  return shapes;
-}
-
-function segDist(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const k = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(px - ax - k * dx, py - ay - k * dy);
-}
-
-function sunImage(kind, frame = 0) {
-  const f = MOVING.has(kind) ? ((frame % SUN_FRAMES) + SUN_FRAMES) % SUN_FRAMES : 0;
-  const dark = !isMac && (nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors);
-  const key = `${kind}:${f}:${dark ? 1 : 0}`;
-  if (sunCache.has(key)) return sunCache.get(key);
-  const px = isMac ? 36 : 32, s = px / 32, ink = dark ? 255 : 0;
-  const shapes = sunShapes(kind, f);
-  const slash = kind === "muted" ? [6.5, 6.5, 25.5, 25.5] : null;
-  const buf = Buffer.alloc(px * px * 4);
-  for (let y = 0; y < px; y++) {
-    for (let x = 0; x < px; x++) {
-      const ux = (x + 0.5) / s, uy = (y + 0.5) / s;
-      let d = Infinity;
-      for (const sh of shapes) {
-        if (sh.disc) d = Math.min(d, Math.hypot(ux - sh.disc[0], uy - sh.disc[1]) - sh.disc[2]);
-        else d = Math.min(d, segDist(ux, uy, ...sh.seg.slice(0, 4)) - sh.seg[4]);
-      }
-      let a = Math.max(0, Math.min(1, 0.5 - d * s)) * (kind === "offline" ? 0.4 : 1);
-      if (slash) {
-        const sd = segDist(ux, uy, ...slash);
-        a *= 1 - Math.max(0, Math.min(1, 0.5 - (sd - 2.9) * s));
-        a = Math.max(a, Math.max(0, Math.min(1, 0.5 - (sd - 1.35) * s)));
-      }
-      const o = (y * px + x) * 4, v = Math.round(ink * a);
-      buf[o] = v; buf[o + 1] = v; buf[o + 2] = v; buf[o + 3] = Math.round(255 * a);
-    }
-  }
-  const img = nativeImage.createFromBitmap(buf, { width: px, height: px, scaleFactor: 2 });
-  if (isMac) img.setTemplateImage(true);
-  sunCache.set(key, img);
-  return img;
 }
 
 function allSpaces(w) {
@@ -147,11 +70,7 @@ function raise(w) {
   if (isWindows && !w.isDestroyed()) w.setAlwaysOnTop(true, "screen-saver");
 }
 
-ipcMain.on("connection", (_e, ok) => {
-  connected = ok;
-  if (!ok) setLight(false);
-  updateTray();
-});
+ipcMain.on("connection", (_e, ok) => { if (!ok) setLight(false); });
 
 ipcMain.on("light", (_e, on) => setLight(!!on));
 
@@ -359,7 +278,7 @@ function startEar() {
   });
 }
 
-// The popup's mic button: the ear starts listening as if it had heard "Sunday". False when this
+// A press on the Reactor: the ear starts listening as if it had heard "Sunday". False when this
 // computer has no ear (Windows, or listening here turned off).
 function earListen() {
   if (!ear || !ear.stdin.writable) return false;
@@ -372,11 +291,10 @@ function setEar(on) {
   saveSettings();
   if (on) startEar();
   else ear?.kill();
-  updateTray();
 }
 
-// On the Mac, one SSH connection carries the voice server's port and the phone gateway's, so the
-// popup reaches both as this machine. Windows reaches them directly over the tailnet.
+// On the Mac, an SSH connection carries the voice server's port, so the popup reaches it as this
+// machine. Windows reaches it directly over the tailnet.
 let tunnel = null;
 function openTunnel() {
   if (!isMac || app.isQuitting || !HOST.ssh) return;
@@ -384,8 +302,7 @@ function openTunnel() {
     "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
     "-o", "ConnectTimeout=15",
     "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
-    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${VOICE_PORT}`,
-    "-L", `127.0.0.1:${CAR_TUNNEL_PORT}:127.0.0.1:${CAR_PORT}`, HOST.ssh,
+    "-L", `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${VOICE_PORT}`, HOST.ssh,
   ], { stdio: "ignore" });
   tunnel = proc;
   // A connect can hang forever inside the Tailscale SOCKS proxy, so check the port every
@@ -408,15 +325,11 @@ function openTunnel() {
   proc.on("error", (e) => { console.error("the tunnel failed", e); if (!proc.pid) again(); });
 }
 
-function updateTray() {
-  menubar?.update();
-}
-
-function loadGlass() {
+function loadInk() {
   try {
-    return require(app.isPackaged ? path.join(process.resourcesPath, "glass.node") : path.join(__dirname, "services", "windows", "GlassService.node"));
+    return require(app.isPackaged ? path.join(process.resourcesPath, "menu-bar-ink.node") : path.join(__dirname, "services", "menus", "MenuBarInkService.node"));
   } catch (e) {
-    console.log(`no Liquid Glass, the popover material instead: ${e.message}`);
+    console.log(`going by the system's light or dark for the mark: ${e.message}`);
     return null;
   }
 }
@@ -425,7 +338,7 @@ app.on("before-quit", () => {
   app.isQuitting = true; tunnel?.kill(); meter?.kill(); ear?.kill();
 });
 
-app.on("second-instance", (_e, argv) => menubar?.opened(argv));
+app.on("second-instance", () => menubar?.open());
 
 app.whenReady().then(() => {
   loadSettings();
@@ -435,34 +348,24 @@ app.whenReady().then(() => {
     startEar();
   }
   app.dock?.hide();
-  // The Mac reaches the Core through the tunnel; Windows over the tailnet, the phone gateway
-  // through the Core's own address.
   const direct = HOST.tailnet_ip || HOST.lan_ip;
   menubar = require("./services/menus/MenuBarService.js")({
     settings: () => settings,
     save: saveSettings,
     setEar,
     earListen,
-    connected: () => connected,
     audioPlaying: () => audioPlaying,
-    sunImage,
-    moving: MOVING,
     allSpaces,
-    glass: isMac ? loadGlass() : null,
-    host: HOST,
-    ssh: isWindows ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "OpenSSH", "ssh.exe") : "/usr/bin/ssh",
-    voice: isMac ? `http://127.0.0.1:${TUNNEL_PORT}` : direct ? `http://${direct}:${VOICE_PORT}` : "",
-    car: isMac ? `http://127.0.0.1:${CAR_TUNNEL_PORT}/car` : HOST.url ? `${HOST.url.replace(/\/$/, "")}/car` : "",
+    ink: isMac ? loadInk() : null,
+    voice: DEV ? DEV.replace(/^ws/, "http").replace(/\/events$/, "") : isMac ? `http://127.0.0.1:${TUNNEL_PORT}` : direct ? `http://${direct}:${VOICE_PORT}` : "",
     frameChanged,
   });
-  nativeTheme.on("updated", () => updateTray());
   makeFrames();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
     screen.on(ev, () => rebuildFrames());
   }
   if (!DEV && !app.getLoginItemSettings().openAtLogin && !process.argv.includes("--no-login-item")) {
     app.setLoginItemSettings({ openAtLogin: true });
-    updateTray();
   }
 }).catch((e) => console.error("starting up failed", e));
 

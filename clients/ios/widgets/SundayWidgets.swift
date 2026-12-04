@@ -116,7 +116,7 @@ struct SundayTalkControl: ControlWidget {
                     Text("Sunday")
                     Text("Talk")
                 } icon: {
-                    Image(systemName: "mic.fill")
+                    Image("ReactorMark")
                 }
             }
         }
@@ -126,19 +126,25 @@ struct SundayTalkControl: ControlWidget {
 }
 
 struct ListeningLiveActivity: Widget {
+    /// What it shows: a state that has gone stale falls back to ready.
+    private static func shown(_ context: ActivityViewContext<ListeningAttributes>) -> ReactorState {
+        context.isStale ? .ready : context.state.state
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningAttributes.self) { context in
-            LiveActivityFace(mood: context.state.mood, line: context.state.line, detail: context.state.detail)
+            let state = Self.shown(context)
+            LiveActivityFace(state: state, line: LiveActivityFace.line(state), detail: context.state.detail)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .activitySystemActionForegroundColor(.primary)
                 .widgetURL(listenURL)
         } dynamicIsland: { context in
-            let mood = context.state.mood
+            let state = Self.shown(context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 10) {
-                        LiveActivityFace(mood: mood, line: "Sunday", detail: context.state.line, showsStop: false, discSize: 40, markSize: 18)
+                        LiveActivityFace(state: state, line: "Sunday", detail: LiveActivityFace.line(state), showsStop: false, markSize: 40)
                         if !context.state.said.isEmpty {
                             Text("“\(context.state.said)”")
                                 .font(.subheadline)
@@ -160,11 +166,11 @@ struct ListeningLiveActivity: Widget {
                     .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Island.Leading()
+                Island.Leading(state: state)
             } compactTrailing: {
-                Island.Trailing(mood: mood)
+                Island.Trailing(state: state)
             } minimal: {
-                Island.Leading()
+                Island.Leading(state: state)
             }
             .keylineTint(.white)
             .widgetURL(listenURL)

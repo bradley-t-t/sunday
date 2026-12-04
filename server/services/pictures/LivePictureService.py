@@ -676,11 +676,11 @@ def _weather_lines(w, now, caps) -> list:
         lines.append(head)
     # Read just after midnight, the forecast's "today" is already yesterday.
     today, tomorrow, day_iso = w.get("today"), w.get("tomorrow"), w.get("date")
-    sunrise_t, sunset_t = w.get("sunrise_tomorrow"), w.get("sunset_tomorrow")
+    sunrise_t = w.get("sunrise_tomorrow")
     if day_iso and _local(now).date().isoformat() != day_iso:
         today, tomorrow = tomorrow, None
         day_iso = _local(now).date().isoformat()
-        sunrise, sunset, sunrise_t, sunset_t = w.get("sunrise_tomorrow"), w.get("sunset_tomorrow"), None, None
+        sunrise, sunset, sunrise_t = w.get("sunrise_tomorrow"), w.get("sunset_tomorrow"), None
     else:
         sunrise, sunset = w.get("sunrise"), w.get("sunset")
 

@@ -10,8 +10,8 @@
       "layers": [
         {
           "glass": true,
-          "image-name": "sun.svg",
-          "name": "sun"
+          "image-name": "reactor.svg",
+          "name": "reactor"
         }
       ],
       "shadow": {

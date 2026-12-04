@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Sunday's popup and its live caption (PopupView.html, CaptionView.html), on the Mac and Windows.
+// Sunday's popup (PopupView.html), on the Mac and Windows.
 const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...args));
 contextBridge.exposeInMainWorld("sunday", {
   servers: () => ipcRenderer.invoke("servers"),
@@ -9,34 +9,16 @@ contextBridge.exposeInMainWorld("sunday", {
   light: (on) => ipcRenderer.send("light", on),
   onComputerAudio: on("computer-audio"),
   overlay: (on) => ipcRenderer.send("mb:overlay", on),
-  wide: (on) => ipcRenderer.send("mb:wide", !!on),
   hide: () => ipcRenderer.send("mb:hide"),
-  listen: () => ipcRenderer.invoke("mb:listen"),
-  quit: () => ipcRenderer.send("mb:quit"),
-  touched: () => ipcRenderer.send("mb:touched"),
   onShown: on("mb:shown"),
-  onOpenTab: on("mb:tab"),
-  tray: (kind) => ipcRenderer.send("mb:tray", kind),
-  live: (caption) => ipcRenderer.send("mb:live", caption),
-  pi: (kind, args) => ipcRenderer.invoke("mb:pi", kind, args),
-  // the chats kept on claude.ai, and opening a conversation in the Claude app
-  webChats: () => ipcRenderer.invoke("mb:webchats"),
-  webChat: (org, uuid) => ipcRenderer.invoke("mb:webchat", org, uuid),
-  webChatsSignIn: () => ipcRenderer.invoke("mb:webchats-signin"),
-  // the routines in Claude, read with the same sign-in and handed to the Core
-  claudeRoutines: (force) => ipcRenderer.invoke("mb:claude-routines", !!force),
-  openLink: (url) => ipcRenderer.send("mb:open-link", url),
-  settings: () => ipcRenderer.invoke("mb:settings"),
-  set: (key, value) => ipcRenderer.invoke("mb:set", key, value),
-  canvas: (payload) => ipcRenderer.send("mb:canvas", payload),
-  canvasClose: (id, by) => ipcRenderer.send("mb:canvas-close", id, by),
-  canvasSpeaking: (state) => ipcRenderer.send("mb:canvas-speaking", state),
-  detailsRect: (rect) => ipcRenderer.send("mb:details-rect", rect),
-  detailsClose: () => ipcRenderer.send("mb:details-close"),
-  onCanvasOpen: on("mb:canvas-open"),
-  onCanvasReport: on("mb:canvas-report"),
-  onCanvasClosedHere: on("mb:canvas-closed-here"),
-  onCaption: on("mb:caption"),
-  captionHeight: (h) => ipcRenderer.send("mb:caption-height", h),
-  captionClick: () => ipcRenderer.send("mb:caption-click"),
+  // a listen started here, and stopping what Sunday is doing
+  listen: () => ipcRenderer.invoke("mb:listen"),
+  stop: () => ipcRenderer.send("mb:stop"),
+  // the menu on the mark: what it shows as it is now, and what was picked in it
+  menu: () => ipcRenderer.send("mb:menu"),
+  menuState: (state) => ipcRenderer.send("mb:menu-state", state),
+  onDo: on("mb:do"),
+  // the live mark: a square of raw pixels, and what it is drawn on
+  mark: (pixels, size) => ipcRenderer.send("mb:mark", pixels, size),
+  onBar: on("mb:bar"),
 });

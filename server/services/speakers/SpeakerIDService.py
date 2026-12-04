@@ -114,7 +114,6 @@ class SpeakerCheck:
         self.state = {"mode": "shadow", "reject": None, "accept": None, "by": "default", "since": time.time(),
                       "why": "no voiceprint yet"}
         self.impostors = np.zeros((0, 192), dtype=np.float32)
-        self.impostor_names: list = []
         self.centroid = None
         self.load()
 
@@ -133,7 +132,7 @@ class SpeakerCheck:
         p = self.dir / "impostors.npz"
         if p.exists():
             z = np.load(p, allow_pickle=False)
-            self.impostors, self.impostor_names = z["emb"].astype(np.float32), list(z["names"])
+            self.impostors = z["emb"].astype(np.float32)
         self._recentre()
 
     def _save(self, name: str, rows: list):

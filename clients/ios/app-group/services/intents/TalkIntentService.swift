@@ -36,8 +36,7 @@ struct StopSundayIntent: LiveActivityIntent {
 /// The Live Activity shown while Sunday is listening for its name.
 struct ListeningAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var mood: Mood
-        var line: String
+        var state: ReactorState
         /// The second line: a hint while waiting, the reply while speaking.
         var detail: String = ""
         /// The question being answered, while thinking or speaking.
@@ -46,11 +45,10 @@ struct ListeningAttributes: ActivityAttributes {
 }
 
 extension ListeningAttributes.ContentState {
-    /// A state sent before detail and said existed still decodes.
+    /// An activity an earlier build left up still decodes.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        mood = try c.decode(Mood.self, forKey: .mood)
-        line = try c.decode(String.self, forKey: .line)
+        state = (try? c.decode(ReactorState.self, forKey: .state)) ?? .ready
         detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
         said = try c.decodeIfPresent(String.self, forKey: .said) ?? ""
     }

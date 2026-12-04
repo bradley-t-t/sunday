@@ -2,8 +2,6 @@ import UIKit
 import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    @MainActor static var onOpen: (@MainActor () -> Void)?
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -15,14 +13,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         FollowUpFeed.scheduleRefresh()
     }
 
-    /// With the app in front, a follow-up is in the thread on screen and shows nothing
-    /// more. The truck routine's is shown with its sound: it is the only word of what the truck did.
+    /// Shown with the app in front too: the screen has no words, so this is the only place to read it.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.content.threadIdentifier == TruckRoutine.thread ? [.banner, .list, .sound] : []
+        [.banner, .list, .sound]
     }
 
+    /// A tapped follow-up is said in full: its notification has two sentences at most.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run { AppDelegate.onOpen?() }
+        guard let n = FollowUpFeed.number(response.notification.request.identifier) else { return }
+        await MainActor.run { IntentBridge.shared.pending = .followUp(n) }
     }
 }

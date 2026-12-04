@@ -22,14 +22,6 @@ struct SundayClient {
         }
     }
 
-    /// What went wrong, in words for a screen.
-    static func message(_ error: Error) -> String {
-        if let e = error as? LocalizedError, let d = e.errorDescription { return d }
-        if (error as? URLError)?.code == .timedOut { return "The Core didn't answer in time." }
-        if error is URLError { return "Can't reach the Core." }
-        return error.localizedDescription
-    }
-
     let key = Settings.key
 
     private static let session: URLSession = {
@@ -62,7 +54,7 @@ struct SundayClient {
             try JSONDecoder().decode(Value.self, from: data)
         }
 
-        /// A reply that isn't what was asked for, with its start to show.
+        /// A reply that isn't what was asked for, with its start.
         private var unexpected: Failure { .unexpected(String(decoding: data.prefix(80), as: UTF8.self)) }
     }
 
@@ -86,12 +78,9 @@ struct SundayClient {
                      said: said?.isEmpty == false ? said : nil)
     }
 
-    /// Returns the first spoken piece and the answer's words if the Pi sends them. With `chat`,
-    /// the reply is Markdown of four sentences at most, and the piece is silence.
-    func start(_ sid: String, text: String, chat: Bool = false) async throws -> (Data, String?) {
-        var query: [URLQueryItem] = [.init(name: "sid", value: sid), .init(name: "text", value: text)]
-        if chat { query.append(.init(name: "chat", value: "1")) }
-        let reply = try await fetch("/phone/stream", query)
+    /// Returns the first spoken piece and the answer's words if the Pi sends them.
+    func start(_ sid: String, text: String) async throws -> (Data, String?) {
+        let reply = try await fetch("/phone/stream", [.init(name: "sid", value: sid), .init(name: "text", value: text)])
         return (try reply.audio(), reply.said)
     }
 
@@ -147,213 +136,12 @@ struct SundayClient {
         return try reply.decoded()
     }
 
-    /// What a truck button asked for, as the Pi answered: whether it went through, one sentence
-    /// to show, and the status after it.
-    struct TruckReply {
-        var ok: Bool
-        var say: String
-        var status: StatusSnapshot?
-    }
-
-    /// Runs it on the truck (`GET /car/truck?do=`). It really goes to the truck and can take up
-    /// to a minute, so it waits up to 75 seconds.
-    func truck(_ action: TruckAction) async throws -> TruckReply {
-        let json = try await fetch("/truck", [.init(name: "do", value: action.rawValue)], timeout: 75).object()
-        let ok = Loose.bool(json["ok"]) ?? false
-        let status = (json["status"] as? [String: Any]).map { StatusSnapshot.parse(json: $0, keeping: SharedStore.snapshot) }
-        return TruckReply(ok: ok,
-                          say: Loose.string(json["say"]) ?? (ok ? "Done." : "The truck didn't answer."),
-                          status: status)
-    }
-
-    /// The truck routine's slots, its latest runs and the holidays it skips (`/car/routine/status`).
-    func routineStatus() async throws -> RoutineStatus {
-        RoutineStatus(json: try await fetch("/routine/status", timeout: 20).object())
-    }
-
-    /// Every routine on the Core and in the cloud (`/car/routines`).
+    /// Every routine on the Core (`/car/routines`).
     func routines() async throws -> RoutineList {
         let json = try await fetch("/routines", timeout: 30).object()
         if Loose.bool(json["ok"]) == false, json["core"] == nil {
             throw Failure.refused(json, or: "The routines didn't answer.")
         }
         return RoutineList(json: json)
-    }
-
-    /// One line of the chat about a routine, as the Pi keeps it.
-    struct RoutineMessage: Identifiable, Equatable {
-        var id = UUID()
-        var mine: Bool
-        var text: String
-    }
-
-    /// What the Pi answered to a chat message about a routine: Sunday's words, whether a change
-    /// was made, and the conversation so far.
-    struct RoutineChatReply {
-        var reply: String
-        var changed: Bool
-        var thread: [RoutineMessage]
-    }
-
-    private func routineChatReply(_ reply: Reply) throws -> RoutineChatReply {
-        let json = try reply.object()
-        if Loose.bool(json["ok"]) == false { throw Failure.refused(json, or: "That didn't work.") }
-        let thread = Loose.list(json["thread"]).compactMap { m -> RoutineMessage? in
-            guard let text = Loose.string(m["text"]) else { return nil }
-            return RoutineMessage(mine: Loose.string(m["role"]) == "user", text: text)
-        }
-        return RoutineChatReply(reply: Loose.string(json["reply"]) ?? "", changed: Loose.bool(json["changed"]) ?? false, thread: thread)
-    }
-
-    /// The conversation so far about a routine, or about the new one (`id` "new"): `/car/routines/chat`.
-    func routineThread(_ id: String, reset: Bool = false) async throws -> [RoutineMessage] {
-        var items: [URLQueryItem] = [.init(name: "id", value: id)]
-        if reset { items.append(.init(name: "reset", value: "1")) }
-        return try routineChatReply(await fetch("/routines/chat", items, timeout: 20)).thread
-    }
-
-    /// Sends one message about a routine. Claude answers, and makes the change once the user has
-    /// agreed to it, which can take a while.
-    func routineChat(_ id: String, text: String) async throws -> RoutineChatReply {
-        try routineChatReply(await fetch("/routines/chat", [.init(name: "id", value: id), .init(name: "text", value: text)], timeout: 175))
-    }
-
-    /// Deletes a routine from the Core's crontab (`/car/routines/delete`).
-    func routineDelete(_ id: String) async throws {
-        let reply = try await fetch("/routines/delete", [.init(name: "id", value: id)], timeout: 40)
-        if let json = Loose.object(reply.data), Loose.bool(json["ok"]) == false {
-            throw Failure.refused(json, or: "That didn't work.")
-        }
-    }
-}
-
-/// A button on the Truck screen, as `/car/truck?do=` names it.
-enum TruckAction: String, CaseIterable, Identifiable {
-    case start, stop, lock, unlock, horn, status
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .start: return "Start"
-        case .stop: return "Stop"
-        case .lock: return "Lock"
-        case .unlock: return "Unlock"
-        case .horn: return "Horn & lights"
-        case .status: return "Refresh"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .start: return "engine.combustion.fill"
-        case .stop: return "stop.circle.fill"
-        case .lock: return "lock.fill"
-        case .unlock: return "lock.open.fill"
-        case .horn: return "horn.blast.fill"
-        case .status: return "arrow.clockwise"
-        }
-    }
-
-    /// Start, stop, unlock and the horn ask "Are you sure?" first; lock and refresh don't.
-    var asksFirst: Bool { self == .start || self == .stop || self == .unlock || self == .horn }
-
-    var confirmTitle: String {
-        switch self {
-        case .start: return "Start the truck"
-        case .stop: return "Stop the truck"
-        case .unlock: return "Unlock the truck"
-        case .horn: return "Sound the horn"
-        case .lock: return "Lock the truck"
-        case .status: return "Refresh"
-        }
-    }
-
-    var confirmMessage: String {
-        switch self {
-        case .start: return "Sunday will start the truck now. It can take up to a minute."
-        case .stop: return "Sunday will turn the truck off now."
-        case .unlock: return "Sunday will unlock the truck now."
-        case .horn: return "Sunday will sound the horn and flash the lights."
-        case .lock, .status: return ""
-        }
-    }
-}
-
-/// `/car/routine/status`: the two slots, the latest runs (newest first) and the next holidays the
-/// morning run skips.
-struct RoutineStatus {
-    struct Slot: Identifiable {
-        var slot: String
-        var title: String
-        var detail: String
-        var next: Date?
-        var id: String { slot }
-    }
-
-    struct Run: Identifiable {
-        var id: String
-        var slot: String
-        var day: Date?
-        var test: Bool
-        var outcome: String?
-        var title: String
-        var body: String
-        var finished: Date?
-
-        enum Kind { case good, skipped, partial, failed, pending }
-
-        /// CarRoutine.py's outcomes: done and test-go went ahead, skipped and test-skip didn't need
-        /// to, the unconfirmed ones half went through, failed and error didn't.
-        var kind: Kind {
-            switch outcome ?? "" {
-            case "done", "test-go": return .good
-            case "skipped", "test-skip": return .skipped
-            case "unconfirmed", "unlock-unconfirmed", "unlock-failed": return .partial
-            case "failed", "error": return .failed
-            case "": return .pending
-            default: return .partial
-            }
-        }
-    }
-
-    struct Holiday: Identifiable {
-        var date: Date?
-        var dateText: String
-        var name: String
-        var id: String { dateText + name }
-    }
-
-    var slots: [Slot] = []
-    var runs: [Run] = []
-    var holidays: [Holiday] = []
-
-    init(slots: [Slot] = [], runs: [Run] = [], holidays: [Holiday] = []) {
-        self.slots = slots
-        self.runs = runs
-        self.holidays = holidays
-    }
-
-    init(json: [String: Any]) {
-        slots = Loose.list(json["slots"]).compactMap { s in
-            guard let slot = Loose.string(s["slot"]) else { return nil }
-            return Slot(slot: slot, title: Loose.string(s["title"]) ?? slot.capitalized,
-                        detail: Loose.string(s["detail"]) ?? "", next: Loose.date(s["next"]))
-        }
-        runs = Loose.list(json["runs"]).enumerated().map { i, r in
-            Run(id: Loose.string(r["id"]) ?? "run-\(i)",
-                slot: Loose.string(r["slot"]) ?? "",
-                day: Loose.day(r["day"]),
-                test: Loose.bool(r["test"]) ?? false,
-                outcome: Loose.string(r["outcome"]),
-                title: Loose.string(r["title"]) ?? "Truck routine",
-                body: Loose.string(r["body"]) ?? "",
-                finished: Loose.date(r["finished"]))
-        }
-        holidays = Loose.list(json["holidays"]).compactMap { h in
-            guard let name = Loose.string(h["name"]) else { return nil }
-            let text = Loose.string(h["date"]) ?? ""
-            return Holiday(date: Loose.day(text), dateText: text, name: name)
-        }
     }
 }

@@ -57,7 +57,7 @@ IOS_STATE=$HOME/voice-assistant/data/ios-installed.sha
 IOS_HAD=$(cat "$IOS_STATE" 2>/dev/null)
 IOS_NEW=$WANT
 if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday" cat-file -e "$IOS_HAD" 2>/dev/null \
-     || ! git -C "$SRC/Sunday" diff --quiet "$IOS_HAD" "$IOS_NEW" -- clients/ios; }; then
+     || ! git -C "$SRC/Sunday" diff --quiet "$IOS_HAD" "$IOS_NEW" -- clients/ios popup/components/drawings/ReactorParts.js; }; then
   ( flock -n 9 || exit 0
     git -C "$SRC/Sunday" show "$IOS_NEW:clients/ios/scripts/mac-install-main.sh" > "$HOME/routine-logs/ios-install.sh"
     [ -s "$HOME/routine-logs/ios-install.sh" ] || { echo "$(date -Is) iPhone app: no mac-install-main.sh at $IOS_NEW"

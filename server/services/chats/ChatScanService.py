@@ -1,7 +1,6 @@
 
 import json, os, re, subprocess, sys, time
 from pathlib import Path
-MODE = globals().get("MODE", "live")
 H = Path.home()
 REG = H / ".claude" / "sessions"
 PROJ = H / ".claude" / "projects"
@@ -10,7 +9,6 @@ TEMP = {tempfile.gettempdir(), "/tmp/", "/private/tmp/", "/private/var/folders/"
         os.path.join(os.environ.get("LOCALAPPDATA", "~"), "Temp")}
 DAY = 24 * 3600 * 1000
 IDLE_FOR = DAY            # an open app chat between turns counts as live this long
-HISTORY_FOR = 30 * DAY    # and the history goes back this far
 NOW = int(time.time() * 1000)
 
 def alive():
@@ -230,178 +228,65 @@ def app_status(a, info):
         return "error"
     return "idle"
 
-if MODE == "log":
-    # The whole of one conversation, the user's words and what was said back, oldest first.
-    f = transcript_file(globals().get("SID", ""))
-    msgs = []
-    try:
-        fh = open(f, encoding="utf-8", errors="replace") if f else []
-        for m in records(fh):
-            t = m.get("type")
-            if t not in ("user", "assistant") or m.get("isSidechain") or m.get("isMeta") or m.get("isApiErrorMessage") or m.get("isCompactSummary"):
-                continue
-            words = text_of((m.get("message") or {}).get("content")).strip()
-            if not words or (t == "user" and words.startswith("<")):
-                continue
-            who = "you" if t == "user" else "them"
-            if msgs and msgs[-1]["who"] == who:
-                msgs[-1]["text"] += "\n\n" + words
-            else:
-                msgs.append({"who": who, "text": words})
-    except OSError:
-        pass
-    msgs = msgs[-300:]
-    for m in msgs:
-        m["text"] = m["text"][:8000]
-    print(json.dumps(msgs))
-    raise SystemExit(0)
-
 out = []
 seen = set()
 
-if MODE == "live":
-    live = alive()
-    apps = app_records(IDLE_FOR)
+live = alive()
+apps = app_records(IDLE_FOR)
+try:
+    names = os.listdir(REG)
+except OSError:
+    names = []
+for name in names:
+    if not name.endswith(".json") or not name[:-5].isdigit() or int(name[:-5]) not in live:
+        continue
     try:
-        names = os.listdir(REG)
-    except OSError:
-        names = []
-    for name in names:
-        if not name.endswith(".json") or not name[:-5].isdigit() or int(name[:-5]) not in live:
-            continue
-        try:
-            r = json.loads((REG / name).read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        sid = r.get("sessionId")
-        entry = str(r.get("entrypoint") or "")
-        if not sid or entry.startswith("sdk") or r.get("kind") not in (None, "interactive"):
-            continue
-        # A check or helper that a hook starts inherits its session's entrypoint, and runs in a
-        # scratch folder: not a chat.
-        cwd = str(r.get("cwd") or "")
-        if in_temp(cwd):
-            continue
-        host = r.get("hostSessionId") or ""
-        app = apps.get(host)
-        if app is None and host:
-            app = app_records(10 ** 15).get(host)
-        app = app or {}
-        if app.get("isArchived") or (entry == "claude-desktop" and not app):
-            continue
-        info, mtime = transcript_info(sid)
-        said = str(r.get("status") or "idle")
-        status = "working" if said == "busy" else "idle" if said == "idle" else "waiting"
-        wrap = wrap_of(app)
-        if info["asking"] or app.get("interruptedAwaitingPerson") or (status == "idle" and wrap.get("blocked")):
-            status = "waiting"
-        elif status == "idle" and turn_failed(app, info):
-            status = "error"
-        since = int(r.get("statusUpdatedAt") or r.get("updatedAt") or r.get("startedAt") or 0)
-        if app:
-            row = from_app(app, info, mtime, status)
-            row.update(id=sid, since=since, title=short(r.get("name") or row["title"], 90))
-        else:
-            title = r.get("name") or title_of(info, cwd)
-            row = {"id": sid, "title": short(title, 90), "status": status, "since": since,
-                   "at": max(int(r.get("updatedAt") or 0), int(mtime * 1000)) or since, "created": int(r.get("startedAt") or 0),
-                   "summary": "", "project": project(cwd), "link": "", "turns": 0, "asked": info["asked"], "said": info["said"],
-                   "doing": info.get("doing", "")}
-        out.append(row)
-        seen.add(sid)
-    # A chat open in the Claude app that is between turns may have no process at all: the app
-    # starts one when the user next writes. One not archived and active within IDLE_FOR still counts.
-    for a in apps.values():
-        sid = sid_of(a)
-        if a.get("isArchived") or sid in seen or NOW - int(a.get("lastActivityAt") or 0) > IDLE_FOR:
-            continue
-        seen.add(sid)
-        info, mtime = transcript_info(sid)
-        out.append(from_app(a, info, mtime, app_status(a, info)))
-else:
-    # The history. Each transcript's summary is cached by size and time, so a scan rereads only
-    # what changed.
-    cache_file = H / ".cache" / "sunday" / "chat-history.json"
-    try:
-        cache = json.loads(cache_file.read_text(encoding="utf-8"))
+        r = json.loads((REG / name).read_text(encoding="utf-8"))
     except Exception:
-        cache = {}
-    kept = {}
-
-    def stamp_of(f):
-        st = f.stat()
-        return [int(st.st_mtime), st.st_size], st.st_mtime
-
-    def cached(f, stamp):
-        c = cache.get(str(f))
-        return dict(c) if isinstance(c, dict) and c.get("stamp") == stamp else {"stamp": stamp}
-
-    def info_in(c, f):
-        if "info" not in c:
-            c["info"] = read(tail(f)[0])
-        return c["info"]
-
-    for a in sorted(app_records(HISTORY_FOR).values(), key=lambda a: -int(a.get("lastActivityAt") or 0))[:250]:
-        sid = sid_of(a)
-        if sid in seen:
-            continue
-        seen.add(sid)
-        f = transcript_file(sid)
-        info, mtime = read([]), 0.0
-        if f:
-            try:
-                stamp, mtime = stamp_of(f)
-                c = cached(f, stamp)
-                info = info_in(c, f)
-                kept[str(f)] = c
-            except OSError:
-                pass
-        out.append(from_app(a, info, mtime, app_status(a, info)))
-    # Terminal sessions: a transcript whose first lines say it was started by hand in a terminal.
-    for f in PROJ.glob("*/*.jsonl"):
-        sid = f.stem
-        if sid in seen:
-            continue
-        try:
-            stamp, mtime = stamp_of(f)
-        except OSError:
-            continue
-        if NOW - mtime * 1000 > HISTORY_FOR:
-            continue
-        c = cached(f, stamp)
-        if "entry" not in c:
-            entry, cwd = "", ""
-            try:
-                with open(f, "rb") as fh:
-                    for _ in range(60):
-                        line = fh.readline()
-                        if not line:
-                            break
-                        try:
-                            m = json.loads(line)
-                        except ValueError:
-                            continue
-                        if isinstance(m, dict) and m.get("entrypoint"):
-                            entry, cwd = str(m["entrypoint"]), str(m.get("cwd") or "")
-                            break
-            except OSError:
-                pass
-            c["entry"], c["cwd"] = entry, cwd
-        kept[str(f)] = c
-        cwd = c.get("cwd") or ""
-        if c["entry"] != "cli" or in_temp(cwd):
-            continue
-        seen.add(sid)
-        info = info_in(c, f)
-        title = title_of(info, cwd)
-        out.append({"id": sid, "title": short(title, 90), "status": "closed", "since": int(mtime * 1000),
-                    "at": int(mtime * 1000), "created": 0, "summary": "", "project": project(cwd), "link": "",
-                    "turns": 0, "asked": info["asked"], "said": info["said"]})
-    try:
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps(kept), encoding="utf-8")
-    except OSError:
-        pass
-    out.sort(key=lambda r: -(r.get("at") or 0))
-    out = out[:250]
+        continue
+    sid = r.get("sessionId")
+    entry = str(r.get("entrypoint") or "")
+    if not sid or entry.startswith("sdk") or r.get("kind") not in (None, "interactive"):
+        continue
+    # A check or helper that a hook starts inherits its session's entrypoint, and runs in a
+    # scratch folder: not a chat.
+    cwd = str(r.get("cwd") or "")
+    if in_temp(cwd):
+        continue
+    host = r.get("hostSessionId") or ""
+    app = apps.get(host)
+    if app is None and host:
+        app = app_records(10 ** 15).get(host)
+    app = app or {}
+    if app.get("isArchived") or (entry == "claude-desktop" and not app):
+        continue
+    info, mtime = transcript_info(sid)
+    said = str(r.get("status") or "idle")
+    status = "working" if said == "busy" else "idle" if said == "idle" else "waiting"
+    wrap = wrap_of(app)
+    if info["asking"] or app.get("interruptedAwaitingPerson") or (status == "idle" and wrap.get("blocked")):
+        status = "waiting"
+    elif status == "idle" and turn_failed(app, info):
+        status = "error"
+    since = int(r.get("statusUpdatedAt") or r.get("updatedAt") or r.get("startedAt") or 0)
+    if app:
+        row = from_app(app, info, mtime, status)
+        row.update(id=sid, since=since, title=short(r.get("name") or row["title"], 90))
+    else:
+        title = r.get("name") or title_of(info, cwd)
+        row = {"id": sid, "title": short(title, 90), "status": status, "since": since,
+               "at": max(int(r.get("updatedAt") or 0), int(mtime * 1000)) or since, "created": int(r.get("startedAt") or 0),
+               "summary": "", "project": project(cwd), "link": "", "turns": 0, "asked": info["asked"], "said": info["said"],
+               "doing": info.get("doing", "")}
+    out.append(row)
+    seen.add(sid)
+# A chat open in the Claude app that is between turns may have no process at all: the app
+# starts one when the user next writes. One not archived and active within IDLE_FOR still counts.
+for a in apps.values():
+    sid = sid_of(a)
+    if a.get("isArchived") or sid in seen or NOW - int(a.get("lastActivityAt") or 0) > IDLE_FOR:
+        continue
+    seen.add(sid)
+    info, mtime = transcript_info(sid)
+    out.append(from_app(a, info, mtime, app_status(a, info)))
 print(json.dumps(out))

@@ -23,7 +23,7 @@ from utils.environments.EnvironmentUtility import env_int  # noqa: E402
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] / "data" / "transcripts.sqlite3"))
 MAC = mtoa_config.get("desk.ssh", "")
-PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server whose popup queue shows the work
+PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
 EXTRACT = r'''
 import json, os, re, sys, time
@@ -288,7 +288,7 @@ def read(args):
 
 @contextlib.contextmanager
 def working(kind: str, label: str, status: str = "Working"):
-    """Show this piece of work in the popup's queue while it runs. Never fails the work."""
+    """Tell the popups of this piece of work while it runs. Never fails the work."""
     tid = f"{kind.lower().replace(' ', '-')}-{os.getpid()}-{time.time_ns()}"
 
     def tell(**q):

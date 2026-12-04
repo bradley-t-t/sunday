@@ -16,7 +16,7 @@ and only from a reading taken in the last twenty minutes.
 
 Every line is written in words, the way SpokenFormUtility.py would leave it ("It's eight forty-four.",
 "About twenty-two point three six."), so the voice reads it exactly as written and the
-popup shows what was said. A timer comes back with the seconds and the line to say when it
+record holds what was said. A timer comes back with the seconds and the line to say when it
 rings; scheduling it, ringing it and cancelling it belong to the caller.
 
     python3 InstantAnswerService.py say "Sunday, what time is it?"

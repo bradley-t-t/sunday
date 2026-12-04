@@ -6,7 +6,7 @@ live"), and neither voice can be trusted to pick the right one: Kokoro has one e
 word in its lexicon and never looks at the sentence, and ElevenLabs guesses from context
 and gets the short words wrong. So the sense is read here from the words around it, and
 the word is respelled into something each engine can only say one way. The respelling
-goes to the voice alone; the popup, the logs and the speech gate see the text as written.
+goes to the voice alone; the events, the logs and the speech gate see the text as written.
 
 RULES is the whole table. Each row is a name, a pattern whose group `w` is the word to
 change, and what each engine is given in its place. None leaves the word to the engine,

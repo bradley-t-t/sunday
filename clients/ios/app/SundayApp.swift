@@ -3,28 +3,20 @@ import SwiftUI
 @main
 struct SundayApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = SundayContext()
-    @StateObject private var pi = PiContext()
+    @State private var model = SundayContext()
     @ObservedObject private var bridge = IntentBridge.shared
     @Environment(\.scenePhase) private var phase
-
-    init() {
-        #if DEBUG
-        if let i = CommandLine.arguments.firstIndex(of: "-demo"), i + 1 < CommandLine.arguments.count {
-            DemoLaunch.name = CommandLine.arguments[i + 1]
-            DemoLaunch.bottom = CommandLine.arguments.contains("-bottom")
-        }
-        #endif
-    }
 
     var body: some Scene {
         WindowGroup {
             root
-                .environmentObject(model)
-                .environmentObject(pi)
                 .tint(Theme.accent)
                 .onChange(of: bridge.pending) { _, _ in handle() }
-                .onChange(of: phase) { _, now in if now == .active { model.caughtUp(); handle() } }
+                .onChange(of: phase) { _, now in
+                    guard now == .active else { return }
+                    Task { await model.reopenMic() }
+                    handle()
+                }
                 .onOpenURL { url in
                     if url.host == "truck-test" {
                         // sunday://truck-test?slot=evening: the truck routine, deciding and
@@ -38,9 +30,6 @@ struct SundayApp: App {
                     handle()
                 }
                 .task {
-                    // A tapped follow-up is in the conversation, so show that.
-                    let shown = model
-                    AppDelegate.onOpen = { shown.tab = .chat }
                     await model.start()
                     handle()
                 }
@@ -49,13 +38,9 @@ struct SundayApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if let name = DemoLaunch.name {
-            DemoView(name: name).onAppear { model.setUpDemo(name, pi: pi) }
-        } else {
-            ContentView()
-        }
+        if DemoLaunch.name == "widgets" { WidgetGalleryView() } else { ReactorView(model: model) }
         #else
-        ContentView()
+        ReactorView(model: model)
         #endif
     }
 
@@ -65,9 +50,10 @@ struct SundayApp: App {
         guard let pending = bridge.pending else { return }
         bridge.pending = nil
         switch pending {
-        case .listen: model.tab = .chat; Task { await model.start(); await model.listenNow() }
-        case .wake: Task { await model.start(); if !Settings.alwaysListen { await model.setAlwaysListen(true) } }
-        case .ask(let q): model.tab = .chat; Task { await model.start(); model.ask(q) }
+        case .listen: Task { await model.start(); await model.listenNow() }
+        case .wake: Task { await model.start(); await model.alwaysListen() }
+        case .ask(let q): Task { await model.start(); model.ask(q) }
+        case .followUp(let n): Task { await model.start(); await model.say(followUp: n) }
         }
     }
 }

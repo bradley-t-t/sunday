@@ -3,14 +3,14 @@
 A home voice assistant for one house. Say "Sunday" to a ThirdReality speaker cube, the Mac or the
 iPhone, and Claude answers out loud. The brain runs on a Raspberry Pi: speech recognition and the
 default voice are local models there, and Claude Code on the Pi does the thinking. There is no Home
-Assistant and no cloud speech service. Everything Sunday draws is black, white and Liquid Glass.
+Assistant and no cloud speech service. Sunday shows one thing everywhere: the Reactor, an animation.
 
 ## Where things live
 
 - `server/`: the voice server and everything an answer goes through. Runs on the Pi in `~/voice-assistant`.
 - `cube/`: the cube's agent (wake word, echo cancelling, audio in and out). Runs on the cube in `/data/sunday`.
-- `popup/`: the desktop app, one glass popup from Sunday's mark in the Mac's menu bar and the
-  Windows notification area. `popup/services/ears/` is the Mac's wake word.
+- `popup/`: the desktop app, the Reactor in a popup from its live mark in the Mac's menu bar and
+  the Windows notification area. `popup/services/ears/` is the Mac's wake word.
 - `clients/ios/`: the iPhone app, its widgets and its Control Center control.
 - `clients/MacLive.py`: the Mac's push of calendar, mail and presence to the Pi every minute (LaunchAgent).
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
@@ -18,7 +18,6 @@ Assistant and no cloud speech service. Everything Sunday draws is black, white a
   truck routine). Runs on the Pi in `~/sunday-car`.
 - `ops/`: the cron jobs that keep Sunday deployed and healthy. Run on the Pi from copies in `~/bin`.
 - `deploy/`: deploy scripts, systemd units and the voice settings. Run from a checkout.
-- `design/`: design tokens, component previews and their stylesheet.
 - `tools/`: the iPhone shortcut builder and a stand-in cube for testing. Run on the Mac.
 
 ## How the parts talk
@@ -44,9 +43,8 @@ Mac LaunchAgent (MacLive.py) ── SSH push ──> ~/voice-assistant/data/live
   is the Mac's reading of the network every 15 seconds: the home router's hardware address
   (`voice.home_gateways`) seen in DHCPv6, router advertisements or ARP. Announcements and late
   answers go to the device used last, and to a cube only at home.
-- **Popups.** The Mac app reaches the voice server and the car gateway through one SSH tunnel to
-  the Pi; the Windows app goes over the tailnet. Both subscribe to the server's `/events`
-  websocket. Both read the phone key from the Pi over SSH and keep it in memory only.
+- **Popups.** The Mac app reaches the voice server through an SSH tunnel to the Pi; the Windows app
+  goes over the tailnet. Both subscribe to the server's `/events` websocket.
 - **iPhone.** The app and the shortcuts talk only to the car gateway at
   `https://sunday.tail1f78d7.ts.net/car`, with the phone key in the `X-Sunday-Key` header. The
   gateway runs truck commands itself and passes everything else to the voice server's localhost
@@ -78,4 +76,4 @@ gating ones on the Pi (Deploy.md).
 - `agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
 - `agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
 - `agents/IOS.md`: read before changing `clients/ios/`.
-- `agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, `design/`).
+- `agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, icons).

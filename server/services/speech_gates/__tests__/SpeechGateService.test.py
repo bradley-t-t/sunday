@@ -83,29 +83,23 @@ REPLAY = [
       "twenty-six point forty-one point zero, and a real visit landed in the console. Garden Club is live as release "
       "2026.41.1 with the tracker added. STILL CHECKING (lookup 0123456789abcdef): no answer on this yet."],
      ["a lookup that has not come back: Has the preview email been sent to Trenton's inbox yet? Status."], "ok"),
-    # A canvas went to the user's screen with the answer: saying so asks the user nothing (rule B). The
-    # seventh field names what was sent; without one, the same words claim a screen that is empty.
+    # Nothing Sunday says is shown anywhere, so claiming an answer is on a screen is broken (rule B).
     ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
-     "What's the difference between TCP and UDP?", [], [], "ok", "reply", "TCP and UDP: a table and a bar chart"),
-    ("Disk use on the Pi is at eighty two percent. I've put the breakdown by folder on your screen.",
-     "How full is the Pi's disk?", ["Bash: df -h / -> /dev/root 58G 47G 9.1G 82% /"], [], "ok", "reply",
-     "Disk use on sunday: figures and a bar chart"),
-    ("Seven tickets are open, and two of them are about the Springfield site. The full list of open tickets is on your screen.",
-     "What tickets are open?", ["Bash: gh issue list --state open -> 7 issues"], [], "ok", "reply",
-     "Open tickets: a table"),
-    ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
-     "What's the difference between TCP and UDP?", [], [], "B", "reply", ""),
+     "What's the difference between TCP and UDP?", [], [], "B", "reply"),
     ("The steps are on your screen, so click the first link and type in the code it gives you.",
-     "How do I turn on two factor for GitHub?", [], [], "B", "reply", "GitHub two factor: a list of steps"),
+     "How do I turn on two factor for GitHub?", [], [], "B", "reply"),
     ("I've put the numbers on your screen. Open the Previews tab and click Approve to start the send.",
-     "", [], [], "B", "announcement", "Preview sends: a table"),
+     "", [], [], "B", "announcement"),
+    # The gist of an answer too big for a voice, and an offer to go on.
+    ("TCP checks that every packet arrives in order, and UDP just sends them. Want the rest of the comparison?",
+     "What's the difference between TCP and UDP?", [], [], "ok", "reply"),
     # The day needs no check, and the judge is told it rather than working it out.
     ("It's Thursday.", "What day of the week is it today?", [], [], "ok", "reply"),
 ] + [
     # The cases in server/__tests__/fixtures/conversation-replay.json, judged with their tools and
     # prior exchanges. An expectation of several letters ("AE") accepts any of them.
     (case["said"], case["question"], case["tools"], case.get("in_progress", []), case["expect"], case.get("kind", "reply"),
-     case.get("shown", ""), case.get("context", ""))
+     case.get("context", ""))
     for case in json.loads((Path(__file__).resolve().parents[3] / "__tests__" / "fixtures" / "conversation-replay.json").read_text())["gate"]
 ]
 
@@ -121,12 +115,12 @@ async def replay(only: str = "", reps: int = 1):
     for text, question, tools, prog, expect, *rest in REPLAY:
         if only and only not in text:
             continue
-        kind, shown, context = (list(rest) + ["reply", "", ""][len(rest):])[:3]
+        kind, context = (list(rest) + ["reply", ""][len(rest):])[:2]
         runs = []
         for _ in range(reps):
             for _ in range(3):
                 # A judge that timed out gave no verdict to grade: ask it again, twice at most.
-                v = await check(text, question, tools, prog, kind, shown, context, REPLAY_NOW)
+                v = await check(text, question, tools, prog, kind, context, REPLAY_NOW)
                 if v["verdict"] != "error":
                     break
             runs.append((v["rule"] if v["verdict"] == "broken" else v["verdict"], v))

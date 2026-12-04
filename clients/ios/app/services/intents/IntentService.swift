@@ -3,7 +3,7 @@ import AppIntents
 // "Talk to Sunday" (TalkToSundayIntent) lives in app-group/, so the Control Center control and
 // the widgets can run it too.
 
-/// Ask Sunday a question in words from Shortcuts; the app opens and plays the answer.
+/// Ask Sunday a question in words from Shortcuts; the app opens and says the answer.
 struct AskSundayIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Sunday"
     static let description = IntentDescription("Opens Sunday and asks the question you give it.")
@@ -55,7 +55,7 @@ struct SundayShortcuts: AppShortcutsProvider {
 
 @MainActor
 final class IntentBridge: ObservableObject {
-    enum Pending: Equatable { case listen, wake, ask(String) }
+    enum Pending: Equatable { case listen, wake, ask(String), followUp(Int) }
     static let shared = IntentBridge()
     @Published var pending: Pending?
 }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fff}
+@media(prefers-color-scheme:dark){html,body{background:#000}}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<canvas></canvas>
+<script>
+// Reactor.run draws as long as it is given frames, so holding its next frame is what pauses it.
+const frame=requestAnimationFrame.bind(window);
+let paused=false,held=null;
+window.requestAnimationFrame=draw=>paused?(held=draw,0):frame(draw);
+function pause(on){paused=on;if(!on&&held){const draw=held;held=null;frame(draw)}}
+</script>
+<script src="ReactorParts.js"></script>
+<script>
+const dark=matchMedia("(prefers-color-scheme: dark)"),actor=new Reactor.Actor("ready");
+// ReactorCanvas.swift calls this. With no level it draws its own made-up voice.
+function show(id,level,ops,done,loops){
+  actor.set(id,loops);actor.work(ops,done);if(level!==null)actor.hear(level)}
+Reactor.run(actor,document.querySelector("canvas"),()=>dark.matches?"black":"white");
+</script>
+</body>
+</html>

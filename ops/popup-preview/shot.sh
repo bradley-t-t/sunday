@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Renders the app with sample data in headless Chrome, with no Core or sign-in needed. Set CHROME
-# if the browser isn't found. The popup is 400 wide (680 with details) and at most 640 tall.
+# The Reactor in headless Chrome, with no Core needed. Set CHROME if the browser isn't found.
+#   shot.sh <name> light|dark   every circumstance and its mark, as a picture; prints its path
+#   shot.sh jumps               how smoothly each circumstance turns into each other one; fails over LIMIT
 set -euo pipefail
+LIMIT=6        # of 255, in four ten-thousandths of a second; a cut measures far more
 H=$(cd "$(dirname "$0")" && pwd)
-P=$(cd "$H/../../popup" && pwd)
-V="$P/views/popups"
 OUT="$H/out"
 mkdir -p "$OUT"
 if [ -z "${CHROME:-}" ]; then
@@ -13,22 +13,20 @@ if [ -z "${CHROME:-}" ]; then
   done
 fi
 [ -n "${CHROME:-}" ] || { echo "no Chrome or Chromium here: set CHROME" >&2; exit 1; }
-sed -e '/Content-Security-Policy/d' \
-    -e "s#href=\"../../styles/app.css\"#href=\"file://$P/styles/app.css\"#" \
-    -e "s#<script src=\"../../components/drawings/DrawingParts.js\"></script>#<script src=\"file://$P/components/drawings/DrawingParts.js\"></script>#" \
-    -e "s#<script src=\"PopupView.js\"></script>#<script src=\"file://$H/mock.js\"></script><script src=\"file://$V/PopupView.js\"></script>#" \
-    -e "s#<script src=\"\(\.\./[a-z]*/[A-Za-z]*View\.js\)\"></script>#<script src=\"file://$V/\1\"></script>#" \
-    -e "s#<script src=\"parts/PopupStart.js\"></script>#<script src=\"file://$V/parts/PopupStart.js\"></script><script src=\"file://$H/after.js\"></script>#" \
-    "$V/PopupView.html" > "$OUT/harness.html"
-THEME=${5:-dark}
-# Dark is forced, not assumed: Chromium on a machine with no desktop starts light. Light needs
-# nothing here; after.js drops the stylesheet's dark rules.
-DARK=()
-[ "$THEME" = dark ] && DARK=(--force-dark-mode)
 PROFILE=$(mktemp -d)
 trap 'rm -rf "$PROFILE"' EXIT
-"$CHROME" --headless=new ${DARK[@]+"${DARK[@]}"} --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
-  --user-data-dir="$PROFILE" --allow-file-access-from-files --window-size="$3,$4" --virtual-time-budget=4000 \
-  --screenshot="$OUT/$1.png" "file://$OUT/harness.html?$2&theme=$THEME" >"$OUT/$1.chrome.log" 2>&1 || true
-[ -s "$OUT/$1.png" ] || { echo "nothing rendered for $1 (see $OUT/$1.chrome.log)" >&2; exit 1; }
+browser() {
+  "$CHROME" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
+    --user-data-dir="$PROFILE" --allow-file-access-from-files "$@"
+}
+if [ "$1" = jumps ]; then
+  LINE=$(browser --timeout=900000 --dump-dom "file://$H/preview.html?jumps" 2>"$OUT/jumps.log" | grep -o 'JUMPS [^<]* END' | head -1)
+  [ -n "$LINE" ] || { echo "the changes could not be measured (see $OUT/jumps.log)" >&2; exit 1; }
+  echo "${LINE% END}" | sed 's/^JUMPS //'
+  awk -v v="$(awk '{print $2}' <<< "$LINE")" -v l="$LIMIT" 'BEGIN { exit !(v <= l) }'
+  exit
+fi
+browser --window-size=1240,760 --virtual-time-budget=4000 --screenshot="$OUT/$1.png" \
+  "file://$H/preview.html?theme=${2:-dark}" >"$OUT/$1.log" 2>&1 || true
+[ -s "$OUT/$1.png" ] || { echo "nothing rendered for $1 (see $OUT/$1.log)" >&2; exit 1; }
 echo "$OUT/$1.png"

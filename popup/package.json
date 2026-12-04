@@ -7,10 +7,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist:mac": "npm run vendor && npm run host && npm run build:native && electron-builder --mac zip --arm64",
-    "dist:win": "npm run vendor && npm run host && electron-builder --win zip --x64",
-    "build:native": "swiftc -O -target arm64-apple-macos14.2 -o services/audio/AudioPlayingService services/audio/AudioPlayingService.swift && swiftc -O -target arm64-apple-macos14.2 -o services/ears/EarAudioService services/ears/EarAudioService.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o services/windows/GlassService.node services/windows/GlassService.m",
-    "vendor": "node services/builds/VendorCopyService.js",
+    "dist:mac": "npm run host && npm run build:native && electron-builder --mac zip --arm64",
+    "dist:win": "npm run host && electron-builder --win zip --x64",
+    "build:native": "swiftc -O -target arm64-apple-macos14.2 -o services/audio/AudioPlayingService services/audio/AudioPlayingService.swift && swiftc -O -target arm64-apple-macos14.2 -o services/ears/EarAudioService services/ears/EarAudioService.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o services/menus/MenuBarInkService.node services/menus/MenuBarInkService.m",
     "host": "node services/builds/HostBakeService.js"
   },
   "build": {
@@ -22,11 +21,10 @@
       "host.json",
       "views/**/*.html",
       "views/**/*.js",
-      "styles/*.css",
-      "components/drawings/DrawingParts.js",
+      "components/drawings/ReactorParts.js",
+      "utils/circumstances/CircumstanceUtility.js",
       "services/bridges/*.js",
-      "services/menus/MenuBarService.js",
-      "vendor/**"
+      "services/menus/MenuBarService.js"
     ],
     "mac": {
       "icon": "build/icon.icon",
@@ -63,8 +61,8 @@
           "to": "ear/wake"
         },
         {
-          "from": "services/windows/GlassService.node",
-          "to": "glass.node"
+          "from": "services/menus/MenuBarInkService.node",
+          "to": "menu-bar-ink.node"
         }
       ]
     },
@@ -75,6 +73,10 @@
         {
           "from": "services/audio/AudioPlayingService.ps1",
           "to": "audio-playing.ps1"
+        },
+        {
+          "from": "build/icon.ico",
+          "to": "icon.ico"
         }
       ]
     },
@@ -83,11 +85,7 @@
     }
   },
   "devDependencies": {
-    "@highlightjs/cdn-assets": "11.12.0",
-    "chart.js": "4.5.1",
-    "dompurify": "3.4.16",
     "electron": "^44.5.1",
-    "electron-builder": "^26.15.3",
-    "markdown-it": "15.0.2"
+    "electron-builder": "^26.15.3"
   }
 }
