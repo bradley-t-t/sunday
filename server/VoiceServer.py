@@ -1801,7 +1801,8 @@ class SpokenAnswer:
         self.cube, self.said, self.me, self.barge, self.segment = cube, said, me, barge, segment
         self.playing, self.redirect_note = playing, redirect_note
         self.qid, self.heard, self.spk = said.qid, said.heard, said.spk
-        self.sentences, self.utt, self.speaker = cube.start_speaker(self.qid, self.heard, said.followup, me)
+        self.sentences, self.utt, self.speaker = cube.start_speaker(self.qid, self.heard, said.followup, me,
+                                                                    said.t_end0)
         self.spoken = []
         self.held = None         # what was written but not yet spoken, once a reply runs long
         self.message = ""        # the assistant message being written now
@@ -4219,11 +4220,13 @@ class CubeSession:
 
         await SpokenAnswer(self, said, me, barge, segment, playing, redirect_note).run()
 
-    def start_speaker(self, qid, heard: str, followup: bool, me) -> tuple:
-        """(the queue an answer's sentences go into, its utterance record, the task saying them)."""
+    def start_speaker(self, qid, heard: str, followup: bool, me, asked_end: float = 0.0) -> tuple:
+        """(the queue an answer's sentences go into, its utterance record, the task saying them).
+        asked_end: when this turn's question ended (said.t_end0), the clock its first sound is timed from."""
         sentences: asyncio.Queue = asyncio.Queue()
         utt = utterance(qid, "followup" if followup else "reply", heard, me.heard_at)
         utt["device"] = self.device
+        utt["_asked_end"] = asked_end
         me.utt = utt
         speaker = asyncio.create_task(self.speak(sentences, qid, utt))
         speaker.turn = me
@@ -4262,7 +4265,7 @@ class CubeSession:
         # Whose words these were, for anything Claude's answer sends, pays or deletes (action_gate).
         note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
                   voice=whose_voice(spk, action))
-        sentences, utt, speaker = self.start_speaker(qid, heard, followup, me)
+        sentences, utt, speaker = self.start_speaker(qid, heard, followup, me, t_end0)
         answer = TalkAnswer(qid, me, sentences, utt)
         tools_ran: list = []          # (name, args, what it was told)
         audio = talk.pcm16(segment) if segment is not None and len(segment) else None
@@ -4537,9 +4540,18 @@ class CubeSession:
         if turn:
             turn.talking = True
             turn.voiced = True
-        ms = int((time.monotonic() - self.t_end) * 1000)
-        last_turn.update(at=time.time(), latency_ms=ms)
-        log.info("audio %d ms after end of speech%s", ms, f" ({how})" if how else "")
+        # From THIS turn's last word (kept on its utterance when the turn started), never from
+        # self.t_end: that one moves with every later listen, barge-in and announcement on this
+        # device, so by the time the answer makes a sound it can be seconds newer than the
+        # question being answered - which read as 0.0 s for a 12 s answer, and as 66 s for one
+        # that took 205 s. Speech with no question behind it has no such clock and is not timed.
+        asked_end = (utt or {}).get("_asked_end") or 0.0
+        if asked_end:
+            ms = int((time.monotonic() - asked_end) * 1000)
+            last_turn.update(at=time.time(), latency_ms=ms)
+            log.info("audio %d ms after end of speech%s", ms, f" ({how})" if how else "")
+        else:
+            log.info("audio for unprompted speech%s", f" ({how})" if how else "")
         if utt is not None:
             utt.setdefault("_first", time.monotonic())
         await self.speech(json.dumps({"type": "speak_start", "rate": OUT_RATE}))
