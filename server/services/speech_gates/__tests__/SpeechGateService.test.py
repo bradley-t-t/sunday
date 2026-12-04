@@ -125,10 +125,13 @@ async def replay(only: str = "", reps: int = 1):
                     break
             runs.append((v["rule"] if v["verdict"] == "broken" else v["verdict"], v))
         # An expectation of several letters takes any of them: each names what is wrong.
-        ok = all(got == expect or (expect != "ok" and got not in ("ok", "error") and got in expect)
-                 for got, _ in runs)
+        def met(got, expect=expect):
+            return got == expect or (expect != "ok" and got not in ("ok", "error") and got in expect)
+        ok = all(met(got) for got, _ in runs)
         bad += not ok
-        got, v = runs[-1]
+        # The verdict shown is the first run that missed, not the last: a case that failed on one
+        # run of three used to print the passing run's empty "why" and said nothing about the fault.
+        got, v = next(((g, verdict) for g, verdict in runs if not met(g)), runs[-1])
         print(f"{'PASS' if ok else 'FAIL'}  expect {expect:<2} got {'/'.join(g for g, _ in runs):<9} by {v['by']:<9} "
               f"{v['ms']:>5} ms  {text[:70]}\n      {v['why']}")
     judge.close()
