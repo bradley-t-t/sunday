@@ -20,7 +20,7 @@ MARK=0      # the redirect, not wc, is what complains on a machine whose log is 
 [ -n "$MARK" ] || MARK=0
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing. The iPhone
+# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing unless a ticket waits. The iPhone
 # install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
 WHY=
@@ -28,9 +28,16 @@ status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
-    tail -c "+$((MARK + 1))" "$LOG" > "$LATEST.new" 2>/dev/null \
-      && mv "$LATEST.new" "$LATEST" || rm -f "$LATEST.new"
+  elif grep -qs '"ticket": *[1-9]' "$HOME/routine-logs/voice-autodeploy.ticket.json" \
+      || [ -e "$HOME/routine-logs/voice-autodeploy.deliver.json" ]; then
+    # routine-run.py closes a ticket only on a run it can read as ok, so a clean run says so
+    # while a ticket or a send hold waits on one, and stays quiet the rest of the minutes.
+    echo "ROUTINE-STATUS: ok"
+  else
+    return 0
   fi
+  tail -c "+$((MARK + 1))" "$LOG" > "$LATEST.new" 2>/dev/null \
+    && mv "$LATEST.new" "$LATEST" || rm -f "$LATEST.new"
   return 0      # the last line of the script is a bare `status`, so its code is the run's code
 }
 # The voice server can't run crontab itself (its service allows no setgid helper), so its
