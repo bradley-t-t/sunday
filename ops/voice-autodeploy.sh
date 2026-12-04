@@ -149,6 +149,30 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$(echo "$f" | tr / -).diff"
   done
 fi
+# A deploy that fails after deploy-server.sh began changing the host's files (it makes COPIED
+# there) leaves new files on disk and maybe a broken server running. rollback() deploys the last
+# installed release, ISTATE's commit, again from a worktree of its own, through the same checks;
+# ISTATE stays on it. The run still raises the failed deploy, and says whether the rollback held.
+COPIED=$HOME/routine-logs/voice-deploy.copied
+ROLLBACK_TREE=$HOME/routine-logs/voice-rollback-tree
+rollback() {
+  GOOD=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
+  [ -n "$GOOD" ] && [ "$GOOD" != "$WANT" ] && git cat-file -e "$GOOD" 2>/dev/null \
+    || { echo "$(date -Is) rollback: no last installed release to put back"; return 1; }
+  echo "$(date -Is) rollback: putting back the last installed release $GOOD"
+  git worktree remove --force "$ROLLBACK_TREE" 2>/dev/null; rm -rf "$ROLLBACK_TREE"; git worktree prune
+  git worktree add -q --detach "$ROLLBACK_TREE" "$GOOD" || { echo "$(date -Is) rollback: no worktree at $GOOD"; return 1; }
+  sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' "$ROLLBACK_TREE/deploy/deploy-server.sh" \
+    > "$ROLLBACK_TREE/deploy/.autodeploy.sh"
+  if sh "$ROLLBACK_TREE/deploy/.autodeploy.sh"; then rolled=0; else rolled=1; fi
+  git worktree remove --force "$ROLLBACK_TREE" 2>/dev/null; rm -rf "$ROLLBACK_TREE"; git worktree prune
+  if [ "$rolled" = 0 ]; then
+    echo "$(date -Is) rollback: $GOOD is installed again and passed the checks"
+  else
+    echo "$(date -Is) rollback FAILED: $GOOD did not pass the checks when put back"
+  fi
+  return "$rolled"
+}
 # The server is deployed when its code moved (server/ or deploy/), or on --force.
 server=1
 if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
@@ -161,7 +185,8 @@ if [ -n "$server" ]; then
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
-  if sh deploy/.autodeploy.sh; then
+  rm -f "$COPIED"
+  if DEPLOY_COPIED=$COPIED sh deploy/.autodeploy.sh; then
     installed=1
     echo "$WANT" > "$STATE"
     echo "$WANT" > "$ISTATE"
@@ -179,7 +204,12 @@ if [ -n "$server" ]; then
     echo "$WANT" > "$STATE"
     echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
     WHY="deploy FAILED for $WANT"
+    if [ -e "$COPIED" ]; then
+      rollback && WHY="$WHY; the last installed release $(echo "$GOOD" | cut -c1-7) was put back" \
+        || WHY="$WHY, and putting back the last installed release failed too, so Sunday may be running the broken files"
+    fi
   fi
+  rm -f "$COPIED"
   rm -f deploy/.autodeploy.sh
 else
   installed=1      # the running server already is this release's server/

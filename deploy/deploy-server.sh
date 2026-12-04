@@ -19,6 +19,9 @@ for unit in voice-assistant.service transcripts-sync.service transcripts-sync.ti
   sed -e "s|@USER@|$RUSER|g" -e "s|@HOME@|$RHOME|g" "deploy/$unit" > "$UNITS/$unit"
 done
 ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
+# From here on the host's files change. DEPLOY_COPIED names a file made at this point, so
+# ops/voice-autodeploy.sh knows a failure below needs the last good release put back.
+[ -z "${DEPLOY_COPIED:-}" ] || : > "$DEPLOY_COPIED"
 # No --delete: data/, models/, venv/ and voice.log live only on the host and must survive.
 rsync -a --exclude __pycache__ --exclude '*.pyc' deploy/voice-start.sh "$HOST":voice-assistant/
 rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant/
