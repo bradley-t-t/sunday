@@ -98,7 +98,8 @@ const ink4=ground=>ground==="black"?[255,255,255]:[0,0,0];
 function tone(A,l,ground){const w=A.hue[l];let s=0,L=0,a=0,b=0;for(let i=0;i<6;i++){const k=w[i],c=PAL[ground][i];s+=k;L+=k*c[0];a+=k*c[1];b+=k*c[2]}return s<1e-4?[0,0,0,0]:[...rgb([L/s,a/s,b/s]),cl(s)]}
 const arc=(g,r,a,b)=>{g.beginPath();g.arc(0,0,Math.max(0,r),a,b);g.stroke()};
 const dot=(g,x,y,r)=>{g.beginPath();g.arc(x,y,Math.max(0,r),0,TAU);g.fill()};
-function disc(g,x,y,r,hol){g.beginPath();g.arc(x,y,Math.max(0,r),0,TAU);if(hol>.003)g.arc(x,y,Math.max(0,r*.8*cl(hol)),0,TAU,true);g.fill()}
+// hollow, the core opens to a ring; the mark keeps a wider ring, so its color still shows at that size
+function disc(g,x,y,r,hol,wall=.2){g.beginPath();g.arc(x,y,Math.max(0,r),0,TAU);if(hol>.003)g.arc(x,y,Math.max(0,r*(1-wall)*cl(hol)),0,TAU,true);g.fill()}
 // Out of line: each ring drifts by its own slow offset and shakes in bursts.
 const jolt=(A,n)=>{const k=A.p.brk;if(Math.abs(k)<.001)return[0,0,0];const u=sm((noise(A.t*1.1,40)-.42)*5),f=(q,s)=>((hash(n+q,3)-.5)*.75+(noise(n*13+q,A.t*s)-.5)*1.1*u)*k;return[f(0,4.2)*.25,f(9,4.8)*.21,f(4,3.4)*.8]};
 
@@ -194,7 +195,7 @@ function mark(g,R,A,bar="white"){
   if(pr<.996)for(let k=0;k<3;k++){const a=k*TAU/3+A.mk;P(1-pr,R*(.17+.05*Math.abs(e)));arc(g,q,a,a+mix(mix(1.62,.9,cl(Math.max(p.chase,p.thin))),1.3,call))}
   if(pr>.004){const s=cl(p.turn)+cl(p.work)+cl(p.full),f=(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s;P(.28*pr,R*.17);arc(g,q,0,TAU);P(pr,R*.17,1);arc(g,q,TOP,TOP+TAU*Math.max(.001,f))}
   P(.75,R*.09);arc(g,R*(.53+.06*e+.1*call*A.pop),0,TAU);
-  P(1,0,1);disc(g,0,0,R*.27*mix(1,p.core,.5)*(1+.35*out*v+.3*inn*v+.1*A.breath+.6*A.pop),p.hol);
+  P(1,0,1);disc(g,0,0,R*.27*mix(1,p.core,.5)*(1+.35*out*v+.3*inn*v+.1*A.breath+.6*A.pop),p.hol,.45);
   if(p.slash>.004){const c=rgb(PAL[bar][5]).map(Math.round),d=R*.8*cl(p.slash);g.lineCap="round";g.strokeStyle=`rgba(${c},${cl(p.slash*2)})`;g.lineWidth=R*.16;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}
 }
 
