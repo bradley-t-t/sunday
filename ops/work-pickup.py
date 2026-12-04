@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Calls the server's /jobs/sweep to resume cut-off jobs and resend lost answers. The server also does
-this on start; this catches what goes missing between starts."""
+this on start; this catches what goes missing between starts.
+
+Every run prints a ROUTINE-STATUS line saying what the sweep found, since routine-deliver.py closes
+this routine's ticket only on a run whose log it reads as ok."""
 import json
 import os
 import sys
@@ -64,6 +67,9 @@ def main() -> int:
     if not ok or any(out.get(k) for k in ("picked", "failed", "started", "resent")):
         with open(LOGS / "work-pickup.log", "a") as f:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}  {said}\n")
+    # routine-deliver.py closes this routine's ticket only on a run whose log it reads as ok, and
+    # that reading needs this line, so every run says how it went and what it found.
+    print(("ROUTINE-STATUS: ok " if ok else "ROUTINE-STATUS: attention ") + said)
     return 0 if ok else 1
 
 
