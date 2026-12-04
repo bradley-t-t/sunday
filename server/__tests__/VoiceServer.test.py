@@ -290,6 +290,9 @@ def mac_wake_main():
 def one_answer_main():
     _paths()
     import VoiceServer as V
+    # The cube's listen window is CubeRegistryService's rule, so read it where it is set rather
+    # than off VoiceServer, which only passes on the constants it uses itself.
+    from constants.voices.VoiceConfig import EAR_CUBE_LISTENING
 
     class FakeWS:
         state = V.State.OPEN
@@ -370,8 +373,8 @@ def one_answer_main():
               await mac_wake(lambda c: listening(c, 3.0, words=True, followup=True)), "standdown")
         check("Mac wake while a cube woken by a sound listens, no name and no words",
               await mac_wake(lambda c: listening(c, 3.0)), "go")
-        check(f"Mac wake {V.EAR_CUBE_LISTENING + 1:.0f} s after the cube heard its name and nothing since",
-              await mac_wake(lambda c: listening(c, V.EAR_CUBE_LISTENING + 1, named=True)), "go")
+        check(f"Mac wake {EAR_CUBE_LISTENING + 1:.0f} s after the cube heard its name and nothing since",
+              await mac_wake(lambda c: listening(c, EAR_CUBE_LISTENING + 1, named=True)), "go")
 
         def muted_listening(c):
             listening(c, 3.0, named=True)
