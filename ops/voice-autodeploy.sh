@@ -39,11 +39,17 @@ REPLAY_WAIT_SURE=60     # minutes before a confirmed failure is replayed again, 
 REPLAY_WAIT_UNSURE=5    # minutes before an unconfirmed one is replayed to confirm it
 # One replay at a time: both of them write voice-replay.log, so two at once would interleave.
 REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
+# A deploy that finds a file on the Pi changed outside a release saves the hand edit as a diff and
+# lists its folder here. Every run raises the list until whoever reads it empties it, so a fix made
+# on the Pi is never undone by a deploy with nobody told.
+DRIFT_UNREAD=$HOME/routine-logs/voice-drift.unread
 WHY=
 DID="main has not moved, so nothing was deployed"
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
   [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && [ ! -e "$REPLAY_UNSURE" ] && WHY=$(cat "$REPLAY_FAIL")
+  [ -z "$WHY" ] && [ -s "$DRIFT_UNREAD" ] && WHY="a deploy overwrote hand edits made on the Pi, saved in $(tr '\n' ' ' < "$DRIFT_UNREAD")\
+but read by nobody yet: land each one that is a fix on main or drop it, then empty $DRIFT_UNREAD"
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
   else
@@ -127,14 +133,23 @@ git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" res
 cd "$SRC/Sunday" || { echo "$(date -Is) no checkout at $SRC/Sunday; tried again next run"; WHY="no checkout at $SRC/Sunday"; status; exit 1; }
 # The deploy overwrites live files, so a hand edit is first saved as a diff in
 # ~/voice-assistant/data/drift/<time>/.
+# A file that matches the release tried last (STATE, written even when its deploy failed) or the
+# car's last deploy is that release's own file, left by a failed or partial deploy, not a hand edit.
 keep_drift() {   # path in the repo, the live file, its name in the log, the diff's name
   git show "$PREV:$1" | cmp -s - "$2" && return
+  for c in $TRIED $CAR_HAD; do
+    git show "$c:$1" 2>/dev/null | cmp -s - "$2" && return
+  done
   mkdir -p "$DRIFT"
   git show "$PREV:$1" | diff -u - "$2" > "$DRIFT/$4"
   echo "$(date -Is) drift: $3 was changed on the Pi outside a release; kept in $DRIFT/$4"
 }
 PREV=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
 [ -n "$PREV" ] || PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)   # before ISTATE was first written
+TRIED=$(cut -d" " -f1 "$STATE" 2>/dev/null)
+git cat-file -e "$TRIED" 2>/dev/null || TRIED=
+CAR_HAD=$(cut -d" " -f1 "$CAR_STATE" 2>/dev/null)
+git cat-file -e "$CAR_HAD" 2>/dev/null || CAR_HAD=
 if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   DRIFT=$HOME/voice-assistant/data/drift/$(date +%Y%m%d-%H%M%S)
   for f in $(cat "$HOME/voice-assistant/data/deployed.txt" 2>/dev/null) ; do
@@ -148,6 +163,7 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     [ -f "$HOME/sunday-car/$f" ] || continue
     keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$(echo "$f" | tr / -).diff"
   done
+  [ -d "$DRIFT" ] && echo "$DRIFT" >> "$DRIFT_UNREAD"
 fi
 # A deploy that fails after deploy-server.sh began changing the host's files (it makes COPIED
 # there) leaves new files on disk and maybe a broken server running. rollback() deploys the last
