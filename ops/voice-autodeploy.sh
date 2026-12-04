@@ -24,13 +24,24 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
 # The model-judged replay also runs in the background, after a deploy; its failure stays in
-# REPLAY_FAIL, and the replay is run again each hour it stays, so a judge that flipped a case
+# REPLAY_FAIL, and the replay is run again while it stays, so a judge that flipped a case
 # clears itself while a real fault keeps the ticket open.
 REPLAY_FAIL=$HOME/routine-logs/voice-replay.failed
+# The judge flips a borderline case about one run in fifteen, and until now a flip put the run on
+# attention within the minute: every judged failure from 2 to 4 December opened a ticket and woke
+# a repair turn, and every one of them cleared itself on the retry an hour later. So the first
+# failure is held as unconfirmed and raises nothing, the retry of an unconfirmed failure comes in
+# minutes instead of an hour, and the status is raised only when a second, independent replay
+# fails as well. A real fault is still reported, about ten minutes behind the deploy.
+REPLAY_UNSURE=$HOME/routine-logs/voice-replay.unconfirmed
+REPLAY_WAIT_SURE=60     # minutes before a confirmed failure is replayed again, in case the judge settles
+REPLAY_WAIT_UNSURE=5    # minutes before an unconfirmed one is replayed to confirm it
+# One replay at a time: both of them write voice-replay.log, so two at once would interleave.
+REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
 WHY=
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
-  [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && WHY=$(cat "$REPLAY_FAIL")
+  [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && [ ! -e "$REPLAY_UNSURE" ] && WHY=$(cat "$REPLAY_FAIL")
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
   elif grep -qs '"ticket": *[1-9]' "$HOME/routine-logs/voice-autodeploy.ticket.json" \
@@ -92,13 +103,18 @@ if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; the
   # main's. While it is not, every run says so in the same words the failed run used, until main
   # moves and a deploy installs it.
   [ "$(cut -d" " -f1 "$ISTATE" 2>/dev/null)" = "$WANT" ] || WHY="${WHY:-deploy FAILED for $WANT}"
-  # The judged replay of a failed check is run again once an hour, from the installed checkout.
-  if [ -s "$REPLAY_FAIL" ] && [ -n "$(find "$REPLAY_FAIL" -mmin +60 2>/dev/null)" ] \
+  # The judged replay of a failed check is run again from the installed checkout: within minutes
+  # while the failure is unconfirmed, then hourly once a second replay has confirmed it.
+  REPLAY_WAIT=$REPLAY_WAIT_SURE
+  [ -e "$REPLAY_UNSURE" ] && REPLAY_WAIT=$REPLAY_WAIT_UNSURE
+  if [ -s "$REPLAY_FAIL" ] && [ -n "$(find "$REPLAY_FAIL" -mmin "+$REPLAY_WAIT" 2>/dev/null)" ] \
      && [ "$(cut -d" " -f1 "$ISTATE" 2>/dev/null)" = "$WANT" ]; then
-    touch "$REPLAY_FAIL"
-    ( cd "$SRC/Sunday" && python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
-        && { rm -f "$REPLAY_FAIL"; echo "$(date -Is) judged replay passed on its retry for $WANT"; } \
-        || echo "$(date -Is) judged replay FAILED again for $WANT: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
+    touch "$REPLAY_FAIL"      # the clock restarts at the launch, so the next minute doesn't start a second one
+    ( flock -n 9 || exit 0
+      cd "$SRC/Sunday" && python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+        && { rm -f "$REPLAY_FAIL" "$REPLAY_UNSURE"; echo "$(date -Is) judged replay passed on its retry for $WANT"; } \
+        || { rm -f "$REPLAY_UNSURE"      # it failed twice over, so from here it is the run's status
+             echo "$(date -Is) judged replay FAILED again for $WANT: see ~/routine-logs/voice-replay.log"; } ) 9>"$REPLAY_LOCK" >> "$LOG" 2>&1 &
   fi
   status; exit 0
 fi
@@ -147,10 +163,12 @@ if [ -n "$server" ]; then
     echo "$WANT" > "$STATE"
     echo "$WANT" > "$ISTATE"
     echo "$(date -Is) deployed $WANT"
-    ( python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
-        && { rm -f "$REPLAY_FAIL"; echo "$(date -Is) judged replay passed for ${WANT%% *}"; } \
+    ( flock -w 600 9 || exit 0
+      python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+        && { rm -f "$REPLAY_FAIL" "$REPLAY_UNSURE"; echo "$(date -Is) judged replay passed for ${WANT%% *}"; } \
         || { echo "the judged replay failed on the installed server (see ~/routine-logs/voice-replay.log)" > "$REPLAY_FAIL"
-             echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log"; } ) >> "$LOG" 2>&1 &
+             : > "$REPLAY_UNSURE"      # one run of a flipping judge raises nothing; the retry above confirms it
+             echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log"; } ) 9>"$REPLAY_LOCK" >> "$LOG" 2>&1 &
   else
     # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
     installed=
