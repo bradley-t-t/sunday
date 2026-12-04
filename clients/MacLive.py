@@ -17,7 +17,8 @@ LaunchAgent as DATA/live-mac.json:
 Both stores need Full Disk Access, which the python a LaunchAgent starts doesn't have; this
 Mac's own ssh server does. So when this process can't open them it reads them through the Pi and
 back (ssh sunday "ssh trenton-mac MacLive.py read"). Access is tested on the privacy database's
-own file, which never puts up a prompt.
+own file, which never puts up a prompt. A run that is itself over ssh already has the access and
+reads them here, so the Pi can collect the whole picture in one call when the Mac can't push it.
 
 The push writes <path>.tmp on the Pi and moves it over <path>, so the Pi never reads half a file.
 When the Pi can't be reached the run ends quietly; LivePictureService.py stops trusting a push ten minutes old.
@@ -239,6 +240,9 @@ def read_through_hop(now) -> dict:
         got, p = None, e
     if not isinstance(got, dict):
         why = getattr(p, "stderr", "") or str(p)
+        # A timeout carries whatever it had read undecoded, even where the run asked for text, so
+        # this is bytes exactly when the hop is slow rather than shut: the case it must describe.
+        why = why.decode("utf-8", "replace") if isinstance(why, bytes) else why
         why = (why.strip().splitlines() or ["no answer"])[-1][:200]
         return {"errors": {"calendar": "the hop failed: " + why, "mail": "the hop failed: " + why}}
     got["via"] = "hop"
@@ -248,7 +252,13 @@ def read_through_hop(now) -> dict:
 def collect() -> dict:
     now = time.time()
     doc = {"at": now, "machine": "mac", "presence": presence(now)}
-    stores = read_here(now) if can_open_stores() else read_through_hop(now)
+    # A run started over ssh is already running under this Mac's ssh server, which holds the access
+    # the hop goes out and back to borrow, so it reads the stores itself. The gate can't see that:
+    # it probes the privacy database, which stays shut even to a process that has the access. This
+    # is what lets the Pi pull the whole picture when it can't be pushed, which is the one time the
+    # hop cannot work either, because the hop's first leg is the leg that is down.
+    here = can_open_stores() or bool(os.environ.get("SSH_CONNECTION"))
+    stores = read_here(now) if here else read_through_hop(now)
     stores.setdefault("via", "here")
     doc.update(stores)
     return doc
