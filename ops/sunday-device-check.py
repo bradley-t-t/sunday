@@ -32,6 +32,7 @@ WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
 WIN_STAGE = "C:/Users/trent/AppData/Local/Temp/sunday-deploy"
+SIGNED_OUT = "nobody is signed in, so there is no desktop to run Sunday on; it starts at sign-in"
 OFFLINE = "offline (asleep or off), nothing to check"
 SSH = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
 
@@ -169,10 +170,11 @@ def clients_on_8794():
 
 WIN_PROBE = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-$ids = @((Get-Process Sunday).Id)
+$ids = @(Get-Process Sunday | % Id)
+$desk = @(Get-Process explorer).Count
 $conn = @(Get-NetTCPConnection -State Established | ? { $ids -contains $_.OwningProcess -and $_.RemotePort -eq 8794 })
 $w = @(Get-CimInstance Win32_Process -Filter "name='powershell.exe'" | % CommandLine | Select-String -Pattern 'audio-playing' | % { $_.Matches[0].Value })
-[pscustomobject]@{ running = $ids.Count; connected = $conn.Count; watchers = ($w | Sort-Object -Unique) } | ConvertTo-Json -Compress
+[pscustomobject]@{ signedin = $desk; running = $ids.Count; connected = $conn.Count; watchers = ($w | Sort-Object -Unique) } | ConvertTo-Json -Compress
 """
 
 WIN_HASHES = r"""
@@ -221,10 +223,10 @@ foreach ($f in @(__RESCHANGED__)) {
   Copy-Item "$stage\res\$f" "$res\$f" -Force
 }
 if ($icon) { Move-Item "$exe.new" $exe -Force; & ie4uinit.exe -show }
-Start-ScheduledTask -TaskName Sunday
+Start-ScheduledTask -TaskName Sunday -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 8
 # Only this change's backups stay, and only the scripts that are still shipped.
-Get-ChildItem $res -Filter '*.bak-*' | ? { $_.Name -notlike "*.bak-$stamp" } | Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem $res -Filter '*.bak*' | ? { $_.Name -notlike "*.bak-$stamp" } | Remove-Item -Force -ErrorAction SilentlyContinue
 Get-ChildItem $res -Filter '*.ps1' | ? { @(__SHIPPED__) -notcontains $_.Name } | Remove-Item -Force -ErrorAction SilentlyContinue
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 [pscustomobject]@{ ok = $true; running = @(Get-Process Sunday -ErrorAction SilentlyContinue).Count; backup = "app.asar.bak-$stamp" } | ConvertTo-Json -Compress
@@ -243,7 +245,9 @@ def check_windows(state, tree, app, files, res):
         out["note"] = OFFLINE
         return out
     out["online"] = True
-    if not probe.get("running"):
+    if not probe.get("running") and not probe.get("signedin"):
+        out["note"] = SIGNED_OUT
+    elif not probe.get("running"):
         ps("Start-ScheduledTask -TaskName Sunday; Start-Sleep -Seconds 10", 60)
         probe = last_json(ps(WIN_PROBE, 60)[1]) or {}
         if probe.get("running"):
