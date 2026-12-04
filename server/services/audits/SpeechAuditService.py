@@ -206,6 +206,10 @@ def _asked_again(a, b, asked_for):
     qa, qb = asked_for.get(a.get("qid")), asked_for.get(b.get("qid"))
     if not qa or not qb:
         return False
+    # The name on its own is one ask however it reaches the log ("Sunday", "Hey Sunday"), and each
+    # call is answered, so the same greeting to two of them is not a line said again.
+    if not without_noise(qa) and not without_noise(qb):
+        return True
     if norm(qa) == norm(qb) or similar(qa, qb):
         return True
     return any(x == y or similar(x, y) for x in ask_core(qa) for y in ask_core(qb))
