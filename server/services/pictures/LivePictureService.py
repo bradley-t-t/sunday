@@ -70,6 +70,9 @@ USER_AGENT = "sunday-live/1.0"
 DEFAULT_TOWN = ("Springfield", 29.7355, -94.9774)
 
 TICK = 60
+# The age of the Mac's push at each pass, newest last, for the routine watchdog on this Pi to count
+# how often it was over a minute old (intelligence: RoutineWatchdogService.py). Two hours of passes.
+AGES_FILE, AGES_KEEP = "live-mac-ages.json", 120
 # How often each source is read once it has succeeded; one that failed is tried every tick.
 EVERY = {"weather": 300, "sites": 300, "uptime": 60, "truck": 60}
 # How long each blocking read may take before this minute gives up on it.
@@ -499,6 +502,7 @@ class Live:
         self.dir = Path(data_dir or DATA)
         self.path = self.dir / "live.json"
         self.mac_path = self.dir / "live-mac.json"
+        self.ages_path = self.dir / AGES_FILE
         self.presence_fn = presence_fn
         # What was there before a restart is kept, each section with its own old "at".
         self.doc = read(self.dir)
@@ -569,6 +573,20 @@ class Live:
                     now - at, len(cal.get("events") or []), mail.get("unread", "?"),
                     "" if took else " (nothing newer)")}
 
+    def note_mac_age(self, now):
+        """Add this pass's age of the Mac's push, in whole seconds (-1 when there is no file), to the
+        samples the watchdog counts. A failure here is logged and costs nothing else."""
+        try:
+            age = int(now - self.mac_path.stat().st_mtime)
+        except OSError:
+            age = -1
+        try:
+            samples = (read_json(self.ages_path) or {}).get("samples") or []
+            write_atomic(self.ages_path, {"samples": (samples + [[int(now), age]])[-AGES_KEEP:]})
+            self.worked("ages")
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            self.failed("ages", e)
+
     async def refresh(self, force=False) -> dict:
         """One pass: every source that is due, the blocking ones side by side in threads, then
         live.json written whole. Returns {source: {"ok", "took", "summary" or "error"}}."""
@@ -583,6 +601,7 @@ class Live:
         # done here on the loop: presence_fn reads the server's globals, so not from a thread.
         began = time.monotonic()
         mac = None
+        self.note_mac_age(now)
         try:
             mac = self.merge_mac(now)
             self.worked("mac")
