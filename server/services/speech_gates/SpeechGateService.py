@@ -12,7 +12,8 @@ this is what enforces them.
      and a transcript, a note, an earlier answer or a failed lookup is never one
   F  reading out machine text: an error line, a stack trace, an exit code, a path
 
-F is decided in code (spoken.machine). For the rest, a regex prefilter clears ordinary
+F is decided in code (spoken.machine), and so is a reply that states nothing but the day,
+which the clock itself is the live source for (says_the_day). For the rest, a regex prefilter clears ordinary
 speech in microseconds; a reply that states anything at all is judged on E, so only an
 acknowledgement or a question back skips the judge. What it flags goes to a Haiku judge
 started ahead of time. A judge whose JSON is malformed is read leniently and asked once
@@ -160,6 +161,42 @@ LOOKUP_OUT = "a lookup that has not come back: "     # how speech_out.lookups_ou
 DAY_QUESTION = re.compile(r"\bwhat\b[^?.!]*\b(?:day|date)\b|\bwhich day\b", re.I)
 
 
+# Rule E's own text says the day needs no check, and the judge is told the date on a "what day"
+# question, but it still called "It's Thursday." a fact with no source on about one run in five,
+# which failed the judged replay and raised the routine. The day is the one fact the clock itself
+# is the source for, read at the moment of speaking, so it is settled here in code the way rule F
+# is: a reply that states nothing but the day, and names the day this clock says it is, is ok.
+# Anything else in the sentence is another claim and still goes to the judge.
+_DAY_OPENER = re.compile(r"^(?:it(?:['’]?s| is)|today(?:['’]s| is)|the date(?:['’]s| is))"
+                         r"(?:\s+(?:currently|now))?\s+", re.I)
+_DAY_FILLER = frozenset({"the", "of", "today"})
+
+
+def _day_words(now: float) -> tuple:
+    """(everything the clock's own day may be called, the words that name it)."""
+    t = time.localtime(now)
+    day, year = t.tm_mday, t.tm_year
+    names = {time.strftime("%A", t).lower(), time.strftime("%B", t).lower(), time.strftime("%b", t).lower(),
+             str(day), f"{day}st", f"{day}nd", f"{day}rd", f"{day}th", spoken.words(day), spoken.ordinal(day)}
+    # The year is said either way ("2026", "twenty twenty-six") and names no day on its own.
+    return names | {str(year)} | set(spoken.year(year).split()) | _DAY_FILLER, names
+
+
+def says_the_day(text: str, now: float) -> bool:
+    """True when the speech states nothing but the day this clock says it is."""
+    allowed, names = _day_words(now)
+    named = False
+    for part in sentences(text):
+        body, count = _DAY_OPENER.subn("", part.strip(), count=1)
+        if not count:
+            return False                   # not a sentence saying what day it is
+        for word in re.findall(r"[a-z0-9'’-]+", body.lower()):
+            if word not in allowed:
+                return False               # another claim, or a day this clock does not say
+            named = named or word in names
+    return named
+
+
 def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
           context: str = "", now: float | None = None) -> str:
     parts = []
@@ -222,6 +259,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     if "F" in rules and (said := spoken.machine(text)):
         return {"verdict": "broken", "rule": "F", "why": f"it would read out machine text: {said[:120]}",
                 "by": "code", "flags": ["F"], "ms": 0}
+    if "E" in rules and says_the_day(text, now or time.time()):
+        return {"verdict": "ok", "rule": "", "why": "", "by": "code", "flags": [], "ms": 0}
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
