@@ -170,7 +170,8 @@ def covered(new: Line, earlier: list) -> float:
 
 
 # Sounds and the wake word, which ask for nothing. A line of the speaker's made only of these is not a
-# request, so it does not move the starting point and never earns a greeting of its own.
+# request, so it does not move the starting point an answer is checked against. It is still the
+# speaker talking, so Guard.calls keeps it and a greeting may answer it (greeting_since).
 _NOT_ASKING = set("sunday hey hi hello oh ohh um umm uh uhh hmm hm mm mmm mhm ah ahh er erm yo so well like huh".split())
 
 
@@ -220,10 +221,14 @@ class Guard:
     def __init__(self):
         self.lines: list = []        # Line, oldest first
         self.requests: list = []     # (when, what the speaker said) for each request with words in it
+        self.calls: list = []        # when the speaker talked, asking for something or only calling
         self.version = 0             # moves whenever what counts as said changes
         self.judged: dict = {}       # (line words, ids it was judged against) -> matched text or ""
 
     def heard(self, at: float, text: str):
+        if words(text):
+            self.calls.append(at)
+            self.calls = [c for c in self.calls if c > time.time() - KEEP_FOR][-500:]
         if has_content(text):
             self.requests.append((at, " ".join((text or "").split())))
             self.requests = [r for r in self.requests if r[0] > time.time() - KEEP_FOR][-500:]
@@ -231,6 +236,14 @@ class Guard:
     def last_request(self, before: float | None = None) -> float | None:
         """When the speaker last asked for something, at or before `before`."""
         for at, _ in reversed(self.requests):
+            if before is None or at <= before + 0.5:
+                return at
+        return None
+
+    def last_call(self, before: float | None = None) -> float | None:
+        """When the speaker last said anything, at or before `before`, whether it asked for
+        something or only called the name."""
+        for at in reversed(self.calls):
             if before is None or at <= before + 0.5:
                 return at
         return None
@@ -322,6 +335,7 @@ class Guard:
                     self.lines.append(Line(s, at, r.get("qid"), r.get("device"), "filler", r.get("source", "")))
         self.lines.sort(key=lambda x: x.at)
         self.requests.sort()
+        self.calls.sort()
         self.version += 1
 
 
@@ -442,9 +456,10 @@ def since_for(guard: Guard, source: str, now: float, question: str = "", asked_a
 
 
 def greeting_since(guard: Guard, now: float) -> float:
-    """A greeting is refused when anything was said from here on: since the speaker's latest request,
-    and within the last two minutes."""
-    return max(guard.last_request(now) or 0.0, now - GREETING_WINDOW)
+    """A greeting is refused when anything was said from here on: since the speaker last talked, and
+    within the last two minutes. The name on its own counts as talking: it asks for nothing, but
+    answering it with silence leaves no sign of being heard, so the speaker calls again."""
+    return max(guard.last_call(now) or 0.0, guard.last_request(now) or 0.0, now - GREETING_WINDOW)
 
 
 async def _check_cli(argv):
