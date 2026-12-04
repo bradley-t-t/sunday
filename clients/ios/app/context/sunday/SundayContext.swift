@@ -1,107 +1,66 @@
 import ActivityKit
 import Foundation
-import SwiftUI
 import UIKit
 import WidgetKit
 
-struct Exchange: Identifiable, Codable, Equatable {
-    var id = UUID()
-    var asked: String
-    var when = Date()
-    var status: Status = .waiting
-    var note: String?
-    var said: String?
-    /// The Pi's number for the follow-up this entry carries, if it came as one.
-    var followUp: Int?
-
-    enum Status: String, Codable { case waiting, speaking, done, failed }
-
-    /// The question with case, punctuation and spacing ignored, so "what time is it?" and
-    /// "What time is it?" are the same request.
-    var key: String {
-        asked.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    /// Still being answered.
-    var live: Bool { status == .waiting || status == .speaking }
-
-    /// The same question twice in a row within `within` seconds keeps one entry: the newest answered
-    /// one, else the newest. So an unanswered copy never sits next to its answered twin.
-    static func merged(_ list: [Exchange], within: TimeInterval = 120) -> [Exchange] {
-        var out: [Exchange] = []
-        for e in list {
-            if let last = out.last, !e.key.isEmpty, last.key == e.key,
-               abs(e.when.timeIntervalSince(last.when)) <= within {
-                let lastCounts = last.live || last.said != nil
-                let newCounts = e.live || e.said != nil
-                if newCounts || !lastCounts { out[out.count - 1] = e }
-                continue
-            }
-            out.append(e)
-        }
-        return out
-    }
-}
-
-/// The app's state: the conversation, what's playing, and what the mic is doing.
+/// The app's state: the question being answered, what's playing, and what the mic is doing.
 @MainActor
-final class SundayContext: ObservableObject {
-    @Published var history: [Exchange] = []
-    /// True while audio is playing; it goes false in the gaps between streamed pieces too. The
-    /// Live Activity skips those gaps (see `updateActivity`).
-    @Published var speaking = false { didSet { if speaking != oldValue { updateActivity() } } }
-    @Published var busy = false
-    @Published var error: String?
-    @Published var status = SharedStore.snapshot ?? StatusSnapshot()
-    @Published var tab: AppTab = .home
+final class SundayContext {
+    /// The question being answered, or the last one.
+    private struct Exchange {
+        let asked: String
+        let at = Date()
+        var said: String?
+        /// From its first sound to its last, the gaps between streamed pieces included.
+        var speaking = false
+
+        /// The question with case, punctuation and spacing ignored, so "what time is it?" and
+        /// "What time is it?" are the same request.
+        var key: String { Self.key(asked) }
+
+        static func key(_ asked: String) -> String {
+            asked.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+    }
 
     let voice = Voice()
+    let home = HomeFeed()
     private let player = Player()
-    private var replays: [UUID: [Data]] = [:]
+    private var exchange: Exchange?
+    /// True while audio is playing; it goes false in the gaps between streamed pieces too.
+    private var speaking = false { didSet { if speaking != oldValue { updateActivity() } } }
+    private var busy = false
     private var current: Task<Void, Never>?
     private var started = false
     private var activity: Activity<ListeningAttributes>?
-    /// The entry being answered or played, for the Live Activity's lines.
-    private var playing: UUID?
     /// The Live Activity's last state, so an update that changes nothing isn't sent.
     private var sent: ListeningAttributes.ContentState?
-    var demo = false
+    private(set) var demo = false
+
+    private var interruptedAt: Date?
+    private var namedAt: Date?
+    private var failedAt: Date?
+    private var newsAt: Date?
+    /// What the Pi was already working on when the question was asked.
+    private var workBefore: Set<String> = []
+    /// The finger that is down: since when, and what it came down on.
+    private var touch: (at: Date, answering: Bool, hearing: Bool)?
+    private var opening: Task<Void, Never>?
 
     /// The app's one SundayContext, for the Live Activity's Stop button (StopSundayIntent).
     static weak var running: SundayContext?
 
-    private static var saved: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("history.json")
-    }
-
     init() {
         Self.running = self
-        do {
-            let old = try JSONDecoder().decode([Exchange].self, from: Data(contentsOf: Self.saved))
-            history = old.map { var e = $0; if e.live { e.status = .failed; e.note = "Interrupted" }; return e }
-            if tidy() { save() }
-        } catch CocoaError.fileReadNoSuchFile {
-            // None saved yet.
-        } catch {
-            Log.failed("reading the saved history", error)
-        }
         player.onChange = { [weak self] playing in self?.speaking = playing }
-        voice.onHeard = { [weak self] question in self?.submit(question, spoken: true) }
-        voice.onWake = { [weak self] in self?.stopSpeaking(resume: false) }
+        voice.onHeard = { [weak self] question in self?.ask(question) }
+        voice.onWake = { [weak self] in self?.heardName() }
+        voice.onPhase = { [weak self] in self?.updateActivity(after: 0) }
+        voice.onMic = { [weak self] in self?.updateActivity(after: Voice.shutGrace) }
+        home.onChange = { [weak self] in self?.homeChanged() }
         #if DEBUG
-        demo = CommandLine.arguments.contains("-demo")
+        demo = DemoLaunch.name != nil
         #endif
-    }
-
-    /// What the voice is doing (the composer's strip, the Live Activity).
-    var mood: Mood {
-        if speaking { return .speaking }
-        if busy { return .thinking }
-        switch voice.phase {
-        case .hearing: return .listening
-        case .waiting, .busy: return .idle
-        case .off: return Settings.alwaysListen ? .idle : .off
-        }
     }
 
     /// The first time the app comes up: open the mic for "Sunday" and read the Pi's status.
@@ -110,30 +69,197 @@ final class SundayContext: ObservableObject {
         started = true
         voice.alwaysListen = Settings.alwaysListen
         voice.quietToFinish = Settings.pause
-        if Settings.alwaysListen { await voice.startWaiting() }
-        updateActivity()
+        if Settings.alwaysListen { await voice.startWaiting() } else { voice.resume() }
         startFollowUps()
         await FollowUpFeed.askForNotifications()
         await refreshStatus()
     }
 
+    /// Back in front: iOS may have kept the mic when it couldn't be reopened from the background.
+    func reopenMic() async {
+        guard started, Settings.alwaysListen, voice.shutSince != nil else { return }
+        await voice.startWaiting()
+    }
+
+    /// Keeps the mic open for "Sunday" from now on.
+    func alwaysListen() async {
+        Settings.alwaysListen = true
+        voice.alwaysListen = true
+        if voice.phase == .off { await voice.startWaiting() }
+    }
+
+    /// Sunday is saying something, the gaps between streamed pieces included. Stop clears `current`.
+    private var talking: Bool { speaking || (current != nil && exchange?.speaking == true) }
+
+    /// A question is out, or its last words are being taken down.
+    private var asking: Bool { busy || voice.closing }
+
+    private func facts(_ now: Date) -> ReactorFacts {
+        ReactorFacts(
+            reachable: home.reachable,
+            micOpen: !voice.micMissing(now),
+            talking: talking,
+            hearing: voice.hearing,
+            asking: asking,
+            askedAt: busy ? exchange?.at : now,
+            beganWork: busy && home.picture.working.contains { !workBefore.contains($0.id) },
+            needsYou: home.picture.needsYou,
+            working: home.picture.isWorking,
+            interruptedAt: interruptedAt,
+            namedAt: namedAt,
+            failedAt: failedAt,
+            newsAt: newsAt,
+            finishedAt: home.finishedAt)
+    }
+
+    /// What Sunday is doing right now, for the Reactor.
+    func reactor(_ now: Date) -> ReactorState { .resolve(facts(now), now: now) }
+
+    /// The voice the Reactor moves to in that state, 0 to 1; nil when there's none.
+    func level(_ state: ReactorState) -> Double? {
+        switch state {
+        case .you: return voice.level
+        case .talking: return player.level
+        default: return nil
+        }
+    }
+
+    var operations: Int { max(1, home.picture.running) }
+    var steps: Int { home.steps }
+
+    /// A press this long is a hold: the question ends when the finger lifts.
+    private static let holdTime: TimeInterval = 0.35
+
+    /// A finger came down: whatever Sunday was doing stops, and it listens at once. Whether it was a
+    /// tap or a hold shows when the finger lifts.
+    func press() {
+        guard touch == nil, !demo else { return }
+        touch = (Date(), talking || busy, voice.phase == .hearing)
+        if voice.phase == .hearing { voice.grip(); return }
+        if talking { interruptedAt = Date() } else { namedAt = Date() }
+        opening = Task { await listen(held: true) }
+    }
+
+    /// The finger left. A hold asks what was heard. A tap on Sunday answering or listening leaves it
+    /// stopped; any other tap leaves it listening until a pause.
+    func lift(_ how: ReactorCanvas.Lift) {
+        guard let began = touch else { return }
+        touch = nil
+        let held = Date().timeIntervalSince(began.at) >= Self.holdTime
+        let taken = how == .taken || (how == .swiped && !held)
+        Task {
+            await opening?.value
+            if taken {
+                if began.hearing { voice.letGo() } else { voice.cancelHearing() }
+            } else if held {
+                voice.endHearing()
+            } else if began.answering || began.hearing {
+                voice.cancelHearing()
+            } else {
+                voice.letGo()
+            }
+        }
+    }
+
+    /// Listens until a pause (a control, a widget, the Action button, a link).
+    func listenNow() async { await listen(held: false) }
+
+    private func listen(held: Bool) async {
+        stopSpeaking(resume: false)
+        failedAt = nil
+        if await !voice.listenNow(held: held) {
+            voice.resume()
+            fail("listening", "the microphone couldn't be opened")
+        }
+    }
+
+    private func heardName() {
+        if talking { interruptedAt = Date() } else { namedAt = Date() }
+        failedAt = nil
+        stopSpeaking(resume: false)
+    }
+
+    private func fail(_ what: String, _ why: String) {
+        Log.failed(what, why)
+        failedAt = Date()
+        updateActivity()
+        updateActivity(after: ReactorState.troubleTime)
+    }
+
+    /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
+    func ask(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // The same question is already being answered (it came in twice, say by voice and by the
+        // shortcut): let that answer finish instead of starting over.
+        if let last = exchange, busy || talking, last.key == Exchange.key(text), Date().timeIntervalSince(last.at) < 60 {
+            voice.hold()
+            return
+        }
+        stopSpeaking(resume: false)
+        voice.hold()
+        failedAt = nil
+        exchange = Exchange(asked: text)
+        workBefore = Set(home.picture.working.map(\.id))
+        busy = true
+        updateActivity()
+        updateActivity(after: ReactorState.thinkingTime)
+        current = Task {
+            let client = SundayClient()
+            let sid = String(UInt64.random(in: 100_000_000...999_999_999_999))
+            do {
+                let (first, said) = try await client.start(sid, text: text)
+                try Task.checkCancellation()
+                exchange?.said = said
+                exchange?.speaking = true
+                if let said { SharedStore.rememberAnswer(said: said) }
+                busy = false
+                player.enqueue(first)
+                while let wav = try await client.next(sid) {
+                    try Task.checkCancellation()
+                    player.enqueue(wav)
+                }
+                await player.drain()
+            } catch {
+                guard !Task.isCancelled else { return }
+                await player.drain()
+                guard !Task.isCancelled else { return }
+                fail("answering a question", error.localizedDescription)
+            }
+            if !Task.isCancelled { finished() }
+        }
+    }
+
+    private func finished() {
+        busy = false
+        exchange?.speaking = false
+        voice.resume()
+        updateActivity()
+        WidgetCenter.shared.reloadAllTimelines()
+        Task { await refreshStatus() }
+    }
+
+    func stopSpeaking(resume: Bool) {
+        current?.cancel()
+        current = nil
+        player.stop()
+        busy = false
+        exchange?.speaking = false
+        if resume { voice.resume(); updateActivity() }
+    }
+
     private var followUpTask: Task<Void, Never>?
 
-    /// Late answers from the Pi's FollowUpService.py: a notification only when the app isn't in front,
-    /// and said aloud only while `stillTalking`. The Pi holds each request open until one arrives.
+    /// Late answers from the Pi's FollowUpService.py. The Pi holds each request open until one arrives.
     private func startFollowUps() {
-        guard followUpTask == nil, !demo else { return }
-        caughtUp()
+        guard followUpTask == nil else { return }
         followUpTask = Task { [weak self] in
             var misses = 0
             while !Task.isCancelled, self != nil {
                 do {
                     let items = try await FollowUpFeed.fetchNew(wait: 25)
                     misses = 0
-                    for item in items {
-                        await self?.followUp(item)
-                        FollowUpFeed.markSeen(item.n)
-                    }
+                    for item in items { await self?.followUp(item) }
                 } catch {
                     // Once for each run of failures.
                     if misses == 0 { Log.failed("reading the follow-ups", error) }
@@ -144,123 +270,99 @@ final class SundayContext: ObservableObject {
         }
     }
 
-    /// The app is up again: what a background refresh read meanwhile goes in the thread (it
-    /// was already a notification).
-    func caughtUp() {
-        for item in FollowUpFeed.takeStash() { _ = file(item) }
-    }
-
-    /// Puts a follow-up in the thread: the question it answers gets the answer, anything else
-    /// comes in as its own entry. Nil when it's there already.
-    private func file(_ item: FollowUpFeed.Item) -> UUID? {
-        guard !history.contains(where: { $0.followUp == item.n }) else { return nil }
-        let key = Exchange(asked: item.asked).key
-        let id: UUID
-        if let i = history.lastIndex(where: { !key.isEmpty && $0.key == key && !$0.live
-                                              && Date().timeIntervalSince($0.when) < 12 * 3600 }) {
-            history[i].said = item.text
-            history[i].status = .done
-            history[i].note = nil
-            history[i].followUp = item.n
-            id = history[i].id
-        } else {
-            var e = Exchange(asked: item.asked.isEmpty ? "Follow-up" : item.asked, status: .done, said: item.text)
-            e.followUp = item.n
-            history.append(e)
-            id = e.id
-        }
-        save()
-        SharedStore.rememberAnswer(said: item.text)
-        WidgetCenter.shared.reloadAllTimelines()
-        return id
-    }
-
     /// How recently the last question on this phone was asked for its answer to be said aloud
-    /// when it lands: past this the speaker has moved on, and it waits in the thread.
-    static let talkingWindow: TimeInterval = 180
+    /// when it lands: past this the speaker has moved on, and it's a notification.
+    private static let talkingWindow: TimeInterval = 180
 
-    /// The last thing asked on this phone (by voice, tap or typing), when, and whether it was said.
-    private var lastAsked: (id: UUID, at: Date, spoken: Bool)?
+    private var inFront: Bool { UIApplication.shared.applicationState == .active }
 
-    /// True when the app is in front, nothing else is being said or heard, and `id` is a spoken
-    /// question that is still the last thing in the thread.
-    private func stillTalking(_ id: UUID) -> Bool {
-        guard UIApplication.shared.applicationState == .active, !busy, !speaking,
-              voice.phase != .hearing, history.last?.id == id, let last = lastAsked, last.id == id,
-              last.spoken else { return false }
+    /// True when the app is in front, nothing else is being said or heard, and the follow-up answers
+    /// the last question asked on this phone, not long ago.
+    private func answersLast(_ item: FollowUpFeed.Item) -> Bool {
+        guard inFront, !busy, !talking, voice.phase != .hearing, let last = exchange, !last.key.isEmpty,
+              last.key == Exchange.key(item.asked) else { return false }
         return Date().timeIntervalSince(last.at) < Self.talkingWindow
     }
 
+    /// Said aloud when it answers the last question; otherwise it's a notification.
     private func followUp(_ item: FollowUpFeed.Item) async {
-        guard let id = file(item) else { return }
-        // Open in front, it's in the thread on screen: no notification on top.
-        let inFront = UIApplication.shared.applicationState == .active
-        if !inFront { await FollowUpFeed.notify(item) }
-        FollowUpFeed.markSeen(item.n)
-        guard inFront, stillTalking(id) else { return }
-        let wav: Data
-        do { wav = try await SundayClient().followUpAudio(item.n) } catch {
-            Log.failed("reading a follow-up's audio", error)
-            return
+        SharedStore.rememberAnswer(said: item.text)
+        WidgetCenter.shared.reloadAllTimelines()
+        if inFront { newsAt = Date() }
+        if answersLast(item) {
+            let audio = Task { try await SundayClient().followUpAudio(item.n) }
+            try? await Task.sleep(for: .seconds(ReactorState.newsTime))
+            do {
+                let wav = try await audio.value
+                if answersLast(item) {
+                    FollowUpFeed.markSeen(item.n)
+                    exchange?.said = item.text
+                    say(wav)
+                    return
+                }
+            } catch {
+                Log.failed("reading a follow-up's audio", error)
+            }
         }
-        guard stillTalking(id) else { return }
-        replays[id] = [wav]
-        playing = id
-        voice.hold()
-        player.enqueue(wav)
-        finishOnceDrained()
+        await FollowUpFeed.notify(item)
+        FollowUpFeed.markSeen(item.n)
     }
 
-    /// Plays an answer again: the sound kept from when it was said, or for a follow-up, its
-    /// words as sound from the Pi.
-    func play(_ e: Exchange) async {
-        if canReplay(e.id) { replay(e.id); return }
-        guard let n = e.followUp, !demo else { return }
+    /// Says a follow-up whose notification was tapped.
+    func say(followUp n: Int) async {
         do {
             let wav = try await SundayClient().followUpAudio(n)
-            replays[e.id] = [wav]
-            replay(e.id)
+            stopSpeaking(resume: false)
+            exchange = nil
+            say(wav)
         } catch {
-            self.error = error.localizedDescription
+            fail("reading a follow-up's audio", error.localizedDescription)
         }
     }
 
-    /// Publishes the Pi's status and the Home counts at once, then adds the routine lines when
-    /// that slower request comes back, into whatever is newest by then.
-    func refreshStatus() async {
-        guard !demo else { return }
+    private func say(_ wav: Data) {
+        voice.hold()
+        player.enqueue(wav)
+        current = Task {
+            await player.drain()
+            if !Task.isCancelled { finished() }
+        }
+    }
+
+    /// Reads the Pi's status, then adds the routine lines when that slower request comes back.
+    private func refreshStatus() async {
         var s = await StatusFetch.fetch()
         fillHomeLines(&s)
-        status = s
+        keep(s)
+        guard let list = try? await SundayClient().routines() else { return }
+        var now = SharedStore.snapshot ?? s
+        fillRoutineLines(list, &now)
+        keep(now)
+    }
+
+    private func homeChanged() {
+        var s = SharedStore.snapshot ?? StatusSnapshot()
+        fillHomeLines(&s)
+        keep(s)
+        updateActivity()
+    }
+
+    private func keep(_ s: StatusSnapshot) {
+        guard s != SharedStore.snapshot else { return }
         SharedStore.snapshot = s
         WidgetCenter.shared.reloadAllTimelines()
-        guard let list = try? await SundayClient().routines() else { return }
-        let before = SharedStore.snapshot ?? status
-        var stored = before
-        fillRoutineLines(list, &stored)
-        fillRoutineLines(list, &status)
-        guard stored != before else { return }
-        SharedStore.snapshot = stored
-        WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// The Home page as HomeStore keeps it on disk (HomeStore.file, written on every update).
-    private static var homeFile: URL { URL.cachesDirectory.appending(path: "home-page.json") }
-    private struct SavedHome: Decodable {
-        struct Body: Decodable { var home: HomePage? }
-        var data: Body?
-    }
-
-    /// Fills the Home counts and their rows from the Home page's last copy, keeping the routine
-    /// rows. Left as is when the copy can't be read.
+    /// Fills what needs the owner and what's running from the Pi's live picture, keeping the routine
+    /// rows. Left as is until a picture has come in.
     private func fillHomeLines(_ s: inout StatusSnapshot) {
-        guard let data = try? Data(contentsOf: Self.homeFile),
-              let page = (try? JSONDecoder().decode(SavedHome.self, from: data))?.data?.home else { return }
-        s.needsYou = page.attention.count
-        s.working = page.working.count
-        let needs = page.attention.map { WidgetRow(title: $0.title, side: "Needs you", kind: "needs") }
-        let working = page.working.map { item in
-            // Home shows a running item's time since it started; a widget can't tick, so minutes.
+        guard home.seenAt != nil else { return }
+        let picture = home.picture
+        s.needsYou = picture.attention.count
+        s.working = picture.working.count
+        let needs = picture.attention.map { WidgetRow(title: $0.title, side: "Needs you", kind: "needs") }
+        let working = picture.working.map { item in
+            // A widget can't tick, so a running item's time since it started is in minutes.
             var side = ""
             if item.state == "running", let d = item.date, d < .now {
                 let m = Int(Date.now.timeIntervalSince(d) / 60)
@@ -273,14 +375,13 @@ final class SundayContext: ObservableObject {
     }
 
     /// Fills the failing count, the next routine and their rows from the routine list, keeping
-    /// the Home rows.
+    /// the live picture's rows.
     private func fillRoutineLines(_ list: RoutineList, _ s: inout StatusSnapshot) {
-        let all = list.all
-        let failing = all.filter { $0.result == "failed" }
+        let failing = list.all.filter { $0.result == "failed" }
         s.failingRoutines = failing.count
         let failed = failing.map { WidgetRow(title: $0.name, side: $0.sideText, kind: "failed") }
         var next: [WidgetRow] = []
-        if let r = all.first(where: { $0.next != nil && !["running", "failed", "paused"].contains($0.result) }) {
+        if let r = list.all.first(where: { $0.next != nil && !["running", "failed", "paused"].contains($0.result) }) {
             s.nextRoutine = "\(r.name) \(r.sideText)"
             next = [WidgetRow(title: r.name, side: r.sideText, kind: "next")]
         } else {
@@ -290,184 +391,32 @@ final class SundayContext: ObservableObject {
         s.rows = Array((home + failed + next).prefix(4))
     }
 
-    /// A status the Pi sent with something else (a truck button's answer).
-    func apply(_ newStatus: StatusSnapshot) {
-        status = newStatus
-        SharedStore.snapshot = newStatus
-        WidgetCenter.shared.reloadAllTimelines()
-    }
+    /// How long the Live Activity trusts a picture of the Pi it can't refresh.
+    private static let pictureTime: TimeInterval = 600
 
-    func setAlwaysListen(_ on: Bool) async {
-        Settings.alwaysListen = on
-        await voice.setAlwaysListen(on)
-        updateActivity()
-    }
-
-    /// The mic button: stop Sunday talking, stop listening, or start listening.
-    func tapMic() async {
-        if speaking || busy { stopSpeaking(resume: true); return }
-        if voice.phase == .hearing { voice.cancelHearing(); updateActivity(); return }
-        await listenNow()
-    }
-
-    func listenNow() async {
-        stopSpeaking(resume: false)
-        error = nil
-        await voice.listenNow()
-        if let p = voice.problem { error = p }
-        updateActivity()
-    }
-
-    /// Something said, typed or picked from a suggestion. Said by voice it's answered aloud;
-    /// typed or tapped it's answered in text only. Either way the answer lands in the chat.
-    func submit(_ question: String, spoken: Bool = false) {
-        // A routine's page is open: the message is about that routine, so it goes to its chat
-        // with its id and is answered against it, never to the general conversation.
-        if let routine = openRoutine {
-            Task { await routine.send(question) }
-            return
-        }
-        ask(question, spoken: spoken)
-    }
-
-    /// The chat of the routine whose page is open, if one is.
-    weak var openRoutine: RoutineChatContext?
-
-    /// Asks Sunday and plays the answer as it arrives, the same way the streaming shortcut does.
-    func ask(_ text: String, spoken: Bool = true) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let exchange = Exchange(asked: text)
-        // The same question is already being answered (it came in twice, say by voice and by the
-        // shortcut): let that answer finish instead of starting over with a second entry.
-        if let last = history.last, last.live, last.key == exchange.key, busy || speaking,
-           exchange.when.timeIntervalSince(last.when) < 60 {
-            voice.hold()
-            return
-        }
-        stopSpeaking(resume: false)
-        voice.hold()
-        error = nil
-        lastAsked = (exchange.id, Date(), spoken)
-        history.append(exchange)
-        save()
-        let id = exchange.id
-        playing = id
-        busy = true
-        updateActivity()
-        current = Task {
-            let client = SundayClient()
-            let sid = String(UInt64.random(in: 100_000_000...999_999_999_999))
-            var pieces: [Data] = []
-            do {
-                let (first, said) = try await client.start(sid, text: text, chat: !spoken)
-                pieces.append(first)
-                update(id) { $0.status = spoken ? .speaking : .waiting; $0.said = said }
-                if let said { SharedStore.rememberAnswer(said: said) }
-                busy = false
-                if spoken { player.enqueue(first) }
-                while !Task.isCancelled, let wav = try await client.next(sid) {
-                    pieces.append(wav)
-                    if spoken { player.enqueue(wav) }
-                }
-                if spoken {
-                    await player.drain()
-                    replays[id] = pieces
-                }
-                update(id) { $0.status = .done }
-            } catch {
-                if spoken, !pieces.isEmpty { replays[id] = pieces }
-                let message = error.localizedDescription
-                update(id) { $0.status = Task.isCancelled ? .done : .failed; $0.note = Task.isCancelled ? ($0.said == nil ? "Stopped" : nil) : message }
-                if !Task.isCancelled { self.error = message }
-            }
-            busy = false
-            if !Task.isCancelled { finished() }
+    private func updateActivity(after seconds: TimeInterval) {
+        Task {
+            try? await Task.sleep(for: .seconds(seconds + 0.1))
+            updateActivity()
         }
     }
 
-    private func finishOnceDrained() {
-        current = Task {
-            await player.drain()
-            if !Task.isCancelled { finished() }
-        }
-    }
-
-    private func finished() {
-        voice.resume()
-        updateActivity()
-        WidgetCenter.shared.reloadAllTimelines()
-        Task { await refreshStatus() }
-    }
-
-    func canReplay(_ id: UUID) -> Bool { replays[id] != nil }
-
-    func replay(_ id: UUID) {
-        guard let pieces = replays[id] else { return }
-        stopSpeaking(resume: false)
-        playing = id
-        voice.hold()
-        pieces.forEach(player.enqueue)
-        finishOnceDrained()
-    }
-
-    func stopSpeaking(resume: Bool) {
-        current?.cancel()
-        current = nil
-        player.stop()
-        busy = false
-        if resume { voice.resume(); updateActivity() }
-    }
-
-    /// Why the last thing didn't work, while nothing else is going on.
-    var trouble: String? { mood.active ? nil : (error ?? voice.problem) }
-
-    func dismissTrouble() {
-        error = nil
-        voice.problem = nil
-    }
-
-    /// Folds repeated requests into one entry (see `Exchange.merged`). True if anything changed.
-    @discardableResult
-    private func tidy() -> Bool {
-        let kept = Exchange.merged(history)
-        guard kept.count != history.count else { return false }
-        let ids = Set(kept.map(\.id))
-        replays = replays.filter { ids.contains($0.key) }
-        history = kept
-        return true
-    }
-
-    private func save() {
-        tidy()
-        let keep = Array(history.suffix(200))
-        do { try JSONEncoder().encode(keep).write(to: Self.saved, options: .atomic) } catch { Log.failed("saving the history", error) }
-    }
-
-    private func update(_ id: UUID, _ change: (inout Exchange) -> Void) {
-        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
-        change(&history[i])
-        save()
-    }
-
-    func updateActivity() {
+    private func updateActivity() {
         guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let open = voice.phase != .off
-        let entry = history.first { $0.id == playing }
-        // A spoken reply that is still streaming counts as speaking, even while the player waits
-        // for its next piece. Stop clears `current` and the end of the reply marks the entry done.
-        let mood = current != nil && entry?.status == .speaking ? .speaking : self.mood
-        let line = mood.active ? mood.label : "Listening for “Sunday”"
+        let now = Date()
+        let shown = ReactorState.resolve(facts(now).lasting, now: now)
         let detail: String
-        switch mood {
-        case .idle, .listening: detail = "Say its name, or tap to talk"
-        case .speaking: detail = entry?.said ?? ""
+        switch shown {
+        case .ready, .you: detail = "Say its name, or tap to talk"
+        case .talking: detail = exchange?.said ?? ""
         default: detail = ""
         }
-        let said = mood == .thinking || mood == .speaking ? (entry?.asked ?? "") : ""
-        let state = ListeningAttributes.ContentState(mood: mood, line: line, detail: Self.short(detail), said: Self.short(said))
-        let content = ActivityContent(state: state, staleDate: nil)
-        if open {
+        let said = asking || talking ? (exchange?.asked ?? "") : ""
+        let state = ListeningAttributes.ContentState(state: shown, detail: Self.short(detail), said: Self.short(said))
+        // Only the picture behind these two can be out of date while the app is in the background.
+        let fromHome = shown == .needsYou || (shown == .working && !asking)
+        let content = ActivityContent(state: state, staleDate: fromHome ? home.seenAt?.addingTimeInterval(Self.pictureTime) : nil)
+        if voice.phase != .off {
             if let activity {
                 guard state != sent else { return }
                 Task { await activity.update(content) }

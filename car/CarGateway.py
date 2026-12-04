@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -129,54 +128,16 @@ def voice_phone(heard):
     return voice_request("/phone", {"text": heard}, timeout=80, key=phone_key())
 
 
-def voice_text(heard, chat=False):
-    """The voice server's own /phone answer as text (/phone/text), to speak a piece at a time.
-    `chat` is a question typed in the app: answered as a chat reply (Markdown, four sentences)."""
-    q = {"text": heard, **({"chat": "1"} if chat else {})}
-    return json.loads(voice_request("/phone/text", q, timeout=80, key=phone_key()).decode()).get("said", "")
-
-
-def truck_out(action):
-    """TruckService.py's whole answer to one action."""
-    out = ask_truck(action, 55) or {"ok": False, "say": NO_TRUCK}
-    log("truck %s -> ok=%s %s" % (action, out.get("ok"), out.get("error", "")))
-    return out
+def voice_text(heard):
+    """The voice server's own /phone answer as text (/phone/text), to speak a piece at a time."""
+    return json.loads(voice_request("/phone/text", {"text": heard}, timeout=80, key=phone_key()).decode()).get("said", "")
 
 
 def run_truck(action):
-    return truck_out(action).get("say") or NO_TRUCK
-
-
-TRUCK_BUTTONS = ("start", "stop", "lock", "unlock", "horn", "status")
-JOB_FIELDS = ("id", "label", "status", "where", "asked", "created", "started", "ended", "result", "error")
-
-
-def voice_jobs(path):
-    """The voice server's job list (localhost only there), as the app's Activity screen reads it."""
-    try:
-        got = voice_json(path, timeout=10)
-    except urllib.error.HTTPError as e:
-        try:
-            got = json.loads(e.read().decode() or "{}")
-        except ValueError:
-            got = {}
-        got.setdefault("ok", False)
-    except (OSError, ValueError) as e:
-        log("jobs not read: %s" % e)
-        return {"ok": False, "reason": "Sunday's job list didn't answer."}
-    if isinstance(got.get("jobs"), list):
-        got["jobs"] = [{k: (str(j.get(k))[:600] if k in ("result", "error") and j.get(k) else j.get(k))
-                        for k in JOB_FIELDS} for j in got["jobs"] if isinstance(j, dict)]
-    return got
-
-
-def voice_get(path, what, timeout=15):
-    """A read-only list from the voice server (localhost there), passed on as it is."""
-    try:
-        return voice_json(path, timeout=timeout)
-    except (OSError, ValueError) as e:
-        log("%s not read: %s" % (what, e))
-        return {"ok": False, "reason": "Sunday's %s didn't answer." % what}
+    """What TruckService.py says of one action."""
+    out = ask_truck(action, 55) or {"ok": False}
+    log("truck %s -> ok=%s %s" % (action, out.get("ok"), out.get("error", "")))
+    return out.get("say") or NO_TRUCK
 
 
 def noted(heard, said):
@@ -204,7 +165,7 @@ def answer(heard):
     return "failed", speak(NO_ANSWER)
 
 
-def answer_text(heard, chat=False):
+def answer_text(heard):
     """(how, the words to say) for what the speaker said: answer()'s path, as text."""
     if not re.search(r"\w", heard):
         return "silence", ""
@@ -212,7 +173,7 @@ def answer_text(heard, chat=False):
     if action:
         return "truck:" + action, noted(heard, run_truck(action))
     try:
-        return "claude", voice_text(heard, chat) or NO_ANSWER
+        return "claude", voice_text(heard) or NO_ANSWER
     except (OSError, ValueError) as e:
         log("voice server /phone/text failed: %s" % e)
     return "failed", NO_ANSWER
@@ -251,9 +212,8 @@ def pieces(text):
 streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "count", "sent", "done", "at", "said"}
 
 
-def stream_start(sid, heard, chat=False):
-    """Start answering `heard` for the streaming shortcut, one WAV piece at a time in order. A typed
-    question (`chat`) is never voiced: one piece of silence, words in X-Sunday-Said."""
+def stream_start(sid, heard):
+    """Start answering `heard` for the streaming shortcut, one WAV piece at a time in order."""
     job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time()}
     with lock:
         for old in [k for k, v in streams.items() if time.time() - v["at"] > STREAM_KEEP_S]:
@@ -273,13 +233,13 @@ def stream_start(sid, heard, chat=False):
     def work():
         started = time.time()
         try:
-            how, said = answer_text(heard, chat)
+            how, said = answer_text(heard)
         except Exception as e:
             log("stream failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
             how, said = "failed", NO_ANSWER
         job["said"] = said
         remember_answer(heard, said, how)
-        parts = [""] if chat else pieces(said)
+        parts = pieces(said)
         with job["cond"]:
             job["wavs"] = [None] * len(parts)
             job["count"] = len(parts)
@@ -373,9 +333,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send_json({"ok": True})
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
-                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routine/status",
-                        "/truck", "/jobs", "/jobs/stop", "/routines", "/routines/log", "/routines/chat",
-                        "/routines/delete", "/home", "/home/stream"):
+                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routines", "/home/stream"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -395,16 +353,12 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(query)
         if path == "/status":
             return self.send_json(cached_status())
-        if path in ("/home", "/home/stream"):
-            return self.home(path, q)
+        if path == "/home/stream":
+            return self.home()
         if path.startswith("/followups"):
             return self.followups(path, q)
-        if path == "/truck":
-            return self.truck(q)
-        if path.startswith("/jobs"):
-            return self.jobs(path, q)
-        if path.startswith("/routines"):
-            return self.routines(path, q)
+        if path == "/routines":
+            return self.routines()
         if path.startswith("/routine"):
             return self.routine(path, q)
         if path.startswith("/briefing"):
@@ -421,10 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
         self.send(200, wav, "audio/wav")
 
-    def home(self, path, q):
-        """The app's Home tab: the live feed, as one snapshot or as a stream of server-sent events."""
-        if path == "/home":
-            return self.send_json(feed().snapshot())
+    def home(self):
+        """The app's live picture, as a stream of server-sent events."""
         f = feed()
         sub = f.subscribe()
         try:
@@ -483,8 +435,6 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return None
         wait = number("wait", 20.0)
-        if path == "/routine/status":
-            return self.send_json(routine.status())
         if path == "/routine/result":
             out = routine.result(arg(q, "id"), wait)
         else:
@@ -494,45 +444,13 @@ class Handler(BaseHTTPRequestHandler):
             out = routine.ask(arg(q, "slot"), phone, arg(q, "test").lower() in ("1", "true", "yes"), wait)
         return self.send_json(out, 200 if out.get("ok") else 400)
 
-    def truck(self, q):
-        """A button on the app's Truck screen: the action on the truck, then the status after."""
-        action = arg(q, "do").lower()
-        if action not in TRUCK_BUTTONS:
-            return self.send_json({"ok": False, "say": "That isn't something the truck does."}, 400)
-        out = truck_out(action)
-        body = {"ok": bool(out.get("ok")), "say": out.get("say") or NO_TRUCK, "action": action,
-                "status": cached_status()}
-        return self.send_json(body)
-
-    def jobs(self, path, q):
-        """The app's Activity screen: the background jobs, and stopping one."""
-        if path == "/jobs/stop":
-            job = arg(q, "id")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job):
-                return self.send_json({"ok": False, "reason": "no such job"}, 400)
-            got = voice_jobs("/jobs/stop?" + urllib.parse.urlencode({"id": job, "tell": "0"}))
-        else:
-            got = voice_jobs("/jobs")
-        return self.send_json(got)
-
-    def routines(self, path, q):
-        """The app's Routines screen: every routine on the Core and in Claude, and one's log."""
-        if path in ("/routines/chat", "/routines/delete"):
-            rid = arg(q, "id")
-            if not re.fullmatch(r"new|core:[A-Za-z0-9_.-]{1,70}", rid):
-                return self.send_json({"ok": False, "reason": "no such routine"}, 400)
-            want = {"id": rid}
-            if path == "/routines/chat":
-                want.update(text=(q.get("text", [""])[0] or "")[:2000], reset=q.get("reset", [""])[0])
-            got = voice_get(path + "?" + urllib.parse.urlencode(want), "routine change", timeout=170)
-            return self.send_json(got)
-        if path == "/routines/log":
-            rid = arg(q, "id")
-            if not re.fullmatch(r"[A-Za-z0-9:_.-]{1,80}", rid):
-                return self.send_json({"ok": False, "reason": "no such routine"}, 400)
-            got = voice_get("/routines/log?" + urllib.parse.urlencode({"id": rid}), "routines log")
-        else:
-            got = voice_get("/routines", "routines")
+    def routines(self):
+        """The widgets' routines: every one on the Core and in Claude."""
+        try:
+            got = voice_json("/routines", timeout=15)
+        except (OSError, ValueError) as e:
+            log("routines not read: %s" % e)
+            got = {"ok": False, "reason": "Sunday's routines didn't answer."}
         return self.send_json(got)
 
     def briefing(self, path, q):
@@ -579,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"no sid\n")
         if path == "/phone/stream":
             started = time.time()
-            job = stream_start(sid, arg(q, "text"), chat=q.get("chat", [""])[0] == "1")
+            job = stream_start(sid, arg(q, "text"))
             wav = stream_piece(job, STREAM_WAIT_S + 20)
             log("stream first piece in %.1fs" % (time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}
@@ -607,12 +525,12 @@ _feed_lock = threading.Lock()
 
 
 def feed():
-    """The Home tab's live feed, started the first time it's asked for."""
+    """The app's live feed, started the first time it's asked for."""
     global _feed
     with _feed_lock:
         if _feed is None:
             _feed = home_feed.Feed(
-                status_fn=cached_status, jobs_fn=lambda: voice_jobs("/jobs"),
+                status_fn=cached_status, jobs_fn=lambda: voice_json("/jobs", timeout=10),
                 routine_fn=routine.status,
                 calendar_fn=lambda: briefing.calendar_events(2),
                 mail_fn=lambda: briefing.important_mail([]), log=log)

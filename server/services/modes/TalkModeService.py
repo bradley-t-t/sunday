@@ -2,7 +2,7 @@
 """Who holds the conversation, and how long a conversation stays open.
 
 Three talk modes, switched by voice ("Sunday, switch to Grok", "go local", "use the ElevenLabs
-agent"), from Settings in the popup, or at /talk/<mode> on the voice server; kept in
+agent"), by a popup on /events, or at /talk/<mode> on the voice server; kept in
 data/talk_mode.json, local to begin with:
 
   local       Sunday's own answer path: Claude for every answer, said in its own voice
@@ -36,8 +36,8 @@ with nothing said, he says goodbye ("that's all", "thanks Sunday", "bye"), or TA
 
 Always listening (data/always_listen.json, on to begin with): the device he is most likely
 talking to keeps its mic open while it is quiet, and what it hears is listened to like a
-follow-up window. "Always listen" and "only listen when I say your name" switch it, as does
-Settings in the popup.
+follow-up window. "Always listen" and "only listen when I say your name" switch it, as do a
+popup on /events and /always/on and /always/off.
 
     TalkModeService.py grok-token      print an ephemeral xAI token as JSON (the server runs this)
     TalkModeService.py said "<words>"  which mode those words switch to, if any, whether they turn always
@@ -300,7 +300,7 @@ def instructions(render, where: str, live: str, recent: str) -> str:
 
 class Said(str):
     """One stretch of the talk brain's speech, queued in place of a sentence: speak() plays its audio
-    as it streams, and its words go to the record and the popup."""
+    as it streams, and its words go to the record and the events."""
 
     def __new__(cls):
         s = super().__new__(cls, "…")

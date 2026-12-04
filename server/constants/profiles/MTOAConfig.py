@@ -160,12 +160,6 @@ def get(key, default=None):
     return node
 
 
-def owners():
-    """The GitHub owners as slug prefixes, ready for str.startswith."""
-    return tuple(o.strip().rstrip("/") + "/" for o in (get("github.owners") or [])
-                 if o and o.strip())
-
-
 def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 

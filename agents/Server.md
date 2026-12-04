@@ -24,8 +24,9 @@
 - **Before anything is spoken.** `SpeechGateService.py` checks every answer against Sunday's
   speaking rules (code first, a Haiku judge for the rest). `BrevityUtility.py` holds a reply to four
   English sentences. `RepeatGuardService.py` stops anything being said twice. `SpokenFormUtility.py`
-  and `PronunciationService.py` rewrite a line the way a person says it. `CanvasService.py` puts the
-  detail of an answer on screen instead of saying it.
+  and `PronunciationService.py` rewrite a line the way a person says it. Nothing is ever shown: an
+  answer too big for a voice is its gist and an offer to go on, and `sayable()`
+  (`VoiceModelService.py`) cuts any canvas block or fenced code a model still writes.
 - **Acting.** `ActionGateService.py` is a PreToolUse hook on Sunday's own sessions. A send, a
   payment or a deletion runs without a spoken yes only when the owner's words started it (the
   voiceprint's verdict, or a question from the owner's phone or keyboard) and a separate model,
@@ -41,10 +42,14 @@
   (`/always/on`, `/always/off`, `data/always_listen.json`): one device at a time keeps its mic open
   while quiet (the one talked to or used last, else a home cube while the owner is home) and
   answers only what was said to Sunday.
+- **What the popups draw from**, on the `/events` websocket, beside the turn itself (`listening`,
+  `status`, `speaking`, `spoken`, `done`, ...): `level` (how loud the speaker is, only in a listen
+  that has been shown), `envelope` (how loud each 50 ms of Sunday's own speech is, and when it
+  starts playing), `turn` (the follow-up window has opened or closed), and on
+  `listening`, `named` (its name was said) and `cut` (Sunday was talking and got cut off).
 - `FollowUpService.py`: late answers for the iPhone.
 - `ChatService.py`: every Claude Code session on the Pi, the Mac and the PC.
-- `RoutineService.py`: every routine on the Pi and in Claude.
-- `RhythmService.py`: what Sunday looks into on its own between exchanges.
+- `RoutineService.py`: every routine on the Pi.
 - `TranscriptService.py`: indexes Claude Code transcripts (`transcripts-sync.timer`, every five minutes).
 - `FactService.py`: maps each kind of information to where it lives.
 - `SpeechAuditService.py`: reads the speech log hourly for repeats.

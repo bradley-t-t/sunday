@@ -25,16 +25,16 @@
   live replay.
 - **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths and
   restarts `sunday-car` when code changed.
-- **The iPhone.** When `clients/ios` moves on `main`, the autodeploy has the Mac build `main` and
+- **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
   connected, has the Mac build, sign and install its own app, and patches the Windows app's
-  `app.asar` with the changed files.
+  `app.asar` with the changed files and `Sunday.exe` with a changed icon.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
   init script, installs `config.json` only when missing (the volume buttons write to it), retires
   the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
-- **Design.** `ops/design-upkeep-run.sh` makes one design improvement a day and lands it on
-  `main` through a pull request and its check.
+- **Design.** `ops/design-upkeep-run.sh` fixes at most one fault in the Reactor a day and lands it
+  on `main` through a pull request and its check.
 
 ## The Pi jobs
 
@@ -46,7 +46,7 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
 | `work-pickup.py` | every 2 minutes | Asks the voice server (`/jobs/sweep`) to resume jobs a restart cut off, start what's due, and resend answers that never arrived. Releases nothing. | `~/routine-logs/work-pickup.status.json` |
 | `sunday-device-check.py` | every 3 minutes | Checks and repairs Sunday on the Pi, Windows, the Mac and the cube, and keeps the Windows and Mac apps on `main`. | `~/sunday-device-check/report.md` |
 | `speech-audit-run.sh` | hourly | Checks the speech log for repeats and stale answers with `server/services/audits/SpeechAuditService.py`; reports only when something needs attention. First installed, with its cron line, by `deploy/deploy-server.sh`. | `~/routine-logs/speech-audit.status.json` |
-| `design-upkeep-run.sh` | daily at 4:30 | One design improvement in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.md`, landed on `main` once its check passes. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
+| `design-upkeep-run.sh` | daily at 4:30 | At most one fault in the Reactor fixed in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.md`, landed on `main` once all 182 changes between circumstances measure smooth, a separate judge passes it and its check is green. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
 
 `car/` runs on the Pi from `~/sunday-car` as the `sunday-car` service.
 
@@ -63,7 +63,7 @@ python3 clients/MacLive.py install               # install the Mac's live push
 - The Mac build is signed with the Mac's Apple Development certificate
   (`popup/services/builds/MacSignService.js`), so macOS keeps its microphone and system audio
   permissions across updates. With no certificate the build fails.
-- `popup/services/builds/IconService.py` redraws the icons and the logo.
+- `popup/services/builds/IconService.py` redraws the icons.
 
 Another computer as an ear:
 

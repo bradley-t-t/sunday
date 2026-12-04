@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Every Claude chat on the Pi, Mac and PC as one list (/chats), built by running ChatScanService.py on
-each machine. Times are in ms. Usage: ChatService.py [history | scan]."""
+"""Every Claude chat on the Pi, Mac and PC as one list (the `chats` event), built by running
+ChatScanService.py on each machine. Times are in ms. Usage: ChatService.py [scan]."""
 
 import asyncio
 import json
-import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -56,27 +54,10 @@ class Chats:
         self.every, self.hold = every, hold
         self.seen = {}          # host key -> (rows, when)
         self.rows: list = []
-        self._past = None       # (rows, when) of the last history read
         self._quiet = set()     # hosts whose silence is already logged
 
-    @staticmethod
-    def role(host: dict | None) -> str:
-        """Which of the owner's machines a row came from, kept out of sight: "core" (here), "desk" or
-        "pc". The popups only use it to know whether a chat can be opened where they run."""
-        return "core" if host is None else host.get("role") or "desk"
-
-    async def conversation(self, sid: str, on: str) -> list:
-        """Every message of one conversation, read off the machine it is on."""
-        if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid or ""):
-            return []
-        host = None if on == "core" else next((h for h in self.hosts if self.role(h) == on), False)
-        if host is False:
-            return []
-        out = await self.run(host, f"MODE = 'log'\nSID = {sid!r}\n" + SCAN, 60)
-        return [m for m in out if isinstance(m, dict) and m.get("text")]
-
-    async def run(self, host: dict | None, script: str, timeout: float):
-        """SCAN (or a variant) run here or on a host, and the JSON it printed last."""
+    async def scan(self, host: dict | None) -> list:
+        """SCAN run here or on a host: the chats it found there."""
         if host is None:
             cmd = [sys.executable, "-"]
         else:
@@ -84,17 +65,12 @@ class Chats:
         proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.DEVNULL)
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(script.encode()), timeout)
+            out, _ = await asyncio.wait_for(proc.communicate(SCAN.encode()), 20)
         except asyncio.TimeoutError:
             proc.kill()
             raise
-        return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
-
-    async def scan(self, host: dict | None, mode: str = "live") -> list:
-        script = SCAN if mode == "live" else f"MODE = {mode!r}\n" + SCAN
-        rows = await self.run(host, script, 20 if mode == "live" else 90)
-        on = self.role(host)
-        return [{**r, "on": on} for r in rows if isinstance(r, dict) and r.get("id")]
+        rows = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
+        return [r for r in rows if isinstance(r, dict) and r.get("id")]
 
     async def refresh(self) -> list:
         keys = [None, *self.hosts]
@@ -132,28 +108,6 @@ class Chats:
                 self.on_change(merged)
         return merged
 
-    async def history(self, fresh: float = 60.0) -> list:
-        """Every conversation of the last month, on every machine, that isn't in the live list, newest
-        first. Cached for `fresh` seconds."""
-        if self._past and time.time() - self._past[1] < fresh:
-            return self._past[0]
-        keys = [None, *self.hosts]
-        got = await asyncio.gather(*(self.scan(h, "history") for h in keys), return_exceptions=True)
-        ids = {r["id"] for r in self.rows}
-        rows = []
-        for h, part in zip(keys, got):
-            if isinstance(part, Exception):
-                if self.log:
-                    self.log.info("chats: %s gave no history (%s)", "here" if h is None else h["ssh"], type(part).__name__)
-                continue
-            for r in part:
-                if r["id"] not in ids:
-                    ids.add(r["id"])
-                    rows.append(r)
-        rows.sort(key=lambda r: -(r.get("at") or 0))
-        self._past = (rows[:400], time.time())
-        return self._past[0]
-
     async def keep(self):
         while True:
             try:
@@ -168,9 +122,9 @@ def hosts_from_config(config) -> list:
     """The Mac (desk.ssh) and the PC (pc.ssh), as the profile names them."""
     out = []
     if config.get("desk.ssh", ""):
-        out.append({"ssh": config.get("desk.ssh", ""), "python": config.get("desk.python", "") or "python3", "role": "desk"})
+        out.append({"ssh": config.get("desk.ssh", ""), "python": config.get("desk.python", "") or "python3"})
     if config.get("pc.ssh", ""):
-        out.append({"ssh": config.get("pc.ssh", ""), "python": config.get("pc.python", "") or "python", "role": "pc"})
+        out.append({"ssh": config.get("pc.ssh", ""), "python": config.get("pc.python", "") or "python"})
     return out
 
 
@@ -181,8 +135,4 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from constants.profiles import MTOAConfig as mtoa_config
     c = Chats(hosts_from_config(mtoa_config))
-    if sys.argv[1:] == ["history"]:
-        rows = asyncio.run(c.history())
-    else:
-        rows = asyncio.run(c.refresh())
-    print(json.dumps(rows, indent=2))
+    print(json.dumps(asyncio.run(c.refresh()), indent=2))

@@ -17,12 +17,21 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         if s.category != .playAndRecord || s.categoryOptions != options {
             do { try s.setCategory(.playAndRecord, mode: .default, options: options) } catch { Log.failed("setting the audio category", error) }
         }
+        // Otherwise iOS drops the press's tap and the wake sound while the mic is open.
+        do { try s.setAllowHapticsAndSystemSoundsDuringRecording(true) } catch { Log.failed("allowing haptics beside the mic", error) }
         do { try s.setActive(true) } catch { Log.failed("activating the audio session", error) }
         // Only while speaking, and only when the route is the quiet earpiece (no headphones,
         // Bluetooth or car connected): say it out loud on the phone's speaker.
         if ducking, s.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
             do { try s.overrideOutputAudioPort(.speaker) } catch { Log.failed("moving the reply to the speaker", error) }
         }
+    }
+
+    /// How loud what is playing is right now, 0 to 1; 0 between pieces.
+    var level: Double {
+        guard let current else { return 0 }
+        current.updateMeters()
+        return Level.from(decibels: current.averagePower(forChannel: 0))
     }
 
     func enqueue(_ wav: Data) {
@@ -50,6 +59,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             do {
                 let p = try AVAudioPlayer(data: wav)
                 p.delegate = self
+                p.isMeteringEnabled = true
                 if p.play() {
                     current = p
                     onChange?(true)

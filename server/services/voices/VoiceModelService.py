@@ -5,8 +5,6 @@ import threading
 import numpy as np
 import sherpa_onnx
 import soxr
-from utils.replies import BrevityUtility as brevity
-from services.canvases import CanvasService as canvases
 from services.memories import MemoryService as memory
 from services.utterances import NonspeechService as nonspeech
 from services.speakers import SpeakerIDService as speaker_id
@@ -176,15 +174,6 @@ async def fold_notes():
     await notes.fold(NOTES_MODEL, DATA)
 
 
-def chat_rules(text: str) -> str:
-    """A typed chat reply: Markdown kept, nothing that only the code reads (SKIP, a canvas tag),
-    and at most four sentences, a list item counting as one (brevity.enforce_chat)."""
-    if "canvas" in text.lower():
-        text = canvases.split(text)[0]
-    text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
-    return brevity.enforce_chat(EMOJI.sub("", text).strip())
-
-
 SENTENCE_END = re.compile(r"[.!?;:](?:[\"')\]]*)\s+")
 
 
@@ -218,12 +207,20 @@ SESSION_LINE = "I'm on it, and I'll let you know."
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
 
 
+# Written to be read, never said: a canvas block or fenced code, whether or not its end made it.
+WRITTEN = re.compile(r"<canvas\b.*?(?:</canvas\s*>|\Z)|(```|~~~).*?(?:\1|\Z)|</canvas\s*>", re.S | re.I)
+
+
+def sayable(text: str) -> str:
+    """The text without its canvas blocks and fenced code. Cut from the whole of it, before it is split
+    into sentences: a line inside a block can't be told from speech on its own."""
+    return WRITTEN.sub("\n", text).strip()
+
+
 def voice_rules(text: str, first: bool) -> str:
     """The spoken rules, enforced in code rather than trusted to the prompt: no opening "okay", no
     narration, and nothing that only makes sense written down."""
-    # A canvas is for the screen and never for the voice, whichever way it arrived.
-    if "canvas" in text.lower():
-        text = canvases.split(text)[0]
+    text = sayable(text)
     # SKIP is a word for the code, never for the listener: on its own it means say nothing.
     text = re.sub(r"(?:^|(?<=[.!?\s]))\W*\bSKIP\b\W*(?=\s|$)", " ", text).strip()
     if not text:
@@ -291,6 +288,22 @@ def quiet_tail(pcm: bytes, tail: float) -> float:
         if len(loud):
             return (len(x) - (loud[-1] + 1) * step) / OUT_RATE
     return tail + len(x) / OUT_RATE
+
+
+ENVELOPE_STEP = 0.05                  # seconds of sound each value stands for
+
+
+def loudness(x: np.ndarray, quiet: float, loud: float) -> float:
+    """How loud samples (-1 to 1) are: 0 at `quiet` dBFS or under, 1 at `loud` or over."""
+    db = 10 * float(np.log10(np.square(x).mean() + 1e-12))
+    return round(min(max((db - quiet) / (loud - quiet), 0.0), 1.0), 3)
+
+
+def envelope(pcm: bytes) -> list:
+    """How loud each ENVELOPE_STEP of speech (OUT_RATE s16le) is, 0 to 1."""
+    x = np.frombuffer(pcm[:len(pcm) // 2 * 2], dtype="<i2").astype(np.float32) / 32768
+    step = int(OUT_RATE * ENVELOPE_STEP)
+    return [loudness(x[i:i + step], -45, -12) for i in range(0, len(x), step)]
 
 
 def clauses(text: str) -> list[str]:

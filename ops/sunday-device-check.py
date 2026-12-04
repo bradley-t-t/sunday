@@ -22,12 +22,12 @@ BRANCH = "origin/main"
 # once make git refuse the ref update ("cannot lock ref 'refs/remotes/origin/main'"), so both wait
 # on this one instead.
 FETCH_LOCK = HOME / "routine-logs" / "sunday-src-fetch.lock"
-# App code from build.files is compared, except these (vendor is copied in at build, host.json baked).
-SKIP_CODE = ("vendor/**", "host.json")
+# App code from build.files is compared, except host.json, which is baked in at build.
+SKIP_CODE = ("host.json",)
 CODE_EXT = (".js", ".html", ".css")
 # Resources compared, by their shipped (`to`) names. The Mac's ear runs outside the app's code: its
 # Python as shipped, and the audio helper's source, shipped beside the binary so a change is seen.
-SHIPPED_RES = {"win": ["audio-playing.ps1"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
+SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
 CUBE_IP = "192.0.2.37"
@@ -204,6 +204,13 @@ Get-ChildItem $x -Recurse -Directory | Sort-Object { $_.FullName.Length } -Desce
 if (Test-Path "$stage\app.asar.new") { Remove-Item "$stage\app.asar.new" -Force }
 & npx.cmd -y @electron/asar pack $x "$stage\app.asar.new" 2>$null | Out-Null
 if (-not (Test-Path "$stage\app.asar.new")) { throw 'packing the new app.asar failed' }
+# The icon Windows shows is inside Sunday.exe, so a new one is written into a copy of it.
+$icon = @(__RESCHANGED__) -contains 'icon.ico'
+$exe = "$env:LOCALAPPDATA\Programs\Sunday\Sunday.exe"
+if ($icon) {
+  & npx.cmd -y resedit-cli --in $exe --out "$exe.new" --allow-shrink --icon "1,$stage\res\icon.ico" 2>$null | Out-Null
+  if (-not (Test-Path "$exe.new")) { throw 'writing the new icon into Sunday.exe failed' }
+}
 Get-Process Sunday -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
@@ -213,8 +220,13 @@ foreach ($f in @(__RESCHANGED__)) {
   if (Test-Path "$res\$f") { Copy-Item "$res\$f" "$res\$f.bak-$stamp" -Force }
   Copy-Item "$stage\res\$f" "$res\$f" -Force
 }
+if ($icon) { Move-Item "$exe.new" $exe -Force; & ie4uinit.exe -show }
 Start-ScheduledTask -TaskName Sunday
 Start-Sleep -Seconds 8
+# Only this change's backups stay, and only the scripts that are still shipped.
+Get-ChildItem $res -Filter '*.bak-*' | ? { $_.Name -notlike "*.bak-$stamp" } | Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem $res -Filter '*.ps1' | ? { @(__SHIPPED__) -notcontains $_.Name } | Remove-Item -Force -ErrorAction SilentlyContinue
+Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 [pscustomobject]@{ ok = $true; running = @(Get-Process Sunday -ErrorAction SilentlyContinue).Count; backup = "app.asar.bak-$stamp" } | ConvertTo-Json -Compress
 """
 
@@ -272,7 +284,7 @@ def check_windows(state, tree, app, files, res):
                 installed = [installed]
             # Code main no longer ships (an old flat app.js after a move) leaves the asar.
             app_gone = sorted(n for n in installed if n.endswith(CODE_EXT) and n not in app
-                              and not n.startswith(("vendor/", "node_modules/")))
+                              and not n.startswith("node_modules/"))
             if app_changed or res_changed or app_gone:
                 what = ", ".join(app_changed + res_changed + ["-" + n for n in app_gone])
                 ok, msg = deploy_windows(files, res, app_changed, res_changed, app_gone)
@@ -303,7 +315,7 @@ def deploy_windows(files, res, app_changed, res_changed, app_gone):
     if rc != 0:
         return False, "copy to the PC failed: " + txt.strip()[:200]
     script = (WIN_DEPLOY.replace("__APPCHANGED__", ps_list(app_changed)).replace("__APPGONE__", ps_list(app_gone))
-              .replace("__RESCHANGED__", ps_list(res_changed)))
+              .replace("__RESCHANGED__", ps_list(res_changed)).replace("__SHIPPED__", ps_list(SHIPPED_RES["win"])))
     rc, txt = ps(script, 400)
     res_json = last_json(txt)
     if not res_json or not res_json.get("ok"):

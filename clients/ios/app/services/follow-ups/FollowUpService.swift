@@ -4,7 +4,7 @@ import UserNotifications
 /// Late answers from the gateway's /car/followups, read while the app runs and by background
 /// refresh while it sleeps. No Apple push: a personal developer team doesn't get it.
 enum FollowUpFeed {
-    struct Item: Codable {
+    struct Item: Decodable {
         let n: Int
         let asked: String
         let text: String
@@ -15,7 +15,6 @@ enum FollowUpFeed {
     static let refreshID = "com.trentontaylor.sunday.followups"
     static let thread = "sunday-followups"
     private static let seenKey = "followups-seen"
-    private static let stashKey = "followups-stash"
 
     /// Unseen ones, oldest first; none on the first call. Doesn't mark them seen (markSeen does,
     /// once shown), so one that arrives as the app stops is read again next time.
@@ -39,21 +38,11 @@ enum FollowUpFeed {
         if n > (defaults.object(forKey: seenKey) as? Int ?? 0) { defaults.set(n, forKey: seenKey) }
     }
 
-    /// Ones read while the app was asleep, kept for the thread the next time it's up.
-    static func stash(_ items: [Item]) {
-        guard !items.isEmpty else { return }
-        let all = takeStash() + items
-        if let data = try? JSONEncoder().encode(Array(all.suffix(50))) { UserDefaults.standard.set(data, forKey: stashKey) }
-    }
+    private static let mark = "followup-"
 
-    static func takeStash() -> [Item] {
-        let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: stashKey) else { return [] }
-        defaults.removeObject(forKey: stashKey)
-        do { return try JSONDecoder().decode([Item].self, from: data) } catch {
-            Log.failed("reading the kept follow-ups", error)
-            return []
-        }
+    /// The follow-up a notification is for, or nil when it's for something else.
+    static func number(_ notification: String) -> Int? {
+        notification.hasPrefix(mark) ? Int(notification.dropFirst(mark.count)) : nil
     }
 
     static func askForNotifications() async {
@@ -63,7 +52,7 @@ enum FollowUpFeed {
     }
 
     /// A follow-up's notification says what came back in two sentences at most, without the
-    /// question. The thread has the rest.
+    /// question. Tapped, the app says all of it.
     static func notify(_ item: Item) async {
         let content = UNMutableNotificationContent()
         content.title = "Sunday"
@@ -71,7 +60,7 @@ enum FollowUpFeed {
         content.sound = .default
         content.threadIdentifier = thread
         content.interruptionLevel = .active
-        let request = UNNotificationRequest(identifier: "followup-\(item.n)", content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: mark + String(item.n), content: content, trigger: nil)
         do { try await UNUserNotificationCenter.current().add(request) } catch { Log.failed("showing a follow-up's notification", error) }
     }
 
@@ -102,7 +91,7 @@ enum FollowUpFeed {
                 do {
                     let items = try await fetchNew(wait: 0)
                     for item in items { await notify(item) }
-                    stash(items)
+                    if let newest = items.last { SharedStore.rememberAnswer(said: newest.text) }
                     for item in items { markSeen(item.n) }
                     task.setTaskCompleted(success: true)
                 } catch {

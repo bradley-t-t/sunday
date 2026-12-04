@@ -1,11 +1,12 @@
 import AVFoundation
+import Accelerate
 import AudioToolbox
 import Speech
 
 /// With Always listen on, the mic stays open and waits for "Sunday". The audio background mode keeps it
 /// running while locked, but only as long as iOS keeps the audio session alive.
 @MainActor
-final class Voice: ObservableObject {
+final class Voice {
     enum Phase: Equatable {
         case off        // mic closed
         case waiting    // mic open, waiting for "Sunday"
@@ -13,14 +14,19 @@ final class Voice: ObservableObject {
         case busy       // Sunday is thinking or talking; what the mic hears is ignored
     }
 
-    @Published private(set) var phase: Phase = .off
-    @Published private(set) var heard = ""
-    @Published var problem: String?
+    private(set) var phase: Phase = .off { didSet { if phase != oldValue { onPhase?() } } }
+    /// The finger that was holding has lifted: the recognizer is taking down its last words.
+    private(set) var closing = false
+    /// When the mic shut, or was found shut; nil while it's open or nothing has tried it yet.
+    private(set) var shutSince: Date?
 
     /// Called with the question once the speaker stops talking.
     var onHeard: ((String) -> Void)?
     /// Called the moment "Sunday" is heard, so anything playing can stop.
     var onWake: (() -> Void)?
+    var onPhase: (() -> Void)?
+    /// Called when the mic opens or shuts.
+    var onMic: (() -> Void)?
 
     var alwaysListen = true
     var quietToFinish: Double = 1.4
@@ -33,14 +39,26 @@ final class Voice: ObservableObject {
     private nonisolated let sink = Sink()
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
+    private var heard = ""
     private var text = ""
+    /// A finger is holding: the question ends when it lifts, never on a pause.
+    private var held = false
+    /// What was taken down before the recognizer had to start over in the middle of a question.
+    private var carried = ""
+    private var closedAt = Date()
     private var needsWake = true
     private var changedAt = Date()
     private var taskStarted = Date()
     private var hearingSince = Date()
     private var ticker: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
-    private var running = false
+    private var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            shutSince = running ? nil : Date()
+            onMic?()
+        }
+    }
 
     private static let wake = try! NSRegularExpression(pattern: "\\b(?:hey |ok |okay )?sunday\\b[,.!?]?\\s*",
                                                        options: [.caseInsensitive])
@@ -82,19 +100,57 @@ final class Voice: ObservableObject {
         }
     }
 
-    func startWaiting() async {
-        guard await openMic(report: false) else { return }
-        if phase == .off { phase = .waiting }
-        restartTask(needingWake: true)
+    /// Taking down a question right now.
+    var hearing: Bool { phase == .hearing && !closing }
+
+    /// The mic has been shut for longer than the moment a route change takes.
+    func micMissing(_ now: Date) -> Bool {
+        shutSince.map { now.timeIntervalSince($0) > Self.shutGrace } ?? false
     }
 
-    /// Listens for a question now, without the wake word (a tap, the Action button, a widget).
-    func listenNow() async {
-        guard await openMic(report: true) else { return }
+    static let shutGrace: TimeInterval = 1.5
+
+    /// How loud the mic is right now, 0 to 1.
+    var level: Double { Level.from(decibels: sink.loudness) }
+
+    func startWaiting() async {
+        guard await openMic() else { return }
+        if phase == .off { phase = .waiting }
+        if phase == .waiting { restartTask(needingWake: true) }
+    }
+
+    /// Listens for a question now, without the wake word. With `held`, until `endHearing`. False
+    /// when there's no mic to listen with.
+    func listenNow(held: Bool) async -> Bool {
+        guard await openMic() else { return false }
+        clear()
+        self.held = held
         restartTask(needingWake: false)
-        heard = ""
         hearingSince = Date()
         phase = .hearing
+        return true
+    }
+
+    /// A finger came down on a question already being taken down.
+    func grip() {
+        guard phase == .hearing else { return }
+        held = true
+    }
+
+    /// The finger lifted, and the question goes on until a pause.
+    func letGo() {
+        held = false
+        hearingSince = Date()
+    }
+
+    /// The question is over: asks it once the recognizer has its last words.
+    func endHearing() {
+        guard hearing else { return }
+        held = false
+        closing = true
+        closedAt = Date()
+        request?.endAudio()
+        request = nil
     }
 
     /// Stops taking down a question without asking it.
@@ -106,13 +162,20 @@ final class Voice: ObservableObject {
     /// Sunday is answering: keep the mic open but ignore it.
     func hold() {
         phase = .busy
-        heard = ""
+        clear()
         restartTask(needingWake: true)
+    }
+
+    private func clear() {
+        heard = ""
+        carried = ""
+        held = false
+        closing = false
     }
 
     /// The answer is over: wait for "Sunday" again, or close the mic.
     func resume() {
-        heard = ""
+        clear()
         if alwaysListen && running {
             phase = .waiting
             restartTask(needingWake: true)
@@ -121,39 +184,33 @@ final class Voice: ObservableObject {
         }
     }
 
-    func setAlwaysListen(_ on: Bool) async {
-        alwaysListen = on
-        if on, phase == .off { await startWaiting() }
-        if !on, phase == .waiting { closeMic() }
-    }
-
-    private func authorize(report: Bool) async -> Bool {
+    private func authorized() async -> Bool {
         let speech = SFSpeechRecognizer.authorizationStatus() == .authorized ? .authorized : await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
         }
         let mic = await AVAudioApplication.requestRecordPermission()
-        if speech != .authorized || !mic {
-            if report { problem = "Allow the microphone and speech recognition for Sunday in Settings." }
-            return false
-        }
-        return true
+        return speech == .authorized && mic
     }
 
-    /// `report` only when the user asked for voice. A background reopen fails quietly, so no
-    /// message pops up while the user is typing.
-    private func openMic(report: Bool) async -> Bool {
+    private func openMic() async -> Bool {
         if running { return true }
-        guard await authorize(report: report), let recognizer, recognizer.isAvailable else {
-            if report { problem = problem ?? "Speech recognition isn't available right now." }
-            return false
+        let opened = await startEngine()
+        if opened {
+            running = true
+            startTicker()
+        } else if shutSince == nil {
+            shutSince = Date()
+            onMic?()
         }
+        return opened
+    }
+
+    private func startEngine() async -> Bool {
+        guard await authorized(), let recognizer, recognizer.isAvailable else { return false }
         Player.activateSession(ducking: false)
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else {
-            if report { problem = "There's no microphone to listen with." }
-            return false
-        }
+        guard format.sampleRate > 0 else { return false }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [sink] buffer, _ in
             sink.append(buffer)
@@ -161,12 +218,8 @@ final class Voice: ObservableObject {
         engine.prepare()
         do { try engine.start() } catch {
             Log.failed("starting the microphone", error)
-            if report { problem = "The microphone wouldn't start." }
             return false
         }
-        problem = nil
-        running = true
-        startTicker()
         return true
     }
 
@@ -181,10 +234,11 @@ final class Voice: ObservableObject {
             engine.inputNode.removeTap(onBus: 0)
         }
         running = false
+        if shutSince == nil { shutSince = Date() }
         ticker?.cancel()
         ticker = nil
         phase = .off
-        heard = ""
+        clear()
     }
 
     /// After an interruption or a route change (CarPlay, a call), open the mic again.
@@ -194,7 +248,8 @@ final class Voice: ObservableObject {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         running = false
-        if await openMic(report: false) {
+        if await openMic() {
+            carried = heard
             restartTask(needingWake: was != .hearing)
             if was == .hearing { phase = .hearing } else if was != .busy { phase = .waiting }
         }
@@ -266,7 +321,7 @@ final class Voice: ObservableObject {
             if needsWake {
                 heard = Self.afterWake(words, at: wakeAt) ?? heard
             } else {
-                heard = words
+                heard = carried.isEmpty ? words : carried + " " + words
             }
         case .busy:
             // While Sunday talks, only "Sunday" itself interrupts it, said near the start.
@@ -314,7 +369,14 @@ final class Voice: ObservableObject {
 
     private func taskEnded() {
         // On-device recognition ends a task after a long silence; start another.
-        if phase == .hearing, !heard.isEmpty { finish(); return }
+        if phase == .hearing {
+            if closing || (!held && !heard.isEmpty) { finish(); return }
+            if held {
+                carried = heard
+                if running { restartTask(needingWake: false) }
+                return
+            }
+        }
         if running { restartTask(needingWake: phase != .hearing || needsWake) }
     }
 
@@ -338,6 +400,10 @@ final class Voice: ObservableObject {
         let now = Date()
         let quiet = now.timeIntervalSince(changedAt)
         switch phase {
+        case .hearing where closing:
+            if now.timeIntervalSince(closedAt) > 1.2 { finish() }
+        case .hearing where held:
+            break
         case .hearing:
             if !heard.isEmpty, quiet >= quietToFinish { finish() }
             else if heard.isEmpty, now.timeIntervalSince(hearingSince) > 7 { resume() }
@@ -349,20 +415,46 @@ final class Voice: ObservableObject {
             break
         }
     }
-
-    #if DEBUG
-    /// For the design screenshots (launched with -demo): shows a state without the mic.
-    func demo(_ phase: Phase, heard: String) {
-        self.phase = phase
-        self.heard = heard
-    }
-    #endif
 }
 
-/// Hands the mic's buffers to the current recognition request from the audio thread.
+/// Hands the mic's buffers to the current recognition request from the audio thread, and keeps how
+/// loud the newest one was.
 final class Sink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// The newest buffer in decibels, a piece at a time: iOS sends a tenth of a second at once,
+    /// which is too coarse to move to.
+    private var pieces: [Float] = []
+    private var arrived: TimeInterval = 0
+    private static let piece: TimeInterval = 0.025
+
     func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-    func append(_ b: AVAudioPCMBuffer) { lock.lock(); request?.append(b); lock.unlock() }
+
+    func append(_ b: AVAudioPCMBuffer) {
+        let loud = Self.measure(b)
+        lock.lock()
+        request?.append(b)
+        pieces = loud
+        arrived = ProcessInfo.processInfo.systemUptime
+        lock.unlock()
+    }
+
+    /// The newest buffer's loudness, played out over the time it lasts.
+    var loudness: Float {
+        lock.lock()
+        defer { lock.unlock() }
+        let age = ProcessInfo.processInfo.systemUptime - arrived
+        guard !pieces.isEmpty, age < 0.4 else { return -160 }
+        return pieces[min(pieces.count - 1, Int(age / Self.piece))]
+    }
+
+    private static func measure(_ b: AVAudioPCMBuffer) -> [Float] {
+        guard let samples = b.floatChannelData?[0] else { return [] }
+        let total = Int(b.frameLength), length = max(1, Int(b.format.sampleRate * piece))
+        return stride(from: 0, to: total, by: length).map { start in
+            var rms: Float = 0
+            vDSP_rmsqv(samples + start, 1, &rms, vDSP_Length(min(length, total - start)))
+            return rms > 0 ? 20 * log10(rms) : -160
+        }
+    }
 }

@@ -152,17 +152,6 @@ def _offline_gate():
           ["rule"] == "A")
     check("the fallback claims nothing", not re.search(r"\b(?:tried|accounts|working on)\b",
                                                          speech_gate.fallback_line(), re.I))
-
-
-def _offline_fillers():
-    """What covers the wait."""
-    from services.speech_gates import SpeechGateService as speech_gate
-    # 4:22 PM: what covers the wait is a fixed line that claims nothing, never a status written
-    # from the question before anything was checked.
-    check("the line said while it looks is a fixed one that claims nothing",
-          all(speech_gate.filler_line() in speech_gate.FILLERS for _ in range(6))
-          and not any(re.search(r"\b(?:still|done|working|finished|ready|yes|no)\b", f, re.I)
-                      for f in speech_gate.FILLERS))
     check("\"I'm still working on that\" goes to the judge as a status, never cleared as an acknowledgement",
           "E" in speech_gate.prefilter("I'm still working on that.", rules=speech_gate.rules_for("reply")))
 
@@ -182,7 +171,6 @@ def offline():
         _offline_desk(tmp)
 
     _offline_gate()
-    _offline_fillers()
 
 
 def judged(reps: int):
@@ -421,7 +409,7 @@ def phone_main():
 
 
     def answers(delay, said="It's three o'clock.", fail=False):
-        async def ask_text(heard, thread=None, qid=None, chat=False):
+        async def ask_text(heard, thread=None, qid=None):
             await asyncio.sleep(delay)
             if fail:
                 raise RuntimeError("the session died")

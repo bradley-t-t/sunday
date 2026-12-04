@@ -1,9 +1,8 @@
 # The iPhone app
 
 `clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car
-gateway (`car/CarGateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. Its
-look follows Design.md: black, white and Liquid Glass, no color of its own, and states told by
-symbols and words.
+gateway (`car/CarGateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. It
+shows one thing, the Reactor: no tabs, words or buttons.
 
 ## Listening
 
@@ -21,47 +20,40 @@ symbols and words.
 - iOS won't let an app start the mic from the background. Once the app is closed it listens again
   the next time it opens (the Action button, the control, a widget or the icon).
 
-## The app
+## The Reactor
 
-Four tabs: Home, Chat, Truck and Routines. It opens on Home.
-
-- **Home** is what Sunday is doing and what needs the owner: a headline, then Needs you, Working
-  on, Thinking about (one to three sentences, rewritten on the Pi within seconds of a change and
-  at least every 75 seconds), Finished (jobs from the last two hours) and Today. No navigation and
-  no truck buttons. The Pi keeps one live picture (`car/services/feeds/HomeFeedService.py`), with a
-  small model writing only the thought. The page draws its kept copy before the first frame, asks
-  for a fresh snapshot (`GET /car/home`) and holds a stream open (`GET /car/home/stream`,
-  server-sent events). It never waits for a location fix or a model. Times come as epoch seconds
-  and are worded on the phone, so a kept copy still reads right.
-- **Chat** is the conversation, drawn as Markdown, the newest always in view. A typed question is
-  answered as a chat reply (`chat=1`: Markdown, four sentences at most) and nothing about it is
-  ever said aloud, its late answer included. A spoken one is answered aloud. The answer's words
-  come from the Pi's `X-Sunday-Said` header.
-- **Truck** shows the last-known state, range, tires and the Pi's sentence, from `GET /car/status`,
-  then Start, Stop, Lock, Unlock, Horn & lights and Refresh. They really go to the truck
-  (`GET /car/truck?do=`, through `car/services/trucks/TruckService.py`, up to a minute). Start,
-  Stop, Unlock and the horn ask "Are you sure?" first. Below: the routine's two runs, recent runs
-  and the holidays the morning run skips, from `GET /car/routine/status`.
-- **Routines** lists everything on a clock from `GET /car/routines`: the Core's crontab and timers
-  and the scheduled tasks in the cloud. It reloads every 30 seconds and on pull down. A crontab
-  routine can be changed from its page: the field messages Claude (`GET /car/routines/chat`), which
-  asks about anything unclear and makes the change once the owner agrees; the thread is kept on the
-  Pi. Delete routine asks first (`GET /car/routines/delete`). The + opens the same chat for a new
-  routine.
-- There is no settings screen. The key lives in the Keychain, shared with the widgets.
-  `clients/ios/scripts/phone-key.sh` is a build step that puts the Pi's phone key in each build,
-  never in the repo.
-- Read the gateway's answers loosely: a field that's missing, empty or of another type is left out
-  rather than failing the screen, and a missing endpoint says so on its screen.
+- The screen is a web view showing `app/components/reactors/ReactorPage.html`, which loads
+  `popup/components/drawings/ReactorParts.js`, the desktop's own file, bundled by `project.yml`.
+  Never copy it. The web view takes no touches, reloads if its process dies, and stops drawing in
+  the background. Black in dark, white in light.
+- `app/utils/reactors/ReactorStateUtility.swift` decides the state, and its order is the rule:
+  offline, mic-off, talking, interrupt, name, you, thinking or working, trouble, news, finished,
+  needs-you, working, ready. `your-turn` is never shown: this app has no time when it hears a
+  reply without its name.
+- Offline is three failed tries in a row at the home stream. Mic-off waits 1.5 seconds, so a
+  change of headphones doesn't flash it, and never shows while Sunday is hearing, thinking or
+  talking.
+- The moving level is real: the mic's while the owner talks, the player's while Sunday does.
+- While the app is in front it holds `GET /car/home/stream` open (`HomeFeedService.swift`). That
+  gives needs-you, working and finished, and the widgets' counts.
+- Touch: press and hold anywhere to talk, and letting go asks the question. A tap stops Sunday
+  while it talks, thinks or listens; any other tap starts listening. Touches within 24 points of the
+  top or bottom edge are left to iOS.
+- VoiceOver reads one element, "Sunday", with the state in words. Its action is the tap.
+- Every answer is spoken, one from Ask Sunday included. The conversation isn't kept on the phone.
+- The key lives in the Keychain, shared with the widgets. `clients/ios/scripts/phone-key.sh` is a
+  build step that puts the Pi's phone key in each build, never in the repo.
+- Read the gateway's answers loosely: a field that's missing, empty or of another type is left out.
 
 ## Follow-ups
 
 - An answer that takes longer than its question can wait (a lookup, a job, a phone question past
   15 seconds, `PHONE_ANSWER_S`) comes back as a follow-up. The app holds a request open on
-  `/car/followups`; each follow-up goes in the thread under the question it answers.
-- It is said aloud only while the app is open in front, nothing else is playing, and it answers a
-  question spoken to the app in the last three minutes. The answer to a typed question is never
-  said. Otherwise it is a notification of at most two sentences (the Pi's `brief`).
+  `/car/followups`.
+- It is said aloud, after the news waves, only while the app is in front, nothing else is being
+  said or heard, and it answers the last question asked on this phone in the last three minutes.
+  Otherwise it is a notification of at most two sentences (the Pi's `brief`), with the app in
+  front too. Tapping the notification says the whole answer.
 - The app never starts talking on its own. An answer that came to nothing is never sent: the Pi
   starts a job that finds the real answer.
 - While the app is asleep a background refresh (`com.trentontaylor.sunday.followups`) checks now
@@ -93,7 +85,10 @@ sentence saying it will follow, then a follow-up in the app.
   the last answer. The widgets don't show the truck.
 - Lock Screen: talk and status circles, a last-answer rectangle, and the last answer inline.
 - Control Center, the Action button and the Lock Screen control: Talk to Sunday.
-- A Live Activity while the mic is open: Listening for "Sunday", Listening, Thinking or Speaking.
+- A Live Activity while the mic is open. It shows the state in words and in the colour of the mark's
+  core. Needs you and Working fall back to ready ten minutes after the last live picture.
+- The mark is `ReactorMark.swift`. A control and the inline widget take only a symbol, so they use
+  the ReactorMark symbol in the app's asset catalog, the same drawing.
 - Status comes only from `GET /car/status`, which reads files on the Pi. Never make a widget run
   `TruckService.py`: it would contact Uconnect and wake the truck.
 - The App Intents are one step each: Talk to Sunday opens the app listening; Ask Sunday takes a
@@ -113,7 +108,7 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
   XcodeGen. A new Swift file needs `project.yml` updated, then `xcodegen generate`; commit both.
 - `clients/ios/scripts/mac-install-main.sh` is what the autodeploy runs on the Mac to build `main`
   and install it on the phone.
-- Debug builds take `-demo <state>` in the simulator: `chat`, `chat-empty`, `chat-listening`,
-  `chat-thinking`, `chat-speaking`, `chat-trouble`, `truck`, `truck-running`, `truck-done`,
-  `routine-runs`, `followup`, `routines`, `routine-detail` or `widgets`. It shows sample data with
-  no mic and sends nothing. Add `-bottom` to start long screens scrolled to the end.
+- Debug builds take `-demo <state>` in the simulator: any state in `ReactorState.swift` (`ready`,
+  `you`, `needs-you`, ...), or `widgets`. There is no mic and nothing is sent.
+- To run it for real in the simulator, add `-endpoint http://127.0.0.1:<port>` for a stand-in
+  gateway. Never use a made-up key against the real one: wrong keys lock the phone out.

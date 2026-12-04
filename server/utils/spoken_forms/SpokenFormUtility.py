@@ -6,7 +6,7 @@ A voice reads exactly what is written. Kokoro's front end (espeak-ng) says "Oct 
 three zero" and "00:00" as four zeros, and ElevenLabs Flash, a small model, does not
 normalize numbers reliably either. So dates, times, money, units, symbols and the
 written shorthand are turned into words here, the way someone would say them across
-the room. This goes to the voice alone: the popup, the logs and the speech gate see the
+the room. This goes to the voice alone: the events, the logs and the speech gate see the
 line as written, and PronunciationService.py respells the result for each engine after this.
 
 It never adds a fact. A year is dropped only when it is this year, a time zone only
@@ -14,7 +14,7 @@ when it follows a clock time, and a written aside in brackets becomes a spoken o
 between commas.
 
 The answer to a yes or no question is said as the word and a few words at most (brief):
-"Yes, every two hours." What else was written goes to his screen and is never read out; he
+"Yes, every two hours." What else was written is left unsaid; he
 asks if he wants it. An answer to anything else, and an announcement, is said whole.
 
 Machine text - a shell's error line, a stack trace, an exit code, a path - is never said

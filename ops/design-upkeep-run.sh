@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The Claude turn makes one design change but never commits. This script limits it to OWNED, has a
-# separate judge review before-and-after shots, and lands it on main through SHIP.md.
+# The Claude turn fixes one fault in the Reactor, or nothing, and never commits. This script limits it
+# to OWNED, measures every change between circumstances, has a separate judge review before-and-after
+# shots, and lands it on main through SHIP.md.
 set -uo pipefail
 
 ID=design-upkeep
@@ -26,9 +27,9 @@ MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
-# The popup's page scripts, checked with node --check below.
-PAGE_JS="popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js popup/components/drawings/DrawingParts.js"
-OWNED="popup/styles/app.css popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview design agents/Design.md clients/ios/app clients/ios/app-group clients/ios/widgets"
+# The scripts are checked with node --check below.
+PAGE_JS="popup/components/drawings/ReactorParts.js popup/views/popups/PopupView.js popup/utils/circumstances/CircumstanceUtility.js"
+OWNED="popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview/preview.html agents/Design.md"
 
 mkdir -p "$LOGS"
 set -a
@@ -117,9 +118,9 @@ STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.md 2>
   printf '```\n\n## The stop list: kinds of change the judge keeps refusing\n\n'
   cat tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null || echo "(none yet)"
   printf '\n\n## Design changes on main, the last three weeks\n\n```\n'
-  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- popup/styles/app.css popup/views/popups/PopupView.html popup/views/popups/PopupView.js popup/views/home/HomeView.js popup/views/conversations/ConversationsView.js popup/views/routines/RoutinesView.js popup/views/operations/OperationsView.js popup/views/settings/SettingsView.js popup/views/popups/parts/PopupStart.js design agents/Design.md clients/ios | head -40
+  git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- $OWNED | head -40
   printf '```\n\n'
-  [ -z "$REMOVAL" ] || printf '## Today is a removal run\n\nToday remove one thing (dead CSS, an unused token, a duplicate style); add nothing. The judge fails anything added.\n\n'
+  [ -z "$REMOVAL" ] || printf '## Today is a removal run\n\nToday remove one thing (dead code, a duplicate line); add nothing. The judge fails anything added.\n\n'
   printf 'Today is %s. You are in %s, on the branch %s, at main.\n' "$(date +%A,\ %B\ %-d,\ %Y)" "$WORK" "$BRANCH"
 } > "$LOGS/$ID.prompt"
 
@@ -175,30 +176,29 @@ if [ -z "$(git status --porcelain --untracked-files=all -- $OWNED)" ]; then
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
 fi
 
-# The code still parses: every script of the app, every JSON file of the design system, and every
-# Swift file the turn touched at least balances its braces (there is no Swift compiler here).
+# The code still parses.
 BROKE=
-for f in $PAGE_JS ops/popup-preview/mock.js ops/popup-preview/after.js; do
+for f in $PAGE_JS; do
   [ -f "$f" ] && ! node --check "$f" >> "$LOG" 2>&1 && BROKE="$BROKE $f"
 done
-while read -r f; do
-  [ -f "$f" ] || continue
-  case "$f" in
-    *.json) python3 -m json.tool "$f" > /dev/null 2>> "$LOG" || BROKE="$BROKE $f" ;;
-    *.swift) python3 - "$f" <<'PY' >> "$LOG" 2>&1 || BROKE="$BROKE $f"
-import re, sys
-text = open(sys.argv[1]).read()
-text = re.sub(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*[\s\S]*?\*/', "", text)
-for a, b in ("{}", "()", "[]"):
-    if text.count(a) != text.count(b):
-        sys.exit(f"{sys.argv[1]}: {a}{b} do not balance")
-PY
-    ;;
-  esac
-done < <(git status --porcelain --untracked-files=all -- $OWNED | awk '{print $NF}')
 if [ -n "$BROKE" ]; then
   git diff >> "$LOG"
   finish 1 attention "the design change did not parse, so nothing landed:$BROKE"
+fi
+
+# Every circumstance still turns into every other one without a cut. Main's own measure, on the
+# change's Reactor, so the turn can't loosen it.
+MEASURE=$(mktemp -d "${TMPDIR:-/tmp}/$ID-jumps.XXXXXX") || finish 1 attention "no temporary folder for the measure"
+git archive origin/main ops/popup-preview | tar -x -C "$MEASURE"
+mkdir -p "$MEASURE/popup/components" && cp -R popup/components/. "$MEASURE/popup/components/"
+JUMPS=$(timeout 1200 bash "$MEASURE/ops/popup-preview/shot.sh" jumps 2>> "$LOG")
+JUMPED=$?
+rm -rf "$MEASURE"
+say "jumps: ${JUMPS:-not measured}"
+[ -n "$JUMPS" ] || finish 1 attention "the changes between circumstances could not be measured, so nothing landed"
+if [ "$JUMPED" -ne 0 ]; then
+  git reset -q --hard origin/main && git clean -fdq
+  finish 0 ok "refused: a circumstance would cut to another ($JUMPS)"
 fi
 
 # A removal run may only take away: a diff that adds more lines than it removes is refused here,
@@ -216,7 +216,6 @@ fi
 # A separate judge turn, with only Read, decides. Shots come from main's popup-preview so the maker
 # can't fake them; any fail, timeout, unreadable answer or missing shot puts main back.
 JUDGE_LIMIT=900
-JUDGE_TABS="home conversations routines activity settings"
 JROOT=$(mktemp -d "${TMPDIR:-/tmp}/$ID-judge.XXXXXX") || finish 1 attention "no temporary folder for the judge"
 JDIR="$JROOT/judge"
 JLOG="$JROOT/answer.txt"   # outside the judge's folder; kept in $LOG with a "judge| " prefix
@@ -246,15 +245,13 @@ git archive origin/main popup ops/popup-preview | tar -x -C "$JROOT/before"
 git archive origin/main ops/popup-preview | tar -x -C "$JROOT/after"
 cp -R popup/. "$JROOT/after/popup/"
 RENDERED=0
+WANTED=4
 for side in before after; do
-  for tab in $JUDGE_TABS; do
-    for theme in light dark; do
-      PNG=$(bash "$JROOT/$side/ops/popup-preview/shot.sh" "$side-$tab-$theme" "tab=$tab" 400 640 "$theme" 2>> "$LOG") \
-        && [ -s "$PNG" ] && mv "$PNG" "$JDIR/shots/" && RENDERED=$((RENDERED + 1))
-    done
+  for theme in light dark; do
+    PNG=$(bash "$JROOT/$side/ops/popup-preview/shot.sh" "$side-$theme" "$theme" 2>> "$LOG") \
+      && [ -s "$PNG" ] && mv "$PNG" "$JDIR/shots/" && RENDERED=$((RENDERED + 1))
   done
 done
-WANTED=$(( $(wc -w <<< "$JUDGE_TABS") * 4 ))
 [ "$RENDERED" -eq "$WANTED" ] || refuse none "only $RENDERED of $WANTED before-and-after shots rendered"
 git add -A -- $OWNED
 git diff --cached origin/main > "$JDIR/change.diff"
@@ -304,8 +301,8 @@ VERDICT=pass
 
 SUBJECT=$(head -n 1 .design-upkeep/commit.txt 2>/dev/null | sed 's/[[:space:]]*$//')
 BODY=$(tail -n +3 .design-upkeep/commit.txt 2>/dev/null)
-[ -n "$SUBJECT" ] || SUBJECT="Refine Sunday's design"
-[ -n "$BODY" ] || BODY="${TOLD:-One design improvement from the daily design upkeep.}"
+[ -n "$SUBJECT" ] || SUBJECT="Fix a fault in the Reactor"
+[ -n "$BODY" ] || BODY="${TOLD:-One fault fixed by the daily design upkeep.}"
 NAME=$(python3 "$CONFIG" get user.git_name)
 EMAIL=$(python3 "$CONFIG" get user.git_email)
 

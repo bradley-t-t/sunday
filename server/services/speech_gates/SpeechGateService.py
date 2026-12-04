@@ -4,8 +4,8 @@ rules before it is said. The rules in system_prompt.md are background for the mo
 this is what enforces them.
 
   A  giving up without having tried another route
-  B  asking him to type, read a screen, or use a chat or keyboard (saying a canvas that was
-     actually sent is on his screen is not asking him anything)
+  B  asking him to type, read a screen, or use a chat or keyboard, or claiming an answer is
+     on a screen: nothing Sunday says is shown anywhere
   C  speaking as something other than the one assistant (chats, sessions, agents, the desk)
   D  stating as done or live something that is still in progress
   E  stating a fact no live check in this turn backs: every fact needs a source read now,
@@ -22,7 +22,6 @@ more; an error or timeout after that fails open and says so loudly.
 """
 
 import asyncio
-import itertools
 import json
 import logging
 import os
@@ -60,7 +59,8 @@ ALWAYS_JUDGE = os.environ.get("VOICE_GATE_ALWAYS", "0") == "1"
 
 RULES = _render_all({
     "A": "giving up: it declines, defers or says it can't, without having tried another route",
-    "B": "asking {him} to type, read a screen, or use a chat, app or keyboard, when {he} answers by voice",
+    "B": ("asking {him} to type, read a screen, or use a chat, app or keyboard, when {he} answers by voice, or "
+          "claiming an answer is on a screen, when all of it is only said"),
     "C": "talking about chats, sessions, agents, the desk or relaying, as if something other than {assistant} did the work",
     "D": "stating as done, live or working something that is still in progress",
     "E": ("stating a fact no live check in this turn backs, from a transcript, a note, an earlier answer, a "
@@ -98,16 +98,6 @@ _D_UNDERWAY = re.compile(
     r"not yet|(?:I'?ll|I will) (?:tell|let) you (?:when|once|as soon as)[^.!?]*)", re.I)
 
 
-# "The breakdown is on your screen" asks nothing, so it is struck out before the B words are looked
-# for, but only when a canvas was really sent; any other screen mention still goes to the judge.
-_NAMED = r"(?!(?:click|tap|type|open|scroll|read|look|press|enter|reply|write|check|select|copy|paste)\b)\w+"
-_B_SHOWN = re.compile(
-    rf"\b(?:(?:it|that|this|they)(?:'?s|'?re| is| are)|(?:the|your)(?: {_NAMED}){{1,4}} (?:is|are)|(?:I'?ve|I have|I)"
-    rf"(?: just| also)? (?:put|pulled|brought|got|shown|showed|showing|putting|pulling)"
-    rf"(?: (?:it|that|them|the(?: {_NAMED}){{1,4}}))?"
-    r"(?: up)?)(?: all| also| now)?(?: up)? on (?:your|the|his) screens?(?: now)?|\bon (?:your|the) screen now\b", re.I)
-
-
 # Sentences that claim nothing (a question back, thanks, "didn't catch that"). A reply of only these
 # clears rule E without the judge; any other sentence is a claim and is judged.
 _STATES_NOTHING = re.compile(
@@ -122,13 +112,12 @@ def states_nothing(text: str) -> bool:
     return all(_STATES_NOTHING.fullmatch(p) for p in sentences(text))
 
 
-def prefilter(text: str, in_progress=(), rules: str = "ABCDE", shown: str = "") -> list:
-    """The rules this text might break. Empty means it is cleared without a judge. `shown` names
-    the canvas sent to the screen with this speech, if one was."""
+def prefilter(text: str, in_progress=(), rules: str = "ABCDE") -> list:
+    """The rules this text might break. Empty means it is cleared without a judge."""
     hits = []
     if "A" in rules and _A.search(text):
         hits.append("A")
-    if "B" in rules and _B.search(_B_SHOWN.sub(" ", text) if shown else text):
+    if "B" in rules and _B.search(text):
         hits.append("B")
     if "C" in rules and _C.search(text):
         hits.append("C")
@@ -172,7 +161,7 @@ DAY_QUESTION = re.compile(r"\bwhat\b[^?.!]*\b(?:day|date)\b|\bwhich day\b", re.I
 
 
 def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
-          shown: str = "", context: str = "", now: float | None = None) -> str:
+          context: str = "", now: float | None = None) -> str:
     parts = []
     judged = "".join(r for r in rules if r in JUDGED)
     if judged != JUDGED:
@@ -194,9 +183,6 @@ def _case(text: str, question: str, tools: list, in_progress: list, kind: str, r
     # CHECKING is already in TOOLS: listed here it reads as the work being unfinished.
     work = [p for p in in_progress if not p.startswith(LOOKUP_OUT)]
     parts.append("IN PROGRESS: " + ("; ".join(work) if work else "nothing"))
-    if "B" in rules:
-        parts.append("ON HIS SCREEN: " + (f"a canvas was sent with this speech: {shown}" if shown
-                                          else "nothing was sent to his screen with this speech"))
     # The judge gets the weekday wrong on its own, so it is told the date, but only for a "what day"
     # question: elsewhere it skews other verdicts, and a time would contradict a tool's "read at".
     if now and DAY_QUESTION.search(question):
@@ -227,19 +213,19 @@ def _parse(out: str) -> dict:
 
 
 async def check(text: str, question: str = "", tools=(), in_progress=(), kind: str = "reply",
-                shown: str = "", context: str = "", now: float | None = None) -> dict:
-    """{"verdict": ok|broken|error, "rule", "why", "by": code|prefilter|judge|error, "ms", "flags"}. shown:
-    the canvas sent with this speech or ""; context: the exchanges before; now: a replay's own clock."""
+                context: str = "", now: float | None = None) -> dict:
+    """{"verdict": ok|broken|error, "rule", "why", "by": code|prefilter|judge|error, "ms", "flags"}. context:
+    the exchanges before; now: a replay's own clock."""
     t0 = time.monotonic()
     tools, in_progress = list(tools), list(in_progress)
     rules = rules_for(kind)
     if "F" in rules and (said := spoken.machine(text)):
         return {"verdict": "broken", "rule": "F", "why": f"it would read out machine text: {said[:120]}",
                 "by": "code", "flags": ["F"], "ms": 0}
-    flags = prefilter(text, in_progress, rules, shown)
+    flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-    case = _case(text, question, tools, in_progress, kind, rules, shown, context, now or time.time())
+    case = _case(text, question, tools, in_progress, kind, rules, context, now or time.time())
     out, failures = "", []
     for _ in range(2):
         try:
@@ -287,8 +273,8 @@ ROUTES = _render_all({
           "every route truly fails, say in one sentence what you tried and what you are doing next, and start doing it. "
           "If {he} asked how or why something went wrong, tell {him} plainly what went wrong and why."),
     "B": ("{He} answers by voice only. Do that step yourself, or ask {him} for a spoken answer. Never ask {him} to type, "
-          "read a screen, click, or use a chat or keyboard. You may say the detail is on {his} screen only when your "
-          "answer carries a canvas block."),
+          "read a screen, click, or use a chat or keyboard. Nothing you write is shown on any screen: say the answer "
+          "itself, the gist in one or two sentences, and offer to go on."),
     "C": ("You are {assistant}, the one assistant, and all of that work is yours. Say it in the first person, with no "
           "chats, sessions, agents, desk, relaying or anything else doing the work."),
     "D": ("That work is still in progress. If a lookup on it already came back this turn or earlier, answer from "
@@ -327,16 +313,6 @@ FALLBACK = "I don't have a straight answer for that yet."
 
 def fallback_line() -> str:
     return FALLBACK
-
-
-# Said while an answer is looked up, before anything is known, so they carry nothing of the
-# question. Taken in turn, so two questions close together don't hear the same one.
-FILLERS = ("Let me check.", "One sec.", "Let me look.")
-_fillers = itertools.cycle(FILLERS)
-
-
-def filler_line() -> str:
-    return next(_fillers)
 
 
 def first_sentence(text: str) -> str:

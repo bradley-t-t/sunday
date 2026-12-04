@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Reactor</title>
+<style>
+  body { margin: 0; font: 12px system-ui, sans-serif; background: #fff; color: #555; }
+  body.dark { background: #000; color: #999; }
+  #sheet { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 12px; }
+  figure { margin: 0; text-align: center; }
+  figure div { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  pre { margin: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="sheet"></div>
+<pre id="out"></pre>
+<script src="../../popup/components/drawings/ReactorParts.js"></script>
+<script>
+"use strict";
+// ?theme=light|dark draws every circumstance once, with its mark beside it. ?jumps measures how
+// smoothly each one turns into each of the others.
+const Q = new URLSearchParams(location.search), ids = Reactor.STATES.map((s) => s[0]), DT = 1 / 60;
+const run = (A, seconds) => { for (let t = 0; t < seconds; t += DT) A.step(DT); };
+
+// The moments that pass quickly are drawn while they happen.
+const AT = { name: 0.2, interrupt: 0.35, news: 0.75, finished: 1.1, "your-turn": 4 };
+
+function sheet(theme) {
+  const ground = theme === "dark" ? "black" : "white";
+  document.body.classList.toggle("dark", theme === "dark");
+  for (const id of ids) {
+    const A = new Reactor.Actor("ready"), f = document.createElement("figure"), row = document.createElement("div");
+    run(A, 0.5);
+    A.work(2, 4);
+    A.set(id);
+    run(A, AT[id] || 2.6);
+    for (const [size, draw] of [[200, (g) => Reactor.draw(g, 88, ground, A)], [18, (g) => Reactor.mark(g, 8.3, A, ground)]]) {
+      const c = document.createElement("canvas"), g = c.getContext("2d");
+      c.width = c.height = size * 2;
+      c.style.width = c.style.height = `${size}px`;
+      g.scale(2, 2);
+      g.translate(size / 2, size / 2);
+      draw(g);
+      row.append(c);
+    }
+    f.append(row, document.createTextNode(id));
+    document.getElementById("sheet").append(f);
+  }
+}
+
+// The biggest change any small square of the picture makes in half a thousandth of a second, out of
+// 255, over every ordered pair of circumstances. Every frame that changes more than that is halved
+// until it is that short: motion, however quick, shrinks with it, and a cut doesn't.
+function jumps() {
+  // Drawn three times the size and shrunk, so the browser's own rounding of edges doesn't count.
+  const Z = 130, UP = 3, BL = 10, N = Z / BL, EPS = 0.0005;
+  const ctx = (size) => new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
+  const big = ctx(Z * UP), g = ctx(Z);
+  g.imageSmoothingQuality = "high";
+  const shot = (A) => {
+    big.resetTransform();
+    big.fillStyle = "#000";
+    big.fillRect(0, 0, Z * UP, Z * UP);
+    big.translate(Z * UP / 2, Z * UP / 2);
+    Reactor.draw(big, Z * UP * 0.43, "black", A);
+    g.drawImage(big.canvas, 0, 0, Z, Z);
+    return g.getImageData(0, 0, Z, Z).data;
+  };
+  const most = (a, b) => {
+    const bl = new Float32Array(N * N);
+    for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) {
+      const i = (y * Z + x) * 4;
+      bl[(y / BL | 0) * N + (x / BL | 0)] += (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+    }
+    return Math.max(...bl) / BL / BL;
+  };
+  const copy = (A) => Object.assign(new Reactor.Actor("ready"), structuredClone({ ...A }));
+  let worst = 1, where = "nowhere", pairs = 0, at = "";
+  // From A, drawn as x, over the next dt; the frame and the moment it ends on.
+  const look = (A, x, dt) => {
+    const B = copy(A);
+    B.step(dt);
+    const y = shot(B), m = most(x, y);
+    if (m > worst && dt <= EPS) { worst = m; where = at; }
+    else if (m > worst) { const [M, z] = look(A, x, dt / 2); look(M, z, dt / 2); }
+    return [B, y];
+  };
+  for (const a of ids) for (const b of ids) {
+    if (a === b) continue;
+    pairs++;
+    at = `${a} to ${b}`;
+    let A = new Reactor.Actor("ready", true);
+    run(A, 0.3);
+    A.set(a, true);
+    run(A, 0.9);
+    let x = shot(A);
+    A.set(b, true);
+    for (let f = 0; f < 40; f++) [A, x] = look(A, x, 1.5 * DT);
+  }
+  document.getElementById("out").textContent = `JUMPS ${worst.toFixed(2)} of 255 at most, ${where}, over ${pairs} changes END`;
+}
+
+if (Q.has("jumps")) jumps();
+else sheet(Q.get("theme") || "dark");
+</script>
+</body>
+</html>

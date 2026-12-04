@@ -72,18 +72,10 @@ enum SharedStore {
 /// saved snapshots won't decode.
 struct StatusSnapshot: Codable, Equatable {
     var piOnline = false
-    var truckState: String?        // "Locked", "Unlocked", "Running", "Off"
-    var truckAt: Date?
-    var truckFromCommand = false
-    var rangeMiles: Int?
     var lastAnswer: String?
     var lastAnswerAt: Date?
-    /// The truck's last report as one sentence (truck.say).
-    var truckSay: String?
-    /// Tires reading low in that report ("front left"), empty when all are fine.
-    var lowTires: [String]?
-    /// From the app: how many Home items need the owner, how many are being worked on, and how
-    /// many routines failed their last run.
+    /// From the app: how many things need the owner, how many are being worked on, and how many
+    /// routines failed their last run.
     var needsYou: Int = 0
     var working: Int = 0
     var failingRoutines: Int = 0
@@ -92,52 +84,19 @@ struct StatusSnapshot: Codable, Equatable {
     /// The routine that runs next with when ("Speech audit in 7m"), "" when none.
     var nextRoutine: String = ""
 
-    static let sample = StatusSnapshot(piOnline: true, truckState: "Locked",
-                                       truckAt: Date().addingTimeInterval(-3600 * 2), truckFromCommand: true,
-                                       rangeMiles: 290,
+    static let sample = StatusSnapshot(piOnline: true,
                                        lastAnswer: "The truck was locked at 7:40 PM, from your last command.",
-                                       lastAnswerAt: Date().addingTimeInterval(-600),
-                                       truckSay: "The truck is locked and off, with about 290 miles of range.",
-                                       lowTires: [])
+                                       lastAnswerAt: Date().addingTimeInterval(-600))
 
     /// Reads the Pi's /car/status JSON.
     static func parse(_ data: Data, keeping old: StatusSnapshot?) -> StatusSnapshot {
-        parse(json: Loose.object(data), keeping: old)
-    }
-
-    /// Reads the same JSON already decoded (it also comes inside /car/truck's answer).
-    static func parse(json: [String: Any]?, keeping old: StatusSnapshot?) -> StatusSnapshot {
         var s = old ?? StatusSnapshot()
-        guard let json else { return s }
+        guard let json = Loose.object(data) else { return s }
         s.piOnline = Loose.bool(json["ok"]) ?? false
-        let truck = json["truck"] as? [String: Any]
-        let readAt = Loose.date(truck?["at"])
-        var state: String?
-        if let locked = Loose.bool(truck?["locked"]) { state = locked ? "Locked" : "Unlocked" }
-        if Loose.bool(truck?["ignition_on"]) == true { state = "Running" }
-        s.truckState = state
-        s.truckAt = state == nil ? nil : readAt
-        s.truckFromCommand = false
-        s.rangeMiles = Loose.double(truck?["range_miles"]).map { Int($0.rounded()) }
-        s.truckSay = Loose.string(truck?["say"])
-        s.lowTires = (truck?["low_tires"] as? [Any])?.compactMap { Loose.string($0) }
-        if s.truckState == nil, s.truckAt == nil { s.truckAt = readAt }
-        if let cmd = json["last_command"] as? [String: Any], Loose.bool(cmd["ok"]) == true,
-           let action = Loose.string(cmd["action"]), let when = Loose.date(cmd["at"]),
-           let after = ["lock": "Locked", "unlock": "Unlocked", "start": "Running", "stop": "Off"][action] {
-            // The horn changes nothing, so only a lock, unlock, start or stop newer than the report counts.
-            if state == nil || s.truckAt == nil || when > s.truckAt! {
-                s.truckState = after
-                s.truckAt = when
-                s.truckFromCommand = true
-            }
-        }
         if let last = json["last_answer"] as? [String: Any], let said = Loose.string(last["said"]),
-           let when = Loose.date(last["at"]) {
-            if s.lastAnswerAt == nil || when > s.lastAnswerAt! {
-                s.lastAnswer = said
-                s.lastAnswerAt = when
-            }
+           let when = Loose.date(last["at"]), s.lastAnswerAt == nil || when > s.lastAnswerAt! {
+            s.lastAnswer = said
+            s.lastAnswerAt = when
         }
         return s
     }
@@ -148,14 +107,8 @@ extension StatusSnapshot {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         piOnline = try c.decodeIfPresent(Bool.self, forKey: .piOnline) ?? false
-        truckState = try c.decodeIfPresent(String.self, forKey: .truckState)
-        truckAt = try c.decodeIfPresent(Date.self, forKey: .truckAt)
-        truckFromCommand = try c.decodeIfPresent(Bool.self, forKey: .truckFromCommand) ?? false
-        rangeMiles = try c.decodeIfPresent(Int.self, forKey: .rangeMiles)
         lastAnswer = try c.decodeIfPresent(String.self, forKey: .lastAnswer)
         lastAnswerAt = try c.decodeIfPresent(Date.self, forKey: .lastAnswerAt)
-        truckSay = try c.decodeIfPresent(String.self, forKey: .truckSay)
-        lowTires = try c.decodeIfPresent([String].self, forKey: .lowTires)
         needsYou = try c.decodeIfPresent(Int.self, forKey: .needsYou) ?? 0
         working = try c.decodeIfPresent(Int.self, forKey: .working) ?? 0
         failingRoutines = try c.decodeIfPresent(Int.self, forKey: .failingRoutines) ?? 0
@@ -220,14 +173,6 @@ enum Loose {
         }
         if t > 100_000_000_000 { t /= 1000 }
         return Date(timeIntervalSince1970: t)
-    }
-
-    /// A "YYYY-MM-DD" day, as that day's start here.
-    static func day(_ v: Any?) -> Date? {
-        guard let s = string(v) else { return nil }
-        let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
     static func list(_ v: Any?) -> [[String: Any]] {

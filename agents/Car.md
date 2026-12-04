@@ -9,7 +9,7 @@ phone key in `X-Sunday-Key`.
   (py-uconnect); prints one JSON line.
 - `car/services/briefings/BriefingService.py`: the spoken drive briefing, built with no model.
 - `car/CarRoutine.py`: the morning and evening truck routine, on the Pi's clock.
-- `car/services/feeds/HomeFeedService.py`: the live feed behind the app's Home tab.
+- `car/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
 - `car/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
 
 ## Questions
@@ -26,13 +26,10 @@ phone key in `X-Sunday-Key`.
 - Shortcuts can't play audio while it downloads, so the streaming shortcut fetches the answer a
   piece at a time. Each piece is voiced at 24 kHz as soon as its words are in, so the first
   sentence plays without waiting on the rest.
-- `&chat=1` marks a question typed in the app: it is answered as a chat reply and never voiced,
-  and its words come back in X-Sunday-Said.
 
 ## The truck
 
-    GET /car/truck?do=start|stop|lock|unlock|horn|status    {"ok", "say", "action", "status"}
-    GET /car/status                                         the widgets' JSON
+    GET /car/status    the widgets' JSON
 
 - `TruckService.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`,
   `uconnect-pin`) through `~/bin/with-credential.py` and runs under `venv/`.
@@ -85,21 +82,21 @@ phone key in `X-Sunday-Key`.
 
       GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
       GET /car/routine/result?id=<run>&wait=20
-      GET /car/routine/status    the slots, when each runs next, the latest runs, the next holidays
 
 - `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`.
 
-## The app's other screens
+## What the app draws from
 
-    GET /car/home, /car/home/stream     the Home feed, as JSON or server-sent events
+    GET /car/home/stream    the live picture, as server-sent events
     GET /car/followups?after=<n>&wait=<s>, /car/followups/audio?n=<n>
-    GET /car/jobs, /car/jobs/stop?id=<job>
-    GET /car/routines, /car/routines/log?id=, /car/routines/chat?id=<id|new>[&text=][&reset=1], /car/routines/delete?id=
+    GET /car/routines       every routine on the Pi, for the widgets
 
-- Jobs, routines and follow-ups come from the voice server's `/jobs`, `/routines` and
-  `data/followups.json`. Its job routes and routine changes answer only on the Pi itself, so the
-  gateway passes them on.
-- A routine chat waits up to almost three minutes, since Claude answers it and then makes the change.
+- The live picture is `data.home`: `state` (`live`, `busy` or `calm`), `waiting` (how many
+  conversations are waiting on the owner, from the same list the popups get), `working`,
+  `finished` and `attention` (failed jobs, sites down, low tires, an event soon, mail).
+- It comes from the voice server's `/events` and `/jobs`, the uptime monitor, the truck's last
+  status, and the Mac's calendar and mail. Routines come from the voice server's `/routines`, and
+  follow-ups from `data/followups.json`.
 
 ## On the Pi
 

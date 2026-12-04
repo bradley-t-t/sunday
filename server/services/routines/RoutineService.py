@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Every routine as one list: crontab lines (named by the first sentence of the comment above each),
-owner systemd timers, and the claude.ai routines a computer passes in. Usage: list | log <id> | keep | run <id>."""
-import fcntl
+"""Every routine as one list: crontab lines (named by the first sentence of the comment above each)
+and owner systemd timers. Run by itself it prints the list."""
 import json
 import logging
 import os
@@ -12,30 +11,17 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from services.claude_sessions.ClaudeCLIService import ask, once_argv
 from utils.spoken_forms.SpokenFormUtility import cap
-from constants.servers.ServerConstants import SONNET
-from utils.files.FileUtility import prompt_text, read_json, write_json, write_text_atomic
-from utils.commands.CommandUtility import ssh_argv
-from utils.environments.EnvironmentUtility import env_str
+from utils.files.FileUtility import read_json, write_text_atomic
 
 log = logging.getLogger("voice")
 
 HOME = Path.home()
 LOGS = HOME / "routine-logs"
 DATA = Path(os.environ.get("VOICE_DATA", Path(__file__).resolve().parents[2] / "data"))
-CLAUDE_FILE = DATA / "claude-routines.json"
 # `crontab -l` fails inside the voice service (no setgid helper), so it reads this copy, which
 # ops/voice-autodeploy.sh refreshes every minute.
 CRONTAB_COPY = DATA / "crontab.txt"
-AI_DIR = HOME / "ai-routines"          # the routines made in the app: <id>.json (what they do) and <id>.sh (what cron starts)
-CHATS = DATA / "routine-chats"         # the conversation about each routine (and "new") the app has open
-BACKUPS = DATA / "crontab-backups"
-# Test hook: a file standing in for the crontab, so the checks never touch the real one.
-TEST_CRONTAB = env_str("ROUTINES_TEST_CRONTAB")
-# Routines the app will not delete or turn off: the deploy that carries every change to this machine.
-PROTECTED = {"voice-autodeploy"}
-MODEL = env_str("VOICE_MODEL", SONNET)
 
 DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -205,8 +191,6 @@ def _rid(stem):
 
 
 def _crontab():
-    if TEST_CRONTAB:
-        return _cron_text()
     try:
         r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10)
         if r.returncode == 0 and r.stdout.strip():
@@ -224,19 +208,17 @@ def _crontab():
 
 
 def _parse_lines(text):
-    """Every line that runs something, as {fields, cmd, comment (lines), shared, line (its index),
-    cmt (the indexes of the comment lines above it)}."""
-    out, block, bidx, gap, after_line = [], [], [], False, False
-    for i, raw in enumerate(text.splitlines()):
+    """Every line that runs something, as {fields, cmd, comment (lines), shared}."""
+    out, block, gap, after_line = [], [], False, False
+    for raw in text.splitlines():
         line = raw.strip()
         if not line:
             gap = True
             continue
         if line.startswith("#"):
             if gap or after_line or not block:
-                block, bidx = [], []
+                block = []
             block.append(line.lstrip("#").strip())
-            bidx.append(i)
             gap = after_line = False
             continue
         if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", line):
@@ -253,7 +235,7 @@ def _parse_lines(text):
             if len(parts) < 6:
                 continue
             fields, cmd = parts[:5], parts[5]
-        out.append({"fields": fields, "cmd": cmd, "comment": block, "cmt": bidx, "line": i})
+        out.append({"fields": fields, "cmd": cmd, "comment": block})
         gap, after_line = False, True
     count = {}
     for e in out:
@@ -341,8 +323,7 @@ def cron_routines(now=None):
             "schedule": say_schedule(fields), "cron": " ".join(fields),
             "next": next_run(fields, now), "last": last, "result": result,
             "summary": (status or {}).get("summary", "")[:400], "kind": "cron", "on": "core",
-            "enabled": True, "_log": str(log) if log else "",
-            "editable": True, "protected": key in PROTECTED,
+            "enabled": True,
         })
     return rows
 
@@ -407,7 +388,6 @@ def timer_routines():
             "id": f"core:{rid}", "name": cap(name), "about": about,
             "schedule": schedule, "cron": "", "next": _usec(t.get("next")), "last": _usec(t.get("last")),
             "result": result, "summary": "", "kind": "timer", "on": "core", "enabled": True,
-            "_unit": service,
         })
     return rows
 
@@ -447,49 +427,6 @@ def _say_calendar(spec):
         if hour.isdigit() and minute.isdigit():
             return f"Every day at {_clock(int(hour), int(minute))}" if minute != "00" else f"Every day at {_clock(int(hour))}"
     return spec
-
-
-def claude_routines():
-    got = read_json(CLAUDE_FILE)
-    rows = got.get("routines")
-    return (rows if isinstance(rows, list) else []), got.get("at")
-
-
-def _when(v):
-    """Seconds since 1970 from an ISO time or a number of seconds or milliseconds."""
-    if v in (None, ""):
-        return None
-    if isinstance(v, (int, float)):
-        return v / 1000 if v > 1e12 else v
-    try:
-        from datetime import datetime
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
-def keep_claude(rows):
-    """Keep the routines a computer read from claude.ai, for the phone. Rows: {id, name, enabled, cron
-    (may carry a CRON_TZ= prefix), next, last, prompt, model, kind}."""
-    clean = []
-    for r in rows[:200]:
-        if not isinstance(r, dict) or not r.get("name"):
-            continue
-        cron = re.sub(r"^CRON_TZ=\S+\s+", "", str(r.get("cron") or "")).split()
-        enabled = r.get("enabled") is not False
-        schedule = say_schedule(cron) if len(cron) == 5 else ("Once" if r.get("next") else "")
-        clean.append({
-            "id": "cloud:" + re.sub(r"[^A-Za-z0-9_-]", "", str(r.get("id") or ""))[:60],
-            "name": str(r["name"])[:120], "about": _flat(r.get("prompt"))[:900],
-            "schedule": schedule, "cron": " ".join(cron),
-            "next": _when(r.get("next")) if enabled else None, "last": _when(r.get("last")),
-            "result": "" if enabled else "paused", "enabled": enabled,
-            "summary": "", "kind": str(r.get("kind") or "task")[:40], "on": "cloud",
-            "model": str(r.get("model") or "")[:60],
-        })
-    DATA.mkdir(parents=True, exist_ok=True)
-    write_json(CLAUDE_FILE, {"at": time.time(), "routines": clean})
-    return len(clean)
 
 
 _cache = {"at": 0.0, "rows": []}
@@ -532,369 +469,11 @@ def title_case(name):
 
 
 def view():
-    core = [{k: v for k, v in r.items() if not k.startswith("_")} for r in core_routines()]
-    cloud, cloud_at = claude_routines()
-    for r in core + cloud:
+    core = [dict(r) for r in core_routines()]
+    for r in core:
         r["name"] = title_case(r.get("name"))
-    return {"ok": True, "core": core, "cloud": cloud, "cloud_at": cloud_at, "at": time.time()}
-
-
-def log_tail(rid, lines=40):
-    """The end of one routine's latest log, as lines (secrets are never in these logs, but
-    anything that looks like a key is masked all the same)."""
-    row = next((r for r in core_routines(fresh=300) if r["id"] == rid), None)
-    if not row:
-        return None
-    if row.get("_unit"):
-        try:
-            out = subprocess.run(["journalctl", "-u", row["_unit"], "-n", str(lines), "--no-pager", "-o", "short"],
-                                 capture_output=True, text=True, timeout=10).stdout
-        except (OSError, subprocess.SubprocessError, ValueError):
-            out = ""
-    else:
-        p = row.get("_log")
-        if not p:
-            return []
-        try:
-            with open(p, "rb") as f:
-                f.seek(0, 2)
-                size = f.tell()
-                f.seek(max(0, size - 24000))
-                out = f.read().decode("utf-8", "replace")
-        except OSError:
-            return []
-    text = re.sub(r"(sk-[A-Za-z0-9_-]{8})[A-Za-z0-9_-]+|(gh[pousr]_)[A-Za-z0-9]{20,}|(eyJ)[A-Za-z0-9._-]{30,}",
-                  lambda m: (m.group(1) or m.group(2) or m.group(3)) + "…", out)
-    return [ln[:400] for ln in text.splitlines()[-lines:]]
-
-
-class Refused(Exception):
-    """A change that can't be made, with the reason in words for the app."""
-
-
-def _cron_text():
-    """The live crontab, read where it can be (ssh sunday: the voice service itself can't)."""
-    if TEST_CRONTAB:
-        try:
-            return Path(TEST_CRONTAB).read_text()
-        except OSError:
-            return ""
-    try:
-        r = subprocess.run(ssh_argv("sunday", "crontab", "-l"),
-                           capture_output=True, text=True, timeout=20)
-    except Exception as e:
-        raise Refused("I couldn't reach the crontab.") from e
-    if r.returncode != 0 or not r.stdout.strip():
-        raise Refused("I couldn't read the crontab, so I changed nothing.")
-    return r.stdout
-
-
-def _cron_put(text):
-    """Install a new crontab, the old one kept first; the list rereads at once."""
-    old = _cron_text()
-    if len(text.strip().splitlines()) < max(1, len(old.strip().splitlines()) // 2 - 3):
-        raise Refused("That would have emptied the crontab, so I changed nothing.")
-    BACKUPS.mkdir(parents=True, exist_ok=True)
-    (BACKUPS / (time.strftime("crontab-%Y%m%d-%H%M%S-") + f"{int(time.time() * 1000) % 1000:03d}.txt")).write_text(old)
-    for stale in sorted(BACKUPS.glob("crontab-*.txt"))[:-40]:
-        stale.unlink(missing_ok=True)
-    if TEST_CRONTAB:
-        Path(TEST_CRONTAB).write_text(text)
-    else:
-        r = subprocess.run(ssh_argv("sunday", "crontab", "-"),
-                           input=text, capture_output=True, text=True, timeout=20)
-        if r.returncode != 0:
-            raise Refused("The crontab didn't take the change.")
-        if _cron_text().strip() != text.strip():
-            raise Refused("The crontab didn't read back as written.")
-    try:
-        write_text_atomic(CRONTAB_COPY, text)
-    except OSError:
-        pass
-    _cache["at"] = 0.0
-
-
-class _locked:
-    """One change at a time, across the voice server and anything else that calls this."""
-    def __enter__(self):
-        DATA.mkdir(parents=True, exist_ok=True)
-        self.f = open(DATA / "routines.lock", "w")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-
-    def __exit__(self, *a):
-        fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-
-
-def _valid_cron(spec):
-    """Five crontab fields as a list, or Refused. Numbers, ranges, lists, steps and *: no names or @ words."""
-    fields = str(spec or "").split()
-    if len(fields) != 5 or not all(re.fullmatch(r"[0-9*/,\-]+", f) for f in fields):
-        raise Refused("That schedule isn't five crontab fields (minute hour day month weekday).")
-    try:
-        for f, lo, hi in zip(fields, (0, 0, 1, 1, 0), (59, 23, 31, 12, 7)):
-            got = _field(f, lo, hi)
-            if not got or min(got) < lo or max(got) > hi:
-                raise ValueError
-    except ValueError:
-        raise Refused("That schedule has a value out of range.") from None
-    return fields
-
-
-def _comment_lines(name, about):
-    import textwrap
-    name = _flat(name).rstrip(".")
-    about = _flat(about)
-    text = f"{name}. {about}".strip() if about else f"{name}."
-    return ["# " + l for l in textwrap.wrap(text, 78)] or ["#"]
-
-
-def _tidy(lines):
-    out = []
-    for l in lines:
-        if not l.strip() and len(out) >= 2 and not out[-1].strip() and not out[-2].strip():
-            continue
-        out.append(l)
-    return "\n".join(out).rstrip("\n") + "\n"
-
-
-def _entry(text, key):
-    e = next((x for x in _keyed(text) if x["key"] == key), None)
-    if not e:
-        raise Refused("That routine isn't in the crontab (it may be a timer or one in Claude), so it can't be changed here.")
-    return e
-
-
-def _ai_file(e):
-    """The record of a routine made in the app, when this entry is one."""
-    p = AI_DIR / f"{e['stem']}.json"
-    return p if e["script"] == str(AI_DIR / f"{e['stem']}.sh") and p.exists() else None
-
-
-def edit_routine(key, cron=None, name=None, about=None, prompt=None):
-    """Change one crontab routine: its schedule, name, description and (for one made in the app)
-    what it does. Returns the sentence of what changed."""
-    with _locked():
-        text = _cron_text()
-        e = _entry(text, key)
-        if key in PROTECTED:
-            raise Refused("That one carries every change to this machine, so I won't change it from the app.")
-        lines = text.splitlines()
-        done = []
-        if cron:
-            fields = _valid_cron(cron)
-            if fields != e["fields"]:
-                lines[e["line"]] = " ".join(fields) + "  " + e["cmd"]
-                done.append("it now runs " + say_schedule(fields).lower())
-        if name or about:
-            if e["shared"]:
-                raise Refused("Its description is shared with other routines, so I can only change its schedule.")
-            old_name, old_about = _name_from(_prose(e["comment"]))
-            new = _comment_lines(name or old_name or _pretty(e["stem"]), about if about is not None else old_about)
-            idx = e["cmt"]
-            if idx:
-                lines[idx[0]] = "\n".join(new)
-                for i in idx[1:]:
-                    lines[i] = None
-            else:
-                lines[e["line"]] = "\n".join(new) + "\n" + lines[e["line"]]
-            done.append("its name and description were updated")
-        if prompt:
-            rec = _ai_file(e)
-            if not rec:
-                raise Refused("That routine runs a script of its own, which I can't rewrite from here.")
-        text2 = _tidy([l for x in lines if x is not None for l in x.split("\n")])
-        if done:
-            _cron_put(text2)
-        if prompt:
-            rec = _ai_file(e)
-            data = json.loads(rec.read_text())
-            data["prompt"] = str(prompt)[:8000]
-            write_json(rec, data, indent=1)
-            done.append("what it does was rewritten")
-    return "; ".join(done)
-
-
-def delete_routine(key):
-    """Remove one crontab routine (its line and its comment), and the files of one made in the app."""
-    with _locked():
-        text = _cron_text()
-        e = _entry(text, key)
-        if key in PROTECTED:
-            raise Refused("That one carries every change to this machine, so I won't delete it from the app.")
-        ai = _ai_file(e)
-        drop = {e["line"]} | (set() if e["shared"] else set(e["cmt"]))
-        lines = [l for i, l in enumerate(text.splitlines()) if i not in drop]
-        _cron_put(_tidy(lines))
-        if ai:
-            ai.unlink(missing_ok=True)
-            (AI_DIR / f"{e['stem']}.sh").unlink(missing_ok=True)
-    return key
-
-
-def _slug(name):
-    s = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:40].strip("-") or "routine"
-    return re.sub(r"-(run|tick)$", "", s) or "routine"
-
-
-def create_routine(name, about, cron, prompt):
-    """Make a routine that has Claude do `prompt` on a schedule. Returns its id (core:<id>)."""
-    name = _flat(name)[:48].rstrip(".")
-    prompt = str(prompt or "").strip()
-    if not name or not prompt:
-        raise Refused("A routine needs a name and what it should do.")
-    fields = _valid_cron(cron)
-    with _locked():
-        text = _cron_text()
-        taken = {e["key"] for e in _keyed(text)} | {p.stem for p in AI_DIR.glob("*.json")}
-        base = rid = _slug(name)
-        n = 2
-        while rid in taken:
-            rid, n = f"{base}-{n}", n + 1
-        AI_DIR.mkdir(parents=True, exist_ok=True)
-        script = AI_DIR / f"{rid}.sh"
-        script.write_text("#!/usr/bin/env bash\n# Made in the Sunday app: %s. Runs RoutineService.py run %s.\n"
-                          'exec "%s" "%s" run %s\n' % (name, rid, HOME / "voice-assistant/venv/bin/python",
-                                                       HOME / "voice-assistant/services/routines/RoutineService.py", rid))
-        script.chmod(0o755)
-        write_json(AI_DIR / f"{rid}.json",
-                   {"name": name, "about": about, "prompt": prompt[:8000], "created": time.time()}, indent=1)
-        line = f"{' '.join(fields)}  flock -n {LOGS}/{rid}.lock {script}"
-        try:
-            _cron_put(text.rstrip("\n") + "\n\n" + "\n".join(_comment_lines(name, about)) + "\n" + line + "\n")
-        except Exception:
-            script.unlink(missing_ok=True)
-            (AI_DIR / f"{rid}.json").unlink(missing_ok=True)
-            raise
-    return "core:" + rid
-
-
-def run_routine(rid):
-    """What a routine made in the app does when cron starts it: Claude does its prompt, the
-    log and the status file land where the Routines list reads them."""
-    rec = json.loads((AI_DIR / f"{rid}.json").read_text())
-    LOGS.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    log = LOGS / f"{rid}-{stamp}.log"
-    task = (f"You are running as the scheduled routine \"{rec['name']}\" on Trenton's Raspberry Pi (Sunday's Core). "
-            "Nobody is watching: do the task fully, then end with one plain sentence saying what you did or found.\n\n"
-            + rec["prompt"])
-    try:
-        r = subprocess.run(once_argv(MODEL, bare=False, extra=["--dangerously-skip-permissions"]), input=task,
-                           capture_output=True, text=True, cwd=str(HOME), timeout=3600)
-        out, code = r.stdout + (("\n" + r.stderr) if r.returncode else ""), r.returncode
-    except subprocess.TimeoutExpired:
-        out, code = "The run took over an hour and was stopped.", 1
-    log.write_text(out)
-    last = next((l.strip() for l in reversed(out.splitlines()) if l.strip()), "")
-    write_json(LOGS / f"{rid}.status.json",
-               {"routine": rid, "exit": code, "at": time.time(), "log": log.name, "summary": re.sub(r"[*_`#]+", "", last)[:300]})
-    latest = LOGS / f"{rid}-latest.log"
-    latest.unlink(missing_ok=True)
-    latest.symlink_to(log)
-    for old in LOGS.glob(f"{rid}-2*.log"):
-        if time.time() - old.stat().st_mtime > 14 * 86400:
-            old.unlink(missing_ok=True)
-    return code
-
-
-CHAT_SYSTEM = prompt_text("routine_chat_prompt.md")
-
-
-def _chat_file(rid):
-    return CHATS / (re.sub(r"[^A-Za-z0-9_-]", "_", rid.replace("core:", "")) + ".json")
-
-
-def chat_thread(rid):
-    return read_json(_chat_file(rid), [])
-
-
-def chat_reset(rid):
-    _chat_file(rid).unlink(missing_ok=True)
-
-
-def _ask_model(prompt, timeout=150):
-    DATA.mkdir(parents=True, exist_ok=True)
-    try:
-        # The process's own environment rather than bare_env, which would turn thinking off.
-        return ask(prompt, MODEL, system_prompt=CHAT_SYSTEM, timeout=timeout, cwd=str(DATA), env={**os.environ})
-    except RuntimeError:
-        raise Refused("Claude didn't answer. Try again in a moment.") from None
-
-
-def _json_object(text):
-    """The last JSON object in the model's text that has a reply (it sometimes repeats itself)."""
-    dec, found = json.JSONDecoder(), None
-    for m in re.finditer(r"\{", text):
-        try:
-            got, _ = dec.raw_decode(text[m.start():])
-        except ValueError:
-            continue
-        if isinstance(got, dict) and "reply" in got:
-            found = got
-    return found or {"reply": text.strip()[:600], "action": None}
-
-
-def _context(rid):
-    if rid == "new":
-        keys = ", ".join(e["key"] for e in _keyed(_crontab()))
-        return f"He is making a new routine. The routines that already exist: {keys}.\nNow is {time.strftime('%A %Y-%m-%d %H:%M %Z')}."
-    row = next((r for r in core_routines(fresh=0) if r["id"] == rid), None)
-    if not row or row.get("kind") != "cron":
-        raise Refused("That routine can't be changed from the app.")
-    e = _entry(_crontab(), rid[5:])
-    ai = _ai_file(e)
-    made = ""
-    if ai:
-        made = "\nIt was made in the app. Its record: " + json.dumps(json.loads(ai.read_text()))[:3000]
-    return (f"The routine he is looking at: id {rid}, name \"{row['name']}\", schedule \"{row['schedule']}\" "
-            f"(cron: {row['cron']}), what it does: \"{row['about']}\", command: {e['cmd'][:300]}, last result: "
-            f"{row['result'] or 'unknown'}.{made}\nNow is {time.strftime('%A %Y-%m-%d %H:%M %Z')}.")
-
-
-def chat(rid, message):
-    """One message from the app about a routine (or "new"), answered and, once the user has agreed to a
-    change, made. Returns {reply, changed, id}; the thread is kept in data/routine-chats."""
-    message = _flat(message)[:2000]
-    if not message:
-        raise Refused("Say what you'd like changed.")
-    if rid != "new" and not rid.startswith("core:"):
-        raise Refused("That routine can't be changed from the app.")
-    thread = chat_thread(rid)
-    context = _context(rid)
-    history = "\n".join(f"{'Trenton' if t['role'] == 'user' else 'You'}: {t['text']}" for t in thread[-16:])
-    got = _json_object(_ask_model(f"{context}\n\nConversation so far:\n{history or '(none)'}\n\nTrenton: {message}"))
-    reply = _flat(got.get("reply"))[:800]
-    action = got.get("action") if isinstance(got.get("action"), dict) else {}
-    changed, out_id = False, rid
-    try:
-        if "create" in action and rid == "new":
-            c = action["create"] if isinstance(action["create"], dict) else {}
-            out_id = create_routine(c.get("name"), c.get("about"), c.get("cron"), c.get("prompt"))
-            changed = True
-        elif "edit" in action and rid != "new":
-            c = action["edit"] if isinstance(action["edit"], dict) else {}
-            if edit_routine(rid[5:], c.get("cron"), c.get("name"), c.get("about"), c.get("prompt")):
-                changed = True
-    except Refused as e:
-        reply = f"{reply} But I couldn't make the change: {e}".strip()
-    if not reply:
-        reply = "Done." if changed else "I didn't catch that. What would you like changed?"
-    thread += [{"role": "user", "text": message, "at": time.time()}, {"role": "assistant", "text": reply, "at": time.time()}]
-    CHATS.mkdir(parents=True, exist_ok=True)
-    write_json(_chat_file(rid), thread[-60:])
-    if changed and rid == "new":
-        chat_reset("new")
-    return {"reply": reply, "changed": changed, "id": out_id, "thread": chat_thread(rid)}
+    return {"ok": True, "core": core, "at": time.time()}
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "log":
-        print("\n".join(log_tail(sys.argv[2]) or []))
-    elif len(sys.argv) > 2 and sys.argv[1] == "run":
-        sys.exit(run_routine(sys.argv[2]))
-    elif len(sys.argv) > 1 and sys.argv[1] == "keep":
-        got = json.load(sys.stdin)
-        print(keep_claude(got.get("routines", []) if isinstance(got, dict) else got))
-    else:
-        print(json.dumps(view(), indent=1, default=str))
+    print(json.dumps(view(), indent=1, default=str))
