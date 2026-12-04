@@ -53,24 +53,29 @@ function sheet(theme) {
 // 255, over every ordered pair of circumstances. Every frame that changes more than that is halved
 // until it is that short: motion, however quick, shrinks with it, and a cut doesn't.
 function jumps() {
-  // Drawn three times the size and shrunk, so the browser's own rounding of edges doesn't count.
+  // Drawn three times the size and averaged here, so the browser's own rounding of edges doesn't
+  // count and every machine measures the same.
   const Z = 130, UP = 3, BL = 10, N = Z / BL, EPS = 0.0005;
   const ctx = (size) => new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
-  const big = ctx(Z * UP), g = ctx(Z);
-  g.imageSmoothingQuality = "high";
+  const big = ctx(Z * UP);
   const shot = (A) => {
     big.resetTransform();
     big.fillStyle = "#000";
     big.fillRect(0, 0, Z * UP, Z * UP);
     big.translate(Z * UP / 2, Z * UP / 2);
     Reactor.draw(big, Z * UP * 0.43, "black", A);
-    g.drawImage(big.canvas, 0, 0, Z, Z);
-    return g.getImageData(0, 0, Z, Z).data;
+    const d = big.getImageData(0, 0, Z * UP, Z * UP).data, out = new Float32Array(Z * Z * 3);
+    for (let y = 0, i = 0; y < Z * UP; y++) for (let x = 0; x < Z * UP; x++, i += 4) {
+      const o = ((y / UP | 0) * Z + (x / UP | 0)) * 3;
+      out[o] += d[i]; out[o + 1] += d[i + 1]; out[o + 2] += d[i + 2];
+    }
+    for (let o = 0; o < out.length; o++) out[o] /= UP * UP;
+    return out;
   };
   const most = (a, b) => {
     const bl = new Float32Array(N * N);
     for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) {
-      const i = (y * Z + x) * 4;
+      const i = (y * Z + x) * 3;
       bl[(y / BL | 0) * N + (x / BL | 0)] += (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
     }
     return Math.max(...bl) / BL / BL;
