@@ -20,7 +20,8 @@ MARK=0      # the redirect, not wc, is what complains on a machine whose log is 
 [ -n "$MARK" ] || MARK=0
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing unless a ticket waits. The iPhone
+# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints "ROUTINE-STATUS: ok"
+# and what it did. The iPhone
 # install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
 # The model-judged replay also runs in the background, after a deploy; its failure stays in
@@ -39,18 +40,20 @@ REPLAY_WAIT_UNSURE=5    # minutes before an unconfirmed one is replayed to confi
 # One replay at a time: both of them write voice-replay.log, so two at once would interleave.
 REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
 WHY=
+DID="main has not moved, so nothing was deployed"
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
   [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && [ ! -e "$REPLAY_UNSURE" ] && WHY=$(cat "$REPLAY_FAIL")
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
-  elif grep -qs '"ticket": *[1-9]' "$HOME/routine-logs/voice-autodeploy.ticket.json" \
-      || [ -e "$HOME/routine-logs/voice-autodeploy.deliver.json" ]; then
-    # routine-run.py closes a ticket only on a run it can read as ok, so a clean run says so
-    # while a ticket or a send hold waits on one, and stays quiet the rest of the minutes.
-    echo "ROUTINE-STATUS: ok"
   else
-    return 0
+    # routine-run.py closes a ticket only on a run it can read as ok. This used to say so only
+    # while a ticket or a send hold waited, read from this routine's own state files, and stay
+    # quiet the rest of the minutes. routine-watchdog.py then counted every quiet run as a run
+    # that could close nothing, since from the ledger a run that held its line back and a run
+    # with no line to print read the same. Said on every clean run instead, which is what every
+    # other routine here does.
+    echo "ROUTINE-STATUS: ok $DID"
   fi
   tail -c "+$((MARK + 1))" "$LOG" > "$LATEST.new" 2>/dev/null \
     && mv "$LATEST.new" "$LATEST" || rm -f "$LATEST.new"
@@ -163,6 +166,7 @@ if [ -n "$server" ]; then
     echo "$WANT" > "$STATE"
     echo "$WANT" > "$ISTATE"
     echo "$(date -Is) deployed $WANT"
+    DID="deployed $(echo "$WANT" | cut -c1-7)"
     ( flock -w 600 9 || exit 0
       python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
         && { rm -f "$REPLAY_FAIL" "$REPLAY_UNSURE"; echo "$(date -Is) judged replay passed for ${WANT%% *}"; } \
@@ -182,6 +186,7 @@ else
   echo "$WANT" > "$STATE"
   echo "$WANT" > "$ISTATE"
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
+  DID="deployed $(echo "$WANT" | cut -c1-7); the server's code didn't move, so the server wasn't touched"
 fi
 if [ -f deploy/deploy-car.sh ]; then
   sh deploy/deploy-car.sh && echo "$WANT" > "$HOME/voice-assistant/data/car-deployed.sha" || WHY="${WHY:-deploy-car.sh failed for $WANT}"

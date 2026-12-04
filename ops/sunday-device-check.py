@@ -505,10 +505,13 @@ def main():
         + "".join(f" | {r['name']} problem: {p}" for r in results for p in r["problems"]))
     if "--report" in sys.argv:
         print(REPORT.read_text())
-    # A clean run prints nothing: routine-run.py reads an exit 0 as ok and closes the ticket on it.
+    # routine-deliver.py closes this routine's ticket only on a run whose log it reads as ok, and
+    # that reading needs a status line, so a clean run says which device was in which state.
     if lasting:
         print("ROUTINE-STATUS: attention Sunday has a device problem the check could not repair "
               "for 15 minutes: " + "; ".join(lasting))
+    else:
+        print("ROUTINE-STATUS: ok " + summary)
 
 
 if __name__ == "__main__":
