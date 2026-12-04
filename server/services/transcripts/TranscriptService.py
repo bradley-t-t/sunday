@@ -119,6 +119,7 @@ def sync(args):
     sources = [("sunday", [sys.executable, "-c", EXTRACT])]
     if MAC:
         sources.append(("mac", ssh_argv(MAC, "python3", "-")))
+    read, missed = [], []
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
@@ -126,6 +127,7 @@ def sync(args):
                            text=True, timeout=600)
         if p.returncode != 0:
             print(f"{machine}: unreachable ({p.stderr.strip()[:120]})")
+            missed.append(machine)
             continue
         n = ingest(c, machine, p.stdout.splitlines())
         # A little overlap, so a file written during the read is picked up next time.
@@ -133,6 +135,15 @@ def sync(args):
                   (machine, started - 120))
         c.commit()
         print(f"{machine}: {n} sessions updated")
+        read.append(f"{machine}: {n} sessions updated")
+    # The timer runs this through routine-run.py, and routine-deliver.py closes the routine's
+    # ticket only on a run whose log it reads as ok, which takes this line. A Mac that is asleep is
+    # quiet by design and stays an ok; this machine's own transcripts failing to read is not.
+    if "sunday" in missed:
+        print("ROUTINE-STATUS: attention this machine's own transcripts could not be read")
+    else:
+        print("ROUTINE-STATUS: ok " + "; ".join(read)
+              + (f"; {', '.join(missed)} not reachable, so asleep" if missed else ""))
 
 
 def ago(iso: str) -> str:
