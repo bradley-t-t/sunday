@@ -23,9 +23,14 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints nothing unless a ticket waits. The iPhone
 # install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
+# The model-judged replay also runs in the background, after a deploy; its failure stays in
+# REPLAY_FAIL, and the replay is run again each hour it stays, so a judge that flipped a case
+# clears itself while a real fault keeps the ticket open.
+REPLAY_FAIL=$HOME/routine-logs/voice-replay.failed
 WHY=
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
+  [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && WHY=$(cat "$REPLAY_FAIL")
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
   elif grep -qs '"ticket": *[1-9]' "$HOME/routine-logs/voice-autodeploy.ticket.json" \
@@ -82,7 +87,21 @@ if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday"
    && [ -f "$SRC/Sunday/deploy/deploy-car.sh" ]; then
   (cd "$SRC/Sunday" && sh deploy/deploy-car.sh) && echo "$WANT" > "$CAR_STATE" || WHY="deploy-car.sh failed for $WANT"
 fi
-if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; then status; exit 0; fi
+if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; then
+  # STATE moves on even after a failed deploy, so only ISTATE says whether the running server is
+  # main's. While it is not, every run says so in the same words the failed run used, until main
+  # moves and a deploy installs it.
+  [ "$(cut -d" " -f1 "$ISTATE" 2>/dev/null)" = "$WANT" ] || WHY="${WHY:-deploy FAILED for $WANT}"
+  # The judged replay of a failed check is run again once an hour, from the installed checkout.
+  if [ -s "$REPLAY_FAIL" ] && [ -n "$(find "$REPLAY_FAIL" -mmin +60 2>/dev/null)" ] \
+     && [ "$(cut -d" " -f1 "$ISTATE" 2>/dev/null)" = "$WANT" ]; then
+    touch "$REPLAY_FAIL"
+    ( cd "$SRC/Sunday" && python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
+        && { rm -f "$REPLAY_FAIL"; echo "$(date -Is) judged replay passed on its retry for $WANT"; } \
+        || echo "$(date -Is) judged replay FAILED again for $WANT: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
+  fi
+  status; exit 0
+fi
 echo "$(date -Is) deploying $WANT"
 git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main \
   || { echo "$(date -Is) checkout of $WANT failed; tried again next run"; WHY="checkout of $WANT failed"; status; exit 1; }
@@ -129,8 +148,9 @@ if [ -n "$server" ]; then
     echo "$WANT" > "$ISTATE"
     echo "$(date -Is) deployed $WANT"
     ( python3 server/__tests__/VoiceServer.test.py replay > "$HOME/routine-logs/voice-replay.log" 2>&1 \
-        && echo "$(date -Is) judged replay passed for ${WANT%% *}" \
-        || echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log" ) >> "$LOG" 2>&1 &
+        && { rm -f "$REPLAY_FAIL"; echo "$(date -Is) judged replay passed for ${WANT%% *}"; } \
+        || { echo "the judged replay failed on the installed server (see ~/routine-logs/voice-replay.log)" > "$REPLAY_FAIL"
+             echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log"; } ) >> "$LOG" 2>&1 &
   else
     # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
     installed=

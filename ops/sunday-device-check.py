@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -35,6 +36,9 @@ WIN_STAGE = "C:/Users/trent/AppData/Local/Temp/sunday-deploy"
 SIGNED_OUT = "nobody is signed in, so there is no desktop to run Sunday on; it starts at sign-in"
 OFFLINE = "offline (asleep or off), nothing to check"
 SSH = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
+# A problem the check could not repair that has lasted this long goes in the run's ROUTINE-STATUS
+# line, so routine-run.py files a ticket; most last one or two checks while an app restarts.
+LASTING = 15 * 60
 
 
 def now():
@@ -467,6 +471,13 @@ def main():
     results.append(check_windows(state, tree, app, files, res))
     results.append(check_mac(state, tree, app, files))
     results.append(check_cube(clients_on_8794()))
+    # Each problem by its device and the words before any detail, so the same fault reads the same
+    # from run to run, with the time it was first seen; a fault gone from this run is dropped.
+    since = state.get("problems_since") or {}
+    t = time.time()
+    current = {f"{r['name']}: {p.split(': ', 1)[0].strip()}" for r in results for p in r["problems"]}
+    state["problems_since"] = {k: since.get(k, t) for k in sorted(current)}
+    lasting = [k for k, first in state["problems_since"].items() if t - first >= LASTING]
     STATE.write_text(json.dumps(state, indent=1))
 
     stamp = now().strftime("%b %-d, %Y %-I:%M %p CT")
@@ -494,6 +505,10 @@ def main():
         + "".join(f" | {r['name']} problem: {p}" for r in results for p in r["problems"]))
     if "--report" in sys.argv:
         print(REPORT.read_text())
+    # A clean run prints nothing: routine-run.py reads an exit 0 as ok and closes the ticket on it.
+    if lasting:
+        print("ROUTINE-STATUS: attention Sunday has a device problem the check could not repair "
+              "for 15 minutes: " + "; ".join(lasting))
 
 
 if __name__ == "__main__":
