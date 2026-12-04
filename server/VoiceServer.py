@@ -4002,9 +4002,12 @@ class CubeSession:
             await self.send(type="idle")
             return None
         if decision != "redirect" and enforce and action in ("borderline", "reject") \
-                and verdict.get("by") != "echo" and (heard or "").strip():
+                and verdict.get("by") != "echo" and (heard or "").strip() \
+                and not nonspeech.opens_with_name(heard):
             # A voice that may not be the owner's waits its turn only if said to Sunday; with no
-            # name, a judge out of time is not a yes.
+            # name, a judge out of time is not a yes. Words opening with its name are said to
+            # Sunday and skip the judge, as they do in not_said_to_it: the judge reads a plain
+            # question after the name ("Sunday, what's going on with you today?") as room talk.
             verdict = await directed(heard)
             if verdict is False or (verdict is None and followup):
                 why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
@@ -4040,9 +4043,11 @@ class CubeSession:
         if enforce and action == "reject" and not words_decide(spk, self):
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
             return True
-        if enforce and action in ("borderline", "reject"):
+        if enforce and action in ("borderline", "reject") and not nonspeech.opens_with_name(heard):
             # In a follow-up or always-listening listen, which no name opened, no verdict in time
-            # is not a yes either.
+            # is not a yes either. Words opening with its name are said to Sunday and skip the
+            # judge, as they do in not_said_to_it: the name is the address, and the judge reads a
+            # plain question after it ("Sunday, what's going on with you today?") as room talk.
             verdict = await directed(heard, idle)
             if verdict is False or (verdict is None and followup):
                 why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
