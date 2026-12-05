@@ -24,6 +24,22 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # and what it did. The iPhone
 # install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
+# The phone takes the app only while the Mac is awake and the phone is unlocked and on the
+# network, and none of that is this machine's to arrange. At 04:53 on 5 December the build
+# succeeded and the install failed on kAMDMobileImageMounterDeviceLocked - the phone was locked
+# overnight - which put the run on attention in the same minute, opened a ticket and woke a repair
+# turn, when the one thing that would have installed it was the phone being unlocked again. The
+# same failure cleared itself on 3 December, twenty minutes and twenty full Xcode builds later. So
+# an install that never reached an available phone waits in IOS_WAIT instead: it raises nothing,
+# and it is tried again every IOS_WAIT_RETRY minutes rather than every minute, since the retry
+# rebuilds the app from scratch on the Mac. It is raised only once the phone has been away or locked for
+# IOS_WAIT_GRACE minutes together, which is longer than a night and so is no longer something
+# waiting can fix. Every other install failure - the build, the signing, the install itself - is
+# still raised in the minute it happens. IOS_WAIT holds the minute the wait began; its mtime is
+# the last attempt.
+IOS_WAIT=$HOME/routine-logs/ios-install.waiting
+IOS_WAIT_GRACE=480
+IOS_WAIT_RETRY=10
 # The model-judged replay also runs in the background, after a deploy; its failure stays in
 # REPLAY_FAIL, and the replay is run again while it stays, so a judge that flipped a case
 # clears itself while a real fault keeps the ticket open.
@@ -76,29 +92,57 @@ crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
 FETCH_LOCK=$HOME/routine-logs/sunday-src-fetch.lock
 flock -w 150 "$FETCH_LOCK" git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
 WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
-# The iPhone install runs in the background under its own lock and is retried every run until
-# it succeeds.
+# The iPhone install runs in the background under its own lock and is retried until it succeeds:
+# every run while the phone is there to install on, every IOS_WAIT_RETRY minutes while it is not.
 IOS_STATE=$HOME/voice-assistant/data/ios-installed.sha
 IOS_HAD=$(cat "$IOS_STATE" 2>/dev/null)
 IOS_NEW=$WANT
+IOS_DUE=1
+[ -s "$IOS_WAIT" ] && [ -z "$(find "$IOS_WAIT" -mmin "+$IOS_WAIT_RETRY" 2>/dev/null)" ] && IOS_DUE=
 if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday" cat-file -e "$IOS_HAD" 2>/dev/null \
      || ! git -C "$SRC/Sunday" diff --quiet "$IOS_HAD" "$IOS_NEW" -- clients/ios popup/components/drawings/ReactorParts.js; }; then
-  ( flock -n 9 || exit 0
+  # The gate is here and not in the condition above: a wait that is not due yet is still an
+  # install owed, and must not fall through to the branch that marks the app current.
+  [ -n "$IOS_DUE" ] && ( flock -n 9 || exit 0
     git -C "$SRC/Sunday" show "$IOS_NEW:clients/ios/scripts/mac-install-main.sh" > "$HOME/routine-logs/ios-install.sh"
     [ -s "$HOME/routine-logs/ios-install.sh" ] || { echo "$(date -Is) iPhone app: no mac-install-main.sh at $IOS_NEW"
       echo "iPhone app not installed: main has no mac-install-main.sh" > "$IOS_FAIL"; exit 0; }
     if ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac 'zsh -s' < "$HOME/routine-logs/ios-install.sh" \
          > "$HOME/routine-logs/ios-install.log" 2>&1; then
       echo "$IOS_NEW" > "$IOS_STATE"
-      rm -f "$IOS_FAIL"
+      rm -f "$IOS_FAIL" "$IOS_WAIT"
       echo "$(date -Is) iPhone app: main $(echo "$IOS_NEW" | cut -c1-7) installed on his phone"
     else
-      echo "$(date -Is) iPhone app: not installed yet (see ~/routine-logs/ios-install.log); tried again next run"
-      echo "iPhone app not installed on the phone (see ~/routine-logs/ios-install.log)" > "$IOS_FAIL"
+      # ssh answers 255 when it cannot reach the Mac at all, which is what a sleeping Mac looks
+      # like; the phone's own two excuses are in the install's output. Those three are waits.
+      IOS_RC=$?
+      if [ "$IOS_RC" = 255 ]; then WAIT_WHY="the Mac did not answer"
+      elif grep -q 'kAMDMobileImageMounterDeviceLocked\|The device is locked' "$HOME/routine-logs/ios-install.log"; then
+        WAIT_WHY="his phone was locked"
+      elif grep -q '^no iPhone found$' "$HOME/routine-logs/ios-install.log"; then
+        WAIT_WHY="his phone was not on the network"
+      else WAIT_WHY=
+      fi
+      if [ -n "$WAIT_WHY" ]; then
+        SINCE=$(cut -d" " -f1 "$IOS_WAIT" 2>/dev/null)
+        case $SINCE in ""|*[!0-9]*) SINCE=$(date +%s) ;; esac
+        echo "$SINCE $WAIT_WHY" > "$IOS_WAIT"
+        WAITED=$(( ( $(date +%s) - SINCE ) / 60 ))
+        echo "$(date -Is) iPhone app: $WAIT_WHY, so main $(echo "$IOS_NEW" | cut -c1-7) is not on it yet; waiting $WAITED min, trying again in $IOS_WAIT_RETRY"
+        if [ "$WAITED" -ge "$IOS_WAIT_GRACE" ]; then
+          echo "the iPhone app has been waiting $WAITED minutes to go on his phone: $WAIT_WHY on every try (see ~/routine-logs/ios-install.log)" > "$IOS_FAIL"
+        else
+          rm -f "$IOS_FAIL"      # a raise already standing is a wait now, and a wait raises nothing
+        fi
+      else
+        rm -f "$IOS_WAIT"
+        echo "$(date -Is) iPhone app: not installed yet (see ~/routine-logs/ios-install.log); tried again next run"
+        echo "iPhone app not installed on the phone (see ~/routine-logs/ios-install.log)" > "$IOS_FAIL"
+      fi
     fi ) 9>"$HOME/routine-logs/ios-install.lock" >> "$LOG" 2>&1 &
 elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
-  rm -f "$IOS_FAIL"
+  rm -f "$IOS_FAIL" "$IOS_WAIT"
 fi
 # The checkout is already at $WANT but the car isn't: deploy the car now, since the release
 # check below would skip it.
