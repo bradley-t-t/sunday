@@ -437,9 +437,8 @@ def phone_main():
         V.free_thread = lambda: None
         V.PHONE_ANSWER_S = 0.3
 
-        async def phone_topic(heard):
-            return "the time"
-        V.phone_topic = phone_topic
+        V.wait_lines.ask = None             # the built-in wait lines, no quick model
+        V.WAIT_VOICED_S = 0.05              # no route makes the wait line's voice here
 
         async def ask(delay, **kw):
             v = Viewer()
@@ -461,8 +460,8 @@ def phone_main():
         await asyncio.sleep(0.15)
         check("while the phone waits: the question is live for the popups' sync", len(V.phone_live), 1)
         said, shown, _ = await task
-        check("an answer after the phone stopped waiting: the phone hears it's coming, naming what he asked",
-              (V.phone_waiting(said), "the time" in said), (True, True))
+        check("an answer after the phone stopped waiting: the phone hears it's coming, without reading the question back",
+              (V.phone_waiting(said), "time" in said.lower()), (True, False))
         check("an answer after the phone stopped waiting: what the popups show", shown,
               [("heard", "What time is it?"), ("reply", said), ("done", None)])
         check("an answer after the phone stopped waiting: nothing said late yet", late, [])

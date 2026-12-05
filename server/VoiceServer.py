@@ -50,6 +50,7 @@ from services.speech_gates import SpeechGateService as speech_gate
 from utils.spoken_forms import SpokenFormUtility as spoken
 from services.modes import TalkModeService as talk
 from services.answers import FastAnswerService as fast
+from services.waits import WaitLineService as waits
 from utils.spoken_forms.SpokenFormUtility import brief
 from constants.servers.ServerConstants import LOG_FORMAT
 from utils.files.FileUtility import read_json, write_json
@@ -1275,30 +1276,9 @@ PHONE_KEY = DATA / "phone_key"
 # Past this, the phone hears that the answer will follow, and the answer goes to the phone app
 # (FollowUpService.py), never to the house.
 PHONE_ANSWER_S = 15
-# The wait line names the topic only in the speaker's own words (phone_topic), so it can't answer
-# or claim anything; without a topic it is a plain one.
-PHONE_WORKING_ON = (
-    "I'm still working on {t}, so I'll send it to your phone when it's ready.",
-    "Still digging into {t}; the answer will land on your phone.",
-    "Give me a bit longer on {t}, and I'll send it to your phone.",
-    "I need a little more time on {t}, so watch your phone for the answer.",
-    "Still checking on {t}; I'll send what I find to your phone.",
-)
-PHONE_WORKING_PLAIN = (
-    "This one needs a little longer, so I'll send the answer to your phone.",
-    "Still on it; the answer will come to your phone.",
-    "Give me a bit longer, and I'll send it to your phone.",
-    "I'll send that to your phone as soon as it's ready.",
-    "That one's taking some digging, so watch your phone for the answer.",
-)
-PHONE_WORKING_RE = re.compile("|".join("^" + re.escape(x).replace(re.escape("{t}"), ".+") + "$"
-                                       for x in PHONE_WORKING_ON + PHONE_WORKING_PLAIN))
-PHONE_TOPIC_AFTER = 6.0     # an answer not in by now is likely late: name what was asked meanwhile
-PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone waits for that name
-PHONE_TOPIC_PROMPT = ("Name the topic of the question you are given in two to six words taken from the question "
-                      "itself, as a phrase that reads right after \"I'm still working on\". Turn my, me and I into "
-                      "your and you. Never answer it, and add nothing that isn't in it. Only the phrase.")
-phone_working_last = {"line": ""}
+# An answer not in by now is likely late: the wait line starts being written for the moment (WaitLineService.py).
+PHONE_TOPIC_AFTER = 6.0
+PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone waits for that line
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
@@ -1318,71 +1298,133 @@ phone_live: set = set()     # the ids of phone questions still being answered, f
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
 
-def phone_working(topic: str = "") -> str:
-    """The one sentence the phone hears when its answer will come to the phone later: worded
-    differently from the last one, and naming `topic` (the speaker's own words for the question) if any."""
-    lines = PHONE_WORKING_ON if topic else PHONE_WORKING_PLAIN
-    pick = random.choice([x for x in lines if x != phone_working_last["line"]] or list(lines))
-    phone_working_last["line"] = pick
-    line = pick.format(t=topic)
-    return line[0].upper() + line[1:]
+# The same question heard on the phone and on a house speaker (the Mac or a cube) a few seconds apart
+# is one question, answered once: out loud on the house speaker, with the phone quiet. Whichever
+# came first, the phone's copy stops (twin_claim) or never starts (twin_of).
+TWIN_S = 12.0
+twins: dict = {}            # qid -> {"words", "at", "source", "device", "work", "house"}
+WAKE_WORDS = re.compile(r"^(?:(?:hey|okay|ok|yo)\s+)?sunday\b[\s,.!]*", re.I)
+
+
+def twin_words(heard: str) -> str:
+    """The words of a question, without its name in front, as two devices would both write them."""
+    return " ".join(re.findall(r"[a-z0-9']+", WAKE_WORDS.sub("", (heard or "").strip()).lower()))
+
+
+def twin_same(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    import difflib
+    return min(len(a), len(b)) >= 12 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.88
+
+
+def twin_of(heard: str, source: str) -> dict | None:
+    """The other source's copy of these words from the last TWIN_S seconds, if there is one."""
+    now, words = time.time(), twin_words(heard)
+    for qid, t in list(twins.items()):
+        if now - t["at"] > TWIN_S:
+            twins.pop(qid, None)
+        elif t["source"] != source and twin_same(t["words"], words):
+            return t
+    return None
+
+
+def twin_note(qid: str, heard: str, source: str, device: str = "", work=None) -> dict:
+    entry = {"words": twin_words(heard), "at": time.time(), "source": source, "device": device, "work": work,
+             "house": False, "qid": qid}
+    twins[qid] = entry
+    return entry
+
+
+def twin_logged(qid: str, heard: str, twin: dict, what: str):
+    log.info("twin: %r heard on %s and %s %.1f s apart: %s", heard[:80], twin.get("device") or twin["source"],
+             "the phone" if twin["source"] != "phone" else "a house speaker", time.time() - twin["at"], what)
+    speech_log({"kind": "twin", "at": time.time(), "qid": qid, "twin": twin.get("qid"), "heard": heard, "what": what})
+
+
+def twin_claim(qid: str, heard: str, device: str):
+    """A house speaker is answering these words: a phone copy still being worked on stops, and the phone
+    stays quiet (phone_answer). A phone copy already answered is left as it is."""
+    twin = twin_of(heard, "voice")
+    twin_note(qid, heard, "voice", device)
+    if twin is None or twin["source"] != "phone":
+        return
+    work = twin.get("work")
+    if work is not None and not work.done():
+        twin["house"] = True
+        work.cancel()
+        twin_logged(qid, heard, twin, f"answered on the {device}; the phone's copy stopped")
+
+
+# What Sunday says while something takes longer (WaitLineService.py).
+wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MODEL, s, timeout=20, cwd=str(DATA)))
+waits_given: "OrderedDict[str, dict]" = OrderedDict()   # wait line -> the question it covers, while it plays
+WAITS_KEPT = 32
+WAIT_VOICED_S = 8.0         # how long a late answer waits for its wait line to be made before going out
+
+
+async def wait_line_for(heard: str, seconds: float, fact: str = "", device: str = "phone") -> str:
+    line, how = await wait_lines.write(heard, fact, seconds, device, phone_ok=device == "phone")
+    log.info("wait line for %r (%s): %s", heard[:60], how, line)
+    return line
+
+
+def wait_line_got(task, heard: str) -> str:
+    """The wait line written for this moment if it is in, else a built-in one; counted as said."""
+    line = ""
+    if task is not None:
+        if task.done() and not task.cancelled() and not task.exception():
+            line = task.result()
+        else:
+            task.cancel()
+    line = line or wait_lines.fallback(heard, phone_ok=True)
+    wait_lines.said(line)
+    return line
+
+
+def wait_given(qid: str, heard: str, line: str, work):
+    """Keep what `line` is covering until the phone has it (wait_landed), so an answer that lands meanwhile
+    is played instead of the line and isn't also sent late."""
+    waits_given[line] = {"qid": qid, "heard": heard, "work": work, "at": time.time(), "voiced": asyncio.Event(),
+                         "here": False}
+    while len(waits_given) > WAITS_KEPT:
+        waits_given.popitem(last=False)
+    speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": "phone", "heard": heard, "line": line})
 
 
 def phone_waiting(line: str) -> bool:
-    """Whether `line` is one phone_working says."""
-    return bool(PHONE_WORKING_RE.match(line or ""))
+    """Whether `line` is a wait line the phone was given."""
+    return (line or "") in waits_given
 
 
-_TOPIC_SWAP = {"my": "your", "me": "you", "i": "you", "mine": "yours", "myself": "yourself", "i'm": "you're"}
-_TOPIC_FREE = {"the", "a", "an", "your", "you", "yours", "of", "on", "for", "to", "about", "whether", "how", "what",
-               "why", "when", "where", "which", "who", "and", "with", "in", "is", "are", "it", "its", "that", "this",
-               "number", "status", "you've", "you're", "we've", "we're", "is", "are", "was", "were", "do", "does",
-               "did", "has", "have", "had"}
-
-
-def _stem(word: str) -> str:
-    return re.sub(r"(?:'s|ing|ed|es|s)$", "", word) or word
-
-
-def phone_topic_from(heard: str, raw: str) -> str:
-    """The topic a small model named for `heard`, kept only when it is two to nine words that are
-    all the speaker's (or plain joining words), with my and I turned to your and you; otherwise ""."""
-    text = (raw or "").strip().splitlines()[0] if (raw or "").strip() else ""
-    text = re.sub(r"^(?:i'?m |i am )?(?:still )?(?:working on|looking into|checking on)\s+", "", text, flags=re.I)
-    text = text.strip(" \"'.!?,;:")
-    words = re.findall(r"[a-z0-9']+", text.lower())
-    if not 2 <= len(words) <= 9:
+def wait_landed(line: str) -> str:
+    """The wait line `line` has been made for the phone. Returns the answer to play instead when it landed
+    meanwhile (and nothing is sent late then), else ""."""
+    w = waits_given.get(line or "")
+    if w is None:
         return ""
-    his = {_stem(_TOPIC_SWAP.get(w, w)) for w in re.findall(r"[a-z0-9']+", (heard or "").lower())}
-    if any(w not in _TOPIC_FREE and _stem(w) not in his for w in words):
-        return ""
-    first = text.split()[0]
-    # A word said with a capital (a name) keeps it; anything else starts the phrase lowercase.
-    return text if re.search(rf"\b{re.escape(first)}\b", heard or "") and first[:1].isupper() else text[:1].lower() + text[1:]
+    said = ""
+    work = w["work"]
+    if work is not None and work.done() and not work.cancelled() and not work.exception():
+        said = brevity.enforce((work.result() or {}).get("said", "").strip())
+        if said and not phone_unanswered(said):
+            w["here"] = True
+            log.info("phone: %r landed while its wait line was being made: the answer plays instead", w["heard"][:80])
+            speech_log({"kind": "wait_swapped", "at": time.time(), "qid": w["qid"], "line": line, "said": said})
+        else:
+            said = ""
+    w["voiced"].set()
+    w["voiced_at"] = time.time()
+    return said
 
 
-async def phone_topic(heard: str) -> str:
-    """A few of the speaker's own words naming the question, from the quick model, or "" if it can't."""
-    try:
-        out = await claude_cli.ask_async(f"Question: {heard}", QUICK_MODEL, PHONE_TOPIC_PROMPT, timeout=20,
-                                         cwd=str(DATA))
-        return phone_topic_from(heard, out)
-    except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-        log.info("phone: no topic for %r: %s", heard[:80], f"{type(e).__name__}: {e}"[:160])
-        return ""
-    except Exception:
-        log.exception("phone: no topic for %r", heard[:80])
-        return ""
-
-
-def phone_topic_got(topic) -> str:
-    """The topic task's name for the question if it is in, and the task stopped if it isn't."""
-    if topic is None:
-        return ""
-    if not topic.done():
-        topic.cancel()
-        return ""
-    return "" if topic.cancelled() or topic.exception() else topic.result()
+def wait_feedback(heard: str):
+    """He told Sunday to stop saying something: its last wait line's opening isn't said again."""
+    if banned := wait_lines.ban_from(heard):
+        log.info("wait lines: %r is no longer said (%r)", banned, heard[:80])
+        speech_log({"kind": "wait_banned", "at": time.time(), "heard": heard, "banned": banned})
 
 
 def phone_key() -> str:
@@ -1401,46 +1443,64 @@ def phone_key() -> str:
     return key
 
 
-async def phone_answer(heard: str) -> str:
+async def phone_answer(heard: str) -> str | None:
     """Answer an iPhone question like a spoken turn, kept in the conversation and sent to the popups.
-    Returns what the phone plays: the answer, phone_working's line, or "" on failure."""
+    Returns what the phone plays: the answer, a wait line (wait_line), or "" on failure; None when a
+    house speaker heard the same words and answers them there (twin_claim), so the phone stays quiet."""
     if PHONE_RECALL.search(heard) and phone_recall["work"] is not None:
         work = phone_recall["work"]
         if not work.done() or phone_recall["job"] in phone_jobs:
             return "Not yet, I'm still on it."
         return phone_recall["said"] or "Sorry, that one didn't come back."
+    wait_feedback(heard)
+    qid = new_qid()
+    if (twin := twin_of(heard, "phone")) is not None:
+        # The house heard it first and is answering it out loud: the phone doesn't ask again.
+        twin_logged(qid, heard, twin, "the phone stayed quiet: a house speaker already has it")
+        return None
     notes.log("user", heard)
     inflight[heard] = asked = time.time()
-    qid = new_qid()
     note_turn(qid, source="phone", heard=heard)
     phone_live.add(qid)
     broadcast(type="heard", id=qid, text=heard)
     broadcast(type="status", id=qid, text="Thinking", kind="thinking")
     work = asyncio.ensure_future(ask_text(heard, free_thread(), qid))
-    topic = None
+    mine = twin_note(qid, heard, "phone", work=work)
+    line_task = None
     await asyncio.wait({work}, timeout=min(PHONE_TOPIC_AFTER, PHONE_ANSWER_S))
     if not work.done():
-        topic = asyncio.ensure_future(phone_topic(heard))
+        line_task = asyncio.ensure_future(wait_line_for(heard, PHONE_TOPIC_AFTER))
         await asyncio.wait({work}, timeout=max(0, PHONE_ANSWER_S - PHONE_TOPIC_AFTER))
-        if not work.done() and not topic.done():
-            await asyncio.wait({work, topic}, timeout=PHONE_TOPIC_GRACE, return_when=asyncio.FIRST_COMPLETED)
+        if not work.done() and not line_task.done():
+            await asyncio.wait({work, line_task}, timeout=PHONE_TOPIC_GRACE, return_when=asyncio.FIRST_COMPLETED)
+    if mine.get("house"):
+        # A house speaker heard the same words and answers them out loud; this copy was stopped.
+        if line_task is not None:
+            line_task.cancel()
+        inflight.pop(heard, None)
+        phone_live.discard(qid)
+        broadcast(type="done", id=qid)
+        return None
     if not work.done():
-        line = phone_working(phone_topic_got(topic))
+        line = wait_line_got(line_task, heard)
         log.info("phone: %r still being answered after %d s: said late (%r)", heard[:80], PHONE_ANSWER_S, line)
         phone_promise(qid, heard, asked)
         phone_shown(qid, line)
         phone_recall.update(work=work, said="", job=None)
+        wait_given(qid, heard, line, work)
         later = spawn(phone_late(heard, work, asked, qid))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
         return line
     said = phone_said(heard, work)
     if phone_unanswered(said) and phone_find(heard, qid):
-        line = phone_working(phone_topic_got(topic))
+        line = wait_line_got(line_task, heard)
         phone_recall.update(work=work, said="")
         phone_shown(qid, line)
+        wait_given(qid, heard, line, None)
         return line
-    phone_topic_got(topic)
+    if line_task is not None:
+        line_task.cancel()
     said = brevity.enforce(said)
     phone_shown(qid, said or PHONE_NO_ANSWER)
     return said
@@ -1509,7 +1569,21 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     stays on disk until sent, so phone_pickup can resume it after a restart."""
     with contextlib.suppress(Exception):
         await work
+    answer_at = time.time()
     said = phone_said(heard, work)
+    # An answer that lands while its wait line is still being made plays in the line's place (wait_landed):
+    # then nothing goes out late.
+    w = next((x for x in waits_given.values() if x["qid"] == qid), None)
+    if w is not None:
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(w["voiced"].wait(), WAIT_VOICED_S)
+        speech_log({"kind": "wait_answer", "at": time.time(), "qid": qid, "here": w["here"], "answer_at": answer_at,
+                    "voiced_at": w.get("voiced_at")})
+        if w["here"]:
+            if phone_recall["work"] is work:
+                phone_recall["said"] = said
+            phone_kept(qid)
+            return
     try:
         if phone_unanswered(said):
             if not phone_find(heard, qid):
@@ -1572,7 +1646,7 @@ PHONE_RATES = (16000, 24000, OUT_RATE)
 
 
 phone_voices: "OrderedDict[tuple, bytes]" = OrderedDict()   # (text, rate) -> its WAV in the ElevenLabs voice
-PHONE_VOICES_KEPT = 64
+PHONE_VOICES_KEPT = 96
 PHONE_VOICE_KEPT_CHARS = 240     # only short lines are kept: the ones said again and again
 
 
@@ -1611,7 +1685,8 @@ async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
 
 # The phone's wait lines, made ahead: per sentence at 24 kHz for the streaming shortcut and the app,
 # and whole at 48 kHz for the plain shortcut.
-PHONE_LINES = (*PHONE_WORKING_PLAIN, PHONE_NO_ANSWER, "Not yet, I'm still on it.")
+PHONE_LINES = (*dict.fromkeys(x for lines in waits.SAYS.values() for x in lines), PHONE_NO_ANSWER,
+               "Not yet, I'm still on it.")
 
 
 async def warm_phone_lines():
@@ -1707,11 +1782,14 @@ async def follow_up_on_phone(about: str, answer: str, source: str = ""):
 
 
 async def tell_late(about: str, answer: str, asked: float, source: str = ""):
-    """Say a late lookup like an announcement and send it to the phone. In the house it is skipped only
-    if the same answer already played (late_find); source="phone" sends it to the phone alone."""
-    out = spawn(follow_up_on_phone(about, answer, source))
-    follow_ups_out.add(out)
-    out.add_done_callback(follow_ups_out.discard)
+    """Say a late lookup like an announcement where he is. In the house it is skipped only if the same
+    answer already played (late_find); source="phone" sends it to the phone alone."""
+    # A late reply goes back where the question came from: the phone for a phone question; for the house,
+    # the phone only when no house speaker can take it (none connected, or the owner is away).
+    if source == "phone" or not late_targets():
+        out = spawn(follow_up_on_phone(about, answer, source))
+        follow_ups_out.add(out)
+        out.add_done_callback(follow_ups_out.discard)
     if source == "phone":
         notes.log("late", f"{about} -> (sent to the phone)")
         return
@@ -1963,6 +2041,11 @@ class SpokenAnswer:
             await asyncio.sleep(0.1)
         # Not once the speaker has moved on to another question, or over another answer.
         if text and not spoken and not utt.get("_answered") and self.cube.vad is None and not self.cube.voice.locked():
+            # The true fact, with a lead-in that fits the question's tone and differs from the last one.
+            text = wait_lines.vary(text, heard)
+            wait_lines.said(text)
+            speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": self.cube.device, "heard": heard,
+                        "line": text})
             utt["filler"].append(text)
             await sentences.put(text)
             broadcast(type="status", id=qid, text=text, kind="filler")
@@ -4156,6 +4239,8 @@ class CubeSession:
         me.heard = heard
         task("start", "q-" + qid, "Question", heard, "Thinking")
         notes.log("user", heard)
+        twin_claim(qid, heard, self.device)
+        wait_feedback(heard)
         if talk.ends(heard):
             convo.end("he said goodbye")
             me.goodbye = True        # answered, and no window after it
@@ -5155,7 +5240,9 @@ async def route_phone(q: dict) -> Response:
     heard = q.get("text", "").strip()
     heard = heard if re.search(r"\w", heard) else ""
     said = await phone_answer(heard) if heard else ""
-    wav = await phone_voice(said or (PHONE_NO_ANSWER if heard else ""))
+    wav = await phone_voice("" if said is None else said or (PHONE_NO_ANSWER if heard else ""))
+    if said and (landed := wait_landed(said)):
+        wav = await phone_voice(landed)
     return respond(200, wav, "audio/wav", length=True)
 
 
@@ -5166,7 +5253,9 @@ async def route_phone_text(q: dict) -> Response:
     heard = q.get("text", "").strip()
     heard = heard if re.search(r"\w", heard) else ""
     said = await phone_answer(heard) if heard else ""
-    return respond(200, {"said": said or (PHONE_NO_ANSWER if heard else "")}, length=True)
+    if said and (landed := wait_landed(said)):
+        said = landed
+    return respond(200, {"said": "" if said is None else said or (PHONE_NO_ANSWER if heard else "")}, length=True)
 
 
 def route_phone_note(q: dict) -> Response:

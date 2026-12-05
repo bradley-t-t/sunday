@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flag repeats, self-heard, double-heard, echo-leak, stale and late-relay lines in the speech log.
+"""Flag repeats, self-heard, double-heard, echo-leak, stale, stale-wait and late-relay lines in the speech log.
 Usage: SpeechAuditService.py [--hours 1] [--log ...] [--report ...]; ends with the routine status line."""
 
 import argparse
@@ -303,6 +303,25 @@ def _stale(heard, said) -> list:
     return found
 
 
+# How fast a wait line is spoken, for when it finished playing.
+WAIT_WORDS_PER_S = 2.6
+
+
+def _stale_waits(rows) -> list:
+    """Wait lines still being heard after their answer had landed: "still on it" over a done answer."""
+    lines = {r.get("qid"): r for r in rows if r.get("kind") == "wait" and r.get("qid")}
+    found = []
+    for a in rows:
+        if a.get("kind") != "wait_answer" or a.get("here") or not a.get("answer_at") or not a.get("voiced_at"):
+            continue
+        w = lines.get(a.get("qid")) or {}
+        ends = a["voiced_at"] + len(norm(w.get("line")).split()) / WAIT_WORDS_PER_S
+        if a["answer_at"] < ends:
+            found.append((a["answer_at"], "stale-wait", f'{when(a["answer_at"])} the answer to "{clip(w.get("heard"), 60)}" '
+                                                         f'landed while "{clip(w.get("line"), 60)}" was still playing'))
+    return found
+
+
 def audit(rows, window_start):
     said = [r for r in rows if r.get("kind") == "said" and r.get("played", 0) > 0 and r.get("source") != "filler"]
     # Filler is not a reply, but the listener hears it, so it counts as an answer when telling an
@@ -326,7 +345,7 @@ def audit(rows, window_start):
             asked_for.setdefault(h["qid"], h["text"])
 
     found = (_said_twice(said, asked_for) + _self_heard(heard, said)
-             + _heard_twice(heard, answered_back, turns, opened) + _stale(heard, said))
+             + _heard_twice(heard, answered_back, turns, opened) + _stale(heard, said) + _stale_waits(rows))
     found = [f for f in found if f[0] >= window_start]
     found.sort()
     return found
@@ -351,9 +370,12 @@ def main():
     cut = sum(1 for r in rows if r.get("kind") == "said" and r["at"] >= window_start and r.get("interrupted"))
     dropped = sum(1 for r in rows if r.get("kind") == "said" and r["at"] >= window_start
                   and (r.get("interrupted") or {}).get("cause") == "superseded")
+    twins = sum(1 for r in rows if r.get("kind") == "twin" and r["at"] >= window_start)
+    swapped = sum(1 for r in rows if r.get("kind") == "wait_swapped" and r["at"] >= window_start)
     lines = [f"# Speech audit, {time.strftime('%Y-%m-%d %-I:%M %p', time.localtime(now))}", "",
              f"Last {a.hours:g} hour(s): {heard} heard, {said} said, {cut} cut off, {dropped} stale replies dropped "
-             "before speaking.", ""]
+             f"before speaking, {twins} questions heard on the phone and in the house answered once, {swapped} wait "
+             "lines replaced by their answer.", ""]
     if found:
         kinds = {}
         for _, k, _ in found:

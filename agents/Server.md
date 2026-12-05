@@ -52,7 +52,17 @@
 - `RoutineService.py`: every routine on the Pi.
 - `TranscriptService.py`: indexes Claude Code transcripts (`transcripts-sync.timer`, every five minutes).
 - `FactService.py`: maps each kind of information to where it lives.
-- `SpeechAuditService.py`: reads the speech log hourly for repeats.
+- `WaitLineService.py`: what Sunday says while something takes longer. The phone's wait line is written for the
+  moment by the quick model (the question's tone, the device, the hour, how long it has been), checked so it
+  never claims a result, a time or another worker, never reads the request back, and never repeats a recent
+  opening; a house wait line is the running tool's true fact with a fitting lead-in. "Stop saying that"
+  bans the last line's opening (`data/wait_lines.json`, capped). A late answer that lands while its wait
+  line is still being made plays instead of it, and nothing goes out late.
+- **One question, one answer.** The same words heard on the phone and on a house speaker within twelve
+  seconds are answered once, out loud in the house; the phone's copy stops or never starts and the phone
+  stays quiet (`twin_claim`, `twin_of`).
+- `SpeechAuditService.py`: reads the speech log hourly for repeats, stale answers and wait lines still
+  playing after their answer landed.
 - `MemoryService.py`: folds quiet sessions into long-term notes.
 - `OutboxService.py`: keeps each device's recent sentences so a dropped link resumes where it left off.
 - `ClaudeCLIService.py`, `FileUtility.py`, `TextUtility.py`, `CommandUtility.py`,
