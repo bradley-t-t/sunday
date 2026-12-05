@@ -40,6 +40,23 @@ IOS_FAIL=$HOME/routine-logs/ios-install.failed
 IOS_WAIT=$HOME/routine-logs/ios-install.waiting
 IOS_WAIT_GRACE=480
 IOS_WAIT_RETRY=10
+# Every other install failure - a failed build, a failed signing, an install the phone refused for
+# a reason not named above - is retried every minute too, and until now the first one raised the
+# status in the minute it happened. All three of them so far cleared themselves on a later try
+# with nothing changed: 08:16 on 3 December, five minutes later; 04:53 on 5 December, eleven
+# minutes later; 06:10 on 5 December, thirty-three seconds later, and that one still opened a
+# ticket and woke a repair turn, which found the app installed and the install log showing a clean
+# build. So the first one is held unconfirmed in IOS_UNSURE, the way a judged replay's first
+# failure is: it raises nothing, it is still retried every minute, and it is raised only once the
+# install has been failing for IOS_FAIL_GRACE minutes together, which is well past every
+# self-clearing one seen. IOS_UNSURE holds the minute the failures began.
+IOS_UNSURE=$HOME/routine-logs/ios-install.unconfirmed
+IOS_FAIL_GRACE=30
+# The install writes its output to one file that the next attempt overwrites - the attempt a
+# minute later, and the success after it. The ticket for the 06:10 failure on 5 December therefore
+# pointed at the log of a clean install. A failed attempt keeps its own output here, where no
+# success overwrites it, and the raise names this file instead.
+IOS_KEEP=$HOME/routine-logs/ios-install-failed.log
 # The model-judged replay also runs in the background, after a deploy; its failure stays in
 # REPLAY_FAIL, and the replay is run again while it stays, so a judge that flipped a case
 # clears itself while a real fault keeps the ticket open.
@@ -110,7 +127,7 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
     if ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac 'zsh -s' < "$HOME/routine-logs/ios-install.sh" \
          > "$HOME/routine-logs/ios-install.log" 2>&1; then
       echo "$IOS_NEW" > "$IOS_STATE"
-      rm -f "$IOS_FAIL" "$IOS_WAIT"
+      rm -f "$IOS_FAIL" "$IOS_WAIT" "$IOS_UNSURE"
       echo "$(date -Is) iPhone app: main $(echo "$IOS_NEW" | cut -c1-7) installed on his phone"
     else
       # ssh answers 255 when it cannot reach the Mac at all, which is what a sleeping Mac looks
@@ -127,6 +144,7 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
         SINCE=$(cut -d" " -f1 "$IOS_WAIT" 2>/dev/null)
         case $SINCE in ""|*[!0-9]*) SINCE=$(date +%s) ;; esac
         echo "$SINCE $WAIT_WHY" > "$IOS_WAIT"
+        rm -f "$IOS_UNSURE"      # the phone named its own excuse, so this is a wait and not a fault
         WAITED=$(( ( $(date +%s) - SINCE ) / 60 ))
         echo "$(date -Is) iPhone app: $WAIT_WHY, so main $(echo "$IOS_NEW" | cut -c1-7) is not on it yet; waiting $WAITED min, trying again in $IOS_WAIT_RETRY"
         if [ "$WAITED" -ge "$IOS_WAIT_GRACE" ]; then
@@ -136,13 +154,23 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
         fi
       else
         rm -f "$IOS_WAIT"
-        echo "$(date -Is) iPhone app: not installed yet (see ~/routine-logs/ios-install.log); tried again next run"
-        echo "iPhone app not installed on the phone (see ~/routine-logs/ios-install.log)" > "$IOS_FAIL"
+        cp -f "$HOME/routine-logs/ios-install.log" "$IOS_KEEP"
+        SINCE=$(cat "$IOS_UNSURE" 2>/dev/null)
+        case $SINCE in ""|*[!0-9]*) SINCE=$(date +%s) ;; esac
+        echo "$SINCE" > "$IOS_UNSURE"
+        FAILING=$(( ( $(date +%s) - SINCE ) / 60 ))
+        if [ "$FAILING" -ge "$IOS_FAIL_GRACE" ]; then
+          echo "$(date -Is) iPhone app: not installed, and every try has failed for $FAILING min (see ~/routine-logs/ios-install-failed.log); tried again next run"
+          echo "the iPhone app has failed to install on every try for $FAILING minutes (see ~/routine-logs/ios-install-failed.log)" > "$IOS_FAIL"
+        else
+          rm -f "$IOS_FAIL"      # one failure is unconfirmed, and an unconfirmed one raises nothing
+          echo "$(date -Is) iPhone app: not installed yet (see ~/routine-logs/ios-install-failed.log); failing $FAILING min, held unconfirmed, tried again next run"
+        fi
       fi
     fi ) 9>"$HOME/routine-logs/ios-install.lock" >> "$LOG" 2>&1 &
 elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
-  rm -f "$IOS_FAIL" "$IOS_WAIT"
+  rm -f "$IOS_FAIL" "$IOS_WAIT" "$IOS_UNSURE"
 fi
 # The checkout is already at $WANT but the car isn't: deploy the car now, since the release
 # check below would skip it.
