@@ -8,11 +8,13 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     var onChange: ((Bool) -> Void)?
 
-    /// Always mixes and never overrides the output, so opening the app never stops or moves music.
+    /// Always mixes, so opening the app never stops music. With the mic open iOS plays everything,
+    /// other apps' music included, through the quiet earpiece unless told the speaker is the default,
+    /// so the phone's own speaker stays the output; headphones, Bluetooth and the car still win.
     /// No Bluetooth hands-free mode, so music in headphones or the truck stays full quality.
     static func activateSession(ducking: Bool) {
         let s = AVAudioSession.sharedInstance()
-        var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .allowAirPlay]
+        var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay]
         if ducking { options.insert(.duckOthers) }
         if s.category != .playAndRecord || s.categoryOptions != options {
             do { try s.setCategory(.playAndRecord, mode: .default, options: options) } catch { Log.failed("setting the audio category", error) }
@@ -20,11 +22,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         // Otherwise iOS drops the press's tap and the wake sound while the mic is open.
         do { try s.setAllowHapticsAndSystemSoundsDuringRecording(true) } catch { Log.failed("allowing haptics beside the mic", error) }
         do { try s.setActive(true) } catch { Log.failed("activating the audio session", error) }
-        // Only while speaking, and only when the route is the quiet earpiece (no headphones,
-        // Bluetooth or car connected): say it out loud on the phone's speaker.
-        if ducking, s.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
-            do { try s.overrideOutputAudioPort(.speaker) } catch { Log.failed("moving the reply to the speaker", error) }
-        }
     }
 
     /// How loud what is playing is right now, 0 to 1; 0 between pieces.
@@ -76,7 +73,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
 
     private func finish() {
         Self.activateSession(ducking: false)
-        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
         onChange?(false)
         let w = waiters
         waiters.removeAll()
