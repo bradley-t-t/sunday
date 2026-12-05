@@ -56,7 +56,7 @@ class Actor{
     const s=byId[id];this.id=id;this.loops=loops;this.p={...DEF,...s[3]};this.v=Object.fromEntries(Object.keys(DEF).map(k=>[k,0]));
     this.t=4+hash(STATES.indexOf(s))*9;this.st=0;this.sw=this.t*.8;this.r2=-this.t*.2;this.seg=0;this.mk=this.t;this.head=0;
     this.arcs=ARCS.map(a=>a[2]+this.t*.3*a[4]);this.lvl=new Array(SEG).fill(0);this.hue=Array.from({length:6},()=>new Array(6).fill(0));
-    this.waves=[];this.lv=0;this.left=1;this.sim=false;this.heard=0;this.heardAt=-9;this.ops=1;this.done=0;this.turn=12;this.moons=[0,0,0];this.sq=this.sqv=this.pop=this.popv=this.fl=this.flT=0;this.who=0;this.breath=0;this.paint(1e3)}
+    this.waves=[];this.lv=0;this.left=1;this.heard=0;this.heardAt=-9;this.ops=1;this.done=0;this.turn=12;this.moons=[0,0,0];this.sq=this.sqv=this.pop=this.popv=this.fl=this.flT=0;this.who=0;this.breath=0;this.paint(1e3)}
   // what is happening outside: a voice from 0 to 1, how many operations are running, how many steps are done, how long the turn lasts
   hear(level){this.heard=cl(level);this.heardAt=this.t}
   work(ops,done){this.ops=ops;this.done=done}
@@ -79,12 +79,12 @@ class Actor{
     this.mk+=dt*(.5*spin+1.6*cl(p.chase));
     ARCS.forEach((a,i)=>{this.arcs[i]+=dt*(.32*spin*a[4]*(1-call)+7*call*wrap(a[7]-this.arcs[i]))});
     const al=cl(Math.max(p.work,p.full,p.call));this.seg+=dt*(-.18*spin*(1-al)+9*al*wrap(-this.seg,TAU/SEG));
-    const pg=this.id!=="working"?0:this.sim?(st*1.1)%(SEG+1.6):this.done%(SEG+1);
+    const pg=this.id!=="working"?0:this.done%(SEG+1);
     for(let k=0;k<SEG;k++){const tg=this.id==="working"?(pg>SEG+1?0:cl(pg-k)):this.id==="finished"?(this.loops&&st>s[4]-.5?0:st>.05*k?1:0):0;this.lvl[k]+=(tg-this.lvl[k])*(1-Math.exp(-dt*12))}
-    this.moons=this.moons.map((m,n)=>m+((n<(this.sim?3:this.ops)?1:0)-m)*(1-Math.exp(-dt*6)));
+    this.moons=this.moons.map((m,n)=>m+((n<this.ops?1:0)-m)*(1-Math.exp(-dt*6)));
     this.left+=((this.id==="your-turn"?cl(1-st/this.turn):1)-this.left)*(1-Math.exp(-dt*(this.id==="your-turn"?7:2)));
     // a real level when there is one; a made-up voice when the sound can't be measured from here
-    const live=!this.sim&&this.t-this.heardAt<.45,raw=this.id==="you"?(live?this.heard:voice(this.t,3)):this.id==="talking"||to.out?(live?this.heard:voice(this.t,11)):0;
+    const live=this.t-this.heardAt<.45,raw=this.id==="you"?(live?this.heard:voice(this.t,3)):this.id==="talking"||to.out?(live?this.heard:voice(this.t,11)):0;
     this.lv+=(raw-this.lv)*(1-Math.exp(-dt*15));
     this.breath=Math.sin(this.t*1.45)*(1-cl(p.slash))*(1-cl(p.brk))*(1-call);
     for(const v of this.waves)v.age+=dt;this.waves=this.waves.filter(v=>v.age<v.dur);
