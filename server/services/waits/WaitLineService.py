@@ -9,8 +9,8 @@ lead-in that fits. Anything the model writes is checked here before it can be sa
 that fails, or doesn't come in time, falls back to a short built-in one chosen the same way.
 
 wait_lines.json, in the voice server's data folder, is {"recent": [...], "banned": [...]}: the
-last RECENT lines said, so no opening repeats, and openings the owner told Sunday to stop
-saying, at most BANNED of them, a new one pushing out the oldest.
+last RECENT lines said (try counts its line as said too), so no opening repeats, and openings
+the owner told Sunday to stop saying, at most BANNED of them, a new one pushing out the oldest.
 
     WaitLineService.py try "<question>" [--fact "Checking your Mac."] [--device phone] [--seconds 15]
 """
@@ -58,6 +58,13 @@ SAYS = {
                "Bear with me a moment."],
 }
 PHONE_TAILS = ["I'll send it to your phone.", "It'll land on your phone.", "Watch your phone for it."]
+# How this line should start, one picked per line, so the model's habit ("Let me...") isn't every line.
+# Each is (the hint, the first word it leads to), and a hint whose word began a recent line is skipped.
+# The first two need a true "What I'm doing"; without one they'd only invite a made-up reason.
+SHAPES = [("Start with the real reason it's slow.", ""), ("Start with what you're doing, as a verb ending in ing.", ""),
+          ("Start with the word Still.", "still"), ("Start with a two-word aside, like Hang on or One sec.", "hang"),
+          ("Make it a dry remark about the wait itself.", ""), ("Start with This one.", "this"),
+          ("Start with I'm.", "i'm")]
 # What goes in front of a true fact in the house ("Checking your Mac."), by how the owner sounded.
 LEADS = {
     "plain": ["", "", "One sec. ", "Hang on. ", "Give me a sec. "],
@@ -98,7 +105,7 @@ sunday hey can could would will is are was it this that what whats how when wher
 
 
 def content_words(text: str) -> set:
-    return {w for w in words(text) if len(w) >= 4 and w not in CONTENT_SKIP}
+    return {w for w in words(text) if len(w) >= 3 and w not in CONTENT_SKIP}
 
 
 class WaitLines:
@@ -154,8 +161,8 @@ class WaitLines:
             return "names the phone"
         if len(content_words(line) & content_words(heard)) > 1:
             return "reads the request back"
-        first = opening(line)
-        if any(opening(x) == first for x in self.recent[-5:]):
+        if any(opening(x) == opening(line) for x in self.recent[-8:]) or \
+                any(opening(x, 1) == opening(line, 1) for x in self.recent[-3:]):
             return "starts like a recent line"
         low = " ".join(words(line))
         if any(low.startswith(b) or f" {b}" in low for b in self.banned):
@@ -186,6 +193,9 @@ class WaitLines:
                  f"Answer goes to: {'the phone' if phone_ok else 'here, out loud'}"]
         if fact:
             lines.append(f"What I'm doing: {fact}")
+        used = {opening(x, 1) for x in self.recent[-3:]}
+        shapes = [h for h, w in SHAPES[0 if fact else 2:] if not w or w not in used]
+        lines.append("Shape: " + random.choice(shapes))
         if self.recent:
             lines.append("Said lately: " + " | ".join(self.recent[-6:]))
         if self.banned:
@@ -225,6 +235,7 @@ def main():
         print(lines.vary(a.fact, a.question))
         return
     line, how = asyncio.run(lines.write(a.question, seconds=a.seconds, device=a.device, phone_ok=a.device == "phone"))
+    lines.said(line)
     print(f"{line}    ({how})")
 
 
