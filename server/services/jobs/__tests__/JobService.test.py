@@ -102,7 +102,10 @@ class _Check:
         fake_mac.write_text(FAKE_MAC_START)
         relay_log = tmp / "relay_calls.jsonl"
         fake_send = tmp / "fake_send.py"
-        fake_send.write_text(f"import json, sys\nopen({str(relay_log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        # Written under `with`, so the line is on disk when the fake exits rather than whenever
+        # the interpreter gets round to flushing it.
+        fake_send.write_text(f"import json, sys\nwith open({str(relay_log)!r}, 'a') as f:\n"
+                             f"    f.write(json.dumps(sys.argv[1:]) + '\\n')\n")
         work = tmp / "work"
         work.mkdir()
         commands = {"pi": lambda rec: [sys.executable, str(fake)],
@@ -463,8 +466,21 @@ async def _check_mac(check: _Check) -> tuple:
     await until(lambda: rm.get(mj)["how"] == "desk")
     expect("its folder is the Mac's", rm.get(mj)["folder"], "/Users/owner/Development/site")
     rm.change(mj, "make it blue")
-    await until(lambda: relay_log.exists(), 5)
-    sent = [json.loads(x) for x in relay_log.read_text().splitlines()]
+
+    # The fake relay creates its log and writes the line into it afterwards, so waiting on the
+    # file being there can read it while it is still empty, or mid-line - which is a real wait on
+    # a loaded Pi, where a process can be off the cores for tens of milliseconds between the two.
+    # This case is the one that failed the deploy at 20:09 on 6 December and rolled the release
+    # back, and it fails this way for good whenever the fake is held up between opening the file
+    # and writing to it. Wait on a line that parses instead.
+    def relay_sent():
+        try:
+            return [json.loads(x) for x in relay_log.read_text().splitlines() if x.strip()]
+        except (OSError, ValueError):
+            return []
+
+    await until(relay_sent, 5)
+    sent = relay_sent()
     expect_true("a change to a desk job goes through RelayService.py send",
                 sent and sent[0][0] == "send" and "make it blue" in sent[0][1] and mj in sent[0][1], sent)
     code, body = await rm.handle("/jobs/done", {"id": mj, "text": "The menu is fixed and live."})
