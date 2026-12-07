@@ -6,11 +6,15 @@ import argparse
 import difflib
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 DATA = HERE / "data"
+
+sys.path.insert(0, str(HERE))  # the top of server/, for the import below
+from services.waits import WaitLineService as waits
 
 
 def norm(text: str) -> str:
@@ -303,22 +307,25 @@ def _stale(heard, said) -> list:
     return found
 
 
-# How fast a wait line is spoken, for when it finished playing.
-WAIT_WORDS_PER_S = 2.6
-
-
+# An answer sent out while the wait line covering it was still being heard: two voices at once.
+# It is read from sent_at, when the answer went out, and not from answer_at, when it came back: when a
+# question is answered is the model's doing and no fault of the server's, and an answer that lands
+# mid-line is held until the line is over (VoiceServer.wait_line_left). A row from before sent_at was
+# written has only answer_at to go on, and is read the old way.
 def _stale_waits(rows) -> list:
-    """Wait lines still being heard after their answer had landed: "still on it" over a done answer."""
+    """Wait lines still being heard when their answer was said: "still on it" under a done answer."""
     lines = {r.get("qid"): r for r in rows if r.get("kind") == "wait" and r.get("qid")}
     found = []
     for a in rows:
-        if a.get("kind") != "wait_answer" or a.get("here") or not a.get("answer_at") or not a.get("voiced_at"):
+        if a.get("kind") != "wait_answer" or a.get("here") or not a.get("voiced_at"):
+            continue
+        out = a.get("sent_at") or a.get("answer_at")
+        if not out:
             continue
         w = lines.get(a.get("qid")) or {}
-        ends = a["voiced_at"] + len(norm(w.get("line")).split()) / WAIT_WORDS_PER_S
-        if a["answer_at"] < ends:
-            found.append((a["answer_at"], "stale-wait", f'{when(a["answer_at"])} the answer to "{clip(w.get("heard"), 60)}" '
-                                                         f'landed while "{clip(w.get("line"), 60)}" was still playing'))
+        if out < a["voiced_at"] + waits.speaking_s(w.get("line")):
+            found.append((out, "stale-wait", f'{when(out)} the answer to "{clip(w.get("heard"), 60)}" was said '
+                                             f'while "{clip(w.get("line"), 60)}" was still playing'))
     return found
 
 

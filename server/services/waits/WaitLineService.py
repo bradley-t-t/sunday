@@ -28,6 +28,11 @@ from utils.files.FileUtility import prompt_text, read_json, write_json
 RECENT = 30
 BANNED = 40
 MAX_WORDS = 10
+# How fast a wait line is said. The phone never reports when it has finished playing one, so both
+# the wait that holds a late answer back until the line is over (VoiceServer.wait_line_left) and the
+# audit that checks it was held (SpeechAuditService._stale_waits) work the time out from the words,
+# and must work it out the same way: this is the one place it is worked out.
+WORDS_PER_S = 2.6
 
 PROMPT = prompt_text("wait_line_prompt.md")
 
@@ -77,6 +82,11 @@ LEADS = {
 
 def words(text: str) -> list:
     return re.findall(r"[a-z0-9']+", (text or "").lower())
+
+
+def speaking_s(line: str) -> float:
+    """About how long `line` is heard for, from the moment it starts playing."""
+    return len(words(line)) / WORDS_PER_S
 
 
 def opening(text: str, n: int = 2) -> str:

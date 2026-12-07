@@ -56,13 +56,17 @@
   moment by the quick model (the question's tone, the device, the hour, how long it has been), checked so it
   never claims a result, a time or another worker, never reads the request back, and never repeats a recent
   opening; a house wait line is the running tool's true fact with a fitting lead-in. "Stop saying that"
-  bans the last line's opening (`data/wait_lines.json`, capped). A late answer that lands while its wait
-  line is still being made plays instead of it, and nothing goes out late.
+  bans the last line's opening (`data/wait_lines.json`, capped). An answer that lands before its wait line
+  plays is played instead of it, and nothing goes out late; one that is nearly in holds the line back a
+  moment first to see whether it makes it (`WAIT_SWAP_GRACE_S`). One that lands while the line is playing
+  is held until the line is over before it goes out (`wait_line_left`), since the app says an answer to a
+  phone question out loud as soon as it has it. How long a line is heard for is worked out in one place,
+  `WaitLineService.speaking_s`, by the hold and by the audit that checks it.
 - **One question, one answer.** The same words heard on the phone and on a house speaker within twelve
   seconds are answered once, out loud in the house; the phone's copy stops or never starts and the phone
   stays quiet (`twin_claim`, `twin_of`).
-- `SpeechAuditService.py`: reads the speech log hourly for repeats, stale answers and wait lines still
-  playing after their answer landed.
+- `SpeechAuditService.py`: reads the speech log hourly for repeats, stale answers and answers said over
+  the wait line still covering them.
 - `MemoryService.py`: folds quiet sessions into long-term notes.
 - `OutboxService.py`: keeps each device's recent sentences so a dropped link resumes where it left off.
 - `ClaudeCLIService.py`, `FileUtility.py`, `TextUtility.py`, `CommandUtility.py`,

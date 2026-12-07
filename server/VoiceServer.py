@@ -1363,6 +1363,11 @@ wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MO
 waits_given: "OrderedDict[str, dict]" = OrderedDict()   # wait line -> the question it covers, while it plays
 WAITS_KEPT = 32
 WAIT_VOICED_S = 8.0         # how long a late answer waits for its wait line to be made before going out
+# An answer that is nearly in when the wait line is about to play: the phone is about to spend
+# about as long saying the line, so holding the line back this much longer to see whether the answer
+# makes it costs the listener no more than the line did, and spares them hearing both.
+WAIT_SWAP_GRACE_S = 1.5
+WAIT_AFTER_S = 0.4          # the beat left after a wait line before anything is said over it
 
 
 async def wait_line_for(heard: str, seconds: float, fact: str = "", device: str = "phone") -> str:
@@ -1387,8 +1392,8 @@ def wait_line_got(task, heard: str) -> str:
 def wait_given(qid: str, heard: str, line: str, work):
     """Keep what `line` is covering until the phone has it (wait_landed), so an answer that lands meanwhile
     is played instead of the line and isn't also sent late."""
-    waits_given[line] = {"qid": qid, "heard": heard, "work": work, "at": time.time(), "voiced": asyncio.Event(),
-                         "here": False}
+    waits_given[line] = {"qid": qid, "heard": heard, "line": line, "work": work, "at": time.time(),
+                         "voiced": asyncio.Event(), "here": False}
     while len(waits_given) > WAITS_KEPT:
         waits_given.popitem(last=False)
     speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": "phone", "heard": heard, "line": line})
@@ -1399,25 +1404,39 @@ def phone_waiting(line: str) -> bool:
     return (line or "") in waits_given
 
 
-def wait_landed(line: str) -> str:
+async def wait_landed(line: str) -> str:
     """The wait line `line` has been made for the phone. Returns the answer to play instead when it landed
-    meanwhile (and nothing is sent late then), else ""."""
+    meanwhile (and nothing is sent late then), else "". An answer still seconds away is waited for a
+    moment first: one that arrives is played in the line's place rather than over it (WAIT_SWAP_GRACE_S)."""
     w = waits_given.get(line or "")
     if w is None:
         return ""
     said = ""
     work = w["work"]
+    if work is not None and not work.done():
+        # asyncio.wait, not wait_for: a timeout here must leave the answer being worked out, since it
+        # is sent late (phone_late) when it misses this.
+        await asyncio.wait({work}, timeout=min(WAIT_SWAP_GRACE_S, waits.speaking_s(line)))
     if work is not None and work.done() and not work.cancelled() and not work.exception():
         said = brevity.enforce((work.result() or {}).get("said", "").strip())
         if said and not phone_unanswered(said):
             w["here"] = True
-            log.info("phone: %r landed while its wait line was being made: the answer plays instead", w["heard"][:80])
+            log.info("phone: %r landed before its wait line played: the answer plays instead", w["heard"][:80])
             speech_log({"kind": "wait_swapped", "at": time.time(), "qid": w["qid"], "line": line, "said": said})
         else:
             said = ""
     w["voiced"].set()
     w["voiced_at"] = time.time()
     return said
+
+
+def wait_line_left(w: dict) -> float:
+    """How much of this wait line the phone is still playing, in seconds. 0 once it is over, and 0
+    for a line the phone never got (no voiced_at), which is nothing to talk over."""
+    if not w.get("voiced_at"):
+        return 0.0
+    over = w["voiced_at"] + waits.speaking_s(w.get("line") or "") + WAIT_AFTER_S
+    return max(0.0, over - time.time())
 
 
 def wait_feedback(heard: str):
@@ -1571,14 +1590,23 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
         await work
     answer_at = time.time()
     said = phone_said(heard, work)
-    # An answer that lands while its wait line is still being made plays in the line's place (wait_landed):
+    # An answer that lands before its wait line plays is played in the line's place (wait_landed):
     # then nothing goes out late.
     w = next((x for x in waits_given.values() if x["qid"] == qid), None)
     if w is not None:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(w["voiced"].wait(), WAIT_VOICED_S)
-        speech_log({"kind": "wait_answer", "at": time.time(), "qid": qid, "here": w["here"], "answer_at": answer_at,
-                    "voiced_at": w.get("voiced_at")})
+        # One that lands a moment after it plays is held until the line is over, rather than said on top
+        # of it: the app says an answer to a phone question out loud as soon as it has it, so sending it
+        # while the phone is still playing "this one's taking a minute" is two voices at once.
+        if not w["here"] and (left := wait_line_left(w)) > 0:
+            log.info("phone: the late answer to %r waits %.1f s for its wait line to finish", heard[:80], left)
+            await asyncio.sleep(left)
+        # sent_at, not answer_at, is what the audit reads (SpeechAuditService._stale_waits): when the
+        # answer came back is not this server's to choose, but when it goes out is.
+        sent_at = time.time()
+        speech_log({"kind": "wait_answer", "at": sent_at, "qid": qid, "here": w["here"], "answer_at": answer_at,
+                    "voiced_at": w.get("voiced_at"), "sent_at": sent_at})
         if w["here"]:
             if phone_recall["work"] is work:
                 phone_recall["said"] = said
@@ -5241,7 +5269,7 @@ async def route_phone(q: dict) -> Response:
     heard = heard if re.search(r"\w", heard) else ""
     said = await phone_answer(heard) if heard else ""
     wav = await phone_voice("" if said is None else said or (PHONE_NO_ANSWER if heard else ""))
-    if said and (landed := wait_landed(said)):
+    if said and (landed := await wait_landed(said)):
         wav = await phone_voice(landed)
     return respond(200, wav, "audio/wav", length=True)
 
@@ -5253,7 +5281,7 @@ async def route_phone_text(q: dict) -> Response:
     heard = q.get("text", "").strip()
     heard = heard if re.search(r"\w", heard) else ""
     said = await phone_answer(heard) if heard else ""
-    if said and (landed := wait_landed(said)):
+    if said and (landed := await wait_landed(said)):
         said = landed
     return respond(200, {"said": "" if said is None else said or (PHONE_NO_ANSWER if heard else "")}, length=True)
 
