@@ -174,8 +174,20 @@ def offline():
 
 
 def judged(reps: int):
-    out = subprocess.run([sys.executable, str(HERE / "services" / "speech_gates" / "__tests__" / "SpeechGateService.test.py"), "--reps", str(reps)],
-                         capture_output=True, text=True, timeout=1800)
+    argv = [sys.executable, str(HERE / "services" / "speech_gates" / "__tests__" / "SpeechGateService.test.py"),
+            "--reps", str(reps)]
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired as e:
+        # The replay stops itself once the judge has answered nothing for two cases running, so
+        # reaching this means something else held it. Say which case it stopped on: this used to
+        # come out of the whole run as a traceback, leaving the log the routine points at saying
+        # nothing about the speech gate at all.
+        said = e.stdout if isinstance(e.stdout, str) else (e.stdout or b"").decode(errors="replace")
+        check(f"the speech gate's judge on every case, {reps} runs each", False,
+              "the judged replay did not finish in 1800 s\n      "
+              + "\n      ".join((said or "(it printed nothing)").splitlines()[-6:]))
+        return
     lines = [ln for ln in out.stdout.splitlines() if ln.startswith(("PASS", "FAIL"))]
     check(f"the speech gate's judge on every case, {reps} runs each ({len(lines)} cases)", out.returncode == 0,
           "\n      ".join(ln for ln in out.stdout.splitlines() if ln.startswith("FAIL") or ln.startswith("      "))[-3000:])

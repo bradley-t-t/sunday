@@ -4,9 +4,24 @@ Run by path: python3 services/speech_gates/__tests__/SpeechGateService.test.py [
 import asyncio
 import json
 import logging
+import os
 import time
 import sys
 from pathlib import Path
+
+# The live gate gives the judge eight seconds because someone is waiting to be spoken to, and a
+# judge slower than that is better failed open than held on to. That budget is about how long a
+# person will wait, not about whether the judge reads a line correctly, which is the only thing
+# this replay grades. A hundred judge calls one after another on a Pi that is also running every
+# other routine is nothing like one answer on a quiet machine: on 6 December four of them hit the
+# eight-second ceiling during a load spike, every one of them on a case whose other runs came back
+# with the right letter, and the replay reported the speech gate broken and raised the routine.
+# Here each call is given room to answer and is graded on what it says. A wrong verdict still fails.
+os.environ.setdefault("VOICE_GATE_TIMEOUT", "30")
+# Nobody is waiting on a replay, so there is no answer to hurry: starting a second judge on every
+# call that outlasts the hedge only doubles the `claude` processes on the same four cores, which is
+# what made the calls slow to begin with. The hedge picks a judge, never a verdict.
+os.environ.setdefault("VOICE_GATE_HEDGE", "0")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of server/
 from services.speech_gates.SpeechGateService import (  # noqa: E402
@@ -107,11 +122,20 @@ REPLAY = [
 # Every replay case is judged as if said on the day of the fixture's conversation.
 REPLAY_NOW = time.mktime((2026, 10, 15, 13, 20, 0, 0, 0, -1))
 
+# A case no try could get a verdict on still fails, since a judge that will not answer is a real
+# fault and a silent replay is worse than a loud one. But finding that out case by case spends the
+# whole run: at three tries a run and three runs a case, a judge that answers nothing costs four
+# and a half minutes per case, and VoiceServer.test.py, which runs this, gives the whole replay
+# thirty. It used to die on that timeout with nothing readable in the log the routine points at.
+# Once this many cases in a row go unjudged, the judge is not answering at all: say so and stop.
+UNJUDGED_STOP = 2
+
 
 async def replay(only: str = "", reps: int = 1):
     """Each case `reps` times; a case passes only when every run of it does."""
     await judge.fill()
     bad = 0
+    unjudged = 0
     for text, question, tools, prog, expect, *rest in REPLAY:
         if only and only not in text:
             continue
@@ -134,6 +158,10 @@ async def replay(only: str = "", reps: int = 1):
         got, v = next(((g, verdict) for g, verdict in runs if not met(g)), runs[-1])
         print(f"{'PASS' if ok else 'FAIL'}  expect {expect:<2} got {'/'.join(g for g, _ in runs):<9} by {v['by']:<9} "
               f"{v['ms']:>5} ms  {text[:70]}\n      {v['why']}")
+        unjudged = unjudged + 1 if any(got == "error" for got, _ in runs) else 0
+        if unjudged >= UNJUDGED_STOP:
+            print(f"STOP  the judge gave no verdict on {unjudged} cases in a row, so the rest were not put to it")
+            break
     judge.close()
     return bad
 
