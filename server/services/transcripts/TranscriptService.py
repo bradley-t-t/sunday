@@ -25,10 +25,35 @@ DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] /
 MAC = mtoa_config.get("desk.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
+# Live Chat answers website visitors in Claude Code sessions run from its scratch folder. Their words
+# are a stranger's, which Live Chat itself keeps only 72 hours, so the index never holds them: their
+# folders are not read, and any visitor chat already in the index is dropped on every sync.
+LIVE_CHAT_CONFIG = Path.home() / "live-agent" / "config.json"
+
+
+def visitor_dirs() -> list:
+    dirs = {str(Path.home() / "live-agent" / "scratch")}
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        dirs.add(json.loads(LIVE_CHAT_CONFIG.read_text())["scratch_dir"])
+    return sorted(d.rstrip("/") for d in dirs if d)
+
+
+def drop_visitors(c: sqlite3.Connection, dirs: list) -> int:
+    """Remove every visitor chat from the index and return how many there were."""
+    where = " or ".join("cwd = ? or cwd like ?" for _ in dirs)
+    args = [a for d in dirs for a in (d, d + "/%")]
+    ids = [r[0] for r in c.execute(f"select id from sessions where {where}", args)]
+    for sid in ids:
+        c.execute("delete from messages where session = ?", (sid,))
+        c.execute("delete from sessions where id = ?", (sid,))
+    c.commit()
+    return len(ids)
+
 EXTRACT = r'''
 import json, os, re, sys, time
 from pathlib import Path
 since = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
+skip = sys.argv[2:]     # project folders of Live Chat's visitor sessions, never read
 root = Path.home() / ".claude" / "projects"
 noise = re.compile(r"<(system-reminder|command-[a-z-]+|local-command-[a-z]+|task-notification)>.*?</\1>", re.S)
 
@@ -42,6 +67,8 @@ def text_of(content):
     return "\n".join(out)
 
 for f in root.glob("*/*.jsonl"):
+    if any(k in f.parent.name for k in skip):
+        continue
     try:
         mtime = f.stat().st_mtime
     except OSError:
@@ -120,10 +147,12 @@ def sync(args):
     if MAC:
         sources.append(("mac", ssh_argv(MAC, "python3", "-")))
     read, missed = [], []
+    visitors = visitor_dirs()
+    skip = [d.replace("/", "-") for d in visitors]     # how Claude Code names a folder's project
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
-        p = subprocess.run(cmd + [str(since)], input=EXTRACT if cmd[0] == "ssh" else None, capture_output=True,
+        p = subprocess.run(cmd + [str(since)] + skip, input=EXTRACT if cmd[0] == "ssh" else None, capture_output=True,
                            text=True, timeout=600)
         if p.returncode != 0:
             print(f"{machine}: unreachable ({p.stderr.strip()[:120]})")
@@ -136,6 +165,9 @@ def sync(args):
         c.commit()
         print(f"{machine}: {n} sessions updated")
         read.append(f"{machine}: {n} sessions updated")
+    dropped = drop_visitors(c, visitors)
+    if dropped:
+        read.append(f"{dropped} visitor chats dropped from the index")
     # The timer runs this through routine-run.py, and routine-deliver.py closes the routine's
     # ticket only on a run whose log it reads as ok, which takes this line. A Mac that is asleep is
     # quiet by design and stays an ok; this machine's own transcripts failing to read is not.
