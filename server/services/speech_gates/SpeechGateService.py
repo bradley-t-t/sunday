@@ -286,10 +286,11 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
         return v
     e = failures[-1]
     ms = int((time.monotonic() - t0) * 1000)
-    log.error("SPEECH GATE FAILED OPEN after %d ms (%s: %s); speaking unchecked: %s",
-              ms, type(e).__name__, e, text[:160])
-    return {"verdict": "error", "rule": "", "why": f"{type(e).__name__}: {e}"[:300], "by": "error",
-            "flags": flags, "ms": ms}
+    # asyncio.TimeoutError carries no message of its own, so a timeout is named with the budget it
+    # ran out, and never left as the bare word "TimeoutError:".
+    why = f"{type(e).__name__}: {e}" if str(e) else f"{type(e).__name__}: no verdict in {JUDGE_TIMEOUT:g}s"
+    log.error("SPEECH GATE FAILED OPEN after %d ms (%s); speaking unchecked: %s", ms, why, text[:160])
+    return {"verdict": "error", "rule": "", "why": why[:300], "by": "error", "flags": flags, "ms": ms}
 
 
 # A tool's output that says it failed, whatever its exit code: a lookup piped through `tail` exits
