@@ -88,7 +88,7 @@ phone key in `X-Sunday-Key`.
 ## What the app draws from
 
     GET /car/home/stream    the live picture, as server-sent events
-    GET /car/followups?after=<n>&wait=<s>, /car/followups/audio?n=<n>
+    GET /car/followups?after=<n>&wait=<s>, /car/followups/audio?n=<n>, /car/followups/claim?n=<n>
     GET /car/routines       every routine on the Pi, for the widgets
 
 - The live picture is `data.home`: `state` (`live`, `busy` or `calm`), `waiting` (how many
@@ -103,6 +103,11 @@ phone key in `X-Sunday-Key`.
     ~/sunday-car/              car/, plus venv/ (pip install -r requirements.txt) and state/
     deploy/sunday-car.service  runs CarGateway.py; deploy/deploy-car.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
+    deploy/ntfy/setup.sh       the phone's push server: ntfy on 127.0.0.1:2586, Funnel :8443, data/ntfy.json
+
+- `services/pushes/PushService.py` pushes a follow-up the app hasn't claimed in 4 s, with its
+  state in `state/followup-pushes.json`. `ops/sunday-device-check.py` times each push to the
+  phone's read in ntfy's log and raises one not read within 2 minutes.
 
     ./services/trucks/TruckService.py status                    one live read of the truck
     python3 CarRoutine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline

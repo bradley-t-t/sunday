@@ -164,7 +164,60 @@ def check_pi():
             out["problems"].append("/car/health (the iPhone's way in) answered but not ok")
     except Exception as e:
         out["problems"].append(f"/car/health (the iPhone's way in) did not answer: {e}")
+    check_pushes(out)
     return out
+
+
+PUSHES = HOME / "sunday-car" / "state" / "followup-pushes.json"   # car/services/pushes/PushService.py
+NTFY = HOME / "voice-assistant" / "data" / "ntfy.json"
+PUSH_READ_S = 120       # a pushed follow-up the phone has not read by now was not delivered in real time
+PUSH_LOOK_S = 6 * 3600
+
+
+def phone_reads(topic, since):
+    """When the phone read the topic from Sunday's ntfy server (its ntfy app does on each push it
+    is woken for), from ntfy's request log; reads from the Pi itself are left out."""
+    rc, out = run(["journalctl", "-u", "ntfy", "-o", "short-unix", "--no-pager", "--since", f"@{int(since)}",
+                   "--grep", f"HTTP request started.*http_method=GET, http_path=/{topic}/"], 60)
+    reads = []
+    for line in out.splitlines():
+        m = re.match(r"(\d+\.\d+) .*visitor_ip=([^,)]+)", line)
+        if m and m.group(2) not in ("127.0.0.1", "::1"):
+            reads.append(float(m.group(1)))
+    return reads
+
+
+def check_pushes(out):
+    """Late answers reach the phone in real time: the push server is up, and each follow-up it
+    pushed was read by the phone within PUSH_READ_S."""
+    rc, st = run(["systemctl", "is-active", "ntfy"])
+    if st.strip() != "active":
+        run(["sudo", "-n", "systemctl", "restart", "ntfy"], 60)
+        rc, st = run(["systemctl", "is-active", "ntfy"])
+        if st.strip() == "active":
+            out["fixed"].append("ntfy (the phone's pushes) was down; restarted")
+        else:
+            out["problems"].append(f"ntfy (the phone's pushes) is {st.strip()} and would not restart")
+            return
+    try:
+        topic = json.loads(NTFY.read_text())["topic"]
+        pushed = json.loads(PUSHES.read_text()).get("pushed") or {}
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError) as e:
+        out["problems"].append(f"push records not read: {type(e).__name__}: {e}")
+        return
+    t = time.time()
+    due = sorted((float(p["at"]), n) for n, p in pushed.items() if PUSH_READ_S < t - float(p["at"]) < PUSH_LOOK_S)
+    if not due:
+        return
+    reads = phone_reads(topic, due[0][0] - 1)
+    if not reads and not phone_reads(topic, t - 30 * 86400):
+        out["note"] = "the phone's ntfy app has not subscribed to Sunday's pushes yet, so follow-ups wait for the Sunday app"
+        return
+    late = [n for at, n in due if not any(at <= r <= at + PUSH_READ_S for r in reads)]
+    if late:
+        out["problems"].append(f"pushed follow-ups not read by the phone within {PUSH_READ_S} s: {len(late)} of {len(due)}")
 
 
 def clients_on_8794():

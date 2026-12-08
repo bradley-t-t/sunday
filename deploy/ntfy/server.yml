@@ -1,0 +1,19 @@
+# Sunday's push server (ntfy), so late answers reach the phone the moment they land.
+# The Sunday app is signed by a personal Apple team, which Apple gives no push, so the phone's
+# ntfy app carries them: ntfy.sh only relays a wake-up holding the message id (upstream-base-url),
+# and the phone then reads the words from here. Installed by deploy/ntfy/setup.sh.
+base-url: "https://sunday.tail1f78d7.ts.net:8443"
+listen-http: "127.0.0.1:2586"
+behind-proxy: true
+upstream-base-url: "https://ntfy.sh"
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "24h"
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+enable-signup: false
+enable-login: false
+web-root: "disable"
+# Each read of a message by the phone is logged, so the delivery check can time it.
+log-level: "info"
+log-level-overrides:
+  - "tag = http -> debug"

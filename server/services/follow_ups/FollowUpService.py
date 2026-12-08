@@ -5,8 +5,9 @@ A late answer (a lookup that came back after its question was answered, a phone 
 the phone stopped waiting for, a job's result) is said in the house, and it is also kept
 here, so the app follows up with it wherever he is. The app asks the car gateway for
 anything newer than what it has (/car/followups, held open until one lands), adds it to its
-thread, and says it or shows a notification. Apple's own push isn't used: the app is signed
-by a personal team, and Apple gives personal teams no push.
+thread, and says it or shows a notification. Apple gives the app's personal team no push, so one
+the app doesn't claim within seconds (it is asleep) is pushed through ntfy instead
+(car/services/pushes/PushService.py).
 
 followups.json, in the voice server's data folder, is {"items": [{"n", "at", "asked",
 "text", "from", "brief"}]}, the last KEEP of them. "brief" is what the app's notification says:

@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from services.briefings import BriefingService as briefing
 from services.feeds import HomeFeedService as home_feed
+from services.pushes import PushService as pushes
 import CarRoutine as routine
 from utils.cars.CarUtility import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
                     VOICE_DATA, ask_truck, log, read_json, voice_json, voice_request, write_json)
@@ -333,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send_json({"ok": True})
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
-                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routines", "/home/stream"):
+                        "/followups", "/followups/audio", "/followups/claim", "/routine", "/routine/result", "/routines", "/home/stream"):
             return self.send(404, b"not found\n")
         who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
         now = time.time()
@@ -418,6 +419,9 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 log("follow-up not voiced: %s" % e)
                 return self.send(502, b"sunday failed\n")
+        if path == "/followups/claim":
+            # The app is awake and says or shows this one itself; pushed says the phone has it already.
+            return self.send_json({"pushed": pushes.claim(int(number("n")))})
         items, latest = followups_after(int(number("after")), number("wait"))
         return self.send_json({"items": items, "latest": latest})
 
@@ -541,6 +545,7 @@ def feed():
 def main():
     STATE.mkdir(parents=True, exist_ok=True)
     feed()
+    pushes.start(lambda: read_json(FOLLOWUPS).get("items") or [])
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
     log("listening on 127.0.0.1:%d" % PORT)
