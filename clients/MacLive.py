@@ -20,6 +20,13 @@ back (ssh sunday "ssh trenton-mac MacLive.py read"). Access is tested on the pri
 own file, which never puts up a prompt. A run that is itself over ssh already has the access and
 reads them here, so the Pi can collect the whole picture in one call when the Mac can't push it.
 
+The hop's first leg is the Tailscale SOCKS proxy, which drops a connection every few minutes, so a
+minute whose read failed keeps the calendar and mail it last read instead of pushing a picture with
+neither in it. Each section keeps the "at" it was read at, which is what tells the reader how old
+it is, and the sections kept are named under "carried". A reading over ten minutes old is not kept:
+by then LivePictureService.py would not say it as current anyway, and a store that really can't be
+read belongs in "errors" under its own name, where the routine watchdog on the Pi reports it.
+
 The push writes <path>.tmp on the Pi and moves it over <path>, so the Pi never reads half a file.
 When the Pi can't be reached the run ends quietly; LivePictureService.py stops trusting a push ten minutes old.
 
@@ -57,6 +64,13 @@ LABEL = "com.sunday.live"
 PLIST = HOME / "Library" / "LaunchAgents" / (LABEL + ".plist")
 LOG = HOME / "Library" / "Logs" / "sunday-live.log"
 LAST = HOME / "Library" / "Caches" / (LABEL + ".json")
+# Calendar and mail as they were last read, so a minute whose read failed can push what it had
+# rather than a picture with neither section in it.
+STORES = HOME / "Library" / "Caches" / (LABEL + ".stores.json")
+# How old a kept reading may be and still be worth pushing. LivePictureService.py stops saying
+# either section as current at ten minutes (its STALE), so a reading past that buys the reader
+# nothing, and the failure becomes the honest thing to send.
+CARRY = 10 * 60
 DEFAULT_DEST = "voice-assistant/data/live-mac.json"
 EVERY = 60
 APPLE_EPOCH = 978307200          # Core Data's 2001-01-01, which both stores count from
@@ -249,6 +263,59 @@ def read_through_hop(now) -> dict:
     return got
 
 
+def _kept() -> dict:
+    try:
+        return json.loads(STORES.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _keep(stores) -> None:
+    """Remember this minute's sections. A carried section is written back with the "at" it was read
+    at, not this minute's, so it keeps ageing out of CARRY. A write that fails costs the next failed
+    read its fallback and nothing else."""
+    had = _kept()
+    had.update({name: stores[name] for name in ("calendar", "mail") if isinstance(stores.get(name), dict)})
+    try:
+        STORES.parent.mkdir(parents=True, exist_ok=True)
+        STORES.write_text(json.dumps(had))
+    except OSError:
+        pass
+
+
+def carry(stores, now) -> None:
+    """Fill a section whose read failed with the last reading of it, while that reading is still
+    worth saying, and say which sections those are under "carried" rather than leaving them named
+    as failed reads of stores that were never asked.
+
+    The hop reads through the Pi and back, and its first leg is the Tailscale SOCKS proxy on this
+    Mac, which drops a connection every few minutes while everything else here is fine. The push
+    goes over that same proxy, so most of those minutes don't push at all and leave the Pi the good
+    picture it already had. The minutes that cost something are the ones where the hop's connection
+    dropped and the push's didn't: without this they replace a whole picture with one that has no
+    calendar and no mail in it, which reads at the other end as both stores having failed.
+
+    A reading older than CARRY is not carried, so a store that is genuinely unreadable still ends up
+    in "errors" under its own name within ten minutes, and the watchdog on the Pi still reports it.
+    """
+    errors = stores.get("errors") if isinstance(stores.get("errors"), dict) else {}
+    kept, carried = _kept(), {}
+    for name in ("calendar", "mail"):
+        was = kept.get(name) if name in errors else None
+        at = was.get("at") if isinstance(was, dict) else None
+        if not isinstance(at, (int, float)) or not -120 <= now - at <= CARRY:
+            continue
+        stores[name] = was
+        carried[name] = errors.pop(name)
+    if carried:
+        stores["carried"] = carried
+    if errors:
+        stores["errors"] = errors
+    else:
+        stores.pop("errors", None)
+    _keep(stores)
+
+
 def collect() -> dict:
     now = time.time()
     doc = {"at": now, "machine": "mac", "presence": presence(now)}
@@ -260,6 +327,7 @@ def collect() -> dict:
     here = can_open_stores() or bool(os.environ.get("SSH_CONNECTION"))
     stores = read_here(now) if here else read_through_hop(now)
     stores.setdefault("via", "here")
+    carry(stores, now)
     doc.update(stores)
     return doc
 
@@ -296,15 +364,23 @@ def run_push(dest=None) -> int:
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         error = "couldn't push to %s: %s" % (PI, e)
     store_errors = doc.get("errors") or {}
+    carried = doc.get("carried") or {}
     state = {"at": doc["at"], "ok": error is None, "error": error, "store_errors": store_errors,
+             # Names only: the hop's message differs from drop to drop, and a line a minute saying
+             # the same thing happened would bury the outcomes that changed.
+             "carried": sorted(carried),
              "via": doc.get("via"), "took": round(time.monotonic() - began, 2),
              "events": len((doc.get("calendar") or {}).get("events") or []),
              "unread": (doc.get("mail") or {}).get("unread"), "dest": _remote_path(dest)}
     before = _last()
-    if (before.get("ok"), before.get("error"), before.get("store_errors")) != (state["ok"], error, store_errors):
+    if (before.get("ok"), before.get("error"), before.get("store_errors"),
+            before.get("carried")) != (state["ok"], error, store_errors, state["carried"]):
         line = "pushed via %s" % state["via"] if error is None else error
         if store_errors:
             line += " (%s)" % "; ".join("%s: %s" % kv for kv in store_errors.items())
+        if carried:
+            line += " (kept the %s it last read: %s)" % (
+                " and ".join(sorted(carried)), sorted(carried.values())[0])
         print(time.strftime("%Y-%m-%d %H:%M:%S"), line, file=sys.stderr, flush=True)
     try:
         LAST.parent.mkdir(parents=True, exist_ok=True)
