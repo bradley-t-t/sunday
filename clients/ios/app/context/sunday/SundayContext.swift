@@ -286,7 +286,6 @@ final class SundayContext {
 
     /// Said aloud when it answers the last question; otherwise it's a notification.
     private func followUp(_ item: FollowUpFeed.Item) async {
-        let pushed = await FollowUpFeed.claim(item)
         SharedStore.rememberAnswer(said: item.text)
         WidgetCenter.shared.reloadAllTimelines()
         if inFront { newsAt = Date() }
@@ -305,7 +304,7 @@ final class SundayContext {
                 Log.failed("reading a follow-up's audio", error)
             }
         }
-        if !pushed { await FollowUpFeed.notify(item) }
+        await FollowUpFeed.notify(item)
         FollowUpFeed.markSeen(item.n)
     }
 

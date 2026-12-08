@@ -103,15 +103,6 @@ struct SundayClient {
         return try reply.decoded()
     }
 
-    /// The app says or shows follow-up n itself, so the Pi doesn't push it. True when it already
-    /// did (the app was asleep): the phone has its notification, so the app shows nothing more.
-    func claimFollowUp(_ n: Int) async throws -> Bool {
-        struct Claim: Decodable { let pushed: Bool }
-        let reply = try await fetch("/followups/claim", [.init(name: "n", value: String(n))])
-        let claim: Claim = try reply.decoded()
-        return claim.pushed
-    }
-
     /// A follow-up's words as sound, to say it in the app.
     func followUpAudio(_ n: Int) async throws -> Data {
         try await fetch("/followups/audio", [.init(name: "n", value: String(n))]).audio()
