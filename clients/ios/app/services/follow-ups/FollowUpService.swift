@@ -2,7 +2,8 @@ import BackgroundTasks
 import UserNotifications
 
 /// Late answers from the gateway's /car/followups, read while the app runs and by background
-/// refresh while it sleeps. No Apple push: a personal developer team doesn't get it.
+/// refresh while it sleeps. Apple gives a personal developer team no push, so one the app doesn't
+/// claim within seconds is pushed by the Pi through the ntfy app, and its tap opens sunday://followup/<n>.
 enum FollowUpFeed {
     struct Item: Decodable {
         let n: Int
@@ -51,6 +52,20 @@ enum FollowUpFeed {
         }
     }
 
+    /// Claims it from the Pi's push; true when the phone already has the Pi's notification for it.
+    /// Unreachable, it counts as not pushed: two notifications beat none.
+    static func claim(_ item: Item) async -> Bool {
+        do { return try await SundayClient().claimFollowUp(item.n) } catch {
+            Log.failed("claiming a follow-up", error)
+            return false
+        }
+    }
+
+    /// sunday://followup/<n>, the tap on the Pi's pushed notification.
+    static func number(link url: URL) -> Int? {
+        url.host == "followup" ? Int(url.lastPathComponent) : nil
+    }
+
     /// A follow-up's notification says what came back in two sentences at most, without the
     /// question. Tapped, the app says all of it.
     static func notify(_ item: Item) async {
@@ -90,7 +105,9 @@ enum FollowUpFeed {
             let work = Task {
                 do {
                     let items = try await fetchNew(wait: 0)
-                    for item in items { await notify(item) }
+                    for item in items {
+                        if !(await claim(item)) { await notify(item) }
+                    }
                     if let newest = items.last { SharedStore.rememberAnswer(said: newest.text) }
                     for item in items { markSeen(item.n) }
                     task.setTaskCompleted(success: true)

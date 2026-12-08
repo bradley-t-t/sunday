@@ -27,6 +27,8 @@ struct SundayApp: App {
                         return
                     }
                     if url.host == "listen" { bridge.pending = .listen }
+                    // sunday://followup/<n>: the Pi's pushed notification, tapped, says it in full.
+                    if let n = FollowUpFeed.number(link: url) { bridge.pending = .followUp(n) }
                     handle()
                 }
                 .task {

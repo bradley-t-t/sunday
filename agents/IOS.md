@@ -56,9 +56,12 @@ shows one thing, the Reactor: no tabs, words or buttons.
   front too. Tapping the notification says the whole answer.
 - The app never starts talking on its own. An answer that came to nothing is never sent: the Pi
   starts a job that finds the real answer.
-- While the app is asleep a background refresh (`com.trentontaylor.sunday.followups`) checks now
-  and then and notifies. There is no push: Apple's push needs a paid developer account, and the
-  app is signed by a personal team.
+- The app claims each follow-up it gets (`/car/followups/claim`). One nobody claims within 4 s
+  (iOS put the app to sleep) is pushed by the Pi through the phone's ntfy app, subscribed to the
+  topic in the Pi's `data/ntfy.json` on `https://sunday.tail1f78d7.ts.net:8443`, because Apple
+  gives the app's personal team no push. The claim says when it was pushed, and the app then
+  shows nothing more. The push's tap opens `sunday://followup/<n>`, which says it in full.
+- A background refresh (`com.trentontaylor.sunday.followups`) also checks now and then.
 
 ## Without the app
 
