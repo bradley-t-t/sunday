@@ -21,5 +21,8 @@ right. End with exactly one verdict line, unindented, as your very last line; wr
 that starts with JUDGE:
 JUDGE: pass <the circumstances and themes you compared, and what is fixed>
 JUDGE: fail <the circumstances and themes you compared, and why>
-On a fail, put one line just above it naming the kind of change in two or three lowercase words:
+On a fail, put one line just above it naming the kind of change in two to four lowercase words:
 KIND: <words, like arc spacing or dark contrast>
+When the change goes after a fault or makes a change listed under "Changes refused before", even
+in other files or other words, fail it and copy that line's KIND exactly, so the second refusal is
+matched and the kind is proposed for the stop list.
