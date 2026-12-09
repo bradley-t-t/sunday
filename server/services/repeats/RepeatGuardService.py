@@ -169,9 +169,8 @@ def covered(new: Line, earlier: list) -> float:
     return len(new.telling & have) / len(new.telling)
 
 
-# Sounds and the wake word, which ask for nothing. A line of the speaker's made only of these is not a
-# request, so it does not move the starting point an answer is checked against. It is still the
-# speaker talking, so Guard.calls keeps it and a greeting may answer it (greeting_since).
+# A line made only of these asks for nothing, so it never moves the point answers are checked from;
+# it is still the speaker talking, so Guard.calls keeps it and a greeting may answer it.
 _NOT_ASKING = set("sunday hey hi hello oh ohh um umm uh uhh hmm hm mm mmm mhm ah ahh er erm yo so well like huh".split())
 
 
@@ -456,9 +455,8 @@ def since_for(guard: Guard, source: str, now: float, question: str = "", asked_a
 
 
 def greeting_since(guard: Guard, now: float) -> float:
-    """A greeting is refused when anything was said from here on: since the speaker last talked, and
-    within the last two minutes. The name on its own counts as talking: it asks for nothing, but
-    answering it with silence leaves no sign of being heard, so the speaker calls again."""
+    """Anything said after this refuses a greeting: the speaker's last talk, at most
+    GREETING_WINDOW back. The bare name counts: met with silence, the speaker calls again."""
     return max(guard.last_call(now) or 0.0, guard.last_request(now) or 0.0, now - GREETING_WINDOW)
 
 

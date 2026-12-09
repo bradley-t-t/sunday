@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Sunday's mark: the Reactor standing still, in ReactorParts.js `mark`'s measures. Only the core
-/// is ever coloured. The ReactorMark symbol in the asset catalog is the same drawing, for the
-/// places that take nothing but a symbol (a control, the inline widget).
+/// The Reactor at rest, in ReactorParts.js `mark`'s measures; only the core is ever coloured.
+/// The asset catalog's ReactorMark symbol is the same drawing, for a control or the inline widget.
 struct ReactorMark: View {
     var size: CGFloat
     /// Nil takes the text's colour around it.

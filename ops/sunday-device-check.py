@@ -19,9 +19,8 @@ REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
 BRANCH = "origin/main"
-# voice-autodeploy.sh fetches this same checkout every minute under its own lock. Two fetches at
-# once make git refuse the ref update ("cannot lock ref 'refs/remotes/origin/main'"), so both wait
-# on this one instead.
+# voice-autodeploy.sh fetches this checkout every minute; two fetches at once make git refuse the
+# ref update ("cannot lock ref"), so both wait on this lock.
 FETCH_LOCK = HOME / "routine-logs" / "sunday-src-fetch.lock"
 # App code from build.files is compared, except host.json, which is baked in at build.
 SKIP_CODE = ("host.json",)
@@ -400,10 +399,8 @@ def check_mac(state, tree, app, files):
     return out
 
 
-# com.sunday.live runs clients/MacLive.py straight from the Mac's primary checkout, and the app deploy
-# below builds from a detached worktree, so nothing else moves that checkout to main: it sat 6 commits
-# behind on Dec 8 (intelligence#2727). Fast-forward only, and only on a clean main; a checkout on
-# another branch or with local edits is the owner's work and is named in the report, never touched.
+# MacLivePullService falls back to this checkout's clients/MacLive.py, and the app deploy builds
+# from a worktree. Fast-forward a clean main only; another branch or local edits are only reported.
 MAC_CHECKOUT_SYNC = r"""
 set -eu
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin

@@ -467,12 +467,8 @@ async def _check_mac(check: _Check) -> tuple:
     expect("its folder is the Mac's", rm.get(mj)["folder"], "/Users/owner/Development/site")
     rm.change(mj, "make it blue")
 
-    # The fake relay creates its log and writes the line into it afterwards, so waiting on the
-    # file being there can read it while it is still empty, or mid-line - which is a real wait on
-    # a loaded Pi, where a process can be off the cores for tens of milliseconds between the two.
-    # This case is the one that failed the deploy at 20:09 on 6 December and rolled the release
-    # back, and it fails this way for good whenever the fake is held up between opening the file
-    # and writing to it. Wait on a line that parses instead.
+    # The fake relay creates its log before writing the line, tens of milliseconds apart on a
+    # loaded Pi, so waiting on the file can read it empty or mid-line: wait on a line that parses.
     def relay_sent():
         try:
             return [json.loads(x) for x in relay_log.read_text().splitlines() if x.strip()]

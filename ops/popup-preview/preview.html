@@ -49,9 +49,8 @@ function sheet(theme) {
   }
 }
 
-// The biggest change any small square of the picture makes in half a thousandth of a second, out of
-// 255, over every ordered pair of circumstances. Every frame that changes more than that is halved
-// until it is that short: motion, however quick, shrinks with it, and a cut doesn't.
+// Biggest change of any small square in half a thousandth of a second, out of 255, over every
+// ordered pair of circumstances; bigger steps are halved, so motion shrinks and a cut doesn't.
 function jumps() {
   // Drawn three times the size and averaged here, so the browser's own rounding of edges doesn't
   // count and every machine measures the same.

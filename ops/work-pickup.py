@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""Calls the server's /jobs/sweep to resume cut-off jobs and resend lost answers. The server also does
-this on start; this catches what goes missing between starts.
-
-Every run prints a ROUTINE-STATUS line saying what the sweep found, since routine-deliver.py closes
-this routine's ticket only on a run whose log it reads as ok."""
+"""Calls the server's /jobs/sweep to resume cut-off jobs and resend lost answers between server
+starts (the server also sweeps on start)."""
 import json
 import os
 import sys

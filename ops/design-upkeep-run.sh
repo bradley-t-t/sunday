@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The Claude turn fixes one fault in the Reactor, or nothing, and never commits. This script limits it
-# to OWNED, measures every change between circumstances, has a separate judge review before-and-after
-# shots, and lands it on main through SHIP.md.
+# The Claude turn fixes one Reactor fault or nothing and never commits; this script limits it to
+# OWNED, measures each change, has a separate judge review the shots, and lands it through SHIP.md.
 set -uo pipefail
 
 ID=design-upkeep

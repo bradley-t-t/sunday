@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The Reactor in headless Chrome, with no Core needed. Set CHROME if the browser isn't found.
-#   shot.sh <name> light|dark   every circumstance and its mark, as a picture; prints its path
-#   shot.sh jumps               how smoothly each circumstance turns into each other one; fails over LIMIT
+# The Reactor in headless Chrome, no Core needed; set CHROME if the browser isn't found.
+# shot.sh <name> light|dark prints a picture's path; shot.sh jumps fails on a jump over LIMIT.
 set -euo pipefail
 LIMIT=6        # of 255, in four ten-thousandths of a second; a cut measures far more
 H=$(cd "$(dirname "$0")" && pwd)

@@ -8,12 +8,11 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     var onChange: ((Bool) -> Void)?
 
-    /// Always mixes, so opening the app never stops music. With the mic open iOS plays everything,
-    /// other apps' music included, through the quiet earpiece unless told the speaker is the default,
-    /// so the phone's own speaker stays the output; headphones, Bluetooth and the car still win.
-    /// No Bluetooth hands-free mode, so music in headphones or the truck stays full quality.
+    /// Always mixes, so opening the app never stops music. With the mic open iOS plays all audio
+    /// through the earpiece unless `.defaultToSpeaker`; headphones, Bluetooth and the car win.
     static func activateSession(ducking: Bool) {
         let s = AVAudioSession.sharedInstance()
+        // A2DP, not Bluetooth hands-free, so music in headphones or the truck stays full quality.
         var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay]
         if ducking { options.insert(.duckOthers) }
         if s.category != .playAndRecord || s.categoryOptions != options {

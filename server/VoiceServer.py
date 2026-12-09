@@ -1298,9 +1298,8 @@ phone_live: set = set()     # the ids of phone questions still being answered, f
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
 
-# The same question heard on the phone and on a house speaker (the Mac or a cube) a few seconds apart
-# is one question, answered once: out loud on the house speaker, with the phone quiet. Whichever
-# came first, the phone's copy stops (twin_claim) or never starts (twin_of).
+# The same words heard on the phone and a house speaker within TWIN_S seconds are one question,
+# answered on the house speaker; the phone's copy stops (twin_claim) or never starts (twin_of).
 TWIN_S = 12.0
 twins: dict = {}            # qid -> {"words", "at", "source", "device", "work", "house"}
 WAKE_WORDS = re.compile(r"^(?:(?:hey|okay|ok|yo)\s+)?sunday\b[\s,.!]*", re.I)
@@ -1363,9 +1362,8 @@ wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MO
 waits_given: "OrderedDict[str, dict]" = OrderedDict()   # wait line -> the question it covers, while it plays
 WAITS_KEPT = 32
 WAIT_VOICED_S = 8.0         # how long a late answer waits for its wait line to be made before going out
-# An answer that is nearly in when the wait line is about to play: the phone is about to spend
-# about as long saying the line, so holding the line back this much longer to see whether the answer
-# makes it costs the listener no more than the line did, and spares them hearing both.
+# Seconds a due wait line is held for a nearly-in answer: about what saying the line costs, and
+# the listener is spared hearing both.
 WAIT_SWAP_GRACE_S = 1.5
 WAIT_AFTER_S = 0.4          # the beat left after a wait line before anything is said over it
 
@@ -1405,9 +1403,8 @@ def phone_waiting(line: str) -> bool:
 
 
 async def wait_landed(line: str) -> str:
-    """The wait line `line` has been made for the phone. Returns the answer to play instead when it landed
-    meanwhile (and nothing is sent late then), else "". An answer still seconds away is waited for a
-    moment first: one that arrives is played in the line's place rather than over it (WAIT_SWAP_GRACE_S)."""
+    """Once wait line `line` is made: the answer to play in its place if it landed (then nothing is
+    sent late), else "". Waits up to WAIT_SWAP_GRACE_S for an answer seconds away."""
     w = waits_given.get(line or "")
     if w is None:
         return ""
@@ -1463,9 +1460,8 @@ def phone_key() -> str:
 
 
 async def phone_answer(heard: str) -> str | None:
-    """Answer an iPhone question like a spoken turn, kept in the conversation and sent to the popups.
-    Returns what the phone plays: the answer, a wait line (wait_line), or "" on failure; None when a
-    house speaker heard the same words and answers them there (twin_claim), so the phone stays quiet."""
+    """Answers a phone question as a spoken turn. Returns what the phone plays: the answer, a wait
+    line or "" on failure; None when a house speaker heard it too and answers (twin_claim)."""
     if PHONE_RECALL.search(heard) and phone_recall["work"] is not None:
         work = phone_recall["work"]
         if not work.done() or phone_recall["job"] in phone_jobs:
@@ -1596,9 +1592,8 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     if w is not None:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(w["voiced"].wait(), WAIT_VOICED_S)
-        # One that lands a moment after it plays is held until the line is over, rather than said on top
-        # of it: the app says an answer to a phone question out loud as soon as it has it, so sending it
-        # while the phone is still playing "this one's taking a minute" is two voices at once.
+        # One that lands after the line starts is held until the line ends: the app speaks a phone
+        # answer as soon as it has it, so sending it now is two voices at once.
         if not w["here"] and (left := wait_line_left(w)) > 0:
             log.info("phone: the late answer to %r waits %.1f s for its wait line to finish", heard[:80], left)
             await asyncio.sleep(left)
@@ -4075,10 +4070,8 @@ class CubeSession:
         if decision != "redirect" and enforce and action in ("borderline", "reject") \
                 and verdict.get("by") != "echo" and (heard or "").strip() \
                 and not nonspeech.opens_with_name(heard):
-            # A voice that may not be the owner's waits its turn only if said to Sunday; with no
-            # name, a judge out of time is not a yes. Words opening with its name are said to
-            # Sunday and skip the judge, as they do in not_said_to_it: the judge reads a plain
-            # question after the name ("Sunday, what's going on with you today?") as room talk.
+            # A doubtful voice goes ahead only if said to Sunday; a judge out of time is not a yes.
+            # A name-first line skips this, as in not_said_to_it: the judge reads it as room talk.
             verdict = await directed(heard)
             if verdict is False or (verdict is None and followup):
                 why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
@@ -4115,10 +4108,8 @@ class CubeSession:
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
             return True
         if enforce and action in ("borderline", "reject") and not nonspeech.opens_with_name(heard):
-            # In a follow-up or always-listening listen, which no name opened, no verdict in time
-            # is not a yes either. Words opening with its name are said to Sunday and skip the
-            # judge, as they do in not_said_to_it: the name is the address, and the judge reads a
-            # plain question after it ("Sunday, what's going on with you today?") as room talk.
+            # In a follow-up or always-listening listen no verdict in time is not a yes either.
+            # A name-first line skips this, as in not_said_to_it: the judge reads it as room talk.
             verdict = await directed(heard, idle)
             if verdict is False or (verdict is None and followup):
                 why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
@@ -4632,9 +4623,8 @@ class CubeSession:
         await self.play(bytes(int(seconds * OUT_RATE) * 2), seq)
 
     async def play(self, pcm: bytes, seq, qid=None) -> "CubeSession":
-        """Send audio for sentence seq, and move on the clock its playback runs by (the cube says
-        nothing when playback ends). Returns the connection the cube is on now. qid: whose speech it is,
-        for the popups; a pause is nobody's."""
+        """Sends sentence seq and advances the playback clock (the cube never reports the end).
+        Returns the cube's connection now. qid: whose speech, for the popups; a pause has none."""
         for i in range(0, len(pcm), 8192):
             await self.speech(pcm[i:i + 8192], seq)
         dev = self.live()
@@ -4653,11 +4643,8 @@ class CubeSession:
         if turn:
             turn.talking = True
             turn.voiced = True
-        # From THIS turn's last word (kept on its utterance when the turn started), never from
-        # self.t_end: that one moves with every later listen, barge-in and announcement on this
-        # device, so by the time the answer makes a sound it can be seconds newer than the
-        # question being answered - which read as 0.0 s for a 12 s answer, and as 66 s for one
-        # that took 205 s. Speech with no question behind it has no such clock and is not timed.
+        # Timed from this turn's last word, never self.t_end: that moves with every later listen,
+        # barge-in and announcement, so it reads seconds short. Speech with no question is untimed.
         asked_end = (utt or {}).get("_asked_end") or 0.0
         if asked_end:
             ms = int((time.monotonic() - asked_end) * 1000)

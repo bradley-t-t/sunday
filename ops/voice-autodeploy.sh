@@ -8,11 +8,8 @@ STATE=$HOME/voice-assistant/data/autodeploy.sha
 # commit isn't retried every minute) and would make the next release skip the server.
 ISTATE=$HOME/voice-assistant/data/server-installed.sha
 LOG=$HOME/routine-logs/voice-autodeploy.log
-# routine-run.py reads a run's output from the file cron pointed stdout at, and cron pipes this
-# job's output rather than writing it to a file, so everything below the exec is invisible to it:
-# a failed run reached its ticket as a bare "exit 1" with no reason in it. Note where this run's
-# lines start in the shared log, so status() can leave just those lines in the latest log, which
-# is the other place routine-run.py looks.
+# cron pipes this job's output, so routine-run.py can't read it there: status() copies this run's
+# lines (from MARK on) into the latest log, the other place routine-run.py looks.
 LATEST=$HOME/routine-logs/voice-autodeploy-latest.log
 mkdir -p "$HOME/routine-logs"
 MARK=0      # the redirect, not wc, is what complains on a machine whose log is not there yet
@@ -20,75 +17,39 @@ MARK=0      # the redirect, not wc, is what complains on a machine whose log is 
 [ -n "$MARK" ] || MARK=0
 exec >>"$LOG" 2>&1
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-# Any failed step prints "ROUTINE-STATUS: attention <why>"; a clean run prints "ROUTINE-STATUS: ok"
-# and what it did. The iPhone
-# install runs in the background, so its failure stays in IOS_FAIL until an install succeeds.
+# A failed step prints "ROUTINE-STATUS: attention <why>", a clean run "ROUTINE-STATUS: ok <what>".
+# The iPhone install runs in the background, so its failure stays in IOS_FAIL until one succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
-# The phone takes the app only while the Mac is awake and the phone is unlocked and on the
-# network, and none of that is this machine's to arrange. At 04:53 on 5 December the build
-# succeeded and the install failed on kAMDMobileImageMounterDeviceLocked - the phone was locked
-# overnight - which put the run on attention in the same minute, opened a ticket and woke a repair
-# turn, when the one thing that would have installed it was the phone being unlocked again. The
-# same failure cleared itself on 3 December, twenty minutes and twenty full Xcode builds later. So
-# an install that never reached an available phone waits in IOS_WAIT instead: it raises nothing,
-# and it is tried again every IOS_WAIT_RETRY minutes rather than every minute, since the retry
-# rebuilds the app from scratch on the Mac. It is raised only once the phone has been away or locked for
-# IOS_WAIT_GRACE minutes together, which is longer than a night and so is no longer something
-# waiting can fix. Every other install failure - the build, the signing, the install itself - is
-# still raised in the minute it happens. IOS_WAIT holds the minute the wait began; its mtime is
-# the last attempt.
+# An install that can't reach the phone (Mac asleep, phone locked or off the network) is a wait:
+# it raises nothing and is retried less often, since each retry is a full Xcode build on the Mac.
 IOS_WAIT=$HOME/routine-logs/ios-install.waiting
-IOS_WAIT_GRACE=480
-IOS_WAIT_RETRY=10
-# Every other install failure - a failed build, a failed signing, an install the phone refused for
-# a reason not named above - is retried every minute too, and until now the first one raised the
-# status in the minute it happened. All three of them so far cleared themselves on a later try
-# with nothing changed: 08:16 on 3 December, five minutes later; 04:53 on 5 December, eleven
-# minutes later; 06:10 on 5 December, thirty-three seconds later, and that one still opened a
-# ticket and woke a repair turn, which found the app installed and the install log showing a clean
-# build. So the first one is held unconfirmed in IOS_UNSURE, the way a judged replay's first
-# failure is: it raises nothing, it is still retried every minute, and it is raised only once the
-# install has been failing for IOS_FAIL_GRACE minutes together, which is well past every
-# self-clearing one seen. IOS_UNSURE holds the minute the failures began.
+IOS_WAIT_GRACE=480    # minutes away or locked before it is raised: longer than a night
+IOS_WAIT_RETRY=10     # minutes between tries while waiting
+# Any other install failure (build, signing, a refused install) has so far cleared itself on a
+# retry, so it is held unconfirmed in IOS_UNSURE, retried every minute, and raised only after:
 IOS_UNSURE=$HOME/routine-logs/ios-install.unconfirmed
-IOS_FAIL_GRACE=30
-# The install writes its output to one file that the next attempt overwrites - the attempt a
-# minute later, and the success after it. The ticket for the 06:10 failure on 5 December therefore
-# pointed at the log of a clean install. A failed attempt keeps its own output here, where no
-# success overwrites it, and the raise names this file instead.
+IOS_FAIL_GRACE=30     # minutes failing together, well past every self-clearing failure seen
+# A failed attempt's output, kept where the next attempt can't overwrite it; the raise names it.
 IOS_KEEP=$HOME/routine-logs/ios-install-failed.log
-# The model-judged replay also runs in the background, after a deploy; its failure stays in
-# REPLAY_FAIL, and the replay is run again while it stays, so a judge that flipped a case
-# clears itself while a real fault keeps the ticket open.
+# The judged replay runs in the background after a deploy and is rerun while REPLAY_FAIL stands,
+# so a judge that flipped a case clears itself while a real fault keeps the ticket open.
 REPLAY_FAIL=$HOME/routine-logs/voice-replay.failed
-# The judge flips a borderline case about one run in fifteen, and until now a flip put the run on
-# attention within the minute: every judged failure from 2 to 4 December opened a ticket and woke
-# a repair turn, and every one of them cleared itself on the retry an hour later. So the first
-# failure is held as unconfirmed and raises nothing, the retry of an unconfirmed failure comes in
-# minutes instead of an hour, and the status is raised only when a second, independent replay
-# fails as well. A real fault is still reported, about ten minutes behind the deploy.
+# The judge flips a borderline case about one run in fifteen, so a first failure is held here and
+# raises nothing; a second, independent failure raises it, about ten minutes behind the deploy.
 REPLAY_UNSURE=$HOME/routine-logs/voice-replay.unconfirmed
 REPLAY_WAIT_SURE=60     # minutes before a confirmed failure is replayed again, in case the judge settles
 REPLAY_WAIT_UNSURE=5    # minutes before an unconfirmed one is replayed to confirm it
 # One replay at a time: both of them write voice-replay.log, so two at once would interleave.
 REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
-# A deploy that finds a file on the Pi changed outside a release saves the hand edit as a diff and
-# lists its folder here. Every run raises the list until whoever reads it empties it, so a fix made
-# on the Pi is never undone by a deploy with nobody told.
+# Folders of hand edits a deploy saved as diffs before overwriting them; every run raises the list
+# until it is emptied, so a fix made on the Pi is never undone unseen.
 DRIFT_UNREAD=$HOME/routine-logs/voice-drift.unread
-# The Mac's live push (clients/MacLive.py, which the LaunchAgent com.sunday.live runs every minute)
-# ran from the Mac's own Sunday checkout, and nothing moved that checkout to main: on 7 December the
-# ship janitor left it behind main because its tree was dirty, so a fix that landed could sit unrun
-# on the Mac while the push stayed broken. So every release that moves the push code is copied to
-# MAC_LIVE_DIR on the Mac, a folder of its own that no session edits, and MacLive.py install there
-# points the LaunchAgent at that copy. A Mac that does not answer is asleep and pushes nothing
-# anyway: that is a wait, tried again every MAC_LIVE_RETRY minutes, and raises nothing. A Mac that
-# answers and refuses the copy or the install keeps its reason in MAC_LIVE_FAIL, which every run
-# raises until a copy goes in. MAC_LIVE_TRIED holds the release last tried; its mtime is the try.
+# The Mac's live push runs from MAC_LIVE_DIR, a copy no session edits; `MacLive.py install` points
+# the LaunchAgent there. A Mac that answers but refuses keeps its reason in MAC_LIVE_FAIL.
 MAC_LIVE_STATE=$HOME/voice-assistant/data/mac-live-installed.sha
 MAC_LIVE_FAIL=$HOME/routine-logs/mac-live-install.failed
 MAC_LIVE_TRIED=$HOME/routine-logs/mac-live-install.tried
-MAC_LIVE_RETRY=10
+MAC_LIVE_RETRY=10     # minutes between tries; a Mac that doesn't answer is asleep, a wait
 MAC_LIVE_DIR=.sunday/live
 MAC_LIVE_FILES="clients/MacLive.py popup/services/presences/MacPresenceService.py"
 WHY=
@@ -102,12 +63,8 @@ but read by nobody yet: land each one that is a fix on main or drop it, then emp
   if [ -n "$WHY" ]; then
     echo "ROUTINE-STATUS: attention $WHY"
   else
-    # routine-run.py closes a ticket only on a run it can read as ok. This used to say so only
-    # while a ticket or a send hold waited, read from this routine's own state files, and stay
-    # quiet the rest of the minutes. routine-watchdog.py then counted every quiet run as a run
-    # that could close nothing, since from the ledger a run that held its line back and a run
-    # with no line to print read the same. Said on every clean run instead, which is what every
-    # other routine here does.
+    # Said on every clean run: routine-run.py closes a ticket only on a run it reads as ok, and
+    # routine-watchdog.py counts a quiet run as one that could close nothing.
     echo "ROUTINE-STATUS: ok $DID"
   fi
   tail -c "+$((MARK + 1))" "$LOG" > "$LATEST.new" 2>/dev/null \
@@ -118,10 +75,8 @@ but read by nobody yet: land each one that is a fix on main or drop it, then emp
 # Routines list reads this copy, refreshed every run.
 crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
   && mv "$HOME/voice-assistant/data/crontab.tmp" "$HOME/voice-assistant/data/crontab.txt"
-# sunday-device-check.py fetches this same checkout every three minutes, and two fetches at once
-# make git refuse the ref update ("cannot lock ref 'refs/remotes/origin/main'"), which failed this
-# run at 20:06 on 2 December and 13:15 on 3 December, both minutes divisible by three. Both
-# fetchers wait on one lock instead.
+# sunday-device-check.py fetches this checkout every three minutes, and two fetches at once make
+# git refuse the ref update ("cannot lock ref"), so both fetchers wait on this one lock.
 FETCH_LOCK=$HOME/routine-logs/sunday-src-fetch.lock
 flock -w 150 "$FETCH_LOCK" git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
 WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
@@ -233,8 +188,7 @@ if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday"
 fi
 if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; then
   # STATE moves on even after a failed deploy, so only ISTATE says whether the running server is
-  # main's. While it is not, every run says so in the same words the failed run used, until main
-  # moves and a deploy installs it.
+  # main's; until it is, every run repeats the failed run's words.
   [ "$(cut -d" " -f1 "$ISTATE" 2>/dev/null)" = "$WANT" ] || WHY="${WHY:-deploy FAILED for $WANT}"
   # The judged replay of a failed check is run again from the installed checkout: within minutes
   # while the failure is unconfirmed, then hourly once a second replay has confirmed it.
@@ -255,10 +209,8 @@ echo "$(date -Is) deploying $WANT"
 git -C "$SRC/Sunday" checkout -q -B main origin/main && git -C "$SRC/Sunday" reset -q --hard origin/main \
   || { echo "$(date -Is) checkout of $WANT failed; tried again next run"; WHY="checkout of $WANT failed"; status; exit 1; }
 cd "$SRC/Sunday" || { echo "$(date -Is) no checkout at $SRC/Sunday; tried again next run"; WHY="no checkout at $SRC/Sunday"; status; exit 1; }
-# The deploy overwrites live files, so a hand edit is first saved as a diff in
-# ~/voice-assistant/data/drift/<time>/.
-# A file that matches the release tried last (STATE, written even when its deploy failed) or the
-# car's last deploy is that release's own file, left by a failed or partial deploy, not a hand edit.
+# A hand edit to a live file is first saved as a diff in ~/voice-assistant/data/drift/<time>/.
+# A file matching the release tried last (STATE) or the car's last deploy is not a hand edit.
 keep_drift() {   # path in the repo, the live file, its name in the log, the diff's name
   git show "$PREV:$1" | cmp -s - "$2" && return
   for c in $TRIED $CAR_HAD; do
@@ -289,10 +241,8 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   done
   [ -d "$DRIFT" ] && echo "$DRIFT" >> "$DRIFT_UNREAD"
 fi
-# A deploy that fails after deploy-server.sh began changing the host's files (it makes COPIED
-# there) leaves new files on disk and maybe a broken server running. rollback() deploys the last
-# installed release, ISTATE's commit, again from a worktree of its own, through the same checks;
-# ISTATE stays on it. The run still raises the failed deploy, and says whether the rollback held.
+# A deploy that fails after deploy-server.sh began copying (it makes COPIED) may leave a broken
+# server; rollback() redeploys ISTATE's commit from its own worktree through the same checks.
 COPIED=$HOME/routine-logs/voice-deploy.copied
 ROLLBACK_TREE=$HOME/routine-logs/voice-rollback-tree
 rollback() {
@@ -320,8 +270,8 @@ if [ -n "$PREV" ] && [ "${1:-}" != "--force" ] \
   server=
 fi
 if [ -n "$server" ]; then
-  # The deploy gates on the conversation replay's code checks; the model-judged replay runs after it and only
-  # reports, since its judge flips a case now and then.
+  # The deploy gates on the conversation replay's code checks; the model-judged replay runs after
+  # it and only reports, since its judge flips a case now and then.
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
