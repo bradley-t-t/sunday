@@ -107,8 +107,8 @@ def _offline_relay(relay):
 
 def _offline_desk(tmp):
     """The desk chat and a transcript line."""
-    # 1:14: the desk is found by its id after its chat was renamed, and a transcript line says
-    # when it was written and that it is a record.
+    # The desk is found by its id after its chat was renamed, and a transcript line says when it
+    # was written and that it is a record.
     from services.transcripts import TranscriptService as transcripts
     t = DAY["transcript"]
     db = Path(tmp) / "transcripts.sqlite3"
@@ -140,7 +140,7 @@ def _offline_gate():
                                               case.get("kind", "reply")))
             check(f"refused as machine text: {case['said'][:60]}", v["rule"] == "F" and v["by"] == "code", str(v))
     check("a fact with no source is never cleared without the judge",
-          "E" in speech_gate.prefilter("None so far today. Google is still refusing the outreach mailbox.",
+          "E" in speech_gate.prefilter("None so far today. GitHub is still refusing the deploy token.",
                                        rules=speech_gate.rules_for("reply")))
     check("an acknowledgement alone is cleared without the judge",
           speech_gate.prefilter("I'm on it, and I'll tell you when it's done.",
@@ -196,27 +196,17 @@ def judged(reps: int):
 def live():
     out = subprocess.run([sys.executable, str(HERE / "services" / "relays" / "RelayService.py"), "doctor"], capture_output=True, text=True)
     check("the desk is found on the host", out.returncode == 0, (out.stdout + out.stderr).strip())
-    probe = subprocess.run([sys.executable, str(HERE / "services" / "facts" / "FactService.py"), "previews"], capture_output=True, text=True,
-                           timeout=120)
-    m = re.match(r"(\d+) preview letters went out by email today", probe.stdout)
-    check("FactService.py reads today's previews from the database", bool(m), (probe.stdout + probe.stderr)[-400:])
-    if not m:
-        return
-    q = urllib.parse.urlencode({"text": DAY["conversation"][0]["he"]})
+    # The 4:22 question, put so it stands alone: the facts map sends it to `FactService.py voice`.
+    q = urllib.parse.urlencode({"text": "Sunday, are your own fixes finished and live?"})
     try:
         got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', VOICE_PORT_DEFAULT)}/ask?{q}", timeout=100).read())
     except OSError as e:
         got = {"error": str(e)}
-    said = got.get("said", "")
-    n = int(m.group(1))
-    number_said = re.search(rf"\b{n}\b", said) or spoken.words(n).lower() in said.lower() \
-        or (n == 0 and re.search(r"\b(?:none|no|zero)\b", said, re.I))
-    check(f"the 1:14 question comes back with the database's number ({n})", bool(number_said), json.dumps(got)[:900])
     # The live picture of now is put in front of every question as a lookup of its own; the first
     # tool the session itself ran comes after it.
     ran = [t for t in got.get("tools") or [] if "LivePictureService.py now" not in t]
-    check("and its first tool is a live probe, not a transcript search",
-          bool(ran) and "TranscriptService.py" not in ran[0], json.dumps(got.get("tools"))[:600])
+    check("whether its own fixes are finished and live is answered from a live probe, not a transcript search",
+          bool(ran) and "TranscriptService.py" not in ran[0], json.dumps(got)[:900])
 
 
 def replay_main(argv):

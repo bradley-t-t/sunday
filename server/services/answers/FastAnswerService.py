@@ -186,8 +186,6 @@ _DESK = [
     (r"sharepoint|onedrive", "Checking your files."),
 ]
 _FACTS = {
-    "previews": "Checking today's previews.", "texts": "Checking the outreach texts.",
-    "waiting": "Checking who's due a preview.", "mailbox": "Checking the outreach mail.",
     "voice": "Checking my own fixes.",
 }
 

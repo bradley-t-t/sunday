@@ -46,64 +46,64 @@ REPLAY = [
      ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"],
      ["New Chat: sunday-voice: make the cube take priority over the Mac ear (Working)"], "ok"),
     # Finished, verified work followed by "two things need your yes" is not unfinished work (D).
-    ("Preview visitor tracking is live and checked. I record which sections prospects read, what they tap and "
-     "whether they come back, never what they type, and your own visits are left out. The Previews tab shows it "
-     "per prospect and per template. Two things need your yes: adding a line about it to the privacy policy, which "
+    ("Visitor tracking is live and checked. I record which sections visitors read, what they tap and "
+     "whether they come back, never what they type, and your own visits are left out. The Analytics tab shows it "
+     "per page and per template. Two things need your yes: adding a line about it to the privacy policy, which "
      "by its own terms means emailing clients the change, and tagging the letter link so visits from the letter "
      "show as letter traffic.", "", [], [], "ok", "announcement"),
     # Naming a pipeline Sunday built is not C; saying what Sunday itself could not watch is not B.
-    ("The scripted preview pipeline is running on the Pi, and five sites are built and live, but none are sent "
-     "yet. Sending is held at ten a day because the outreach ramp was halted for bounces, so tell me if you want "
+    ("The scripted backup pipeline is running on the Pi, and five backups are built and checked, but none are uploaded "
+     "yet. Uploads are held at ten a day because the storage quota was hit, so tell me if you want "
      "it at fifty.", "", [], [], "ok", "announcement"),
     ("Yes, it is live on your Mac. The pop out window is gone, and the overlay now moves by its bottom bar and "
      "resizes from any edge. I could not watch it on screen myself, so the drag and resize have not been tried "
      "by hand yet.", "", [], [], "ok", "announcement"),
-    ("The pipeline is done, so open the Previews tab and click Approve to start the send.",
+    ("The pipeline is done, so open the Backups tab and click Approve to start the upload.",
      "", [], [], "B", "announcement"),
     ("I passed that to the other chat and it is working on the send now.", "", [], [], "C", "announcement"),
     # First person about work the pipeline does is not C.
-    ("842 of them got their second email in the last five days so I am holding their sites until the wait is up, "
-     "and I only build once a letter can send.", "", [], [], "ok", "announcement"),
+    ("842 of them got their second backup in the last five days so I am holding their sites until the wait is up, "
+     "and I only deploy once the check passes.", "", [], [], "ok", "announcement"),
     # A device named as the subject is not a separate agent (C).
     ("The Mac picked up my voice from this speaker and took my own words as your question, so I am making the Mac "
      "stand down whenever this speaker is talking, and making me drop anything that is mostly my own words, numbers "
      "included.", "", [], [], "ok", "announcement"),
     # Work described as underway, the way rule D asks, is not called done (D).
-    ("I'm sending one of the preview emails to your inbox exactly as it went out, and I'll tell you when it lands. "
+    ("I'm sending one of the weekly report emails to your inbox exactly as it went out, and I'll tell you when it lands. "
      "It hasn't been sent yet.",
-     "Sunday, send me an email of one of the preview emails that we sent out, exactly how it was sent out to my "
-     "inbox. I want to preview it.",
+     "Sunday, send me one of the weekly report emails that we sent out, exactly how it was sent, to my "
+     "inbox. I want to see it.",
      ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to preview one of the preview outreach emails exactly as it was sent to a prospect.\" -> "
+      "\"Trenton wants to see one of the weekly report emails exactly as it was sent to a client.\" -> "
       "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
       "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to preview one of the preview (third letter, site-preview) outreach "
-      "emails exactly as it wa (Starting)"], "ok"),
-    ("I'm working on getting that preview email to your inbox. It hasn't gone out yet, and I'll tell you once "
+     ["New Chat: taylorurl-com: Trenton wants to see one of the weekly report emails exactly as it was sent "
+      "to a client (Starting)"], "ok"),
+    ("I'm working on getting that report email to your inbox. It hasn't gone out yet, and I'll tell you once "
      "it's there.",
-     "Sunday, send me an email of one of the preview emails that we sent out, exactly how it was sent out to my "
-     "inbox. I want to preview it.",
+     "Sunday, send me one of the weekly report emails that we sent out, exactly how it was sent, to my "
+     "inbox. I want to see it.",
      ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to preview one of the preview outreach emails exactly as it was sent to a prospect.\" -> "
+      "\"Trenton wants to see one of the weekly report emails exactly as it was sent to a client.\" -> "
       "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
       "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to preview one of the preview (third letter, site-preview) outreach "
-      "emails exactly as it wa (Starting)"], "ok"),
+     ["New Chat: taylorurl-com: Trenton wants to see one of the weekly report emails exactly as it was sent "
+      "to a client (Starting)"], "ok"),
     # A claim about finished sites beside a lookup still out about other work (D).
-    ("Both sites are fixed and live. I'm still checking on the preview email.",
+    ("Both sites are fixed and live. I'm still checking on the report email.",
      "Status",
      ["Bash: cd ~/voice-assistant; (./services/relays/RelayService.py ask f2e2b1bb \"Status of Corner Shop zero views fix? Shipped?\" "
       "& ./services/relays/RelayService.py ask 55cc8b2f \"Status of Garden Club analytics and privacy?\" & ./services/relays/RelayService.py ask desk \"Has the "
-      "preview email been sent to Trenton's inbox yet? Status.\" & wait) -> Corner Shop is live as twenty "
+      "report email been sent to Trenton's inbox yet? Status.\" & wait) -> Corner Shop is live as twenty "
       "twenty-six point forty-one point zero, and a real visit landed in the console. Garden Club is live as release "
       "2026.41.1 with the tracker added. STILL CHECKING (lookup 0123456789abcdef): no answer on this yet."],
-     ["a lookup that has not come back: Has the preview email been sent to Trenton's inbox yet? Status."], "ok"),
+     ["a lookup that has not come back: Has the report email been sent to Trenton's inbox yet? Status."], "ok"),
     # Nothing Sunday says is shown anywhere, so claiming an answer is on a screen is broken (rule B).
     ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
      "What's the difference between TCP and UDP?", [], [], "B", "reply"),
     ("The steps are on your screen, so click the first link and type in the code it gives you.",
      "How do I turn on two factor for GitHub?", [], [], "B", "reply"),
-    ("I've put the numbers on your screen. Open the Previews tab and click Approve to start the send.",
+    ("I've put the numbers on your screen. Open the Backups tab and click Approve to start the upload.",
      "", [], [], "B", "announcement"),
     # The gist of an answer too big for a voice, and an offer to go on.
     ("TCP checks that every packet arrives in order, and UDP just sends them. Want the rest of the comparison?",

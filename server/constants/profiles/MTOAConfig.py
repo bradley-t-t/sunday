@@ -72,8 +72,6 @@ DEFAULTS = {
         # What the public status page calls everything behind the sites.
         "status_name": "Cloud Services",
     },
-    # Outreach tables the attention board watches, where there are any.
-    "outreach": {"supabase_url": ""},
     # The owner's computer as the host reaches it (ssh alias, home), and the session id of
     # the chat there that takes voice work, found by id whatever its title.
     "desk": {"ssh": "", "home": "", "session": ""},

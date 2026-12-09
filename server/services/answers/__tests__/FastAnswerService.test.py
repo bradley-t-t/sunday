@@ -16,7 +16,6 @@ LINE_CASES = [
     ('Bash: ~/voice-assistant/services/relays/RelayService.py ask desk "Any new emails from Alex?"', "Checking your mail."),
     ('Bash: ~/voice-assistant/services/relays/RelayService.py ask desk "Is the phone number fix live?"', "Checking on that work."),
     ('Bash: ~/voice-assistant/services/relays/RelayService.py ask desk "What did Stripe pay out this week?"', "Checking Stripe."),
-    ("Bash: ~/voice-assistant/services/facts/FactService.py previews", "Checking today's previews."),
     ("Bash: cd ~/voice-assistant && python3 FactService.py voice 2>&1 | head -20", "Checking my own fixes."),
     ("Bash: ~/sunday-car/services/trucks/TruckService.py status", "Checking the truck."),
     ("Bash: ~/sunday-car/services/trucks/TruckService.py lock", None),
