@@ -63,11 +63,7 @@ host_selftest one-answer "the one-answer check failed on the host, so the server
 # The phone's /phone path: an answer in time, a late one, and what the popups show of both.
 host_selftest phone "the phone check failed on the host, so the server was not restarted"
 # The fast path's own tests: fast answers, splits, instant answers, live pictures, jobs, then turn ends.
-# A failing one used to report nothing but its name, since every one of them printed to /dev/null:
-# the jobs check failed at 20:09 on 6 December, the release was rolled back, and neither the log
-# nor the ticket said which case had failed. Each test keeps its output in a file now, and the
-# failing lines of it are printed under the name. The test in $t is left unquoted on purpose, so
-# the turn-end entry can carry the argument it needs.
+# Failing lines print under the test's name; $t is unquoted on purpose: the turn-end entry has an argument.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && o=$(mktemp) && export VOICE_DATA=$d && r=0
 for t in services/answers/__tests__/FastAnswerService.test.py services/splits/__tests__/SplitService.test.py services/answers/__tests__/InstantAnswerService.test.py services/pictures/__tests__/LivePictureService.test.py services/jobs/__tests__/JobService.test.py "services/utterances/__tests__/TurnEndService.test.py models"; do
   venv/bin/python $t >"$o" 2>&1 && continue
