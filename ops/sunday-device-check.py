@@ -396,7 +396,45 @@ def check_mac(state, tree, app, files):
             else:
                 state["mac_popup"], state["mac_day"] = tree, day
     out["code"] = "matches main" if state.get("mac_popup") == tree else "not confirmed"
+    sync_mac_checkout(state, out)
     return out
+
+
+# com.sunday.live runs clients/MacLive.py straight from the Mac's primary checkout, and the app deploy
+# below builds from a detached worktree, so nothing else moves that checkout to main: it sat 6 commits
+# behind on Dec 8 (intelligence#2727). Fast-forward only, and only on a clean main; a checkout on
+# another branch or with local edits is the owner's work and is named in the report, never touched.
+MAC_CHECKOUT_SYNC = r"""
+set -eu
+export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+R=$HOME/Development/GitHub/AI/sunday
+git -C "$R" fetch -q origin main
+B=$(git -C "$R" symbolic-ref -q --short HEAD || true)
+[ "$B" = main ] || { echo "skip=on ${B:-a detached head}, not main"; exit 0; }
+git -C "$R" diff --quiet HEAD -- || { echo "skip=it has uncommitted edits"; exit 0; }
+git -C "$R" merge -q --ff-only origin/main && echo "head=$(git -C "$R" rev-parse HEAD)"
+"""
+
+
+def sync_mac_checkout(state, out):
+    """Keeps the Mac's primary sunday checkout on main; one ssh only when main has moved since it last matched."""
+    rc, head = run(["git", "-C", str(REPO), "rev-parse", BRANCH])
+    head = head.strip()
+    if rc != 0 or not head or state.get("mac_checkout") == head:
+        if state.get("mac_checkout_left"):
+            out["checkout"] = state["mac_checkout_left"]
+        return
+    rc, txt = run(SSH + [MAC, "zsh -s"], 120, inp=MAC_CHECKOUT_SYNC)
+    got = dict(l.split("=", 1) for l in txt.splitlines() if l.startswith(("head=", "skip=")))
+    state.pop("mac_checkout_left", None)
+    if got.get("head") == head:
+        out["fixed"].append(f"the Mac's sunday checkout was moved to main ({head[:7]})")
+        state["mac_checkout"] = head
+    elif "skip" in got:
+        out["checkout"] = state["mac_checkout_left"] = "the Mac's sunday checkout was left alone: " + got["skip"]
+        state["mac_checkout"] = head
+    elif "head" not in got:
+        out["problems"].append("the Mac's sunday checkout could not be moved to main: " + (txt.strip()[-200:] or f"exit {rc}"))
 
 
 MAC_DEPLOY = r"""
@@ -494,6 +532,8 @@ def main():
             lines.append(f"- {r['note']}")
         if r.get("code"):
             lines.append(f"- app code: {r['code']}")
+        if r.get("checkout"):
+            lines.append(f"- {r['checkout']}")
         for f in r["fixed"]:
             lines.append(f"- fixed: {f}")
         for p in r["problems"]:
