@@ -180,9 +180,7 @@ def judged(reps: int):
         out = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
     except subprocess.TimeoutExpired as e:
         # The replay stops itself once the judge has answered nothing for two cases running, so
-        # reaching this means something else held it. Say which case it stopped on: this used to
-        # come out of the whole run as a traceback, leaving the log the routine points at saying
-        # nothing about the speech gate at all.
+        # reaching this means something else held it: say which case it stopped on, not a traceback.
         said = e.stdout if isinstance(e.stdout, str) else (e.stdout or b"").decode(errors="replace")
         check(f"the speech gate's judge on every case, {reps} runs each", False,
               "the judged replay did not finish in 1800 s\n      "
