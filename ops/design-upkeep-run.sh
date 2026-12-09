@@ -259,11 +259,26 @@ git diff --cached origin/main > "$JDIR/change.diff"
 head -n 1 .design-upkeep/commit.txt 2>/dev/null | cut -c1-100 > "$JDIR/subject.txt"
 git show origin/main:tools/constants/designs/DesignUpkeepJudgePrompt.md > "$JDIR/judge.md"
 git show origin/main:tools/constants/designs/DesignUpkeepStopList.md > "$JDIR/stop.md" 2>/dev/null || echo "(none)" > "$JDIR/stop.md"
+# Every refusal the history still holds goes to the judge, so a second try at the same fault in new
+# words or other files is named with the first KIND and the stop-list proposal below can match it.
+grep -F '  judge:fail  ' "$HISTORY" 2>/dev/null \
+  | sed -E 's/^([0-9-]+)  [a-z]+  #[0-9]+  judge:fail  judge refused: /\1  /' | cut -c1-400 > "$JROOT/refused.txt"
+say "refused changes given to the judge: $(grep -c . "$JROOT/refused.txt")"
 {
   cat "$JDIR/judge.md"
   [ -z "$REMOVAL" ] || printf '\n\n## This is a removal run\n\nThe change had to remove one thing and add nothing. Fail anything added.\n'
   printf '\n\n## The stop list\n\n'
   cat "$JDIR/stop.md"
+  printf '\n\n## Changes refused before\n\n'
+  if [ -s "$JROOT/refused.txt" ]; then
+    printf 'Each line is an earlier refusal from the history: its KIND, when one was named, then why.\n'
+    printf 'If today'"'"'s change tries to fix the same fault or makes the same kind of change as one of\n'
+    printf 'these, even in other files or other words, fail it and copy that KIND word for word.\n\n```\n'
+    cat "$JROOT/refused.txt"
+    printf '```\n'
+  else
+    printf '(none in the history)\n'
+  fi
   printf '\n\n## The commit subject\n\n'
   cat "$JDIR/subject.txt"
   printf '\n\n## The diff\n\nIn change.diff in this folder; read all of it.\n\n## The screenshots\n\n'
@@ -288,10 +303,12 @@ say "judge ended ($JSTATUS): ${JLINE:-no verdict}"
 [ "$JSTATUS" -eq 0 ] || refuse none "the judge ended without a clean finish (exit $JSTATUS)"
 [ "$(grep -cE 'JUDGE: (pass|fail)' "$JLOG")" -le 1 ] || refuse none "mixed verdict: the judge's answer held more than one JUDGE line"
 [ -n "$JLINE" ] || refuse none "the judge's last line was not a JUDGE verdict"
-# One KIND line, read the same strict way, names the kind of change a fail was about.
+# One KIND line, read the same strict way, names the kind of change a fail was about. Case and
+# hyphens are folded ("Per-frame reset" is "per frame reset"), so a kind is never lost to spelling.
 if [ "$(grep -c 'KIND:' "$JLOG")" -eq 1 ]; then
-  KIND=$(grep 'KIND:' "$JLOG" | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' \
-    | sed -nE 's/^KIND: ([a-z]+( [a-z]+){1,2})$/\1/p')
+  KIND=$(grep 'KIND:' "$JLOG" | sed -E 's/^[[:space:]`]+//; s/[[:space:]`]+$//' | tr 'A-Z-' 'a-z ' \
+    | sed -E 's/^kind:/KIND:/; s/  +/ /g' | sed -nE 's/^KIND: ([a-z]+( [a-z]+){1,3})$/\1/p')
+  [ -n "$KIND" ] || say "the judge's KIND line could not be read: $(grep 'KIND:' "$JLOG" | cut -c1-100)"
 fi
 case "$JLINE" in
   "JUDGE: fail"*) refuse fail "${JWHY:-no reason given}" ;;
