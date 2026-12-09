@@ -27,6 +27,10 @@
   restarts `sunday-car` when code changed.
 - **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
+- **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`
+  moves on `main`, the autodeploy copies both to `~/.sunday/live` on the Mac and runs `MacLive.py install`
+  there, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
+  asleep Mac is tried again every ten minutes; a Mac that refuses the copy puts the run on attention.
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
   connected, has the Mac build, sign and install its own app, and patches the Windows app's
   `app.asar` with the changed files and `Sunday.exe` with a changed icon.
@@ -57,7 +61,7 @@ deploy/deploy-server.sh                          # deploy the voice server to th
 deploy/deploy-cube.sh                            # deploy the cube's agent and restart it
 tools/Ask.sh "What's the weather like on Mars?"  # ask the voice server as a stand-in cube, from the Mac
 cd popup && npm run dist:mac                     # build the Mac app (npm run dist:win for Windows)
-python3 clients/MacLive.py install               # install the Mac's live push
+python3 clients/MacLive.py install               # install the Mac's live push (the autodeploy does this from ~/.sunday/live)
 ```
 
 - The Mac build is signed with the Mac's Apple Development certificate

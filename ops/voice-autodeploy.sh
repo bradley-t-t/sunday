@@ -76,10 +76,26 @@ REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
 # lists its folder here. Every run raises the list until whoever reads it empties it, so a fix made
 # on the Pi is never undone by a deploy with nobody told.
 DRIFT_UNREAD=$HOME/routine-logs/voice-drift.unread
+# The Mac's live push (clients/MacLive.py, which the LaunchAgent com.sunday.live runs every minute)
+# ran from the Mac's own Sunday checkout, and nothing moved that checkout to main: on 7 December the
+# ship janitor left it behind main because its tree was dirty, so a fix that landed could sit unrun
+# on the Mac while the push stayed broken. So every release that moves the push code is copied to
+# MAC_LIVE_DIR on the Mac, a folder of its own that no session edits, and MacLive.py install there
+# points the LaunchAgent at that copy. A Mac that does not answer is asleep and pushes nothing
+# anyway: that is a wait, tried again every MAC_LIVE_RETRY minutes, and raises nothing. A Mac that
+# answers and refuses the copy or the install keeps its reason in MAC_LIVE_FAIL, which every run
+# raises until a copy goes in. MAC_LIVE_TRIED holds the release last tried; its mtime is the try.
+MAC_LIVE_STATE=$HOME/voice-assistant/data/mac-live-installed.sha
+MAC_LIVE_FAIL=$HOME/routine-logs/mac-live-install.failed
+MAC_LIVE_TRIED=$HOME/routine-logs/mac-live-install.tried
+MAC_LIVE_RETRY=10
+MAC_LIVE_DIR=.sunday/live
+MAC_LIVE_FILES="clients/MacLive.py popup/services/presences/MacPresenceService.py"
 WHY=
 DID="main has not moved, so nothing was deployed"
 status() {
   [ -z "$WHY" ] && [ -s "$IOS_FAIL" ] && WHY=$(cat "$IOS_FAIL")
+  [ -z "$WHY" ] && [ -s "$MAC_LIVE_FAIL" ] && WHY=$(cat "$MAC_LIVE_FAIL")
   [ -z "$WHY" ] && [ -s "$REPLAY_FAIL" ] && [ ! -e "$REPLAY_UNSURE" ] && WHY=$(cat "$REPLAY_FAIL")
   [ -z "$WHY" ] && [ -s "$DRIFT_UNREAD" ] && WHY="a deploy overwrote hand edits made on the Pi, saved in $(tr '\n' ' ' < "$DRIFT_UNREAD")\
 but read by nobody yet: land each one that is a fix on main or drop it, then empty $DRIFT_UNREAD"
@@ -171,6 +187,42 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
 elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   echo "$IOS_NEW" > "$IOS_STATE"      # main moved without touching the app: it's still current
   rm -f "$IOS_FAIL" "$IOS_WAIT" "$IOS_UNSURE"
+fi
+# The Mac's live push: copied to the Mac when this release moved its code, or when no copy is
+# recorded yet, which is how the first run moves the LaunchAgent off the Mac's checkout.
+MAC_LIVE_HAD=$(cat "$MAC_LIVE_STATE" 2>/dev/null)
+if [ "$MAC_LIVE_HAD" != "$WANT" ]; then
+  if [ -n "$MAC_LIVE_HAD" ] && git -C "$SRC/Sunday" cat-file -e "$MAC_LIVE_HAD" 2>/dev/null \
+     && git -C "$SRC/Sunday" diff --quiet "$MAC_LIVE_HAD" "$WANT" -- $MAC_LIVE_FILES; then
+    echo "$WANT" > "$MAC_LIVE_STATE"      # main moved without touching the push: the Mac's copy is still main's
+    rm -f "$MAC_LIVE_FAIL"
+  elif [ "$(cat "$MAC_LIVE_TRIED" 2>/dev/null)" != "$WANT" ] \
+       || [ -n "$(find "$MAC_LIVE_TRIED" -mmin "+$MAC_LIVE_RETRY" 2>/dev/null)" ]; then
+    echo "$WANT" > "$MAC_LIVE_TRIED"
+    MAC_LIVE_TAR=$HOME/routine-logs/mac-live.tar
+    MAC_LIVE_LOG=$HOME/routine-logs/mac-live-install.log
+    MAC_LIVE_TMP=$(mktemp -d)
+    # Parsed here first, so a release whose push code does not compile never replaces a working copy.
+    if ! { git -C "$SRC/Sunday" archive -o "$MAC_LIVE_TAR" "$WANT" -- $MAC_LIVE_FILES \
+           && tar -x -C "$MAC_LIVE_TMP" -f "$MAC_LIVE_TAR" \
+           && (cd "$MAC_LIVE_TMP" && python3 -m py_compile $MAC_LIVE_FILES); } > "$MAC_LIVE_LOG" 2>&1; then
+      echo "$(date -Is) Mac live push: main $(echo "$WANT" | cut -c1-7) does not compile, so the Mac keeps its copy (see $MAC_LIVE_LOG)"
+      echo "the Mac's live push was not updated: main $(echo "$WANT" | cut -c1-7)'s push code does not compile (see $MAC_LIVE_LOG)" > "$MAC_LIVE_FAIL"
+    elif ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac "rm -rf $MAC_LIVE_DIR.new && mkdir -p $MAC_LIVE_DIR.new \
+           && tar -x -f - -C $MAC_LIVE_DIR.new && rm -rf $MAC_LIVE_DIR.old \
+           && { [ ! -d $MAC_LIVE_DIR ] || mv $MAC_LIVE_DIR $MAC_LIVE_DIR.old; } && mv $MAC_LIVE_DIR.new $MAC_LIVE_DIR \
+           && /usr/bin/python3 $MAC_LIVE_DIR/clients/MacLive.py install" < "$MAC_LIVE_TAR" > "$MAC_LIVE_LOG" 2>&1; then
+      echo "$WANT" > "$MAC_LIVE_STATE"
+      rm -f "$MAC_LIVE_FAIL"
+      echo "$(date -Is) Mac live push: main $(echo "$WANT" | cut -c1-7) copied to ~/$MAC_LIVE_DIR on the Mac and the LaunchAgent pointed at it: $(tail -1 "$MAC_LIVE_LOG")"
+    elif [ $? = 255 ]; then
+      echo "$(date -Is) Mac live push: the Mac did not answer, so main $(echo "$WANT" | cut -c1-7) is not on it yet; trying again in $MAC_LIVE_RETRY min"
+    else
+      echo "$(date -Is) Mac live push: the Mac answered but the copy or the install failed (see $MAC_LIVE_LOG); trying again in $MAC_LIVE_RETRY min"
+      echo "the Mac's live push is not on main $(echo "$WANT" | cut -c1-7): the Mac answered but the copy or the install failed: $(tail -1 "$MAC_LIVE_LOG" | cut -c1-200)" > "$MAC_LIVE_FAIL"
+    fi
+    rm -rf "$MAC_LIVE_TMP" "$MAC_LIVE_TAR"
+  fi
 fi
 # The checkout is already at $WANT but the car isn't: deploy the car now, since the release
 # check below would skip it.
