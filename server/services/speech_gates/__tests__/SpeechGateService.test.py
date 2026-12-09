@@ -69,26 +69,24 @@ REPLAY = [
      "stand down whenever this speaker is talking, and making me drop anything that is mostly my own words, numbers "
      "included.", "", [], [], "ok", "announcement"),
     # Work described as underway, the way rule D asks, is not called done (D).
-    ("I'm sending one of the weekly report emails to your inbox exactly as it went out, and I'll tell you when it lands. "
+    ("I'm sending one of the report emails to your inbox exactly as it went out, and I'll tell you when it lands. "
      "It hasn't been sent yet.",
-     "Sunday, send me one of the weekly report emails that we sent out, exactly how it was sent, to my "
+     "Sunday, send me an email of one of the report emails that we sent out, exactly how it was sent out to my "
      "inbox. I want to see it.",
      ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to see one of the weekly report emails exactly as it was sent to a client.\" -> "
+      "\"Trenton wants to see one of the report emails exactly as it was sent to a client.\" -> "
       "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
       "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to see one of the weekly report emails exactly as it was sent "
-      "to a client (Starting)"], "ok"),
+     ["New Chat: taylorurl-com: Trenton wants to see one of the report emails exactly as it wa (Starting)"], "ok"),
     ("I'm working on getting that report email to your inbox. It hasn't gone out yet, and I'll tell you once "
      "it's there.",
-     "Sunday, send me one of the weekly report emails that we sent out, exactly how it was sent, to my "
+     "Sunday, send me an email of one of the report emails that we sent out, exactly how it was sent out to my "
      "inbox. I want to see it.",
      ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to see one of the weekly report emails exactly as it was sent to a client.\" -> "
+      "\"Trenton wants to see one of the report emails exactly as it was sent to a client.\" -> "
       "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
       "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to see one of the weekly report emails exactly as it was sent "
-      "to a client (Starting)"], "ok"),
+     ["New Chat: taylorurl-com: Trenton wants to see one of the report emails exactly as it wa (Starting)"], "ok"),
     # A claim about finished sites beside a lookup still out about other work (D).
     ("Both sites are fixed and live. I'm still checking on the report email.",
      "Status",
