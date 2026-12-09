@@ -46,11 +46,11 @@ REPLAY = [
      ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"],
      ["New Chat: sunday-voice: make the cube take priority over the Mac ear (Working)"], "ok"),
     # Finished, verified work followed by "two things need your yes" is not unfinished work (D).
-    ("Visitor tracking is live and checked. I record which sections visitors read, what they tap and "
-     "whether they come back, never what they type, and your own visits are left out. The Analytics tab shows it "
-     "per page and per template. Two things need your yes: adding a line about it to the privacy policy, which "
-     "by its own terms means emailing clients the change, and tagging the letter link so visits from the letter "
-     "show as letter traffic.", "", [], [], "ok", "announcement"),
+    ("Proposal visitor tracking is live and checked. I record which sections clients read, what they tap and "
+     "whether they come back, never what they type, and your own visits are left out. I keep it "
+     "per client and per template. Two things need your yes: adding a line about it to the privacy policy, which "
+     "by its own terms means emailing clients the change, and tagging the proposal link so visits from the proposal "
+     "show as proposal traffic.", "", [], [], "ok", "announcement"),
     # Naming a pipeline Sunday built is not C; saying what Sunday itself could not watch is not B.
     ("The scripted backup pipeline is running on the Pi, and five backups are built and checked, but none are uploaded "
      "yet. Uploads are held at ten a day because the storage quota was hit, so tell me if you want "
