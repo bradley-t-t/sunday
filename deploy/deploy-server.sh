@@ -29,9 +29,9 @@ rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant
 # the autodeploy checks it for drift, and the old-layout cleanup below keeps only these.
 git ls-files server | sed 's|^server/||' | ssh "$HOST" 'cat > ~/voice-assistant/data/deployed.txt'
 ssh "$HOST" "cd ~/voice-assistant && chmod +x voice-start.sh VoiceServer.py services/relays/RelayService.py services/actions/ActionGateService.py services/transcripts/TranscriptService.py services/facts/FactService.py services/jobs/JobService.py services/pictures/LivePictureService.py services/answers/InstantAnswerService.py services/utterances/TurnEndService.py"
-# The desk the relay hands work to, and the database the probes read.
-ssh "$HOST" 'cd ~/voice-assistant && ./services/relays/RelayService.py doctor && ./services/facts/FactService.py mailbox >/dev/null' \
-  || { echo "the desk or the database can't be reached from the host, so the server was not restarted" >&2; exit 1; }
+# The desk the relay hands work to.
+ssh "$HOST" 'cd ~/voice-assistant && ./services/relays/RelayService.py doctor' \
+  || { echo "the desk can't be reached from the host, so the server was not restarted" >&2; exit 1; }
 ssh "$HOST" 'fail() { echo "$1" >&2; exit 1; }
 cd ~/voice-assistant && { [ -d venv ] || python3 -m venv venv; } && venv/bin/pip -q install -r requirements.txt \
   || fail "the python packages could not be installed"

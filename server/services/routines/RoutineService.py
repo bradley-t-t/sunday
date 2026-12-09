@@ -446,7 +446,7 @@ _SMALL = {"a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "to",
 
 
 def title_case(name):
-    """A routine's name in title case ("Call List to Pipeline"). Words with inner capitals (iPhone) stay
+    """A routine's name in title case ("Site Uptime Checks for the Status Page"). Words with inner capitals (iPhone) stay
     as written; small joining words stay lower unless first or last."""
     words = str(name or "").split()
     out = []

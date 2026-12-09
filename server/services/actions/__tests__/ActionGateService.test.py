@@ -39,7 +39,7 @@ def selftest() -> int:
         ("gh pr list", None),
         ("~/bin/with-credential.py k=K -- curl -X POST https://api.example.com/x", "change something through one of his accounts"),
         ("~/bin/with-credential.py k=K -- curl https://api.example.com/x", None),
-        ("~/voice-assistant/services/facts/FactService.py previews", None),
+        ("~/voice-assistant/services/facts/FactService.py voice", None),
         ('echo RelayService.py new ~/Development/x "fix it"', None),
         ('cd ~ && ~/voice-assistant/services/relays/RelayService.py new ~/Development/x "fix it"', "start work on his accounts or projects"),
         ("ssh trenton-mac 'cd ~/Development/x && gh pr merge 3 --squash'", "change something on his GitHub"),

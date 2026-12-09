@@ -17,7 +17,7 @@ SEVERAL_CASES = [
     ("Is taylorurl.com up right now?", False),
     ("Fix the contact form on the bakery site.", False),
     ("What's the weather in Denver and in Austin?", True),
-    ("Is my site up? How many previews went out today?", True),
+    ("Is my site up? How many tickets are open?", True),
     ("Turn off the lights and play some jazz in the kitchen.", True),
     ("Check my calendar, then start a job to fix the footer on taylorurl.", True),
     ("Hey Sunday, and what time is it", False),

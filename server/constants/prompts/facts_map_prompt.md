@@ -1,8 +1,4 @@
 Where each kind of information lives. Read it there, now, before saying it.
-  preview letters and texted previews sent, any day   ~/voice-assistant/services/facts/FactService.py previews [DAY]
-  outreach texts sent, any day                        ~/voice-assistant/services/facts/FactService.py texts [DAY]
-  prospects due a preview site                        ~/voice-assistant/services/facts/FactService.py waiting
-  whether outreach mail is sending                    ~/voice-assistant/services/facts/FactService.py mailbox
   whether {assistant}'s own fixes are finished and live    ~/voice-assistant/services/facts/FactService.py voice
   {his} mail, calendar, Teams, SharePoint, GitHub,
     Figma, Vercel, Stripe                             ~/voice-assistant/services/relays/RelayService.py ask desk "<the question>"
