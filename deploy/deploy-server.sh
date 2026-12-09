@@ -55,14 +55,13 @@ cd .. && venv/bin/python services/utterances/TurnEndService.py fetch models || f
 host_selftest_run() {
   ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python __tests__/VoiceServer.test.py '"$1"'; r=$?; rm -rf "$d"; exit $r'
 }
-# A part that fails is run once more before the deploy is called off. These replay real audio through
-# the models on the four cores the rest of the Pi is also using, and a case that lost that race comes
-# back right on its own: the mac-wake part passed at 07:36 on 9 December and failed on the same code
-# six minutes later, which failed a release and then failed putting the last one back. A release that
-# is really broken fails both runs, so nothing here is let through.
+# A part that fails is run once more before the deploy is called off: these replay real audio through the
+# models on the four cores the rest of Sunday also uses, and a case that lost that race comes back right on its own.
 host_selftest() {
   host_selftest_run "$1" && return
   echo "the $1 part failed on the host; running it once more before the deploy is called off" >&2
+  # A release that is really broken fails both runs, so nothing here is let through. One lost race with
+  # no rerun failed a release on the same code and then failed putting the last one back.
   host_selftest_run "$1" || { echo "$2" >&2; exit 1; }
 }
 # Real Mac wakes replayed on the models here: only a wake that heard its name is answered.

@@ -436,10 +436,10 @@ def phone_main():
 
         async def late_lands(limit=10.0):
             """Wait on the answer going out, not on a stretch of clock. phone_late runs behind
-            ask_text's own delay, so a wait set a tenth of a second past that delay is thin enough
-            that a loaded Pi misses it: the check reads an empty list and the answer lands in the
-            next case's. A path that never sends still fails, on the check below and on the limit."""
+            ask_text's own delay; a tenth of a second past it is too thin a wait on a loaded Sunday."""
             t0 = time.monotonic()
+            # A thinner wait misses it: the caller's check reads an empty list and the answer lands in
+            # the next case's. A path that never sends still fails, on that check and on the limit.
             while not late and time.monotonic() - t0 < limit:
                 await asyncio.sleep(0.01)
         V.tell_late = tell_late
