@@ -244,6 +244,9 @@ fi
 # A deploy that fails after deploy-server.sh began copying (it makes COPIED) may leave a broken
 # server; rollback() redeploys ISTATE's commit from its own worktree through the same checks.
 COPIED=$HOME/routine-logs/voice-deploy.copied
+# The same marker for the rollback's own run: its checks come after its copy, so this says whether
+# the host's files are the last installed release's or still the failed deploy's.
+RB_COPIED=$HOME/routine-logs/voice-rollback.copied
 ROLLBACK_TREE=$HOME/routine-logs/voice-rollback-tree
 rollback() {
   GOOD=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
@@ -254,7 +257,8 @@ rollback() {
   git worktree add -q --detach "$ROLLBACK_TREE" "$GOOD" || { echo "$(date -Is) rollback: no worktree at $GOOD"; return 1; }
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' "$ROLLBACK_TREE/deploy/deploy-server.sh" \
     > "$ROLLBACK_TREE/deploy/.autodeploy.sh"
-  if sh "$ROLLBACK_TREE/deploy/.autodeploy.sh"; then rolled=0; else rolled=1; fi
+  rm -f "$RB_COPIED"
+  if DEPLOY_COPIED=$RB_COPIED sh "$ROLLBACK_TREE/deploy/.autodeploy.sh"; then rolled=0; else rolled=1; fi
   git worktree remove --force "$ROLLBACK_TREE" 2>/dev/null; rm -rf "$ROLLBACK_TREE"; git worktree prune
   if [ "$rolled" = 0 ]; then
     echo "$(date -Is) rollback: $GOOD is installed again and passed the checks"
@@ -275,7 +279,7 @@ if [ -n "$server" ]; then
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
-  rm -f "$COPIED"
+  rm -f "$COPIED" "$RB_COPIED"
   if DEPLOY_COPIED=$COPIED sh deploy/.autodeploy.sh; then
     installed=1
     echo "$WANT" > "$STATE"
@@ -295,11 +299,18 @@ if [ -n "$server" ]; then
     echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
     WHY="deploy FAILED for $WANT"
     if [ -e "$COPIED" ]; then
-      rollback && WHY="$WHY; the last installed release $(echo "$GOOD" | cut -c1-7) was put back" \
-        || WHY="$WHY, and putting back the last installed release failed too, so Sunday may be running the broken files"
+      if rollback; then
+        WHY="$WHY; the last installed release $(echo "$GOOD" | cut -c1-7) was put back"
+      elif [ -e "$RB_COPIED" ]; then
+        # Its checks failed after its copy, so the host holds the last installed release's files and
+        # no run here restarted the server: it is on the release it was on, not on the failed one.
+        WHY="$WHY, and the last installed release $(echo "$GOOD" | cut -c1-7) did not pass the checks when it was put back, though its files are back on the host and neither run restarted the server, so Sunday is still running the release it was"
+      else
+        WHY="$WHY, and putting back the last installed release failed before its files were copied, so Sunday may be running the broken files"
+      fi
     fi
   fi
-  rm -f "$COPIED"
+  rm -f "$COPIED" "$RB_COPIED"
   rm -f deploy/.autodeploy.sh
 else
   installed=1      # the running server already is this release's server/

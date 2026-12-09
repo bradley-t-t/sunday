@@ -52,9 +52,18 @@ mkdir -p speaker && { [ -e $S ] || { curl -sfL -o $S.part $R/speaker-recongition
 cd .. && venv/bin/python services/utterances/TurnEndService.py fetch models || fail "the end-of-turn model could not be fetched"' \
   || { echo "the setup on the host failed, so the server was not restarted" >&2; exit 1; }
 # One part of __tests__/VoiceServer.test.py on the host, with a data folder of its own: its name, and what to say when it fails.
+host_selftest_run() {
+  ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python __tests__/VoiceServer.test.py '"$1"'; r=$?; rm -rf "$d"; exit $r'
+}
+# A part that fails is run once more before the deploy is called off. These replay real audio through
+# the models on the four cores the rest of the Pi is also using, and a case that lost that race comes
+# back right on its own: the mac-wake part passed at 07:36 on 9 December and failed on the same code
+# six minutes later, which failed a release and then failed putting the last one back. A release that
+# is really broken fails both runs, so nothing here is let through.
 host_selftest() {
-  ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && VOICE_DATA=$d venv/bin/python __tests__/VoiceServer.test.py '"$1"'; r=$?; rm -rf "$d"; exit $r' \
-    || { echo "$2" >&2; exit 1; }
+  host_selftest_run "$1" && return
+  echo "the $1 part failed on the host; running it once more before the deploy is called off" >&2
+  host_selftest_run "$1" || { echo "$2" >&2; exit 1; }
 }
 # Real Mac wakes replayed on the models here: only a wake that heard its name is answered.
 host_selftest mac-wake "the Mac wake replay failed on the host, so the server was not restarted"

@@ -433,6 +433,15 @@ def phone_main():
 
         async def tell_late(about, answer, asked, **kw):
             late.append((about, answer))
+
+        async def late_lands(limit=10.0):
+            """Wait on the answer going out, not on a stretch of clock. phone_late runs behind
+            ask_text's own delay, so a wait set a tenth of a second past that delay is thin enough
+            that a loaded Pi misses it: the check reads an empty list and the answer lands in the
+            next case's. A path that never sends still fails, on the check below and on the limit."""
+            t0 = time.monotonic()
+            while not late and time.monotonic() - t0 < limit:
+                await asyncio.sleep(0.01)
         V.tell_late = tell_late
         V.free_thread = lambda: None
         V.PHONE_ANSWER_S = 0.3
@@ -466,7 +475,7 @@ def phone_main():
               [("heard", "What time is it?"), ("reply", said), ("done", None)])
         check("an answer after the phone stopped waiting: nothing said late yet", late, [])
         check("an answer after the phone stopped waiting: still being worked on", "What time is it?" in V.inflight, True)
-        await asyncio.sleep(0.6)
+        await late_lands()
         check("once it is in: passed on to the phone as a late answer", late, [("What time is it?", "It's three o'clock.")])
         check("once it is in: no longer being worked on", "What time is it?" in V.inflight, False)
         check("once it is in: nothing left for the popups' sync", V.phone_live, set())
@@ -478,7 +487,7 @@ def phone_main():
               [("heard", "What time is it?"), ("reply", V.PHONE_NO_ANSWER), ("done", None)])
 
         said, shown, _ = await ask(0.5, fail=True)
-        await asyncio.sleep(0.4)
+        await late_lands()
         check("a late answer that failed: the phone heard it was coming", V.phone_waiting(said), True)
         check("a late answer that failed, with no job to find it: the phone hears it's over", late,
               [("What time is it?", V.PHONE_GAVE_UP)])
