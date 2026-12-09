@@ -1,9 +1,8 @@
 import SwiftUI
 import WebKit
 
-/// The Reactor, drawn by the same ReactorParts.js the Mac and Windows use, in a web view that takes
-/// no touches of its own. The whole surface is one button: `onPress` as a finger lands, `onLift` as
-/// it leaves.
+/// The Reactor, drawn by the desktop apps' ReactorParts.js in a web view that takes no touches.
+/// The whole surface is one button: `onPress` as a finger lands, `onLift` as it leaves.
 @MainActor
 final class ReactorCanvas: UIView, WKNavigationDelegate {
     struct Drawing: Equatable {

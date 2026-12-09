@@ -25,9 +25,8 @@ DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] /
 MAC = mtoa_config.get("desk.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
-# Live Chat answers website visitors in Claude Code sessions run from its scratch folder. Their words
-# are a stranger's, which Live Chat itself keeps only 72 hours, so the index never holds them: their
-# folders are not read, and any visitor chat already in the index is dropped on every sync.
+# Live Chat visitors' words are a stranger's, kept by Live Chat only 72 hours, so the index never
+# holds them: their folders are not read, and visitor chats already indexed drop on every sync.
 LIVE_CHAT_CONFIG = Path.home() / "live-agent" / "config.json"
 
 
@@ -168,9 +167,8 @@ def sync(args):
     dropped = drop_visitors(c, visitors)
     if dropped:
         read.append(f"{dropped} visitor chats dropped from the index")
-    # The timer runs this through routine-run.py, and routine-deliver.py closes the routine's
-    # ticket only on a run whose log it reads as ok, which takes this line. A Mac that is asleep is
-    # quiet by design and stays an ok; this machine's own transcripts failing to read is not.
+    # routine-deliver.py closes the routine's ticket only on a log it reads as ok, from this line.
+    # A sleeping Mac stays ok by design; this machine's own transcripts failing to read is not.
     if "sunday" in missed:
         print("ROUTINE-STATUS: attention this machine's own transcripts could not be read")
     else:

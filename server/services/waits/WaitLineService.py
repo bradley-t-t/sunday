@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""What Sunday says while something takes longer: one short line in its own voice, fitted to the
-moment (how the owner sounded, where they are, the hour, how long it has been, what is really
-slow), never a claim, and never the same opening twice in a row.
-
-The phone's wait line is written by the quick model from that context (wait_line_prompt.md); a
-house wait line is the true fact from the running tool (FastAnswerService.waiting_line) with a
-lead-in that fits. Anything the model writes is checked here before it can be said, and a line
-that fails, or doesn't come in time, falls back to a short built-in one chosen the same way.
-
-wait_lines.json, in the voice server's data folder, is {"recent": [...], "banned": [...]}: the
-last RECENT lines said (try counts its line as said too), so no opening repeats, and openings
-the owner told Sunday to stop saying, at most BANNED of them, a new one pushing out the oldest.
+"""What Sunday says while something takes longer: a short line, never a claim or a repeat opening.
 
     WaitLineService.py try "<question>" [--fact "Checking your Mac."] [--device phone] [--seconds 15]
 """
@@ -25,13 +14,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from utils.files.FileUtility import prompt_text, read_json, write_json
 
+# wait_lines.json keeps the last RECENT lines said (try counts its own) and at most BANNED banned
+# openings, a new ban pushing out the oldest.
 RECENT = 30
 BANNED = 40
 MAX_WORDS = 10
-# How fast a wait line is said. The phone never reports when it has finished playing one, so both
-# the wait that holds a late answer back until the line is over (VoiceServer.wait_line_left) and the
-# audit that checks it was held (SpeechAuditService._stale_waits) work the time out from the words,
-# and must work it out the same way: this is the one place it is worked out.
+# Words a second. The phone never reports a line's end, so VoiceServer.wait_line_left and
+# SpeechAuditService._stale_waits both time it from this one number and must agree.
 WORDS_PER_S = 2.6
 
 PROMPT = prompt_text("wait_line_prompt.md")
@@ -63,9 +52,8 @@ SAYS = {
                "Bear with me a moment."],
 }
 PHONE_TAILS = ["I'll send it to your phone.", "It'll land on your phone.", "Watch your phone for it."]
-# How this line should start, one picked per line, so the model's habit ("Let me...") isn't every line.
-# Each is (the hint, the first word it leads to), and a hint whose word began a recent line is skipped.
-# The first two need a true "What I'm doing"; without one they'd only invite a made-up reason.
+# (opening hint, the first word it leads to), so not every line opens with the model's "Let me...".
+# The first two are offered only with a true fact (context()): alone they invite a made-up reason.
 SHAPES = [("Start with the real reason it's slow.", ""), ("Start with what you're doing, as a verb ending in ing.", ""),
           ("Start with the word Still.", "still"), ("Start with a two-word aside, like Hang on or One sec.", "hang"),
           ("Make it a dry remark about the wait itself.", ""), ("Start with This one.", "this"),

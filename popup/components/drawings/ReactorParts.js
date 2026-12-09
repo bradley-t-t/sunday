@@ -1,7 +1,6 @@
 "use strict";
-// The Reactor: the one thing Sunday shows, on the Mac, Windows and the iPhone (clients/ios bundles this same file).
-// `new Reactor.Actor(id)` is what it is doing; `set(id)` changes the circumstance, and every value is a spring, so any
-// circumstance flows into any other. `hear(level)` is the voice it is moving to.
+// The Reactor on the Mac, Windows and the iPhone (clients/ios bundles this same file).
+// `new Reactor.Actor(id)`: `set(id)` springs every value to a circumstance, `hear(level)` a voice.
 globalThis.Reactor=(()=>{
 const TAU=Math.PI*2,TOP=-Math.PI/2,mix=(a,b,k)=>a+(b-a)*k,cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sm=x=>{x=cl(x);return x*x*(3-2*x)};
 const hash=(x,y=0)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};

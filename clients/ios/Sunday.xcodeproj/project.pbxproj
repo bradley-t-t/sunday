@@ -155,12 +155,12 @@
 			);
 			sourceTree = "<group>";
 		};
-		18306F5FBDD19440AFA872E6 /* home */ = {
+		18306F5FBDD19440AFA872E6 /* feeds */ = {
 			isa = PBXGroup;
 			children = (
 				DC9D72C41081125023E7D28E /* HomePicture.swift */,
 			);
-			path = home;
+			path = feeds;
 			sourceTree = "<group>";
 		};
 		1A7D907952031FC3FC1BDC48 /* constants */ = {
@@ -252,8 +252,8 @@
 			isa = PBXGroup;
 			children = (
 				882A6680287FF4B810060D82 /* audio */,
+				509366F5E94EC80C7EB3E18A /* feeds */,
 				5D7D12C97C50146DDD203E37 /* follow-ups */,
-				509366F5E94EC80C7EB3E18A /* home */,
 				9B209DFFA76BD2E9D9DD8497 /* intents */,
 				1ACEA74520874EE183738DEA /* sunday */,
 				32FC7A5C5C763BD23C614E64 /* trucks */,
@@ -270,18 +270,18 @@
 			path = utils;
 			sourceTree = "<group>";
 		};
-		509366F5E94EC80C7EB3E18A /* home */ = {
+		509366F5E94EC80C7EB3E18A /* feeds */ = {
 			isa = PBXGroup;
 			children = (
 				1DB65DF407D334714593C80E /* HomeFeedService.swift */,
 			);
-			path = home;
+			path = feeds;
 			sourceTree = "<group>";
 		};
 		5A310DD5E13D2C4463472438 /* models */ = {
 			isa = PBXGroup;
 			children = (
-				18306F5FBDD19440AFA872E6 /* home */,
+				18306F5FBDD19440AFA872E6 /* feeds */,
 				AC1D8741C4B3C8C32847659A /* routines */,
 			);
 			path = models;
@@ -328,12 +328,12 @@
 			path = reactors;
 			sourceTree = "<group>";
 		};
-		70F95A77DAD3416EFB12A3BF /* reactor */ = {
+		70F95A77DAD3416EFB12A3BF /* reactors */ = {
 			isa = PBXGroup;
 			children = (
 				9EEA3407669487C3F25D1367 /* ReactorContext.swift */,
 			);
-			path = reactor;
+			path = reactors;
 			sourceTree = "<group>";
 		};
 		77B6C6EEBC7FA62110607CB3 /* widgets */ = {
@@ -462,7 +462,7 @@
 		D0AA155193AF13EBF2A20626 /* context */ = {
 			isa = PBXGroup;
 			children = (
-				70F95A77DAD3416EFB12A3BF /* reactor */,
+				70F95A77DAD3416EFB12A3BF /* reactors */,
 				F304FE6A058D69D91D773CA1 /* sunday */,
 			);
 			path = context;

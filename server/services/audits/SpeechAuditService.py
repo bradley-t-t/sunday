@@ -307,11 +307,8 @@ def _stale(heard, said) -> list:
     return found
 
 
-# An answer sent out while the wait line covering it was still being heard: two voices at once.
-# It is read from sent_at, when the answer went out, and not from answer_at, when it came back: when a
-# question is answered is the model's doing and no fault of the server's, and an answer that lands
-# mid-line is held until the line is over (VoiceServer.wait_line_left). A row from before sent_at was
-# written has only answer_at to go on, and is read the old way.
+# Reads sent_at, not answer_at: an answer landing mid-line is held (VoiceServer.wait_line_left), so
+# only sending it early is the server's fault. A row with no sent_at falls back to answer_at.
 def _stale_waits(rows) -> list:
     """Wait lines still being heard when their answer was said: "still on it" under a done answer."""
     lines = {r.get("qid"): r for r in rows if r.get("kind") == "wait" and r.get("qid")}

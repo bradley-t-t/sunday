@@ -161,12 +161,8 @@ LOOKUP_OUT = "a lookup that has not come back: "     # how speech_out.lookups_ou
 DAY_QUESTION = re.compile(r"\bwhat\b[^?.!]*\b(?:day|date)\b|\bwhich day\b", re.I)
 
 
-# Rule E's own text says the day needs no check, and the judge is told the date on a "what day"
-# question, but it still called "It's Thursday." a fact with no source on about one run in five,
-# which failed the judged replay and raised the routine. The day is the one fact the clock itself
-# is the source for, read at the moment of speaking, so it is settled here in code the way rule F
-# is: a reply that states nothing but the day, and names the day this clock says it is, is ok.
-# Anything else in the sentence is another claim and still goes to the judge.
+# The judge calls "It's Thursday." unsourced on about one run in five, so the day is settled here
+# from the clock, as rule F is: a reply naming only today's day is ok, anything more is judged.
 _DAY_OPENER = re.compile(r"^(?:it(?:['’]?s| is)|today(?:['’]s| is)|the date(?:['’]s| is))"
                          r"(?:\s+(?:currently|now))?\s+", re.I)
 _DAY_FILLER = frozenset({"the", "of", "today"})

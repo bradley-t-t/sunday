@@ -380,9 +380,8 @@ def main(argv):
     if len(argv) == 2 and argv[0] == "run" and argv[1] in SLOTS:
         result = run_now(argv[1])
         print(json.dumps(result))
-        # For routine-run.py on the Pi. A truck that didn't start or unlock is already on the phone
-        # and no code change brings it back, so it is the owner's to act on: `decision` sends no
-        # repair agent, which would start the truck again to test a fix.
+        # A truck that didn't start or unlock is not a code fault: `decision` tells routine-run.py
+        # to send no repair agent, which would start the truck again to test a fix.
         outcome = result.get("outcome")
         if outcome in ("done", "skipped") or result.get("repeat"):
             print("ROUTINE-STATUS: ok %s %s" % (argv[1], outcome or "already ran today"))
