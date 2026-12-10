@@ -98,8 +98,9 @@ def places() -> dict:
 
 
 def plan(slot, phone, when, where_truck, known=None) -> dict:
-    """{"go": bool, "why": str} for this run. phone is (lat, lon) or None; when is an aware datetime;
-    where_truck() returns where the truck last parked, or None."""
+    """{"go": bool, "why": str} for this run, with "blind" set when it skips only because nobody could
+    say where the truck is. phone is (lat, lon) or None; when is an aware datetime; where_truck()
+    returns where the truck last parked, or None."""
     p = places() if known is None else known
     radius = float(p.get("radius_m") or RADIUS_M)
     day = when.astimezone(CT).date()
@@ -115,7 +116,7 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
         if phone is None:
             truck = where_truck()
             if truck is None:
-                return {"go": False, "why": "Ram's service couldn't say where the truck is."}
+                return {"go": False, "blind": True, "why": "Ram's service couldn't say where the truck is."}
             away = meters(truck, home)
             if away > radius:
                 return {"go": False, "why": "The truck isn't parked at the house. It's %s away." % far(away)}
@@ -134,10 +135,11 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
             return {"go": True, "why": "The truck is parked at work."}
         return {"go": False, "why": "The truck isn't parked at work. It's %s away." % far(away)}
     if phone is None:
-        return {"go": False, "why": "Sunday couldn't tell where the truck or your phone is."}
+        return {"go": False, "blind": True, "why": "Sunday couldn't tell where the truck or your phone is."}
     if meters(phone, work) <= radius:
         return {"go": True, "why": "Ram's service couldn't say where the truck is, but your phone is at work."}
-    return {"go": False, "why": "Ram's service couldn't say where the truck is, and your phone isn't at work."}
+    return {"go": False, "blind": True,
+            "why": "Ram's service couldn't say where the truck is, and your phone isn't at work."}
 
 
 def truck(action, confirm_s=45, tries=TRIES) -> dict:
@@ -257,6 +259,11 @@ def _work(job):
         if not decided["go"]:
             if job["test"]:
                 return _finish(job, "test-skip", "Truck routine test", "Sunday would skip this one. " + decided["why"])
+            if decided.get("blind"):
+                # Not knowing where the truck is isn't a reason to stay quiet: it goes to the phone and
+                # the ledger like a failed start, so a cold, locked truck is never found by surprise.
+                return _finish(job, "unknown", "Truck not started",
+                               decided["why"] + " I didn't start it or unlock it.")
             return _finish(job, "skipped", "Truck not started", decided["why"])
         if job["test"]:
             return _finish(job, "test-go", "Truck routine test",
