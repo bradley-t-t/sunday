@@ -19,6 +19,7 @@ WITH_CREDENTIAL = HOME / "bin" / "with-credential.py"
 CREDENTIALS = {"uconnect-email": "UCONNECT_EMAIL", "uconnect-password": "UCONNECT_PASSWORD",
                "uconnect-pin": "UCONNECT_PIN"}
 WRAPPED = "SUNDAY_TRUCK_WRAPPED"
+RELOGGED = "SUNDAY_TRUCK_RELOGGED"
 # The truck usually confirms in 10 to 40 seconds and the phone gives up after about a minute, so
 # past this a command is reported as sent rather than waited on. CarRoutine.py sets it per command.
 CONFIRM_S = float(os.environ.get("SUNDAY_TRUCK_CONFIRM_S", "35"))
@@ -41,13 +42,35 @@ def configured():
 
 
 def wrap(argv):
-    """Run again with the vault's login in the environment and the venv's python, once."""
-    if os.environ.get(WRAPPED) or not WITH_CREDENTIAL.is_file():
+    """Run again under the venv's python, reading the login from the vault on the way only when this
+    process was not started with one. Returns when both are already right, so a caller that holds the
+    login in its own environment -- the car gateway does -- spends nothing on the vault per command.
+    Reading all three credentials costs 1.3-2.1s on the Pi, most of a 3-second spoken answer."""
+    if os.environ.get(WRAPPED):
+        return
+    python = str(VENV_PYTHON if VENV_PYTHON.is_file() else sys.executable)
+    want_login = not configured() and WITH_CREDENTIAL.is_file()
+    if not want_login and python == sys.executable:
         return
     os.environ[WRAPPED] = "1"
-    python = str(VENV_PYTHON if VENV_PYTHON.is_file() else sys.executable)
+    again = [python, str(Path(__file__).resolve())] + argv
+    if not want_login:
+        os.execv(python, again)
     pairs = ["%s=%s" % kv for kv in CREDENTIALS.items()]
-    os.execv(sys.executable, [sys.executable, str(WITH_CREDENTIAL)] + pairs + ["--", python, str(Path(__file__).resolve())] + argv)
+    os.execv(sys.executable, [sys.executable, str(WITH_CREDENTIAL)] + pairs + ["--"] + again)
+
+
+def relogin(argv):
+    """Run again with the login read from the vault, for one Uconnect refused. A login given in the
+    environment by a long-running caller can have been rotated since that caller started, which the
+    per-command vault read used to hide; this gets the current one. Once per command, never a loop."""
+    if os.environ.get(RELOGGED) or not WITH_CREDENTIAL.is_file():
+        return
+    os.environ[RELOGGED] = "1"
+    os.environ[WRAPPED] = "1"
+    pairs = ["%s=%s" % kv for kv in CREDENTIALS.items()]
+    os.execv(sys.executable, [sys.executable, str(WITH_CREDENTIAL)] + pairs
+             + ["--", sys.executable, str(Path(__file__).resolve())] + argv)
 
 
 def miles(value, unit):
@@ -522,9 +545,9 @@ async def run(action):
             record_event(action, ok)
             return {"ok": ok, "confirmed": ok is True, "say": done if ok else "The truck refused %s." % doing}
     except PinAuthenticationError:
-        return {"ok": False, "say": "The Ram app PIN I have is wrong."}
+        return {"ok": False, "say": "The Ram app PIN I have is wrong.", "refused_login": True}
     except AuthenticationError:
-        return {"ok": False, "say": "The Ram account sign-in failed."}
+        return {"ok": False, "say": "The Ram account sign-in failed.", "refused_login": True}
     except UconnectError as e:
         return {"ok": False, "say": "The Ram service didn't answer.", "error": type(e).__name__}
 
@@ -534,8 +557,8 @@ def main():
     if action not in ACTIONS and action not in ("status", "where"):
         print(json.dumps({"ok": False, "say": "I don't know that truck command."}))
         return 2
+    wrap(sys.argv[1:])
     if not configured():
-        wrap(sys.argv[1:])
         print(json.dumps({"ok": False, "say": "The truck isn't connected yet."}))
         return 1
     try:
@@ -543,6 +566,9 @@ def main():
     except Exception as e:  # anything else still has to come back as a sentence
         traceback.print_exc()
         out = {"ok": False, "say": "Something went wrong reaching the truck.", "error": type(e).__name__}
+    if out.pop("refused_login", False):
+        # Only returns when the login already came from the vault, so there is nothing fresher to try.
+        relogin(sys.argv[1:])
     print(json.dumps(out))
     return 0 if out.get("ok") else 1
 
