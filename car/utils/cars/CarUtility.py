@@ -21,7 +21,8 @@ TRUCK_EVENTS = STATE / "truck-events.json"     # the commands TruckService.py se
 LOG = HERE / "car-gateway.log"
 VOICE = "http://127.0.0.1:8794"
 VOICE_DATA = HOME / "voice-assistant" / "data"
-TRUCK = [sys.executable, str(HERE / "services" / "trucks" / "TruckService.py")]   # it fetches its login and venv itself
+TRUCK = [sys.executable, str(HERE / "services" / "trucks" / "TruckService.py")]   # it finds its own venv, and its
+# own login unless the caller already holds one in its environment, which saves it a vault read per command
 
 REMOTE_START_S = 15 * 60    # a confirmed Ram remote start runs this long, then shuts off unless driven
 DRIVE_RECENT_S = 5 * 60     # a briefing play (Driving Focus) this recent means the truck is still being driven

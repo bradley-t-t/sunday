@@ -8,7 +8,15 @@ User=@USER@
 WorkingDirectory=@HOME@/sunday-car
 Environment=HOME=@HOME@
 Environment=PATH=@HOME@/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -u @HOME@/sunday-car/CarGateway.py
+# The truck login is read from the vault once, here, instead of on every truck command: reading all
+# three credentials costs 1.3-2.1s on the Pi, which is most of the 3-second goal for a spoken answer
+# and was being spent before a byte reached Ram's cloud. TruckService.py inherits them and skips its
+# own read. A vault that cannot answer leaves them unset and this service starts regardless, which
+# is how it ran before, and TruckService.py then reads them per command as it always did. The start
+# budget is cut from its 150s default so a silent vault delays the iPhone by seconds, not minutes.
+Environment=MTOA_VAULT_START_BUDGET=20
+Environment=MTOA_VAULT_START_TRIES=2
+ExecStart=/bin/sh -c 'if [ -f @HOME@/bin/with-credential.py ]; then exec /usr/bin/python3 @HOME@/bin/with-credential.py uconnect-email=UCONNECT_EMAIL uconnect-password=UCONNECT_PASSWORD uconnect-pin=UCONNECT_PIN -- /usr/bin/python3 -u @HOME@/sunday-car/CarGateway.py; fi; exec /usr/bin/python3 -u @HOME@/sunday-car/CarGateway.py'
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
