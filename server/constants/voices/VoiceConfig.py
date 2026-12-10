@@ -143,6 +143,10 @@ ENROLL_ASK = ("To make sure I only answer you, and not the TV or your phone, I n
 THREADS = env_int("VOICE_THREADS", 3)   # questions that can be worked on at once
 RATE = 16000
 GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back this many times
+# How long /ask waits for an answer, and the clock the gate's retries are held to: a retry that
+# would not be judged before it is dropped for the line that claims nothing, so a question whose
+# every answer breaks the rules comes back answered instead of not at all.
+ASK_WAIT = env_float("VOICE_ASK_WAIT", 85)
 OUT_RATE = 48000             # the cube's speaker runs at 48 kHz; resample here, where CPU is cheap
 # The cube reconnects after 15 s of silence, so pings keep the link busy. PING_TIMEOUT is long enough
 # that a short Wi-Fi drop never kills a reply; speech waits in the outbox for RESUME_WAIT.
