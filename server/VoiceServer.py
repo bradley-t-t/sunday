@@ -82,7 +82,7 @@ instant, live, jobs, turn_end, split, followups, chats, routines = map(
 _render = mtoa_config.render
 
 from constants.voices.VoiceConfig import (
-    ASK_WAIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
+    ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
     ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, GATE_RETRIES, HERE, HOST, last_turn, log, MAX_UTTERANCE,
     MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER,
     OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD,
@@ -1143,7 +1143,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
             else:
                 answer = await collecting
                 marks["brain"] = time.monotonic() - ask.t0
-                answer = await gated(answer, heard, tools, qid, again, deadline=ask.t0 + ASK_WAIT - 1)
+                answer = await gated(answer, heard, tools, qid, again, deadline=ask.t0 + ASK_LIMIT - 1)
                 marks["by"] = "code" if qid in by_code else "agent"
         except BaseException:
             collecting.cancel()
@@ -5166,7 +5166,7 @@ async def route_ask(q: dict) -> Response:
     # session, with when the first useful line and the whole answer would have been ready.
     text = q.get("text", "").strip()
     try:
-        out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1"), ASK_WAIT) if text \
+        out = await asyncio.wait_for(ask_text(text, timing=q.get("timing") == "1"), ASK_LIMIT) if text \
             else {"error": "no text"}
     except asyncio.TimeoutError as e:
         log.info("ask: no answer in time to %r", text[:80])
