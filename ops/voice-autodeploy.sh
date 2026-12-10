@@ -244,9 +244,40 @@ fi
 # A deploy that fails after deploy-server.sh began copying (it makes COPIED) may leave a broken
 # server; rollback() redeploys ISTATE's commit from its own worktree through the same checks.
 COPIED=$HOME/routine-logs/voice-deploy.copied
-# The same marker for the rollback's own run: its checks come after its copy, so this says whether
-# the host's files are the last installed release's or still the failed deploy's.
+# deploy-server.sh restarts the server and then runs its end-to-end checks (the health wait, the
+# phone endpoint, the live replay), so a failure in those is a failure after the restart and the
+# server IS running what that run copied. RESTARTED says which side of the restart it got to.
+RESTARTED=$HOME/routine-logs/voice-deploy.restarted
+# The same two markers for the rollback's own run: its checks come after its copy and its restart,
+# so these say whether the host's files are the last installed release's or still the failed
+# deploy's, and whether the rollback got far enough to put its files into the running server.
 RB_COPIED=$HOME/routine-logs/voice-rollback.copied
+RB_RESTARTED=$HOME/routine-logs/voice-rollback.restarted
+# A rollback runs the deploy script of the release it is putting back, and a release from before
+# the restart mark existed makes none: this says so, rather than letting a missing mark read as a
+# restart that did not happen.
+RB_UNMARKED=$HOME/routine-logs/voice-rollback.unmarked
+# The two halves of a failed deploy's status line, worded from those marks alone. Each is read
+# after rollback() returned non-zero, and each says what the host's files are and what the server
+# is running - never that a run did not restart when its mark says it did.
+after_rollback_copy() {
+  if [ -e "$RB_RESTARTED" ]; then
+    echo "and the rollback restarted the server on them, so Sunday is running that release again, on checks that did not pass"
+  elif [ -e "$RB_UNMARKED" ]; then
+    echo "and that release predates the restart mark, so its own deploy script left none and whether the rollback restarted the server is not recorded"
+  elif [ -e "$RESTARTED" ]; then
+    echo "and the rollback stopped before its own restart, while the failed deploy had already restarted the server, so Sunday is running the failed release's code"
+  else
+    echo "and neither run restarted the server, so Sunday is still running the release it was"
+  fi
+}
+no_rollback_copy() {
+  if [ -e "$RESTARTED" ]; then
+    echo "and the failed deploy had already restarted the server on its own files, so Sunday is running the broken release"
+  else
+    echo "and no run restarted the server, so Sunday is still running the release it was, though the broken files are on the host and the next restart would bring them up"
+  fi
+}
 ROLLBACK_TREE=$HOME/routine-logs/voice-rollback-tree
 rollback() {
   GOOD=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
@@ -257,8 +288,10 @@ rollback() {
   git worktree add -q --detach "$ROLLBACK_TREE" "$GOOD" || { echo "$(date -Is) rollback: no worktree at $GOOD"; return 1; }
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' "$ROLLBACK_TREE/deploy/deploy-server.sh" \
     > "$ROLLBACK_TREE/deploy/.autodeploy.sh"
-  rm -f "$RB_COPIED"
-  if DEPLOY_COPIED=$RB_COPIED sh "$ROLLBACK_TREE/deploy/.autodeploy.sh"; then rolled=0; else rolled=1; fi
+  rm -f "$RB_COPIED" "$RB_RESTARTED" "$RB_UNMARKED"
+  grep -q 'DEPLOY_RESTARTED' "$ROLLBACK_TREE/deploy/.autodeploy.sh" \
+    || { : > "$RB_UNMARKED"; echo "$(date -Is) rollback: $GOOD predates the restart mark, so this rollback cannot say whether it restarted the server"; }
+  if DEPLOY_COPIED=$RB_COPIED DEPLOY_RESTARTED=$RB_RESTARTED sh "$ROLLBACK_TREE/deploy/.autodeploy.sh"; then rolled=0; else rolled=1; fi
   git worktree remove --force "$ROLLBACK_TREE" 2>/dev/null; rm -rf "$ROLLBACK_TREE"; git worktree prune
   if [ "$rolled" = 0 ]; then
     echo "$(date -Is) rollback: $GOOD is installed again and passed the checks"
@@ -279,8 +312,8 @@ if [ -n "$server" ]; then
   sed 's/VoiceServer.test.py replay ||/VoiceServer.test.py replay --offline ||/' deploy/deploy-server.sh > deploy/.autodeploy.sh
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
-  rm -f "$COPIED" "$RB_COPIED"
-  if DEPLOY_COPIED=$COPIED sh deploy/.autodeploy.sh; then
+  rm -f "$COPIED" "$RB_COPIED" "$RESTARTED" "$RB_RESTARTED" "$RB_UNMARKED"
+  if DEPLOY_COPIED=$COPIED DEPLOY_RESTARTED=$RESTARTED sh deploy/.autodeploy.sh; then
     installed=1
     echo "$WANT" > "$STATE"
     echo "$WANT" > "$ISTATE"
@@ -296,21 +329,25 @@ if [ -n "$server" ]; then
     # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
     installed=
     echo "$WANT" > "$STATE"
-    echo "$(date -Is) deploy FAILED for $WANT; the running server is whatever the failed step left"
+    if [ -e "$RESTARTED" ]; then
+      echo "$(date -Is) deploy FAILED for $WANT after its restart, so the running server is this release's code"
+    else
+      echo "$(date -Is) deploy FAILED for $WANT before its restart, so the running server was not touched"
+    fi
     WHY="deploy FAILED for $WANT"
     if [ -e "$COPIED" ]; then
       if rollback; then
-        WHY="$WHY; the last installed release $(echo "$GOOD" | cut -c1-7) was put back"
+        WHY="$WHY; the last installed release $(echo "$GOOD" | cut -c1-7) was put back and the server restarted on it"
       elif [ -e "$RB_COPIED" ]; then
-        # Its checks failed after its copy, so the host holds the last installed release's files and
-        # no run here restarted the server: it is on the release it was on, not on the failed one.
-        WHY="$WHY, and the last installed release $(echo "$GOOD" | cut -c1-7) did not pass the checks when it was put back, though its files are back on the host and neither run restarted the server, so Sunday is still running the release it was"
+        # Its checks failed after its copy, so the host holds the last installed release's files;
+        # which release is running depends on how far each run got, which the restart marks say.
+        WHY="$WHY, and the last installed release $(echo "$GOOD" | cut -c1-7) did not pass the checks when it was put back, though its files are back on the host $(after_rollback_copy)"
       else
-        WHY="$WHY, and putting back the last installed release failed before its files were copied, so Sunday may be running the broken files"
+        WHY="$WHY, and putting back the last installed release failed before its files were copied, $(no_rollback_copy)"
       fi
     fi
   fi
-  rm -f "$COPIED" "$RB_COPIED"
+  rm -f "$COPIED" "$RB_COPIED" "$RESTARTED" "$RB_RESTARTED" "$RB_UNMARKED"
   rm -f deploy/.autodeploy.sh
 else
   installed=1      # the running server already is this release's server/

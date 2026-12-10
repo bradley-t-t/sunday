@@ -1,6 +1,7 @@
 #!/bin/sh
 # The host is VOICE_HOST, else host.ssh in the profile. If any check before the restart fails,
-# the running server is left alone.
+# the running server is left alone; DEPLOY_COPIED and DEPLOY_RESTARTED mark which of those two
+# points this run reached, so a caller can say what the host and the running server hold.
 set -e
 cd "$(dirname "$0")/.."
 profile() { python3 server/constants/profiles/MTOAConfig.py get "$@"; }
@@ -96,6 +97,11 @@ find services utils constants __tests__ -type f ! -path "*/__pycache__/*" 2>/dev
 rm -rf fixtures; exit 0' \
   || echo "the old layout could not be cleared on the host; the deploy goes on" >&2
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
+# From here on the running server changes. DEPLOY_RESTARTED names a file made at this point, as
+# DEPLOY_COPIED is made where the host's files start changing, so ops/voice-autodeploy.sh can say
+# whether a failure below left the server running the code this run copied: every check from here
+# down (the health wait, the phone endpoint, the live replay) runs against the restarted server.
+[ -z "${DEPLOY_RESTARTED:-}" ] || : > "$DEPLOY_RESTARTED"
 ssh "$HOST" 'sudo install -m644 /tmp/voice-assistant.service /tmp/transcripts-sync.service /tmp/transcripts-sync.timer /etc/systemd/system/ && sudo install -D -m644 /tmp/voice.conf /etc/systemd/system/voice-assistant.service.d/voice.conf && sudo systemctl daemon-reload && sudo systemctl enable -q voice-assistant && sudo systemctl enable -q --now transcripts-sync.timer && sudo systemctl restart voice-assistant'
 # The models take about half a minute to load.
 ssh "$HOST" 'up=; for i in $(seq 1 45); do curl -sf -m 3 -o /dev/null localhost:8794/health && { up=1; break; }; sleep 2; done
