@@ -78,7 +78,8 @@ phone key in `X-Sunday-Key`.
 - Home and work are in `state/places.json`, on the Pi only. A failing Ram service is retried for
   about two minutes. Each slot runs once a day.
 - A run on the Pi's clock sends what it did to the phone as a follow-up (a skip only shows in the
-  list). The app's Run Truck Routine action asks the same way, with where the phone is:
+  list). A run that can't tell where the truck is ends `unknown`, not skipped: it goes to the phone
+  and prints a `decision` status, so the ledger raises it. The app's Run Truck Routine action asks the same way, with where the phone is:
 
       GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
       GET /car/routine/result?id=<run>&wait=20
