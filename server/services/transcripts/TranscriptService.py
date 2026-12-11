@@ -144,15 +144,21 @@ def sync(args):
     started = time.time()
     sources = [("sunday", [sys.executable, "-c", EXTRACT])]
     if MAC:
-        sources.append(("mac", ssh_argv(MAC, "python3", "-")))
+        # A Mac that sleeps mid-read drops the link without closing it; keepalives end ssh within a minute.
+        sources.append(("mac", ssh_argv(MAC, "python3", "-", alive=15)))
     read, missed = [], []
     visitors = visitor_dirs()
     skip = [d.replace("/", "-") for d in visitors]     # how Claude Code names a folder's project
     for machine, cmd in sources:
         row = c.execute("select since from sync_state where machine = ?", (machine,)).fetchone()
         since = row[0] if row else 0.0
-        p = subprocess.run(cmd + [str(since)] + skip, input=EXTRACT if cmd[0] == "ssh" else None, capture_output=True,
-                           text=True, timeout=600)
+        try:
+            p = subprocess.run(cmd + [str(since)] + skip, input=EXTRACT if cmd[0] == "ssh" else None,
+                               capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            print(f"{machine}: unreachable (no answer in 600 seconds)")
+            missed.append(machine)
+            continue
         if p.returncode != 0:
             print(f"{machine}: unreachable ({p.stderr.strip()[:120]})")
             missed.append(machine)
