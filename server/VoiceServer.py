@@ -87,7 +87,7 @@ from constants.voices.VoiceConfig import (
     MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER,
     OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD,
     OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT,
-    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, SESSION_IDLE, spawn, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS,
+    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, SESSION_IDLE, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS,
     SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, VOICE_THINKING, WORD_CHECK_S,
     WORDS_DONE_S, WRITE_LIMIT)
 
@@ -753,17 +753,19 @@ async def reply_check(answer: str, heard: str, tools: list, prog: list, context:
 
 
 async def gated(answer: str, heard: str, tools: list, qid: str, again, retrying=None, voice: bool = False,
-                deadline: float | None = None) -> str:
+                deadline: float | None = None, answer_s: float = 0.0) -> str:
     """The answer once the gate passes. A broken answer goes back to its session up to twice; if it
     still breaks the rules, a line that claims nothing replaces it. deadline is the monotonic clock
     the caller is waiting on (ask_text sets it): a retry that would not be answered and judged
-    before it is dropped for that line, since a caller cut off mid-retry is told nothing at all."""
+    before it is dropped for that line, since a caller cut off mid-retry is told nothing at all.
+    answer_s is what producing this answer already cost, which is what the first retry costs: with
+    nothing measured yet the first one is the only try the deadline cannot hold."""
     if qid in by_code:
         # The truck's own sentence, or the limit line while Claude is out: the gate's judge is
         # Claude, so there is nothing to check it with, and a retry would only ask again.
         return answer
     context = just_before(heard)
-    again_s = 0.0      # what the last answer and its judge cost, which is what a next try costs
+    again_s = answer_s      # what the last answer and its judge cost, which is what a next try costs
     for attempt in range(GATE_RETRIES + 2):
         if not answer.strip():
             if attempt:
@@ -1993,7 +1995,13 @@ class SpokenAnswer:
                     t.cancel()
             raise
         if not self.quick_said and not self.parts:       # those answers have already passed the gate
-            answer = await gated(answer, heard, tools, qid, self.collect, self.retrying, voice=True)
+            # Held to the clock his first sound is timed from, the way /ask holds it to its own wait:
+            # a rewrite that would land past SPEAK_LIMIT is dropped for the line that claims nothing,
+            # which he hears now instead of silence while the gate works on an answer it already has.
+            asked_end = getattr(self.said, "t_end0", 0.0) or 0.0
+            answer = await gated(answer, heard, tools, qid, self.collect, self.retrying, voice=True,
+                                 deadline=asked_end + SPEAK_LIMIT if asked_end else None,
+                                 answer_s=time.monotonic() - asked_end if asked_end else 0.0)
         return answer
 
     async def race(self, collecting, quick, splitting, quick_q: str):
