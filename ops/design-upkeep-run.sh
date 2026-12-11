@@ -10,10 +10,9 @@ LOGS=/home/sunday/routine-logs
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG="$LOGS/$ID-$STAMP.log"
 HISTORY="$LOGS/$ID-history.log"
-# Runs are numbered in the history (#N), so the count survives the 60-line cap; a history from
-# before the numbers counts its lines. Every 7th run is a removal run.
+# Runs are numbered in the history (#N), so the count survives the 60-line cap. Every 7th run is a removal run.
 PRIOR=$(tail -n 1 "$HISTORY" 2>/dev/null | sed -n 's/^[0-9-]*  [a-z]*  #\([0-9]*\)  .*/\1/p')
-[ -n "$PRIOR" ] || { [ -f "$HISTORY" ] && PRIOR=$(wc -l < "$HISTORY" | tr -d ' ') || PRIOR=0; }
+[ -n "$PRIOR" ] || PRIOR=0
 RUN=$((PRIOR + 1))
 REMOVAL=
 [ $((PRIOR % 7)) -eq 6 ] && REMOVAL=1

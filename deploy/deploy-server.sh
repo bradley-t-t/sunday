@@ -94,7 +94,7 @@ ssh "$HOST" 'cd ~/voice-assistant && python3 services/audits/__tests__/SpeechAud
 ssh "$HOST" 'cd ~/voice-assistant && L=data/deployed.txt && [ -s $L ] || exit 1
 for f in *.py *.md; do [ -f "$f" ] && ! grep -qxF "$f" $L && rm -f "$f"; done
 find services utils constants __tests__ -type f ! -path "*/__pycache__/*" 2>/dev/null | while read -r f; do grep -qxF "$f" $L || rm -f "$f"; done
-rm -rf fixtures; exit 0' \
+exit 0' \
   || echo "the old layout could not be cleared on the host; the deploy goes on" >&2
 scp -q "$UNITS/voice-assistant.service" "$UNITS/voice.conf" "$UNITS/transcripts-sync.service" "$UNITS/transcripts-sync.timer" "$HOST":/tmp/
 # From here on the running server changes. DEPLOY_RESTARTED names a file made at this point, as
