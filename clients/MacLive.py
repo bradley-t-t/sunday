@@ -20,12 +20,16 @@ back (ssh sunday "ssh trenton-mac MacLive.py read"). Access is tested on the pri
 own file, which never puts up a prompt. A run that is itself over ssh already has the access and
 reads them here, so the Pi can collect the whole picture in one call when the Mac can't push it.
 
-The hop's first leg is the Tailscale SOCKS proxy, which drops a connection every few minutes, so a
-minute whose read failed keeps the calendar and mail it last read instead of pushing a picture with
-neither in it. Each section keeps the "at" it was read at, which is what tells the reader how old
-it is, and the sections kept are named under "carried". A reading over ten minutes old is not kept:
-by then LivePictureService.py would not say it as current anyway, and a store that really can't be
-read belongs in "errors" under its own name, where the routine watchdog on the Pi reports it.
+The hop's first leg is the Tailscale SOCKS proxy, and it is slow as well as lossy: three to
+twenty-five seconds a time, with a drop every few minutes. So a push sends the calendar and mail
+the run before it read, and reads again once it has landed, for the run after. Presence is read
+here in a second and is always this minute's; calendar and mail are a minute behind, which is
+nothing against the ten minutes LivePictureService.py says either as current for. A minute whose
+read failed keeps what it last read rather than pushing a picture with neither section in it. Each
+section keeps the "at" it was read at, which is what tells the reader how old it is, and the
+sections kept are named under "carried". A reading over ten minutes old is not kept: by then
+LivePictureService.py would not say it as current anyway, and a store that really can't be read
+belongs in "errors" under its own name, where the routine watchdog on the Pi reports it.
 
 The push writes <path>.tmp on the Pi and moves it over <path>, so the Pi never reads half a file.
 When the Pi can't be reached the run ends quietly; LivePictureService.py stops trusting a push ten minutes old.
@@ -73,6 +77,9 @@ STORES = HOME / "Library" / "Caches" / (LABEL + ".stores.json")
 CARRY = 10 * 60
 DEFAULT_DEST = "voice-assistant/data/live-mac.json"
 EVERY = 60
+# A push that lands takes a second or two. These bound two asks and the read after them to well
+# under EVERY, so a run never overruns into the minute the next one is due.
+PUSH_TRIES, PUSH_TIMEOUT = 2, 12
 APPLE_EPOCH = 978307200          # Core Data's 2001-01-01, which both stores count from
 CAL_DB = HOME / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
 ACCOUNTS_DB = HOME / "Library" / "Accounts" / "Accounts4.sqlite"
@@ -316,19 +323,41 @@ def carry(stores, now) -> None:
     _keep(stores)
 
 
-def collect() -> dict:
-    now = time.time()
-    doc = {"at": now, "machine": "mac", "presence": presence(now)}
-    # A run started over ssh is already running under this Mac's ssh server, which holds the access
-    # the hop goes out and back to borrow, so it reads the stores itself. The gate can't see that:
-    # it probes the privacy database, which stays shut even to a process that has the access. This
-    # is what lets the Pi pull the whole picture when it can't be pushed, which is the one time the
-    # hop cannot work either, because the hop's first leg is the leg that is down.
+def read_stores(now) -> dict:
+    """Calendar and mail, read and kept for whatever asks next.
+
+    A run started over ssh is already running under this Mac's ssh server, which holds the access
+    the hop goes out and back to borrow, so it reads the stores itself. The gate can't see that:
+    it probes the privacy database, which stays shut even to a process that has the access. This
+    is what lets the Pi pull the whole picture when it can't be pushed, which is the one time the
+    hop cannot work either, because the hop's first leg is the leg that is down.
+    """
     here = can_open_stores() or bool(os.environ.get("SSH_CONNECTION"))
     stores = read_here(now) if here else read_through_hop(now)
     stores.setdefault("via", "here")
     carry(stores, now)
-    doc.update(stores)
+    return stores
+
+
+def kept_stores(now) -> dict:
+    """Calendar and mail as they were last read, for a push that must not wait on the read. Empty
+    when either section is missing or has aged past CARRY, which is when the read has to be made
+    before the push instead."""
+    kept, out = _kept(), {}
+    for name in ("calendar", "mail"):
+        was = kept.get(name)
+        at = was.get("at") if isinstance(was, dict) else None
+        if not isinstance(at, (int, float)) or not -120 <= now - at <= CARRY:
+            return {}
+        out[name] = was
+    out["via"] = "kept"
+    return out
+
+
+def collect() -> dict:
+    now = time.time()
+    doc = {"at": now, "machine": "mac", "presence": presence(now)}
+    doc.update(read_stores(now))
     return doc
 
 
@@ -338,12 +367,28 @@ def _remote_path(dest) -> str:
 
 
 def push(doc, dest=None):
-    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>."""
+    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>.
+
+    Tried twice. The proxy's usual failure is a connection it closes at once, which costs nothing
+    to ask again over, and the second ask lands; a minute that gives up on the first ask instead
+    leaves the Pi a picture two minutes old. Both asks together are bounded well inside the minute
+    between runs, so a slow leg can never cost the next run its turn.
+    """
     path = shlex.quote(_remote_path(dest))
-    p = subprocess.run(SSH + [PI, "cat > %s.tmp && mv %s.tmp %s" % (path, path, path)],
-                       input=json.dumps(doc, separators=(",", ":")), capture_output=True, text=True, timeout=15)
-    if p.returncode != 0:
-        raise RuntimeError((p.stderr.strip().splitlines() or ["ssh exited %d" % p.returncode])[-1][:200])
+    body = json.dumps(doc, separators=(",", ":"))
+    why = None
+    for left in range(PUSH_TRIES, 0, -1):
+        try:
+            p = subprocess.run(SSH + [PI, "cat > %s.tmp && mv %s.tmp %s" % (path, path, path)],
+                               input=body, capture_output=True, text=True, timeout=PUSH_TIMEOUT)
+        except subprocess.TimeoutExpired as e:
+            why = e
+        else:
+            if p.returncode == 0:
+                return
+            why = RuntimeError((p.stderr.strip().splitlines() or ["ssh exited %d" % p.returncode])[-1][:200])
+        if left == 1:
+            raise why
 
 
 def _last() -> dict:
@@ -354,22 +399,40 @@ def _last() -> dict:
 
 
 def run_push(dest=None) -> int:
-    """One run: collect, push, and note how it went. A line reaches the log only when the outcome
-    changes."""
+    """One run: push the picture, then read the stores for the run after this one. A line reaches
+    the log only when the outcome changes.
+
+    The push goes first and the read follows it. A LaunchAgent's python has no Full Disk Access, so
+    the read goes through the hop, and the hop takes anything from three to twenty-five seconds over
+    this Mac's Tailscale proxy. Reading first put that wait in front of every single push, which
+    left the file on the Pi over a minute old most minutes with nothing failing at all. Pushing
+    first costs calendar and mail a minute of age, against the ten minutes LivePictureService.py
+    says either as current for, and presence is still read fresh in this process every minute.
+    """
     began = time.monotonic()
-    doc = collect()
+    now = time.time()
+    doc = {"at": now, "machine": "mac", "presence": presence(now)}
+    # No reading worth pushing: the first run after a restart, or a read that has been failing for
+    # CARRY. Then this minute pays for the read, so a picture never goes without the sections.
+    stores = kept_stores(now) or read_stores(now)
+    doc.update(stores)
     error = None
     try:
         push(doc, dest)
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         error = "couldn't push to %s: %s" % (PI, e)
-    store_errors = doc.get("errors") or {}
-    carried = doc.get("carried") or {}
+    # Read for the next run, with the push already landed, so no read's time is in front of a push.
+    # What it found is what the log and the state below report: a hop that has started failing is
+    # said in the minute it failed, not in the minute its reading is used.
+    read = read_stores(time.time()) if stores.get("via") == "kept" else stores
+    store_errors = read.get("errors") or {}
+    carried = read.get("carried") or {}
     state = {"at": doc["at"], "ok": error is None, "error": error, "store_errors": store_errors,
              # Names only: the hop's message differs from drop to drop, and a line a minute saying
              # the same thing happened would bury the outcomes that changed.
              "carried": sorted(carried),
-             "via": doc.get("via"), "took": round(time.monotonic() - began, 2),
+             "via": stores.get("via"), "read": read.get("via"),
+             "took": round(time.monotonic() - began, 2),
              "events": len((doc.get("calendar") or {}).get("events") or []),
              "unread": (doc.get("mail") or {}).get("unread"), "dest": _remote_path(dest)}
     before = _last()
