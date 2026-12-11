@@ -108,6 +108,8 @@ function reactor(g,R,ground,A){
   const P=(l,k,a,w)=>{const c=css(l,k,a);g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};
   const rad=(x,y,r0,r1,stops)=>{const c=g.createRadialGradient(x,y,r0,x,y,r1);for(const[o,s]of stops)c.addColorStop(o,s);g.fillStyle=c;dot(g,x,y,r1)};
   const inn=cl(p.inn),out=cl(p.out),act=Math.max(inn,out),call=cl(p.call),thin=cl(p.thin),full=cl(p.full),chase=cl(p.chase),work=cl(p.work),turn=cl(p.turn),b=p.b,lv=A.lv;
+  // rings that travel past the Reactor fade out before the edge of the page, so none is cut off by it
+  const edge=r=>sm((1.13-r)/.15);
   // waves light whatever ring they are passing
   const W=A.waves.map(v=>{const f=v.age/v.dur,o=v.to>v.from;return{r:mix(v.from,v.to,o?1-(1-f)**2:f**1.5),e:v.amp*(o?sm(f*7)*(1-f)**1.2:sm(f*4)*sm((1-f)*3.5)),h:v.hue}});
   const boost=r=>{let s=0;for(const x of W)s+=x.e*Math.exp(-(((r-x.r)/.11)**2));return Math.min(1.2,s)};
@@ -116,9 +118,9 @@ function reactor(g,R,ground,A){
   const e0=(.1+.1*b+.22*lv+.4*A.fl+.1*A.pop)*(dark?1:.5)*(1-.8*thin);
   rad(0,0,0,R*.8,[[0,css(0,1,e0*(1+.5*C[0][3]))],[.45,css(0,1,e0*.3*(1+.5*C[0][3]))],[1,css(0,1,0)]]);
   for(let k=0;k<3;k++){
-    let f=(A.t*.85+k/3)%1;if(inn*lv>.004){P(3,1,inn*lv*.5*Math.sin(f*Math.PI),R*.008);arc(g,R*mix(1.32,.62,f),0,TAU)}
-    f=(A.t*.7+k/3)%1;if(out*lv>.004){P(3,1,out*lv*.55*(1-f)*Math.min(1,f*6),R*.01);arc(g,R*mix(.55,1.4,f),0,TAU)}}
-  for(const x of W){const c=x.h==null?ink:rgb(PAL[ground][x.h]);g.strokeStyle=`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${cl(x.e*.5).toFixed(3)})`;g.lineWidth=R*.011;arc(g,R*x.r,0,TAU)}
+    let f=(A.t*.85+k/3)%1,r=mix(1.32,.62,f);if(inn*lv>.004){P(3,1,inn*lv*.5*Math.sin(f*Math.PI)*edge(r),R*.008);arc(g,R*r,0,TAU)}
+    f=(A.t*.7+k/3)%1;r=mix(.55,1.4,f);if(out*lv>.004){P(3,1,out*lv*.55*(1-f)*Math.min(1,f*6)*edge(r),R*.01);arc(g,R*r,0,TAU)}}
+  for(const x of W){const c=x.h==null?ink:rgb(PAL[ground][x.h]);g.strokeStyle=`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${cl(x.e*.5*edge(x.r)).toFixed(3)})`;g.lineWidth=R*.011;arc(g,R*x.r,0,TAU)}
 
   const q=1-.12*A.sq+.008*A.breath;g.save();g.scale(q,q);
   // dial
