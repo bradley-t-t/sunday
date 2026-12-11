@@ -147,6 +147,11 @@ GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back
 # would not be judged before it is dropped for the line that claims nothing, so a question whose
 # every answer breaks the rules comes back answered instead of not at all.
 ASK_LIMIT = env_float("VOICE_ASK_LIMIT", 85)
+# A spoken turn's own budget, from his last word - the clock his first sound is timed from. Past
+# this the gate stops rewriting and says the line that claims nothing, because a rewrite lands in
+# front of nothing but silence: the retry is not announced aloud, so he hears no answer at all
+# while it runs. Twice the three-second goal.
+SPEAK_LIMIT = env_float("VOICE_SPEAK_LIMIT", 6)
 OUT_RATE = 48000             # the cube's speaker runs at 48 kHz; resample here, where CPU is cheap
 # The cube reconnects after 15 s of silence, so pings keep the link busy. PING_TIMEOUT is long enough
 # that a short Wi-Fi drop never kills a reply; speech waits in the outbox for RESUME_WAIT.
