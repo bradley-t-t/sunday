@@ -56,7 +56,7 @@ function handle(e) {
 
 // The Core counts this computer's sound, and whether the popup is open, from these.
 function reportAudio() { send({ type: "audio", machine, playing: audioPlaying }); }
-function reportOverlay() { send({ type: "overlay", machine, shown, game: null, off: !shown, gameOn: false }); }
+function reportOverlay() { send({ type: "overlay", machine, shown, off: !shown }); }
 api.onComputerAudio((playing) => { audioPlaying = playing; reportAudio(); });
 api.onDo((msg) => send(msg));
 
