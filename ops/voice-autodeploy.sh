@@ -221,7 +221,6 @@ keep_drift() {   # path in the repo, the live file, its name in the log, the dif
   echo "$(date -Is) drift: $3 was changed on the Pi outside a release; kept in $DRIFT/$4"
 }
 PREV=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
-[ -n "$PREV" ] || PREV=$(cut -d" " -f1 "$STATE" 2>/dev/null)   # before ISTATE was first written
 TRIED=$(cut -d" " -f1 "$STATE" 2>/dev/null)
 git cat-file -e "$TRIED" 2>/dev/null || TRIED=
 CAR_HAD=$(cut -d" " -f1 "$CAR_STATE" 2>/dev/null)
