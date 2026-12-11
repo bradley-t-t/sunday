@@ -6,7 +6,7 @@ import WidgetKit
 
 /// Shared so the app's design check can show the widgets too. They show only what the Pi already
 /// has on file; nothing here reaches the truck.
-enum WidgetFace: String, CaseIterable {
+enum WidgetFace {
     case talkSmall, statusSmall, medium, circularTalk, circularStatus, rectangular, inline
 }
 

@@ -102,7 +102,7 @@ class DeviceAudio:
 
     def ding(self):
         with self.lock:
-            self.chime += ear.chime_pcm(True)
+            self.chime += ear.chime_pcm()
 
     def finish(self):
         with self.lock:

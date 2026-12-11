@@ -9,7 +9,7 @@ const BAR_CHECK_MS = 5000;           // a new wallpaper can turn the menu bar da
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 const TALKS = [["local", "Core"], ["grok", "Realtime"], ["elevenlabs", "Natural Realtime"]];
-const CHAT_LINK = /^claude:\/\/claude\.ai\/(epitaxy\/local_|chat\/)[0-9a-zA-Z_-]+$/;
+const CHAT_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-zA-Z_-]+$/;
 
 module.exports = function startMenuBar(ctx) {
   const settings = ctx.settings;

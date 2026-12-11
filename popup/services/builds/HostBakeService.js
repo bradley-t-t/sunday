@@ -14,6 +14,6 @@ for (const file of files) {
   }
 }
 const keep = {};
-for (const key of ["ssh", "url", "lan_ip", "tailnet_ip", "voice_port"]) if (host[key]) keep[key] = host[key];
+for (const key of ["ssh", "lan_ip", "tailnet_ip", "voice_port"]) if (host[key]) keep[key] = host[key];
 fs.writeFileSync(path.join(__dirname, "..", "..", "host.json"), JSON.stringify({ host: keep }, null, 2) + "\n");
 console.log(Object.keys(keep).length ? `host.json: ${Object.keys(keep).join(", ")}` : "host.json: no host in the profile");
