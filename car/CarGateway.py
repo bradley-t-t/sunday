@@ -5,6 +5,7 @@ import hmac
 import json
 import queue
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -13,6 +14,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from services.briefings import BriefingService as briefing
+from services.chats import LocalChatService as chats
 from services.feeds import HomeFeedService as home_feed
 import CarRoutine as routine
 from utils.cars.CarUtility import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
@@ -24,6 +26,7 @@ FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's FollowUpServ
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
 
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
+MESSAGE_MAX = 4_000_000   # bytes in one chat message, a private chat's earlier lines included
 BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
 
@@ -327,34 +330,117 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, data, code=200):
         self.send(code, json.dumps(data).encode(), "application/json")
 
+    def admitted(self):
+        """True when the request carries the phone key. Otherwise the refusal has been sent."""
+        who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        now = time.time()
+        with lock:
+            n, until = strikes.get(who, (0, 0))
+        if until > now:
+            self.send(429, b"later\n")
+            return False
+        key = phone_key()
+        if not key or not hmac.compare_digest(self.headers.get("X-Sunday-Key", "").encode(), key.encode()):
+            with lock:
+                n = strikes.get(who, (0, 0))[0] + 1
+                strikes[who] = (0, now + SHUT_OUT_S) if n >= BAD_KEYS else (n, 0)
+            log("wrong key from %s" % who)
+            self.send(403, b"wrong key\n")
+            return False
+        with lock:
+            strikes.pop(who, None)
+        return True
+
+    def do_POST(self):
+        """The chats: what is said comes in the body, so it never sits in a URL or a log."""
+        path = self.path.partition("?")[0]
+        path = path[4:] if path.startswith("/car/") else path
+        if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file"):
+            return self.send(404, b"not found\n")
+        if not self.admitted():
+            return
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 < size <= MESSAGE_MAX:
+                return self.send(413, b"too long\n")
+            body = json.loads(self.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError("not an object")
+        except ValueError:
+            return self.send(400, b"not a message\n")
+        try:
+            if path == "/chat/open":
+                return self.send_json(chats.ask("open", {"id": str(body.get("id") or "")}))
+            if path == "/chat/delete":
+                return self.send_json(chats.delete(str(body.get("id") or "")))
+            if path == "/chat/wake":
+                return self.send_json({"ok": True, "reply": chats.send({}, "wake")})
+            if path == "/chat/file":
+                found = chats.read_file(str(body.get("id") or ""), str(body.get("file") or ""))
+                if found is None:
+                    return self.send(404, b"no such file\n")
+                return self.send(200, found, "application/octet-stream")
+            if path == "/chat/stop":
+                chats.stop(str(body.get("reply") or ""))
+                return self.send_json({"ok": True})
+            if not str(body.get("text") or "").strip():
+                return self.send(400, b"no text\n")
+            return self.send_json({"ok": True, "reply": chats.send(body)})
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log("%s failed: %s" % (path, type(e).__name__ if body.get("private") else e))
+            return self.send(502, b"sunday failed\n")
+
+    def chat_events(self, q):
+        """One reply as server-sent events, each numbered so a phone can come back for the rest."""
+        try:
+            after = max(0, int(arg(q, "after") or 0))
+        except ValueError:
+            after = 0
+        lines = chats.follow(arg(q, "reply"), after)
+        if lines is None:
+            return self.send(404, b"no such reply\n")
+        self.start_events()
+        try:
+            for item in lines:
+                chunk = ": ping\n\n" if item is None else "id: %d\ndata: %s\n\n" % (item[0], json.dumps(item[1]))
+                self.wfile.write(chunk.encode())
+                self.wfile.flush()
+        except OSError:
+            pass
+
+    def start_events(self):
+        """The headers of a stream of server-sent events."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         path = path[4:] if path.startswith("/car/") else path
         if path == "/health":
             return self.send_json({"ok": True})
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
-                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routines", "/home/stream"):
+                        "/followups", "/followups/audio", "/routine", "/routine/result", "/routines", "/home/stream",
+                        "/chat/list", "/chat/events"):
             return self.send(404, b"not found\n")
-        who = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
-        now = time.time()
-        with lock:
-            n, until = strikes.get(who, (0, 0))
-            if until > now:
-                return self.send(429, b"later\n")
-        key = phone_key()
-        if not key or not hmac.compare_digest(self.headers.get("X-Sunday-Key", "").encode(), key.encode()):
-            with lock:
-                n += 1
-                strikes[who] = (0, now + SHUT_OUT_S) if n >= BAD_KEYS else (n, 0)
-            log("wrong key from %s" % who)
-            return self.send(403, b"wrong key\n")
-        with lock:
-            strikes.pop(who, None)
+        if not self.admitted():
+            return
         q = urllib.parse.parse_qs(query)
         if path == "/status":
             return self.send_json(cached_status())
         if path == "/home/stream":
             return self.home()
+        if path == "/chat/events":
+            return self.chat_events(q)
+        if path == "/chat/list":
+            try:
+                return self.send_json(chats.ask("list", {}))
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                log("the chats not read: %s" % e)
+                return self.send(502, b"sunday failed\n")
         if path.startswith("/followups"):
             return self.followups(path, q)
         if path == "/routines":
@@ -380,12 +466,7 @@ class Handler(BaseHTTPRequestHandler):
         f = feed()
         sub = f.subscribe()
         try:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("X-Accel-Buffering", "no")
-            self.send_header("Connection", "close")
-            self.end_headers()
+            self.start_events()
             first = f.snapshot()
             first["event"] = "feed"
             sub.put(first)

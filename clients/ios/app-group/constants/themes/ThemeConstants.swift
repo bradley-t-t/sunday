@@ -9,6 +9,13 @@ enum Theme {
     /// Behind the Reactor: white in light, black in dark.
     static let ground = onAccent
 
+    /// Behind the chat's side menu, and behind a bubble or a block of code.
+    static let panel = Color(light: 0xF6F6F6, dark: 0x0D0D0D)
+    static let well = Color(light: 0xF1F1F1, dark: 0x181818)
+    /// Sunday's own color and trouble's, from ReactorParts.js HEX.
+    static let sunday = Color(light: 0x1457E8, dark: 0x3B82FF)
+    static let trouble = Color(light: 0xD8281C, dark: 0xFF4A40)
+
     /// Behind a widget: a soft white-to-gray in light, gray-to-black in dark, so it reads as a
     /// pane of glass. In the clear and tinted Home Screen looks the system swaps in its own glass.
     static let widgetBackground = LinearGradient(
@@ -19,10 +26,10 @@ enum Theme {
     static func core(_ state: ReactorState) -> Color? {
         switch state {
         case .you: return Color(light: 0x0091B5, dark: 0x3FDCFF)
-        case .talking, .working: return Color(light: 0x1457E8, dark: 0x3B82FF)
+        case .talking, .working: return sunday
         case .thinking: return Color(light: 0x6A34DF, dark: 0xA974FF)
         case .needsYou: return Color(light: 0xC77400, dark: 0xFFAE1F)
-        case .trouble, .micOff: return Color(light: 0xD8281C, dark: 0xFF4A40)
+        case .trouble, .micOff: return trouble
         default: return nil
         }
     }

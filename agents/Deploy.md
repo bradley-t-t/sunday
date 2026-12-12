@@ -23,8 +23,8 @@
   check, the phone check, the fast path tests and the action check on the Pi before it restarts
   the server. After the restart it checks `/phone` refuses a request without the key and runs a
   live replay.
-- **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths and
-  restarts `sunday-car` when code changed.
+- **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths, and
+  the chat engine from `popup/`, and restarts `sunday-car` when `car/` code changed.
 - **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
 - **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`

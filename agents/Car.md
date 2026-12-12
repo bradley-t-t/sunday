@@ -27,6 +27,23 @@ phone key in `X-Sunday-Key`.
   piece at a time. Each piece is voiced at 24 kHz as soon as its words are in, so the first
   sentence plays without waiting on the rest.
 
+## Chats
+
+    GET  /car/chat/list                       the saved chats, newest first
+    POST /car/chat/open, /delete  {id}        one chat's lines; the list without it
+    POST /car/chat/send  {id, text}           starts a reply and returns its id ("" starts a chat)
+    POST /car/chat/send  {private, text, lines}   the same for a private chat, whose lines the phone has
+    GET  /car/chat/events?reply=<id>&after=<n>    what happens in the reply, past the first n things
+    POST /car/chat/stop  {reply}              ends a reply early
+    POST /car/chat/wake                       gets the model ready, followed like a reply
+    POST /car/chat/file  {id, file}           a file that chat wrote, and no other
+
+- `car/services/chats/LocalChatService.py` runs the desktop app's chat engine on the Pi, one
+  command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-car.sh`
+  copies the engine to `~/sunday-car/popup`. The chats are in `state/chat`.
+- What is said comes in a request's body and is never logged.
+- The engine isn't given the truck's login, which is in the gateway's environment.
+
 ## The truck
 
     GET /car/status    the widgets' JSON

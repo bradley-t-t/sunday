@@ -2,7 +2,7 @@
 
 `clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car
 gateway (`car/CarGateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. It
-shows one thing, the Reactor: no tabs, words or buttons.
+opens on the Reactor, whose one button opens the chat.
 
 ## Listening
 
@@ -40,10 +40,23 @@ shows one thing, the Reactor: no tabs, words or buttons.
   while it talks, thinks or listens; any other tap starts listening. Touches within 24 points of the
   top or bottom edge are left to iOS.
 - VoiceOver reads one element, "Sunday", with the state in words. Its action is the tap.
-- Every answer is spoken, one from Ask Sunday included. The conversation isn't kept on the phone.
+- Every spoken question gets a spoken answer, one from Ask Sunday included. The conversation isn't kept on the phone.
 - The key lives in the Keychain, shared with the widgets. `clients/ios/scripts/phone-key.sh` is a
   build step that puts the Pi's phone key in each build, never in the repo.
 - Read the gateway's answers loosely: a field that's missing, empty or of another type is left out.
+
+## Chat
+
+- `app/views/chats/`: Sunday written to, with what the desktop's chat window has (Project.md) in an
+  iPhone's layout. The saved chats are in a menu that slides in from the left, and how Sunday is,
+  the files and the steps are in the Details sheet. `sunday://chat` opens it.
+- The replies come from the local model on the PC. The Pi runs the desktop's own chat engine for the
+  phone (`/car/chat/...`, Car.md), so its tools work on the Pi, and the phone's chats are the Pi's
+  and not the Mac's or the PC's.
+- A reply goes on without the phone. A stream that breaks is picked up where it left off.
+- Private Mode keeps the chat in the app's memory only and sends its earlier lines with each
+  message. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
+- The greeting lies over the list of lines. Swapping one for the other drops the keyboard.
 
 ## Follow-ups
 
