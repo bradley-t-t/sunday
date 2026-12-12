@@ -40,6 +40,7 @@ const SERVERS = DEV ? [DEV] : process.platform === "darwin"
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 let menubar = null;       // the popup and its mark (services/menus/MenuBarService.js)
+let chat = null;          // the chat window (services/chats/LocalChatService.js)
 let audioPlaying = false;
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
@@ -349,6 +350,7 @@ app.whenReady().then(() => {
   }
   app.dock?.hide();
   const direct = HOST.tailnet_ip || HOST.lan_ip;
+  chat = require("./services/chats/LocalChatService.js")();
   menubar = require("./services/menus/MenuBarService.js")({
     settings: () => settings,
     save: saveSettings,
@@ -359,6 +361,7 @@ app.whenReady().then(() => {
     ink: isMac ? loadInk() : null,
     voice: DEV ? DEV.replace(/^ws/, "http").replace(/\/events$/, "") : isMac ? `http://127.0.0.1:${TUNNEL_PORT}` : direct ? `http://${direct}:${VOICE_PORT}` : "",
     frameChanged,
+    openChat: () => chat.open(),
   });
   makeFrames();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {
@@ -370,3 +373,5 @@ app.whenReady().then(() => {
 }).catch((e) => console.error("starting up failed", e));
 
 app.on("window-all-closed", (e) => e?.preventDefault?.());
+// The Dock icon, shown while the chat is open, brings the chat back.
+app.on("activate", () => chat?.open());

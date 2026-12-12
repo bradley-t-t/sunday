@@ -146,6 +146,8 @@ module.exports = function startMenuBar(ctx) {
       ...waiting.map((c) => ({ label: `Answer “${c.title.slice(0, 48)}”`,
         click: () => shell.openExternal(c.link).catch((e) => console.warn("opening a conversation failed", e)) })),
       ...(waiting.length ? [{ type: "separator" }] : []),
+      { label: "Chat With Sunday", click: () => ctx.openChat() },
+      { type: "separator" },
       { label: "Microphone", type: "checkbox", checked: !live.muted, enabled: on, click: () => tell({ type: live.muted ? "unmute" : "mute" }) },
       { label: "Always Listening", type: "checkbox", checked: !!live.always, enabled: on && live.always != null, click: () => tell({ type: "always", on: !live.always }) },
       { label: "Natural Voice", type: "checkbox", checked: !!live.elevenlabs, enabled: on && live.elevenlabs != null, click: () => tell({ type: "voice", elevenlabs: !live.elevenlabs }) },
@@ -182,8 +184,17 @@ module.exports = function startMenuBar(ctx) {
     { label: "Sunday", submenu: [
       { role: "about", label: "About Sunday" },
       { type: "separator" },
-      { label: "Close", accelerator: "Command+W", click: () => hide() },
+      { label: "Chat With Sunday", click: () => ctx.openChat() },
+      { label: "Close", accelerator: "Command+W", click: () => {
+        const focused = BrowserWindow.getFocusedWindow();
+        if (focused && focused !== win) focused.close();
+        else hide();
+      } },
       { role: "quit", label: "Quit Sunday" },
+    ] },
+    { label: "Edit", submenu: [
+      { role: "undo" }, { role: "redo" }, { type: "separator" },
+      { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
     ] },
   ]) : null);
 

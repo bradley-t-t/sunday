@@ -24,7 +24,9 @@
       "components/drawings/ReactorParts.js",
       "utils/circumstances/CircumstanceUtility.js",
       "services/bridges/*.js",
-      "services/menus/MenuBarService.js"
+      "services/menus/MenuBarService.js",
+      "services/chats/*.js",
+      "constants/prompts/*.md"
     ],
     "mac": {
       "icon": "build/icon.icon",
