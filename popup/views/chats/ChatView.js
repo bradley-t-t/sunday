@@ -1,6 +1,6 @@
-// Sunday's chat app: the saved chats on the left, the open one in the middle, and on the right how
-// Sunday is, the files it wrote and the steps it took.
-// Private Mode is a chat that is saved nowhere; switching it either way starts a new one.
+// Sunday's chat app: the chats on the left, the open one in the middle, and on the right how Sunday
+// is, the files it wrote and the steps it took. A reply goes on while another chat is open.
+// Private Mode has chats of its own, listed only while it is on; switching it either way starts a new one.
 // Enter sends, Shift+Enter starts a new line, Escape stops a reply, and Cmd/Ctrl+N starts over.
 
 const $ = (id) => document.getElementById(id);
@@ -15,10 +15,10 @@ const TROUBLE = {
 };
 const NARROW = [["side-off", 760], ["detail-off", 1060]];   // a window this narrow has no room for the panel
 
-let chats = [];          // the saved chats, newest first
-let openId = "";         // the saved chat in the middle, "" for a new one
+let chats = [];          // the chats, private ones too, newest first
+let openId = "";         // the chat in the middle, "" for a new one
 let isPrivate = false;
-let writing = null;      // { id, el, text } while a reply comes in
+let writing = null;      // { id, el, text } while the open chat's reply comes in
 
 document.body.classList.toggle("mac", isMac);
 $("place").textContent = isMac ? "This Mac" : "This PC";
@@ -89,7 +89,7 @@ function addFile(file) {
   list.querySelector(".none")?.remove();
   const row = add(list, "button", "file", file.split(/[\\/]/).pop());
   row.title = file;
-  row.addEventListener("click", () => window.chat.reveal(file));
+  row.addEventListener("click", () => window.chat.reveal(openId, file));
 }
 
 function refresh() {
@@ -99,14 +99,14 @@ function refresh() {
   hint.textContent = writing ? "Esc to stop" : "";
   $("private").setAttribute("aria-pressed", String(isPrivate));
   $("kept").textContent = isPrivate ? "Private" : "Saved";
-  $("title").textContent = isPrivate ? "Private Chat" : chats.find((c) => c.id === openId)?.title || "New Chat";
+  $("title").textContent = chats.find((c) => c.id === openId)?.title || (isPrivate ? "New Private Chat" : "New Chat");
 }
 
 function greet() {
   const hour = new Date().getHours();
   empty.replaceChildren();
   add(empty, "div", "", isPrivate ? "Private Mode" : `Good ${hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, sir.`);
-  if (isPrivate) add(empty, "small", "", "Nothing in this chat is saved.");
+  if (isPrivate) add(empty, "small", "", "Kept here until you delete it, then gone for good.");
   empty.hidden = false;
 }
 
@@ -121,7 +121,6 @@ function clear() {
 }
 
 function startOver(asPrivate = isPrivate) {
-  window.chat.reset();
   openId = "";
   isPrivate = asPrivate;
   clear();
@@ -130,14 +129,16 @@ function startOver(asPrivate = isPrivate) {
   input.focus();
 }
 
-async function openChat(id) {
-  if (id === openId) return;
-  const chat = await window.chat.open(id);
-  if (!chat) return;
-  openId = id;
-  isPrivate = false;
+// `replyId` is the reply still being written in it, "" when there is none.
+function show(chat, replyId) {
+  openId = chat.id;
+  isPrivate = !!chat.private;
   clear();
-  chat.lines.forEach(addLine);
+  const els = chat.lines.map(addLine);
+  if (replyId) {
+    writing = { id: replyId, el: els.at(-1), text: chat.lines.at(-1).text };
+    writing.el.classList.add("writing");
+  }
   scroller.scrollTop = scroller.scrollHeight;
   refresh();
   drawChats();
@@ -153,7 +154,7 @@ function dayOf(time) {
 
 function drawChats() {
   const list = $("chats"), words = $("search").value.trim().toLowerCase();
-  const shown = chats.filter((c) => c.title.toLowerCase().includes(words));
+  const shown = chats.filter((c) => c.private === isPrivate && c.title.toLowerCase().includes(words));
   let day = "";
   list.replaceChildren();
   if (!shown.length) add(list, "div", "none", words ? "No matches" : "No chats yet");
@@ -162,13 +163,14 @@ function drawChats() {
     const row = add(list, "div", `chat${c.id === openId ? " open" : ""}`);
     const name = add(row, "button", "name", c.title);
     name.title = c.title;
-    name.addEventListener("click", () => openChat(c.id));
+    if (c.writing) add(row, "i", "dot ready writing").title = "Sunday is writing";
+    name.addEventListener("click", () => { if (c.id !== openId) window.chat.open(c.id); });
     const drop = add(row, "button", "drop", "Delete");
     // The first press asks, the second deletes.
     drop.addEventListener("click", async () => {
       if (!drop.classList.contains("sure")) { drop.classList.add("sure"); drop.textContent = "Delete?"; return; }
       chats = await window.chat.remove(c.id);
-      if (c.id === openId) startOver(false);
+      if (c.id === openId) startOver();
       else drawChats();
     });
     row.addEventListener("mouseleave", () => { drop.classList.remove("sure"); drop.textContent = "Delete"; });
@@ -191,7 +193,7 @@ function send() {
   writing = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, el, text: "" };
   scroller.scrollTop = scroller.scrollHeight;
   grow();
-  window.chat.send(writing.id, text, isPrivate);
+  window.chat.send(writing.id, text, openId, isPrivate);
 }
 
 function finish(id, trouble) {
@@ -216,6 +218,8 @@ function togglePanel(name) {
   localStorage.setItem("closed", JSON.stringify([...closed]));
 }
 
+window.chat.onOpened(show);
+window.chat.onStarted((id, chatId) => { if (writing?.id === id) openId = chatId; });
 window.chat.onToken((id, token) => {
   if (writing?.id !== id) return;
   writing.text += token;
@@ -225,9 +229,8 @@ window.chat.onStep((id, label) => { if (writing?.id === id) keepingEnd(() => add
 window.chat.onFile((id, file) => { if (writing?.id === id) addFile(file); });
 window.chat.onDone((id) => finish(id));
 window.chat.onError((id, why) => finish(id, why));
-window.chat.onList((list, id) => {
+window.chat.onList((list) => {
   chats = list;
-  if (writing && !openId && !isPrivate) openId = id;
   refresh();
   drawChats();
 });
@@ -240,8 +243,8 @@ input.addEventListener("input", grow);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 });
-go.addEventListener("click", () => (writing ? window.chat.stop() : send()));
-$("new").addEventListener("click", () => startOver(false));
+go.addEventListener("click", () => (writing ? window.chat.stop(writing.id) : send()));
+$("new").addEventListener("click", () => startOver());
 $("private").addEventListener("click", () => startOver(!isPrivate));
 $("search").addEventListener("input", drawChats);
 $("side-toggle").addEventListener("click", () => togglePanel("side-off"));
@@ -249,7 +252,7 @@ $("detail-toggle").addEventListener("click", () => togglePanel("detail-off"));
 window.addEventListener("resize", fit);
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
-  if (e.key === "Escape" && writing) { e.preventDefault(); window.chat.stop(); }
+  if (e.key === "Escape" && writing) { e.preventDefault(); window.chat.stop(writing.id); }
   if (mod && key === "n") { e.preventDefault(); startOver(); }
   if (mod && key === "w" && !isMac) { e.preventDefault(); window.chat.close(); }
 });

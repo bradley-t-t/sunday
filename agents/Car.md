@@ -29,10 +29,9 @@ phone key in `X-Sunday-Key`.
 
 ## Chats
 
-    GET  /car/chat/list                       the saved chats, newest first
-    POST /car/chat/open, /delete  {id}        one chat's lines; the list without it
-    POST /car/chat/send  {id, text}           starts a reply and returns its id ("" starts a chat)
-    POST /car/chat/send  {private, text, lines}   the same for a private chat, whose lines the phone has
+    GET  /car/chat/list                       the chats, newest first, and which are being answered
+    POST /car/chat/open, /delete  {id}        one chat's lines and the reply being written; the list without it
+    POST /car/chat/send  {id, text, private}  starts a reply and returns its id ("" starts a chat)
     GET  /car/chat/events?reply=<id>&after=<n>    what happens in the reply, past the first n things
     POST /car/chat/stop  {reply}              ends a reply early
     POST /car/chat/wake                       gets the model ready, followed like a reply

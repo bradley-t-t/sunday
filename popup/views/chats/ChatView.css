@@ -34,6 +34,8 @@ h2 { font-size: 12px; font-weight: 500; color: var(--soft); margin: 22px 0 8px; 
 .chat { display: flex; align-items: center; height: 34px; border-radius: 8px; }
 .chat.open { background: var(--well); }
 .chat .name { flex: 1; min-width: 0; height: 100%; padding: 0 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat .dot { flex: none; margin-right: 12px; }
+.chat:hover .dot, .chat:focus-within .dot { display: none; }
 .chat .drop { display: none; height: 100%; padding: 0 10px; color: var(--soft); font-size: 12px; }
 .chat:hover .drop, .chat:focus-within .drop { display: block; }
 .chat .drop.sure { display: block; color: var(--red); }
@@ -43,7 +45,8 @@ h2 { font-size: 12px; font-weight: 500; color: var(--soft); margin: 22px 0 8px; 
 .fact { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; color: var(--soft); }
 .fact b { font-weight: 400; color: var(--ink); display: flex; align-items: center; gap: 7px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); animation: breathe 1.6s ease-in-out infinite; }
-.dot.ready { background: var(--sunday); animation: none; }
+.dot.ready { background: var(--sunday); }
+.dot.ready:not(.writing) { animation: none; }
 .dot.unreachable { background: transparent; border: 1px solid var(--soft); animation: none; }
 @keyframes breathe { 50% { opacity: 0.25; } }
 .file { display: block; width: 100%; padding: 5px 8px; margin: 0 -8px; border-radius: 6px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

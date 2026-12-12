@@ -62,7 +62,7 @@ const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
-// dataDir holds the saved chats and Claude Code's own folder; tunnelPort is this end of the tunnel,
+// dataDir holds the chats and Claude Code's own folder; tunnelPort is this end of the tunnel,
 // any free one when it isn't given; onStatus hears "waking" while the model is being started.
 module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () => {} }) {
   let port = isWindows ? MODEL_PORT : tunnelPort;
@@ -70,7 +70,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
   let model = "";
   let waking = null;
   let closed = false;
-  const store = chatStore(path.join(dataDir, "chats"), path.join(dataDir, "agent", "projects"));
+  const store = chatStore(dataDir, path.join(dataDir, "agent", "projects"));
   const origin = () => `http://127.0.0.1:${port}`;
   const base = () => `${origin()}/inference/v1`;
 
@@ -151,28 +151,32 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
     return waking;
   }
 
-  // Claude Code's settings and its working folder, kept apart from the owner's own: started in the
-  // home folder, it would read ~/.claude/settings.json as that folder's project settings and run
-  // every one of the owner's hooks.
+  // Claude Code's working folder, kept apart from the owner's own: started in the home folder, it
+  // would read ~/.claude/settings.json as that folder's project settings and run every one of the
+  // owner's hooks.
   const workspace = (home) => {
     const dir = path.join(home, "workspace");
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   };
 
-  // A private chat's folder holds only what Claude Code needs while it runs. It goes with the chat,
-  // and one left by a crash goes with the next sweep.
-  const privateFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), PRIVATE_PREFIX));
+  // A private reply's own folder holds what Claude Code needs while it runs, and is named for the
+  // process that made it. It goes with the reply, and one left by a crash goes with the next sweep.
+  const homes = new Set();
+  function privateHome() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${PRIVATE_PREFIX}${process.pid}-`));
+    homes.add(dir);
+    return dir;
+  }
   const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
   const told = (e) => { if (e) console.warn("removing a private folder failed", e.code); };
-  const remove = (dir) => fs.rm(dir, REMOVE, told);
-  const removeNow = (dir) => { try { fs.rmSync(dir, REMOVE); } catch (e) { told(e); } };
-  // Every private folder last touched before `olderMs` ago.
-  function sweep(olderMs = 0) {
+  const remove = (dir) => fs.promises.rm(dir, REMOVE).then(() => homes.delete(dir), told);
+  const running = (pid) => { try { return !!pid && process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
+  // Every private reply's folder whose process is gone.
+  function sweep() {
     for (const name of fs.readdirSync(os.tmpdir())) {
       if (!name.startsWith(PRIVATE_PREFIX)) continue;
-      const dir = path.join(os.tmpdir(), name);
-      try { if (Date.now() - fs.statSync(dir).mtimeMs >= olderMs) remove(dir); } catch (_) {}
+      if (!running(parseInt(name.slice(PRIVATE_PREFIX.length), 10))) remove(path.join(os.tmpdir(), name));
     }
   }
 
@@ -204,15 +208,15 @@ You are Sunday in the chat above, and you remember all of it. It is kept in no f
 ${text}` : text;
   };
 
-  // Answers `text` in `chat` ({ session, lines }), adding both lines to it. `home` is a private
-  // chat's folder, and "" for a saved chat. Returns { done, stop }: done resolves to what went
-  // wrong, "" when nothing did or the reply was stopped.
-  function reply({ chat, text, home = "", on = {} }) {
+  // Answers `text` in `chat` (one of the store's), adding both lines to it. Returns { done, stop,
+  // save }: done resolves to what went wrong, "" when nothing did or the reply was stopped, and
+  // save keeps what it has said so far.
+  function reply({ chat, text, on = {} }) {
     const before = [...chat.lines];
     const answer = { who: "sunday", text: "", steps: [], files: [] };
     chat.lines.push({ who: "you", text }, answer);
-    const save = () => { if (!home) { store.save(chat); on.saved?.(chat); } };
-    let proc = null, stopped = false, quit;
+    const save = () => store.save(chat);
+    let proc = null, stopped = false, home = "", quit;
     const halted = new Promise((resolve) => { quit = () => resolve(""); });   // stopped before Claude Code began
 
     async function run() {
@@ -222,6 +226,7 @@ ${text}` : text;
       onStatus("ready");
       const change = await asksForChange(text);
       if (stopped) return "";
+      if (chat.private) home = privateHome();
       const config = home || path.join(dataDir, "agent");
       const resumed = !home && store.transcript(chat.session) ? chat.session : "";
       const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -229,7 +234,7 @@ ${text}` : text;
       if (home) args.push("--no-session-persistence");
       else if (resumed) args.push("--resume", resumed);
       proc = spawn(CLAUDE, args, {
-        cwd: workspace(config),
+        cwd: workspace(home ? store.folder(chat.id) : config),
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
@@ -312,18 +317,21 @@ ${text}` : text;
     }
 
     save();
-    const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then((trouble) => {
+    const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then(async (trouble) => {
       if (trouble) answer.trouble = trouble;
       save();
+      if (home) await remove(home);
       return trouble;
     });
-    return { done, stop: () => { stopped = true; if (proc) proc.kill(); else quit(); } };
+    return { done, stop: () => { stopped = true; if (proc) proc.kill(); else quit(); }, save };
   }
 
+  // Closes the way to the model, and leaves no private reply's folder behind.
   function close() {
     closed = true;
     tunnel?.kill();
+    for (const dir of homes) try { fs.rmSync(dir, REMOVE); } catch (e) { told(e); }
   }
 
-  return { store, wake, reply, close, privateFolder, remove, removeNow, sweep };
+  return { store, wake, reply, close, sweep };
 };

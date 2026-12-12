@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The chat screen's side menu: a new chat, the way back to the Reactor, and the saved chats.
+/// The chat screen's side menu: a new chat, the way back to the Reactor, and the chats:
+/// the private ones in Private Mode, and the saved ones out of it.
 struct ChatMenuView: View {
     let chat: ChatContext
     /// A chat was picked, so the menu closes.
@@ -11,7 +12,7 @@ struct ChatMenuView: View {
     var body: some View {
         List {
             Section {
-                Button("New Chat", systemImage: "plus") { chat.startOver(private: false); onPick() }
+                Button("New Chat", systemImage: "plus") { chat.startOver(private: chat.isPrivate); onPick() }
                 Button("Talk to Sunday", systemImage: "waveform", action: onTalk)
                 Label {
                     TextField("Search", text: $words).autocorrectionDisabled()
@@ -26,7 +27,10 @@ struct ChatMenuView: View {
                         Button {
                             Task { await chat.open(entry.id); onPick() }
                         } label: {
-                            Text(entry.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 10) {
+                                Text(entry.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                if entry.isWriting { PulseDot() }
+                            }
                         }
                         .listRowBackground(RoundedRectangle(cornerRadius: 10).fill(entry.id == chat.openID ? Theme.well : .clear).padding(.horizontal, 8))
                         .listRowSeparator(.hidden)
@@ -44,6 +48,7 @@ struct ChatMenuView: View {
         .scrollContentBackground(.hidden)
         // The list's own button style, in the text's color: a plain button takes a swipe for a tap.
         .tint(.primary)
+        .task { await chat.refresh() }
     }
 
     private func deleteButton(_ entry: ChatEntry) -> some View {
@@ -53,7 +58,7 @@ struct ChatMenuView: View {
 
     /// The chats that match the search, newest first, under the day they were last used.
     private var days: [(name: String, chats: [ChatEntry])] {
-        let shown = chat.chats.filter { words.isEmpty || $0.title.localizedCaseInsensitiveContains(words) }
+        let shown = chat.chats.filter { $0.isPrivate == chat.isPrivate && (words.isEmpty || $0.title.localizedCaseInsensitiveContains(words)) }
         let named = Dictionary(grouping: shown) { Self.day($0.date) }
         return ["Today", "Yesterday", "This Week", "Earlier"].compactMap { name in named[name].map { (name, $0) } }
     }

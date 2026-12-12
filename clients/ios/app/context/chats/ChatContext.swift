@@ -1,30 +1,30 @@
 import Foundation
 import Observation
 
-/// The chat screen's state: the saved chats, the open one, and the reply being written. A private
-/// chat's lines are only ever here.
+/// The chat screen's state: the chats, the open one, and the reply being written in it. A reply in a
+/// chat that isn't open goes on on the Core, and is picked up again when its chat is opened.
 @MainActor
 @Observable
 final class ChatContext {
     private(set) var chats: [ChatEntry] = []
     /// The open chat's lines, oldest first.
     private(set) var lines: [ChatLine] = []
-    /// The saved chat that is open, "" for a new or a private one.
+    /// The chat that is open, "" for a new one.
     private(set) var openID = ""
     private(set) var isPrivate = false
     private(set) var status = ChatStatus.waking
     private(set) var isWriting = false
 
     @ObservationIgnored private let client = ChatClient()
-    @ObservationIgnored private var reply = ""
+    /// The open chat's reply, once the Core has taken the message.
+    @ObservationIgnored private var reply: Task<String, Error>?
     @ObservationIgnored private var following: Task<Void, Never>?
 
     /// Tries in a row at a reply's stream before it counts as out of reach.
     private static let tries = 15
 
     var title: String {
-        if isPrivate { return "Private Chat" }
-        return chats.first { $0.id == openID }?.title ?? "New Chat"
+        chats.first { $0.id == openID }?.title ?? (isPrivate ? "New Private Chat" : "New Chat")
     }
 
     var steps: [String] { lines.flatMap(\.steps) }
@@ -49,29 +49,42 @@ final class ChatContext {
         }
     }
 
-    private func refresh() async {
+    func refresh() async {
         do { chats = try await client.list() } catch { Log.failed("reading the chats", error) }
     }
 
     func startOver(private isPrivate: Bool) {
-        stop()
+        leave()
         openID = ""
         lines = []
         self.isPrivate = isPrivate
+    }
+
+    /// Stops following the reply being written, which goes on without the phone.
+    private func leave() {
+        following?.cancel()
+        following = nil
+        reply = nil
+        isWriting = false
     }
 
     func open(_ id: String) async {
         guard id != openID else { return }
         do {
             guard let saved = try await client.open(id) else { return await refresh() }
-            startOver(private: false)
+            startOver(private: chats.first { $0.id == id }?.isPrivate ?? false)
             openID = id
-            lines = saved
+            lines = saved.lines
+            guard !saved.reply.isEmpty else { return }
+            // The reply is followed from its start, so its line starts empty.
+            if lines.last?.who == .sunday { lines.removeLast() }
+            lines.append(ChatLine(who: .sunday))
+            follow(Task { saved.reply })
         } catch { Log.failed("opening a chat", error) }
     }
 
     func delete(_ id: String) async {
-        if id == openID { startOver(private: false) }
+        if id == openID { startOver(private: isPrivate) }
         chats.removeAll { $0.id == id }
         do { chats = try await client.delete(id) } catch {
             Log.failed("deleting a chat", error)
@@ -89,15 +102,18 @@ final class ChatContext {
     func send(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isWriting else { return }
-        let before = lines
         lines += [ChatLine(who: .you, text: text), ChatLine(who: .sunday)]
+        let (id, isPrivate) = (openID, isPrivate)
+        // A task of its own, so leaving the chat doesn't call back a message on its way.
+        follow(Task { try await client.send(text, in: id, private: isPrivate) })
+    }
+
+    private func follow(_ reply: Task<String, Error>) {
+        self.reply = reply
         isWriting = true
         following = Task {
             do {
-                reply = isPrivate ? try await client.sendPrivately(text, after: before) : try await client.send(text, in: openID)
-                // Stopped while the message was on its way.
-                if Task.isCancelled { try? await client.stop(reply); return }
-                try await follow()
+                try await events(of: try await reply.value)
             } catch {
                 guard !Task.isCancelled else { return }
                 Log.failed("a chat's reply", error)
@@ -108,11 +124,12 @@ final class ChatContext {
 
     /// Follows the reply to its end. A stream that breaks (the phone slept, or changed networks) is
     /// picked up where it left off.
-    private func follow() async throws {
+    private func events(of reply: String) async throws {
         var seen = 0, misses = 0
         while !Task.isCancelled {
             do {
                 for try await (number, event) in client.events(reply, after: seen) {
+                    guard !Task.isCancelled else { return }
                     seen = number
                     misses = 0
                     if take(event) { return }
@@ -129,10 +146,12 @@ final class ChatContext {
         }
     }
 
-    /// The Core no longer holds the reply: a saved chat has it, and a private one lost it.
+    /// The Core no longer holds the reply, so it is over and the chat has it.
     private func recover() async {
-        guard !isPrivate, !openID.isEmpty, let saved = try? await client.open(openID), !Task.isCancelled else { return finish(.failed) }
-        lines = saved
+        let saved = openID.isEmpty ? nil : try? await client.open(openID)
+        guard !Task.isCancelled else { return }
+        guard let saved else { return finish(.failed) }
+        lines = saved.lines
         finish()
     }
 
@@ -144,7 +163,8 @@ final class ChatContext {
         case .chat(let id, let title):
             openID = id
             chats.removeAll { $0.id == id }
-            chats.insert(ChatEntry(id: id, title: title, updated: Date().timeIntervalSince1970 * 1000), at: 0)
+            chats.insert(ChatEntry(id: id, title: title, updated: Date().timeIntervalSince1970 * 1000,
+                                   isPrivate: isPrivate, isWriting: true), at: 0)
         case .status(let now): status = now
         case .token(let text): lines[last].text += text
         case .step(let step): lines[last].steps.append(step)
@@ -157,7 +177,7 @@ final class ChatContext {
 
     private func finish(_ trouble: ChatLine.Trouble? = nil) {
         isWriting = false
-        reply = ""
+        reply = nil
         following = nil
         if trouble == .unreachable { status = .unreachable }
         guard let line = lines.last, line.who == .sunday else { return }
@@ -167,12 +187,9 @@ final class ChatContext {
 
     /// Ends the reply being written. What it has said so far stays.
     func stop() {
-        guard isWriting else { return }
-        let stopped = reply
+        guard isWriting, let stopped = reply else { return }
         following?.cancel()
         finish()
-        if !stopped.isEmpty {
-            Task { do { try await client.stop(stopped) } catch { Log.failed("stopping a reply", error) } }
-        }
+        Task { do { try await client.stop(try await stopped.value) } catch { Log.failed("stopping a reply", error) } }
     }
 }

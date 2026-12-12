@@ -45,22 +45,26 @@ struct ChatClient {
     }
 
     func delete(_ id: String) async throws -> [ChatEntry] {
-        try JSONDecoder().decode(Entries.self, from: await data("/delete", body: ["id": id])).chats
+        try? FileManager.default.removeItem(at: Self.files)
+        return try JSONDecoder().decode(Entries.self, from: await data("/delete", body: ["id": id])).chats
     }
 
-    /// A saved chat's lines, or nil when the Core no longer has it.
-    func open(_ id: String) async throws -> [ChatLine]? {
-        guard let chat = Loose.object(try await data("/open", body: ["id": id]))?["chat"] as? [String: Any] else { return nil }
-        return Loose.list(chat["lines"]).compactMap(ChatLine.init(json:))
+    /// A chat's lines and the reply being written in it ("" for none), or nil when the Core no longer has it.
+    func open(_ id: String) async throws -> (lines: [ChatLine], reply: String)? {
+        let answer = Loose.object(try await data("/open", body: ["id": id]))
+        guard let chat = answer?["chat"] as? [String: Any] else { return nil }
+        return (Loose.list(chat["lines"]).compactMap(ChatLine.init(json:)), Loose.string(answer?["reply"]) ?? "")
     }
 
-    /// A file that saved chat wrote, put where the phone can show it.
+    /// Where a chat's file is put for the phone to show, one at a time.
+    private static let files = FileManager.default.temporaryDirectory.appending(path: "chat-files", directoryHint: .isDirectory)
+
+    /// A file that chat wrote, put where the phone can show it.
     func file(_ path: String, of id: String) async throws -> URL {
         let data = try await data("/file", body: ["id": id, "file": path])
-        let folder = FileManager.default.temporaryDirectory.appending(path: "chat-files", directoryHint: .isDirectory)
-        try? FileManager.default.removeItem(at: folder)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: (path as NSString).lastPathComponent)
+        try? FileManager.default.removeItem(at: Self.files)
+        try FileManager.default.createDirectory(at: Self.files, withIntermediateDirectories: true)
+        let url = Self.files.appending(path: (path as NSString).lastPathComponent)
         try data.write(to: url)
         return url
     }
@@ -72,15 +76,9 @@ struct ChatClient {
         return id
     }
 
-    /// Sends a message in a saved chat ("" for a new one) and returns the reply to follow.
-    func send(_ text: String, in id: String) async throws -> String {
-        try await reply("/send", ["id": id, "text": text])
-    }
-
-    /// Sends a message in a private chat, whose earlier lines only the phone has.
-    func sendPrivately(_ text: String, after lines: [ChatLine]) async throws -> String {
-        try await reply("/send", ["private": true, "text": text,
-                                  "lines": lines.map { ["who": $0.who.rawValue, "text": $0.text] }])
+    /// Sends a message in a chat ("" for a new one) and returns the reply to follow.
+    func send(_ text: String, in id: String, private isPrivate: Bool) async throws -> String {
+        try await reply("/send", ["id": id, "text": text, "private": isPrivate])
     }
 
     /// Gets the model ready. What comes of it is followed like a reply.

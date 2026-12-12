@@ -45,7 +45,7 @@ struct ChatSteps: View {
 }
 
 /// Sunday is writing.
-private struct PulseDot: View {
+struct PulseDot: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var dim = false
 

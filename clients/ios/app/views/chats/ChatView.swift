@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Sunday, written to: the open chat, the saved chats in a menu that slides in from the left, and
+/// Sunday, written to: the open chat, the chats in a menu that slides in from the left, and
 /// the details in a sheet.
 struct ChatView: View {
     @Bindable var chat: ChatContext
@@ -81,7 +81,7 @@ struct ChatView: View {
         VStack(spacing: 6) {
             Text(chat.isPrivate ? "Private Mode" : Self.hello(Date())).font(.title.weight(.medium))
             if chat.isPrivate {
-                Text("Nothing in this chat is saved.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Kept here until you delete it, then gone for good.").font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .multilineTextAlignment(.center)
