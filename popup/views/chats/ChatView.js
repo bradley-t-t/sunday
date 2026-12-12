@@ -1,4 +1,5 @@
 // Sunday's chat window: one conversation, written to and answered in text.
+// Private Mode starts a conversation that is saved nowhere; switching it either way starts over.
 // Enter sends, Shift+Enter starts a new line, Escape stops a reply, and Cmd/Ctrl+N starts over.
 
 const lines = document.getElementById("lines");
@@ -7,6 +8,7 @@ const input = document.getElementById("input");
 const go = document.getElementById("go");
 const dot = document.getElementById("dot");
 const hint = document.getElementById("hint");
+const lock = document.getElementById("private");
 const mod = window.chat.platform === "darwin" ? "⌘" : "Ctrl+";
 
 const SEND = '<svg viewBox="0 0 14 14"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -18,6 +20,7 @@ const TROUBLE = {
 
 let fresh = true;        // the next message starts a new conversation
 let said = false;        // anything has been said in this conversation
+let isPrivate = false;   // this conversation is kept nowhere but this window
 let writing = null;      // { id, el, text } while a reply comes in
 
 function escapeHtml(s) {
@@ -84,7 +87,7 @@ function send() {
   el.classList.add("writing");
   writing = { id, el, text: "", steps: 0 };
   refresh();
-  window.chat.send(id, text, fresh);
+  window.chat.send(id, text, fresh, isPrivate);
   fresh = false;
 }
 
@@ -100,7 +103,7 @@ function finish(id, trouble) {
 }
 
 function startOver() {
-  if (writing) window.chat.stop();
+  window.chat.reset();
   writing = null;
   fresh = true;
   said = false;
@@ -143,6 +146,12 @@ window.chat.onStatus((s) => {
 input.addEventListener("input", grow);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+lock.addEventListener("click", () => {
+  isPrivate = !isPrivate;
+  lock.setAttribute("aria-pressed", String(isPrivate));
+  empty.textContent = isPrivate ? "Private Mode. This conversation isn\u2019t saved." : "Write to Sunday.";
+  startOver();
 });
 go.addEventListener("click", () => (writing ? window.chat.stop() : send()));
 document.addEventListener("keydown", (e) => {
