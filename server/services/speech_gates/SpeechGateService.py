@@ -216,6 +216,29 @@ def says_the_time(text: str, now: float) -> bool:
     return False
 
 
+# Rules A and E both exempt the assistant's own account of how it went wrong when asked, and the
+# prompt gives the replay's own-mistake sentence as ok, yet the judge refused it under E on 13 runs in
+# 15, and under A on 2 in 15 once E was settled. So after a how-or-why question, a reply whose every
+# sentence opens in the first person and stays in the past tense is not put to A or E. B, C and D are
+# still judged; a present-tense claim, a figure, or a sentence about anything else keeps both.
+OWN_ACCOUNT_QUESTION = re.compile(
+    r"\b(?:how|why)\b[^?.!]*\b(?:happen\w*|wrong|old|stale|mistake\w*|miss\w*|give me|got that|get that|"
+    r"said that|say that)\b|\bhow come\b|\bwhat went wrong\b", re.I)
+_OWN_OPENER = re.compile(r"^(?:(?:yes|no|well|sorry)[,.]?\s+)?(?:I(?![’'](?:m|ve|ll|d)\b)\b|my\b)", re.I)
+_NOT_OWN_PAST = re.compile(
+    r"\b(?:is|are|am|isn['’]?t|aren['’]?t|has|have|hasn['’]?t|haven['’]?t|now|today|currently|still|will|"
+    r"won['’]?t|going to)\b|['’](?:re|ll|ve|m)\b|\b(?:it|that|this|there|what|he|she|they|which|who)['’]s\b|\d|"
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|"
+    r"sixty|seventy|eighty|ninety|hundred|thousand|million|percent|dollars?)\b", re.I)
+
+
+def owns_its_conduct(text: str, question: str) -> bool:
+    """True after a how-or-why question when every sentence is the assistant's own past doing."""
+    parts = sentences(text)
+    return bool(parts) and bool(OWN_ACCOUNT_QUESTION.search(question or "")) and all(
+        _OWN_OPENER.match(p.strip()) and not _NOT_OWN_PAST.search(p) for p in parts)
+
+
 def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
           context: str = "", now: float | None = None) -> str:
     parts = []
@@ -280,6 +303,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
                 "by": "code", "flags": ["F"], "ms": 0}
     if "E" in rules and (says_the_day(text, now or time.time()) or says_the_time(text, now or time.time())):
         return {"verdict": "ok", "rule": "", "why": "", "by": "code", "flags": [], "ms": 0}
+    if "E" in rules and kind == "reply" and owns_its_conduct(text, question):
+        rules = rules.replace("A", "").replace("E", "")
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
