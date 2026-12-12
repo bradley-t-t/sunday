@@ -1995,9 +1995,9 @@ class SpokenAnswer:
                     t.cancel()
             raise
         if not self.quick_said and not self.parts:       # those answers have already passed the gate
-            # Held to the clock his first sound is timed from, the way /ask holds it to its own wait:
+            # Held to the clock the first sound is timed from, the way /ask holds it to its own wait:
             # a rewrite that would land past SPEAK_LIMIT is dropped for the line that claims nothing,
-            # which he hears now instead of silence while the gate works on an answer it already has.
+            # which is heard now instead of silence while the gate works on an answer it already has.
             asked_end = getattr(self.said, "t_end0", 0.0) or 0.0
             answer = await gated(answer, heard, tools, qid, self.collect, self.retrying, voice=True,
                                  deadline=asked_end + SPEAK_LIMIT if asked_end else None,
