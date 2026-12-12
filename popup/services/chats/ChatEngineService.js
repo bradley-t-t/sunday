@@ -248,6 +248,9 @@ ${text}` : text;
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           // Its memory tells the model to keep what it learns in files, and to look for answers there.
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+          // Otherwise it clones its plugin catalog into each new folder, and Windows won't delete a
+          // private one while git has a file open there.
+          CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
           DISABLE_AUTOUPDATER: "1",
         },
       });
