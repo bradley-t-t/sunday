@@ -244,7 +244,6 @@ ${text}` : text;
           ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
           ANTHROPIC_DEFAULT_SONNET_MODEL: model,
           ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-          MAX_THINKING_TOKENS: "0",
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           // Its memory tells the model to keep what it learns in files, and to look for answers there.
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
