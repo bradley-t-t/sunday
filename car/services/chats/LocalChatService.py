@@ -1,11 +1,13 @@
-"""The iPhone's chats with the local model. Each call runs the desktop chat's own engine
-(popup/services/chats/ChatCommandService.js) on the Core. A reply goes on with no phone following it, and
-is kept here as the lines the engine printed, so a phone that comes back picks it up where it left off.
-What is said is never logged."""
+"""Every device's chats with the local model, kept here on the Core. Each call runs the chat engine
+(popup/services/chats/ChatCommandService.js). What the iPhone is told is written here, by the engine. What
+the Mac or the PC is told is written there (ChatHostService.js), which hands over each thing that happens.
+Either way the reply is kept here as those lines, so it goes on with nobody following it, and any device
+picks it up where it stands. What is said is never logged."""
 import json
 import os
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -15,13 +17,20 @@ ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-car.sh puts p
 DATA = STATE / "chat"
 QUICK_S = 20            # list, open and delete read files only
 KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream
+GONE_S = 90             # a reply from a computer that has said nothing this long has been cut off
 FILE_MAX = 25_000_000   # the largest file sent to the phone
 PING_S = 12             # a silent stream says it is still there this often
 # The service holds the truck's login in its environment, which is none of the engine's business.
 PASSED = ("HOME", "USER", "LOGNAME", "PATH", "LANG")
 
-replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over"}
+replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over", "told", "seen"}; "proc" is None
+                        # for one written on another computer, "told" what it is to do and "seen" its last word
 lock = threading.Lock()
+listing = {"moves": 0, "at": -1, "chats": []}     # the engine's list, kept until a chat changes
+
+
+class Busy(ValueError):
+    """The chat is being answered, maybe from another device."""
 
 
 def engine(what):
@@ -40,22 +49,71 @@ def ask(what, body):
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
+def moved():
+    """A chat changed, so the list is read again."""
+    with lock:
+        listing["moves"] += 1
+
+
+def add(reply, *events, over=False):
+    """Keep what happened in a reply, and tell whoever follows it."""
+    with reply["cond"]:
+        if not reply["over"]:
+            reply["lines"].extend(events)
+            reply["over"] = over
+        reply["cond"].notify_all()
+
+
+def new_reply(reply_id, chat_id, proc=None):
+    reply = {"lines": [], "cond": threading.Condition(), "proc": proc, "chat": chat_id, "over": False,
+             "told": "", "seen": time.time()}
+    with lock:
+        replies[reply_id] = reply
+    return reply
+
+
+def let_go(reply_id):
+    """Forget a finished reply, a while from now."""
+    def forget():
+        with lock:
+            replies.pop(reply_id, None)
+    timer = threading.Timer(KEEP_S, forget)
+    timer.daemon = True
+    timer.start()
+
+
+def give_up():
+    """End the replies whose computer went quiet, keeping what they had said. One that comes back (a Mac
+    that slept) still hands its whole answer over."""
+    with lock:
+        gone = [(k, r) for k, r in replies.items()
+                if r["proc"] is None and not r["over"] and time.time() - r["seen"] > GONE_S]
+    for reply_id, r in gone:
+        said = {kind: [e["text"] for e in r["lines"] if e.get("type") == kind] for kind in ("token", "step", "file")}
+        add(r, {"type": "error", "why": "unreachable"}, over=True)
+        ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable",
+                       "answer": {"text": "".join(said["token"]), "steps": said["step"], "files": said["file"]}})
+        moved()
+        let_go(reply_id)
+
+
 def writing():
     """The replies being written: chat id -> reply id."""
+    give_up()
     with lock:
         return {r["chat"]: k for k, r in replies.items() if r["chat"] and not r["over"]}
 
 
-def listed(answer):
-    """The engine's list of chats, each with whether a reply is being written in it."""
-    now = writing()
-    for chat in answer["chats"]:
-        chat["writing"] = chat["id"] in now
-    return answer
-
-
 def list_chats():
-    return listed(ask("list", {}))
+    """The chats, newest first, each with whether a reply is being written in it."""
+    now = writing()
+    with lock:
+        moves, chats = listing["moves"], listing["chats"] if listing["at"] == listing["moves"] else None
+    if chats is None:
+        chats = ask("list", {})["chats"]
+        with lock:
+            listing.update(at=moves, chats=chats)
+    return {"chats": [{**chat, "writing": chat["id"] in now} for chat in chats]}
 
 
 def open_chat(chat_id):
@@ -70,20 +128,78 @@ def delete(chat_id):
     with lock:
         its = {k: r for k, r in replies.items() if r["chat"] == chat_id}
     for r in its.values():
-        if not r["over"]:
+        if r["proc"] and not r["over"]:
             r["proc"].terminate()
             r["proc"].wait(timeout=QUICK_S)
-    left = ask("delete", {"id": chat_id})
+        add(r, over=True)
+    ask("delete", {"id": chat_id})
     with lock:
         for k in its:
-            replies.pop(k, None)
-    return listed(left)
+            replies.pop(k, None)     # a computer still writing in it hears that on its next word
+    moved()
+    return list_chats()
+
+
+def begin(body):
+    """Take a message a computer answers itself: {"reply", "id", "text", "private", "place"}. Returns the
+    chat as it was before it. The computer names the reply, so a call sent twice starts one."""
+    reply_id, chat_id = str(body["reply"]), str(body.get("id") or "")
+    with lock:
+        known = replies.get(reply_id)
+    if known is None:
+        if chat_id and chat_id in writing():
+            raise Busy("the chat is being answered")
+        chat = ask("begin", body)["chat"]
+        known = new_reply(reply_id, chat["id"])
+        known["before"] = chat
+        moved()
+    return {"chat": known["before"]}
+
+
+def push(body):
+    """Take what happened in a computer's reply: {"reply", "id", "from", "events"}, the events numbered on
+    from "from". Returns how many the Core has, and what the computer is to do."""
+    with lock:
+        reply = replies.get(str(body["reply"]))
+    if reply is None:
+        # Deleted, or the gateway started again since and is sent the reply from its start.
+        if not ask("open", {"id": str(body["id"])}).get("chat"):
+            return {"have": 0, "told": "delete"}
+        reply = new_reply(str(body["reply"]), str(body["id"]))
+    reply["seen"] = time.time()
+    have = len(reply["lines"])
+    if body["from"] == have and body["events"]:
+        add(reply, *body["events"])
+        have = len(reply["lines"])
+    return {"have": have, "told": reply["told"]}
+
+
+def finish(body):
+    """Take a computer's whole answer, and end its reply. False when its chat was deleted."""
+    if not ask("finish", body)["found"]:
+        return False
+    with lock:
+        reply = replies.get(str(body["reply"]))
+    if reply and not reply["over"]:
+        rest = body["events"] if body["from"] == len(reply["lines"]) else []
+        why = body.get("trouble")
+        add(reply, *rest, {"type": "error", "why": why} if why else {"type": "done"}, over=True)
+        let_go(str(body["reply"]))
+    moved()
+    return True
+
+
+def take(body):
+    """Take in a whole chat from a computer that kept its own."""
+    found = ask("import", body)["found"]
+    moved()
+    return {"ok": found}
 
 
 def read_file(chat_id, name):
-    """The bytes of a file that chat wrote, or None for any other file."""
+    """The bytes of a file that chat wrote on the Core, or None for any other file."""
     chat = ask("open", {"id": chat_id}).get("chat") or {}
-    if not any(name in (line.get("files") or []) for line in chat.get("lines") or []):
+    if not any(name in (line.get("files") or []) and line.get("place", "core") == "core" for line in chat.get("lines") or []):
         return None
     path = Path(name)
     if not path.is_file() or path.stat().st_size > FILE_MAX:
@@ -94,22 +210,13 @@ def read_file(chat_id, name):
 def send(body, what="reply"):
     """Start a reply and return its id. body is the message: {"id", "text", "private"}.
     With what="wake" it only gets the model ready, and says so the same way."""
-    private = bool(body.get("private"))
+    private, chat_id = bool(body.get("private")), str(body.get("id") or "")
+    if chat_id and chat_id in writing():
+        raise Busy("the chat is being answered")
     DATA.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(**engine(what), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reply_id = uuid.uuid4().hex
-    reply = {"lines": [], "cond": threading.Condition(), "proc": proc, "chat": str(body.get("id") or ""), "over": False}
-    with lock:
-        replies[reply_id] = reply
-
-    def forget():
-        with lock:
-            replies.pop(reply_id, None)
-
-    def add(line):
-        with reply["cond"]:
-            reply["lines"].append(line)
-            reply["cond"].notify_all()
+    reply = new_reply(reply_id, chat_id, proc)
 
     def read():
         last = ""
@@ -121,17 +228,15 @@ def send(body, what="reply"):
             last = event.get("type")
             if last == "chat":
                 reply["chat"] = event.get("id") or ""
-            add(event)
+                moved()
+            add(reply, event)
         code = proc.wait()
         if last not in ("done", "error"):
             log("chat: the engine stopped with exit %d before its reply was over" % code)
-            add({"type": "error", "why": "failed"})
-        with reply["cond"]:
-            reply["over"] = True
-            reply["cond"].notify_all()
-        timer = threading.Timer(KEEP_S, forget)
-        timer.daemon = True
-        timer.start()
+            add(reply, {"type": "error", "why": "failed"})
+        moved()
+        add(reply, over=True)
+        let_go(reply_id)
 
     def complaints():
         # The engine's own words are kept out of the log for a private chat.
@@ -154,7 +259,10 @@ def stop(reply_id):
     with lock:
         reply = replies.get(reply_id)
     if reply and not reply["over"]:
-        reply["proc"].terminate()
+        if reply["proc"]:
+            reply["proc"].terminate()
+        else:
+            reply["told"] = "stop"
 
 
 def follow(reply_id, after):
@@ -179,5 +287,6 @@ def follow(reply_id, after):
             if over and n >= len(reply["lines"]):
                 return
             if not fresh:
+                give_up()
                 yield None
     return lines()

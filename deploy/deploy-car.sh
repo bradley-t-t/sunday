@@ -12,10 +12,10 @@ for f in $(git ls-files car | sed 's|^car/||'); do
   echo "$(date -Is) car: updated $f"
   case $f in *.py) restart=1 ;; esac
 done
-# The chat engine the gateway runs for the iPhone, which is the desktop app's own. It is started
+# The chat engine the gateway runs, which the desktop app shares. It is started
 # fresh for each message, so a new copy needs no restart.
 for f in $(git ls-files popup/services/chats popup/constants/prompts); do
-  case $f in */LocalChatService.js) continue ;; esac
+  case $f in */LocalChatService.js|*/ChatHostService.js|*/ChatLinkService.js) continue ;; esac
   cmp -s "$f" "$DEST/$f" && continue
   mkdir -p "$DEST/$(dirname "$f")" && cp "$f" "$DEST/$f" \
     || { echo "$(date -Is) car: copy of $f failed"; failed=1; continue; }

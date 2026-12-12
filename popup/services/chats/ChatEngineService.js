@@ -1,5 +1,5 @@
-// Sunday as a local model on the PC, written to instead of spoken to. The chat window on the Mac and
-// Windows runs this (LocalChatService.js), and the Core runs it for the iPhone (ChatCommandService.js).
+// Sunday as a local model on the PC, written to instead of spoken to. The Mac and Windows run this for
+// what is written on them (ChatHostService.js), and the Core for the iPhone (ChatCommandService.js).
 // Each message runs Claude Code headless against that model, on the computer this file runs on, which
 // gives it Claude Code's tools (shell, files, edits, search, the web).
 // The model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
@@ -16,6 +16,8 @@ const chatStore = require("./ChatStoreService.js");
 const MODEL_PORT = 10100;          // Magnitude on the PC
 const PC_SSH = "trentons-desktop";
 const isWindows = process.platform === "win32";
+// Which computer this is, kept with what is written on it: a file or a session is found only there.
+const PLACE = { win32: "pc", darwin: "mac" }[process.platform] || "core";
 const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8").trim();
 const PROMPT = prompt("LocalChatPrompt.md");
 const CHANGE_GATE = prompt("ChangeGatePrompt.md");
@@ -53,6 +55,9 @@ function stepLabel(name, input = {}) {
   }
 }
 
+// An answer before its first word.
+const answerLine = (place = PLACE) => ({ who: "sunday", text: "", steps: [], files: [], place });
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A port nothing is using, for a tunnel of its own.
@@ -62,7 +67,7 @@ const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
-// dataDir holds the chats and Claude Code's own folder; tunnelPort is this end of the tunnel,
+// dataDir holds the chats and the work on them; tunnelPort is this end of the tunnel,
 // any free one when it isn't given; onStatus hears "waking" while the model is being started.
 module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () => {} }) {
   let port = isWindows ? MODEL_PORT : tunnelPort;
@@ -70,7 +75,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
   let model = "";
   let waking = null;
   let closed = false;
-  const store = chatStore(dataDir, path.join(dataDir, "agent", "projects"));
+  const store = chatStore(dataDir);
   const origin = () => `http://127.0.0.1:${port}`;
   const base = () => `${origin()}/inference/v1`;
 
@@ -154,11 +159,19 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
   // Claude Code's working folder, kept apart from the owner's own: started in the home folder, it
   // would read ~/.claude/settings.json as that folder's project settings and run every one of the
   // owner's hooks.
-  const workspace = (home) => {
-    const dir = path.join(home, "workspace");
+  const workspace = (chat) => {
+    const dir = path.join(store.work(chat.id), "files");
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   };
+
+  // The session that carries `chat`, when it was written here, holds every line before this one and
+  // Claude Code still has it (it clears them after a month).
+  function sessionOf({ session, lines }, config) {
+    if (session?.place !== PLACE || session.lines !== lines.length) return "";
+    const projects = path.join(config, "projects");
+    try { return fs.readdirSync(projects).some((p) => fs.existsSync(path.join(projects, p, `${session.id}.jsonl`))) ? session.id : ""; } catch (_) { return ""; }
+  }
 
   // A private reply's own folder holds what Claude Code needs while it runs, and is named for the
   // process that made it. It goes with the reply, and one left by a crash goes with the next sweep.
@@ -208,14 +221,14 @@ You are Sunday in the chat above, and you remember all of it. It is kept in no f
 ${text}` : text;
   };
 
-  // Answers `text` in `chat` (one of the store's), adding both lines to it. Returns { done, stop,
-  // save }: done resolves to what went wrong, "" when nothing did or the reply was stopped, and
-  // save keeps what it has said so far.
-  function reply({ chat, text, on = {} }) {
-    const before = [...chat.lines];
-    const answer = { who: "sunday", text: "", steps: [], files: [] };
+  // Answers `text` in `chat`, adding both lines to it. `save` is called with the question in it, and
+  // again with the answer. Returns { answer, done, stop }: done resolves to what went wrong, "" when
+  // nothing did or the reply was stopped.
+  function reply({ chat, text, save = () => {}, on = {} }) {
+    const before = { session: chat.session, lines: [...chat.lines] };
+    const answer = answerLine();
     chat.lines.push({ who: "you", text }, answer);
-    const save = () => store.save(chat);
+    let session = "";
     let proc = null, stopped = false, home = "", quit;
     const halted = new Promise((resolve) => { quit = () => resolve(""); });   // stopped before Claude Code began
 
@@ -227,14 +240,14 @@ ${text}` : text;
       const change = await asksForChange(text);
       if (stopped) return "";
       if (chat.private) home = privateHome();
-      const config = home || path.join(dataDir, "agent");
-      const resumed = !home && store.transcript(chat.session) ? chat.session : "";
+      const config = home || path.join(store.work(chat.id), "agent");
+      const resumed = home ? "" : sessionOf(before, config);
       const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--setting-sources", "user", "--model", model, "--append-system-prompt", PROMPT, ...(change ? CHANGES : READS)];
       if (home) args.push("--no-session-persistence");
       else if (resumed) args.push("--resume", resumed);
       proc = spawn(CLAUDE, args, {
-        cwd: workspace(home ? store.folder(chat.id) : config),
+        cwd: workspace(chat),
         windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
@@ -259,7 +272,7 @@ ${text}` : text;
         },
       });
       proc.stdin.on("error", () => {});
-      proc.stdin.end(resumed ? text : withLines(before, text));
+      proc.stdin.end(resumed ? text : withLines(before.lines, text));
       return follow();
     }
 
@@ -269,7 +282,7 @@ ${text}` : text;
       const say = (t) => { answer.text += t; on.token?.(t); };
       const handle = (e) => {
         if (errored) return;
-        if (!home && e.session_id && (e.type === "result" || e.type === "system" && e.subtype === "init")) chat.session = e.session_id;
+        if (!home && e.session_id && e.type === "result") session = e.session_id;
         if (e.type === "stream_event") {
           const ev = e.event;
           if (ev.type === "content_block_start" && ev.content_block?.type === "text" && answer.text) say("\n\n");
@@ -319,11 +332,13 @@ ${text}` : text;
     save();
     const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then(async (trouble) => {
       if (trouble) answer.trouble = trouble;
+      // One cut short doesn't hold the answer as it was left, so the lines are sent next time.
+      chat.session = session && !stopped && !trouble ? { place: PLACE, id: session, lines: chat.lines.length } : null;
       save();
       if (home) await remove(home);
       return trouble;
     });
-    return { done, stop: () => { stopped = true; if (proc) proc.kill(); else quit(); }, save };
+    return { answer, done, stop: () => { stopped = true; if (proc) proc.kill(); else quit(); } };
   }
 
   // Closes the way to the model, and leaves no private reply's folder behind.
@@ -335,3 +350,6 @@ ${text}` : text;
 
   return { store, wake, reply, close, sweep };
 };
+
+module.exports.PLACE = PLACE;
+module.exports.answerLine = answerLine;

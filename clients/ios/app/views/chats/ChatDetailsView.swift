@@ -24,7 +24,7 @@ struct ChatDetailsView: View {
                     if chat.files.isEmpty { Text("None yet").foregroundStyle(.secondary) }
                     ForEach(chat.files, id: \.self) { file in
                         Button { Task { shown = await chat.file(file) } } label: { name(file) }
-                            .disabled(chat.isWriting)
+                            .disabled(chat.isWriting || !chat.canOpen(file))
                     }
                 }
                 Section("Steps") {

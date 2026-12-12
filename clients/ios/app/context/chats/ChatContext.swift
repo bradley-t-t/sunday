@@ -1,8 +1,10 @@
 import Foundation
 import Observation
+import UIKit
 
-/// The chat screen's state: the chats, the open one, and the reply being written in it. A reply in a
-/// chat that isn't open goes on on the Core, and is picked up again when its chat is opened.
+/// The chat screen's state: the chats, which are the Core's and the same on every device, the open one,
+/// and the reply being written in it. A reply goes on without the phone, and is picked up again when its
+/// chat is opened.
 @MainActor
 @Observable
 final class ChatContext {
@@ -31,6 +33,22 @@ final class ChatContext {
     var files: [String] {
         var seen = Set<String>()
         return lines.flatMap(\.files).filter { seen.insert($0).inserted }
+    }
+
+    /// Whether a file can be shown here: only the Core hands its files over.
+    func canOpen(_ file: String) -> Bool { lines.contains { $0.place == ChatLine.core && $0.files.contains(file) } }
+
+    /// Takes in what happened on other devices while the app was away.
+    func catchUp() async {
+        await refresh()
+        let id = openID
+        guard !id.isEmpty, !isWriting else { return }
+        do {
+            let saved = try await client.open(id)
+            guard id == openID, !isWriting else { return }
+            guard let saved else { return startOver(private: isPrivate) }
+            if saved.lines.count != lines.count || !saved.reply.isEmpty { show(saved.lines, reply: saved.reply) }
+        } catch { Log.failed("catching up on a chat", error) }
     }
 
     /// Reads the chats and gets the model ready, as the screen comes up.
@@ -74,13 +92,22 @@ final class ChatContext {
             guard let saved = try await client.open(id) else { return await refresh() }
             startOver(private: chats.first { $0.id == id }?.isPrivate ?? false)
             openID = id
-            lines = saved.lines
-            guard !saved.reply.isEmpty else { return }
-            // The reply is followed from its start, so its line starts empty.
-            if lines.last?.who == .sunday { lines.removeLast() }
-            lines.append(ChatLine(who: .sunday))
-            follow(Task { saved.reply })
+            show(saved.lines, reply: saved.reply)
         } catch { Log.failed("opening a chat", error) }
+    }
+
+    /// `reply` is the one still being written, "" for none. It is followed from its start, so its line
+    /// starts empty.
+    private func show(_ saved: [ChatLine], reply: String) {
+        lines = saved
+        guard !reply.isEmpty else { return }
+        var line = ChatLine(who: .sunday)
+        if let last = lines.last, last.who == .sunday {
+            line.place = last.place
+            lines.removeLast()
+        }
+        lines.append(line)
+        follow(Task { reply })
     }
 
     func delete(_ id: String) async {
@@ -104,8 +131,13 @@ final class ChatContext {
         guard !text.isEmpty, !isWriting else { return }
         lines += [ChatLine(who: .you, text: text), ChatLine(who: .sunday)]
         let (id, isPrivate) = (openID, isPrivate)
-        // A task of its own, so leaving the chat doesn't call back a message on its way.
-        follow(Task { try await client.send(text, in: id, private: isPrivate) })
+        // A task of its own, so leaving the chat doesn't call back a message on its way, and iOS gives
+        // it time to arrive when the app is left right after.
+        follow(Task {
+            let time = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            return try await client.send(text, in: id, private: isPrivate)
+        })
     }
 
     private func follow(_ reply: Task<String, Error>) {
@@ -148,11 +180,16 @@ final class ChatContext {
 
     /// The Core no longer holds the reply, so it is over and the chat has it.
     private func recover() async {
-        let saved = openID.isEmpty ? nil : try? await client.open(openID)
-        guard !Task.isCancelled else { return }
-        guard let saved else { return finish(.failed) }
-        lines = saved.lines
-        finish()
+        guard !openID.isEmpty else { return finish(.failed) }
+        do {
+            let saved = try await client.open(openID)
+            guard !Task.isCancelled else { return }
+            guard let saved else { return startOver(private: isPrivate) }      // deleted on another device
+            lines = saved.lines
+            finish()
+        } catch {
+            if !Task.isCancelled { finish(.failed) }
+        }
     }
 
     /// Takes in one event and says whether it was the last.

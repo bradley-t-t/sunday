@@ -171,14 +171,20 @@ def clients_on_8794():
     return st
 
 
+# A reply in the chat is written in a Sunday.exe of its own (popup/services/chats/ChatHostService.js),
+# which is not the app: it says nothing about the app running, and a restart leaves it alone.
+WIN_REPLIES = """$replies = @(Get-CimInstance Win32_Process -Filter "name='Sunday.exe'" | ? { $_.CommandLine -match 'ChatHostService' } | % ProcessId)"""
+WIN_APP = "Get-Process Sunday -ErrorAction SilentlyContinue | ? { $replies -notcontains $_.Id }"
+
 WIN_PROBE = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-$ids = @(Get-Process Sunday | % Id)
+__REPLIES__
+$ids = @(__APP__ | % Id)
 $desk = @(Get-Process explorer).Count
 $conn = @(Get-NetTCPConnection -State Established | ? { $ids -contains $_.OwningProcess -and $_.RemotePort -eq 8794 })
 $w = @(Get-CimInstance Win32_Process -Filter "name='powershell.exe'" | % CommandLine | Select-String -Pattern 'audio-playing' | % { $_.Matches[0].Value })
-[pscustomobject]@{ signedin = $desk; running = $ids.Count; connected = $conn.Count; watchers = ($w | Sort-Object -Unique) } | ConvertTo-Json -Compress
-"""
+[pscustomobject]@{ signedin = $desk; running = $ids.Count; writing = $replies.Count; connected = $conn.Count; watchers = ($w | Sort-Object -Unique) } | ConvertTo-Json -Compress
+""".replace("__REPLIES__", WIN_REPLIES).replace("__APP__", WIN_APP)
 
 WIN_HASHES = r"""
 $ErrorActionPreference = 'SilentlyContinue'
@@ -259,7 +265,7 @@ def check_windows(state, tree, app, files, res):
             out["problems"].append("Sunday isn't running and would not start")
     elif not probe.get("connected"):
         if state.get("win_disconnected"):
-            ps("Get-Process Sunday | Stop-Process -Force; Start-Sleep 2; Start-ScheduledTask -TaskName Sunday; Start-Sleep 12", 60)
+            ps(f"{WIN_REPLIES}; {WIN_APP} | Stop-Process -Force; Start-Sleep 2; Start-ScheduledTask -TaskName Sunday; Start-Sleep 12", 60)
             probe = last_json(ps(WIN_PROBE, 60)[1]) or {}
             if probe.get("connected"):
                 out["fixed"].append("Sunday was running but not connected to the Pi; restarted it")
@@ -276,9 +282,10 @@ def check_windows(state, tree, app, files, res):
         if missing:
             out["problems"].append("watchers not running: " + ", ".join(missing))
 
-    # Code: compared when main's popup moves, and once a day regardless.
+    # Code: compared when main's popup moves, and once a day regardless. An update takes the app's file
+    # out from under a reply being written, so it waits for the next check without one.
     day = now().strftime("%Y-%m-%d")
-    if tree and (state.get("win_tree") != tree or state.get("win_day") != day):
+    if tree and not probe.get("writing") and (state.get("win_tree") != tree or state.get("win_day") != day):
         script = WIN_HASHES.replace("__FILES__", ps_list(app)).replace("__RES__", ps_list(SHIPPED_RES["win"]))
         have = last_json(ps(script, 240)[1])
         if have is None:

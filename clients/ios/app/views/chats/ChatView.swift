@@ -42,6 +42,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $detailsOpen) { ChatDetailsView(chat: chat) }
         .task { await chat.start() }
+        .onChange(of: phase) { if phase == .active { Task { await chat.catchUp() } } }
     }
 
     private func showMenu(_ open: Bool) {

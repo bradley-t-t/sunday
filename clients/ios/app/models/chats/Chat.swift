@@ -32,11 +32,15 @@ struct ChatLine: Identifiable, Equatable {
         }
     }
 
+    static let core = "core"
+
     let id = UUID()
     let who: Who
     var text = ""
     var steps: [String] = []
     var files: [String] = []
+    /// Where it was written. Its files are there.
+    var place = Self.core
     var trouble: Trouble?
 }
 
@@ -48,6 +52,7 @@ extension ChatLine {
         text = json["text"] as? String ?? ""
         steps = json["steps"] as? [String] ?? []
         files = json["files"] as? [String] ?? []
+        place = Loose.string(json["place"]) ?? Self.core
         trouble = Loose.string(json["trouble"]).map { Trouble(rawValue: $0) ?? .failed }
     }
 }

@@ -50,7 +50,9 @@ h2 { font-size: 12px; font-weight: 500; color: var(--soft); margin: 22px 0 8px; 
 .dot.unreachable { background: transparent; border: 1px solid var(--soft); animation: none; }
 @keyframes breathe { 50% { opacity: 0.25; } }
 .file { display: block; width: 100%; padding: 5px 8px; margin: 0 -8px; border-radius: 6px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file:hover { background: var(--well); }
+.file:hover:enabled { background: var(--well); }
+.file:disabled { color: var(--soft); cursor: default; }
+.file small { margin-left: 8px; }
 
 #middle { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 header { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
