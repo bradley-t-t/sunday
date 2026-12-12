@@ -1,11 +1,18 @@
 import Foundation
 
-/// One saved chat as the list shows it.
+/// One chat as the list shows it.
 struct ChatEntry: Decodable, Identifiable, Equatable {
     let id: String
     let title: String
     /// Milliseconds since 1970.
     let updated: Double
+    let isPrivate: Bool
+    /// A reply is being written in it.
+    let isWriting: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, updated, isPrivate = "private", isWriting = "writing"
+    }
 
     var date: Date { Date(timeIntervalSince1970: updated / 1000) }
 }

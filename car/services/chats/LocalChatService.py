@@ -1,6 +1,7 @@
 """The iPhone's chats with the local model. Each call runs the desktop chat's own engine
-(popup/services/chats/ChatCommandService.js) on the Core. A reply is kept here as the lines the engine
-printed, so a phone that loses the stream picks it up where it left off. What is said is never logged."""
+(popup/services/chats/ChatCommandService.js) on the Core. A reply goes on with no phone following it, and
+is kept here as the lines the engine printed, so a phone that comes back picks it up where it left off.
+What is said is never logged."""
 import json
 import os
 import subprocess
@@ -13,8 +14,7 @@ from utils.cars.CarUtility import HERE, HOME, STATE, log
 ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-car.sh puts popup/'s part inside ~/sunday-car
 DATA = STATE / "chat"
 QUICK_S = 20            # list, open and delete read files only
-KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream ...
-KEEP_PRIVATE_S = 120    # ... and a private one this long
+KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream
 FILE_MAX = 25_000_000   # the largest file sent to the phone
 PING_S = 12             # a silent stream says it is still there this often
 # The service holds the truck's login in its environment, which is none of the engine's business.
@@ -40,14 +40,44 @@ def ask(what, body):
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
+def writing():
+    """The replies being written: chat id -> reply id."""
+    with lock:
+        return {r["chat"]: k for k, r in replies.items() if r["chat"] and not r["over"]}
+
+
+def listed(answer):
+    """The engine's list of chats, each with whether a reply is being written in it."""
+    now = writing()
+    for chat in answer["chats"]:
+        chat["writing"] = chat["id"] in now
+    return answer
+
+
+def list_chats():
+    return listed(ask("list", {}))
+
+
+def open_chat(chat_id):
+    """One chat, and the id of the reply being written in it, "" when there is none. That reply's own
+    line is in the chat only once it is over, so it is followed from its start."""
+    reply_id = writing().get(chat_id, "")     # before the read: a reply that ends in between is followed, not lost
+    return {"chat": ask("open", {"id": chat_id}).get("chat"), "reply": reply_id}
+
+
 def delete(chat_id):
     """Delete one chat, after ending any reply still being written in it, and return the rest."""
     with lock:
-        writing = [r for r in replies.values() if r["chat"] == chat_id and not r["over"]]
-    for r in writing:
-        r["proc"].terminate()
-        r["proc"].wait(timeout=QUICK_S)
-    return ask("delete", {"id": chat_id})
+        its = {k: r for k, r in replies.items() if r["chat"] == chat_id}
+    for r in its.values():
+        if not r["over"]:
+            r["proc"].terminate()
+            r["proc"].wait(timeout=QUICK_S)
+    left = ask("delete", {"id": chat_id})
+    with lock:
+        for k in its:
+            replies.pop(k, None)
+    return listed(left)
 
 
 def read_file(chat_id, name):
@@ -62,13 +92,13 @@ def read_file(chat_id, name):
 
 
 def send(body, what="reply"):
-    """Start a reply and return its id. body is the message: {"id", "text", "private", "lines"}.
+    """Start a reply and return its id. body is the message: {"id", "text", "private"}.
     With what="wake" it only gets the model ready, and says so the same way."""
     private = bool(body.get("private"))
     DATA.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(**engine(what), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reply_id = uuid.uuid4().hex
-    reply = {"lines": [], "cond": threading.Condition(), "proc": proc, "chat": "", "over": False}
+    reply = {"lines": [], "cond": threading.Condition(), "proc": proc, "chat": str(body.get("id") or ""), "over": False}
     with lock:
         replies[reply_id] = reply
 
@@ -99,7 +129,7 @@ def send(body, what="reply"):
         with reply["cond"]:
             reply["over"] = True
             reply["cond"].notify_all()
-        timer = threading.Timer(KEEP_PRIVATE_S if private else KEEP_S, forget)
+        timer = threading.Timer(KEEP_S, forget)
         timer.daemon = True
         timer.start()
 

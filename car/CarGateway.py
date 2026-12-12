@@ -26,7 +26,7 @@ FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's FollowUpServ
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one
 
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
-MESSAGE_MAX = 4_000_000   # bytes in one chat message, a private chat's earlier lines included
+MESSAGE_MAX = 4_000_000   # bytes in one chat message
 BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
 
@@ -370,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"not a message\n")
         try:
             if path == "/chat/open":
-                return self.send_json(chats.ask("open", {"id": str(body.get("id") or "")}))
+                return self.send_json(chats.open_chat(str(body.get("id") or "")))
             if path == "/chat/delete":
                 return self.send_json(chats.delete(str(body.get("id") or "")))
             if path == "/chat/wake":
@@ -437,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.chat_events(q)
         if path == "/chat/list":
             try:
-                return self.send_json(chats.ask("list", {}))
+                return self.send_json(chats.list_chats())
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 log("the chats not read: %s" % e)
                 return self.send(502, b"sunday failed\n")

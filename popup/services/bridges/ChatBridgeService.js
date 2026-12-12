@@ -4,17 +4,18 @@ const { contextBridge, ipcRenderer } = require("electron");
 const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...args));
 contextBridge.exposeInMainWorld("chat", {
   platform: process.platform,
-  send: (id, text, isPrivate) => ipcRenderer.send("chat:send", id, text, isPrivate),
-  stop: () => ipcRenderer.send("chat:stop"),
-  reset: () => ipcRenderer.send("chat:reset"),
+  send: (id, text, chatId, isPrivate) => ipcRenderer.send("chat:send", id, text, chatId, isPrivate),
+  stop: (id) => ipcRenderer.send("chat:stop", id),
   close: () => ipcRenderer.send("chat:close"),
-  reveal: (file) => ipcRenderer.send("chat:reveal", file),
-  // the saved chats
+  reveal: (chatId, file) => ipcRenderer.send("chat:reveal", chatId, file),
+  // the chats
   chats: () => ipcRenderer.invoke("chat:chats"),
-  open: (id) => ipcRenderer.invoke("chat:open", id),
+  open: (id) => ipcRenderer.send("chat:open", id),
+  onOpened: on("chat:opened"),
   remove: (id) => ipcRenderer.invoke("chat:delete", id),
   onList: on("chat:list"),
   // a reply as it comes
+  onStarted: on("chat:started"),
   onToken: on("chat:token"),
   onStep: on("chat:step"),
   onFile: on("chat:file"),

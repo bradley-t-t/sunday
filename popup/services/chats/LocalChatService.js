@@ -1,5 +1,7 @@
-// The chat window on the Mac and Windows: the saved chats, the open one and Private Mode, over the
-// engine that writes the replies (ChatEngineService.js) on the computer the window is on.
+// The chat window on the Mac and Windows: the chats, the open one and Private Mode, over the engine
+// that writes the replies (ChatEngineService.js) on the computer the window is on. A reply goes on
+// whatever the window shows, and whether it is open at all, until it is done, stopped or its chat is
+// deleted.
 
 const path = require("path");
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron");
@@ -10,9 +12,7 @@ const isMac = process.platform === "darwin";
 
 module.exports = function startLocalChat() {
   let win = null;
-  let current = null;              // the reply being written: { id, stop, done }
-  let talk = null;                 // the saved chat that is open, once it has a message
-  let secret = null;               // a private chat: { dir, lines }, its lines only in memory
+  const writing = new Map();       // the replies being written, by their chat's id: { id, chat, stop, done, save }
 
   function send(channel, ...data) {
     if (win && !win.isDestroyed()) win.webContents.send(channel, ...data);
@@ -21,38 +21,42 @@ module.exports = function startLocalChat() {
   const engine = chatEngine({ dataDir: app.getPath("userData"), tunnelPort: TUNNEL_PORT, onStatus: status });
   const { store } = engine;
 
-  // Ends the chat that is open: the reply being written and, for a private one, everything in it.
-  function reset() {
-    const was = current, dir = secret?.dir;
-    current = null;
-    talk = null;
-    secret = null;
-    was?.stop();
-    if (dir) (was ? was.done : Promise.resolve()).then(() => engine.remove(dir));
-  }
+  const chats = () => store.list().map((c) => ({ ...c, writing: writing.has(c.id) }));
+  const chatOf = (id) => writing.get(id)?.chat || store.read(id);
 
-  function reply(id, text, isPrivate) {
-    current?.stop();
-    if (isPrivate) secret ||= { dir: engine.privateFolder(), lines: [] };
-    else talk ||= store.create(text);
+  // Answers a message in chat `chatId`, or in a new one when there is no such chat.
+  function reply(id, text, chatId, isPrivate) {
+    if (writing.has(chatId)) return;
+    const chat = store.read(chatId) || store.create(text, isPrivate);
+    send("chat:started", id, chat.id);
     const job = engine.reply({
-      chat: isPrivate ? secret : talk,
+      chat,
       text,
-      home: isPrivate ? secret.dir : "",
       on: {
         token: (t) => send("chat:token", id, t),
         step: (label) => send("chat:step", id, label),
         file: (file) => send("chat:file", id, file),
-        saved: (chat) => send("chat:list", store.list(), chat.id),
       },
     });
-    const mine = { id, ...job };
-    current = mine;
+    writing.set(chat.id, { id, chat, ...job });
+    send("chat:list", chats());
     job.done.then((trouble) => {
-      if (current === mine) current = null;
+      writing.delete(chat.id);
+      if (!chat.deleted) send("chat:list", chats());
       if (trouble) send("chat:error", id, trouble);
       else send("chat:done", id);
     });
+  }
+
+  async function remove(id) {
+    const job = writing.get(id);
+    if (job) {
+      job.chat.deleted = true;
+      job.stop();
+      await job.done;
+    }
+    try { store.remove(id); } catch (e) { console.warn("deleting a chat failed", e.code); }
+    return chats();
   }
 
   const ground = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff");
@@ -78,38 +82,30 @@ module.exports = function startLocalChat() {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.maximize(); win.show(); win.focus(); });
-    win.on("closed", () => { reset(); win = null; if (isMac) app.dock?.hide(); });
+    win.on("closed", () => { win = null; if (isMac) app.dock?.hide(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
     engine.wake().then((ok) => status(ok ? "ready" : "unreachable"));
   }
 
-  ipcMain.on("chat:send", (_e, id, text, isPrivate) => reply(id, text, isPrivate));
-  ipcMain.on("chat:stop", () => current?.stop());
-  ipcMain.on("chat:reset", reset);
-  ipcMain.handle("chat:chats", () => store.list());
-  ipcMain.handle("chat:open", (_e, id) => {
-    if (talk?.id === id) return talk;
-    reset();
-    talk = store.read(id);
-    return talk;
+  ipcMain.on("chat:send", (_e, id, text, chatId, isPrivate) => reply(id, text, chatId, isPrivate));
+  ipcMain.on("chat:stop", (_e, id) => [...writing.values()].find((w) => w.id === id)?.stop());
+  ipcMain.handle("chat:chats", chats);
+  // Sent the way the reply's words are, so none of them falls between the chat and what follows it.
+  ipcMain.on("chat:open", (_e, id) => {
+    const chat = chatOf(id);
+    if (chat) send("chat:opened", chat, writing.get(id)?.id || "");
   });
-  ipcMain.handle("chat:delete", (_e, id) => {
-    const open = talk?.id === id ? talk : null;
-    if (open) { open.deleted = true; reset(); }
-    store.remove(id);
-    return store.list();
-  });
-  // Shows a file in its folder, and only one this chat wrote.
-  ipcMain.on("chat:reveal", (_e, file) => {
-    if ((secret || talk)?.lines.some((l) => l.files?.includes(file))) shell.showItemInFolder(path.normalize(file));
+  ipcMain.handle("chat:delete", (_e, id) => remove(id));
+  // Shows a file in its folder, and only one that chat wrote.
+  ipcMain.on("chat:reveal", (_e, id, file) => {
+    if (chatOf(id)?.lines.some((l) => l.files?.includes(file))) shell.showItemInFolder(path.normalize(file));
   });
   ipcMain.on("chat:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
   app.on("before-quit", () => {
+    for (const job of writing.values()) { job.stop(); job.save(); }
     engine.close();
-    current?.stop();
-    if (secret) engine.removeNow(secret.dir);
   });
   engine.sweep();
 

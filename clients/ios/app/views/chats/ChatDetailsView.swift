@@ -23,9 +23,8 @@ struct ChatDetailsView: View {
                 Section("Files") {
                     if chat.files.isEmpty { Text("None yet").foregroundStyle(.secondary) }
                     ForEach(chat.files, id: \.self) { file in
-                        // The Core keeps no record of a private chat, so it can't hand over that chat's files.
                         Button { Task { shown = await chat.file(file) } } label: { name(file) }
-                            .disabled(chat.isPrivate || chat.isWriting)
+                            .disabled(chat.isWriting)
                     }
                 }
                 Section("Steps") {
