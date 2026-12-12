@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export PATH=/opt/homebrew/bin:$PATH
-DEVICE="${1:-$(xcrun devicectl list devices | awk '/iPhone 17 Pro/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F-]{36}$/) print $i}' | head -1)}"
+# A paired phone that is off the network still lists, as unavailable, and an install to it fails.
+DEVICE="${1:-$(xcrun devicectl list devices | awk '/iPhone 17 Pro/ && !/ unavailable / {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F-]{36}$/) print $i}' | head -1)}"
 [ -n "$DEVICE" ] || { echo "no iPhone found"; exit 1; }
 xcodebuild -project Sunday.xcodeproj -scheme Sunday -configuration Debug \
   -destination "generic/platform=iOS" -derivedDataPath build \
