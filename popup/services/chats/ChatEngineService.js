@@ -1,0 +1,311 @@
+// Sunday as a local model on the PC, written to instead of spoken to. The chat window on the Mac and
+// Windows runs this (LocalChatService.js), and the Core runs it for the iPhone (ChatCommandService.js).
+// Each message runs Claude Code headless against that model, on the computer this file runs on, which
+// gives it Claude Code's tools (shell, files, edits, search, the web).
+// The model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
+// directly; anything else reaches it through an SSH tunnel to the PC. When nothing answers, the
+// engine starts `magnitude serve` itself.
+
+const { spawn, execFile } = require("child_process");
+const fs = require("fs");
+const net = require("net");
+const os = require("os");
+const path = require("path");
+const chatStore = require("./ChatStoreService.js");
+
+const MODEL_PORT = 10100;          // Magnitude on the PC
+const PC_SSH = "trentons-desktop";
+const isWindows = process.platform === "win32";
+const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8").trim();
+const PROMPT = prompt("LocalChatPrompt.md");
+const CHANGE_GATE = prompt("ChangeGatePrompt.md");
+const PRIVATE_PREFIX = "sunday-private-";
+// A message that asks for a change gets every tool. Any other gets Claude Code's default mode with
+// the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
+const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
+const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
+  "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "Bash(ping:*)",
+  "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
+const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
+const HOME = os.homedir();
+const CLAUDE = (isWindows
+  ? [path.join(HOME, ".local", "bin", "claude.exe")]
+  : [path.join(HOME, ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]).find((p) => fs.existsSync(p)) || "claude";
+
+// What a step did, in a few words: the tool and the thing it worked on.
+function stepLabel(name, input = {}) {
+  const file = (p) => (p ? path.basename(String(p)) : "");
+  const clip = (t, n = 80) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "\u2026" : s; };
+  switch (name) {
+    case "Bash": case "PowerShell": return input.description ? clip(input.description) : `Ran ${clip(input.command)}`;
+    case "Read": return `Read ${file(input.file_path)}`;
+    case "Write": return `Wrote ${file(input.file_path)}`;
+    case "Edit": case "MultiEdit": return `Edited ${file(input.file_path)}`;
+    case "Grep": return `Searched for ${clip(input.pattern, 50)}`;
+    case "Glob": return `Looked for ${clip(input.pattern, 50)}`;
+    case "WebFetch": return `Opened ${clip(input.url, 60)}`;
+    case "WebSearch": return `Searched the web for ${clip(input.query, 50)}`;
+    case "TodoWrite": case "TaskCreate": case "TaskUpdate": return "Planned the steps";
+    case "Task": case "Agent": return `Worked on ${clip(input.description, 50)}`;
+    default: return name.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ");
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A port nothing is using, for a tunnel of its own.
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once("error", reject);
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+
+// dataDir holds the saved chats and Claude Code's own folder; tunnelPort is this end of the tunnel,
+// any free one when it isn't given; onStatus hears "waking" while the model is being started.
+module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () => {} }) {
+  let port = isWindows ? MODEL_PORT : tunnelPort;
+  let tunnel = null;
+  let model = "";
+  let waking = null;
+  let closed = false;
+  const store = chatStore(path.join(dataDir, "chats"), path.join(dataDir, "agent", "projects"));
+  const origin = () => `http://127.0.0.1:${port}`;
+  const base = () => `${origin()}/inference/v1`;
+
+  async function reachable() {
+    if (!port) return false;
+    try {
+      const r = await fetch(`${base()}/models`, { headers: { Authorization: "Bearer local" }, signal: AbortSignal.timeout(3000) });
+      if (!r.ok) return false;
+      const ids = ((await r.json()).data || []).map((m) => m.id);
+      model = ids.find((id) => /abliterated|uncensored/i.test(id)) || ids[0] || "";
+      return !!model;
+    } catch (_) { return false; }
+  }
+
+  function portOpen(port) {
+    return new Promise((resolve) => {
+      const s = net.connect(port, "127.0.0.1");
+      s.setTimeout(2000);
+      s.once("connect", () => { s.destroy(); resolve(true); });
+      s.once("error", () => resolve(false));
+      s.once("timeout", () => { s.destroy(); resolve(false); });
+    });
+  }
+
+  async function openTunnel() {
+    if (isWindows || tunnel || closed) return;
+    if (!port) port = await freePort();
+    const proc = spawn("/usr/bin/ssh", [
+      "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15",
+      "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
+      "-L", `127.0.0.1:${port}:127.0.0.1:${MODEL_PORT}`, PC_SSH,
+    ], { stdio: "ignore" });
+    tunnel = proc;
+    const gone = () => { if (tunnel === proc) tunnel = null; };
+    proc.on("exit", gone);
+    proc.on("error", (e) => { console.warn("the chat tunnel failed", e.message); gone(); });
+  }
+
+  // Magnitude on the PC, started where it lives: as a detached process on Windows, and over SSH
+  // through WMI from the Mac, so it outlives the connection that started it.
+  function startServe() {
+    if (isWindows) {
+      if (!fs.existsSync(MAGNITUDE)) return;
+      spawn(MAGNITUDE, ["serve"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      return;
+    }
+    const ps = [
+      '$exe="$env:LOCALAPPDATA\\Programs\\Magnitude CLI\\magnitude.exe"',
+      '$logs="$env:USERPROFILE\\.magnitude\\logs"',
+      "New-Item -ItemType Directory -Force $logs | Out-Null",
+      '$cmd="cmd.exe /c `"`"$exe`" serve > `"$logs\\serve.log`" 2>&1`""',
+      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$cmd; CurrentDirectory=$env:USERPROFILE} | Out-Null",
+    ].join("; ");
+    const enc = Buffer.from(ps, "utf16le").toString("base64");
+    execFile("/usr/bin/ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", PC_SSH, `powershell -NoProfile -EncodedCommand ${enc}`],
+      { timeout: 60000 }, (e) => { if (e) console.warn("starting the model failed", e.message); });
+  }
+
+  // Ready when the model answers; otherwise opens the way to it, starts it, and waits for it.
+  function wake() {
+    if (waking) return waking;
+    waking = (async () => {
+      if (await reachable()) return true;
+      if (!isWindows) {
+        await openTunnel();
+        for (let i = 0; i < 80 && tunnel && !(await portOpen(port)); i++) await sleep(250);
+        if (await reachable()) return true;
+      }
+      onStatus("waking");
+      startServe();
+      for (let i = 0; i < 90 && !closed; i++) {
+        await sleep(1000);
+        if (!isWindows && !tunnel) await openTunnel();
+        if (await reachable()) return true;
+      }
+      return false;
+    })().finally(() => { waking = null; });
+    return waking;
+  }
+
+  // Claude Code's settings and its working folder, kept apart from the owner's own: started in the
+  // home folder, it would read ~/.claude/settings.json as that folder's project settings and run
+  // every one of the owner's hooks.
+  const workspace = (home) => {
+    const dir = path.join(home, "workspace");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+
+  // A private chat's folder holds only what Claude Code needs while it runs. It goes with the chat,
+  // and one left by a crash goes with the next sweep.
+  const privateFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), PRIVATE_PREFIX));
+  const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
+  const told = (e) => { if (e) console.warn("removing a private folder failed", e.code); };
+  const remove = (dir) => fs.rm(dir, REMOVE, told);
+  const removeNow = (dir) => { try { fs.rmSync(dir, REMOVE); } catch (e) { told(e); } };
+  // Every private folder last touched before `olderMs` ago.
+  function sweep(olderMs = 0) {
+    for (const name of fs.readdirSync(os.tmpdir())) {
+      if (!name.startsWith(PRIVATE_PREFIX)) continue;
+      const dir = path.join(os.tmpdir(), name);
+      try { if (Date.now() - fs.statSync(dir).mtimeMs >= olderMs) remove(dir); } catch (_) {}
+    }
+  }
+
+  // Whether a message asks for something on a computer to change. Anything but a clear yes is no.
+  async function asksForChange(text) {
+    try {
+      const r = await fetch(`${base()}/chat/completions`, {
+        method: "POST",
+        signal: AbortSignal.timeout(120000),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer local" },
+        body: JSON.stringify({
+          model, temperature: 0, max_tokens: 4, chat_template_kwargs: { enable_thinking: false },
+          messages: [{ role: "system", content: CHANGE_GATE }, { role: "user", content: `Last message:\n${text}` }],
+        }),
+      });
+      return r.ok && /^\W*yes\b/i.test((await r.json()).choices?.[0]?.message?.content || "");
+    } catch (_) { return false; }
+  }
+
+  // The lines so far, sent with the message when no session on disk carries them.
+  const withLines = (lines, text) => (lines.length
+    ? `The conversation so far:\n\n${lines.filter((l) => l.text).map((l) => `${l.who === "you" ? "Trent" : "Sunday"}: ${l.text}`).join("\n\n")}\n\nThe new message, which is the one to answer:\n\n${text}`
+    : text);
+
+  // Answers `text` in `chat` ({ session, lines }), adding both lines to it. `home` is a private
+  // chat's folder, and "" for a saved chat. Returns { done, stop }: done resolves to what went
+  // wrong, "" when nothing did or the reply was stopped.
+  function reply({ chat, text, home = "", on = {} }) {
+    const before = [...chat.lines];
+    const answer = { who: "sunday", text: "", steps: [], files: [] };
+    chat.lines.push({ who: "you", text }, answer);
+    const save = () => { if (!home) { store.save(chat); on.saved?.(chat); } };
+    let proc = null, stopped = false, quit;
+    const halted = new Promise((resolve) => { quit = () => resolve(""); });   // stopped before Claude Code began
+
+    async function run() {
+      const awake = await wake();
+      if (stopped) return "";
+      if (!awake) return "unreachable";
+      onStatus("ready");
+      const change = await asksForChange(text);
+      if (stopped) return "";
+      const config = home || path.join(dataDir, "agent");
+      const resumed = !home && store.transcript(chat.session) ? chat.session : "";
+      const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--setting-sources", "user", "--model", model, "--append-system-prompt", PROMPT, ...(change ? CHANGES : READS)];
+      if (home) args.push("--no-session-persistence");
+      else if (resumed) args.push("--resume", resumed);
+      proc = spawn(CLAUDE, args, {
+        cwd: workspace(config),
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          PATH: [process.env.PATH, isWindows ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"].filter(Boolean).join(path.delimiter),
+          CLAUDE_CONFIG_DIR: config,
+          ...(home ? { CLAUDE_CODE_TMPDIR: home } : {}),
+          ANTHROPIC_BASE_URL: `${origin()}/inference/anthropic`,
+          ANTHROPIC_AUTH_TOKEN: "local",
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_MODEL: model,
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+          ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+          ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+          MAX_THINKING_TOKENS: "0",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          DISABLE_AUTOUPDATER: "1",
+        },
+      });
+      proc.stdin.on("error", () => {});
+      proc.stdin.end(resumed ? text : withLines(before, text));
+      return follow();
+    }
+
+    function follow() {
+      let buf = "", errored = false, log = "";
+      const writes = new Map();    // a write under way, by its tool call, until it is known to have worked
+      const say = (t) => { answer.text += t; on.token?.(t); };
+      const handle = (e) => {
+        if (!home && e.session_id && (e.type === "result" || e.type === "system" && e.subtype === "init")) chat.session = e.session_id;
+        if (e.type === "stream_event") {
+          const ev = e.event;
+          if (ev.type === "content_block_start" && ev.content_block?.type === "text" && answer.text) say("\n\n");
+          if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") say(ev.delta.text);
+        } else if (e.type === "assistant") {
+          for (const c of e.message?.content || []) {
+            if (c.type !== "tool_use") continue;
+            const step = stepLabel(c.name, c.input);
+            answer.steps.push(step);
+            on.step?.(step);
+            if (["Write", "Edit", "NotebookEdit"].includes(c.name)) writes.set(c.id, c.input?.file_path || c.input?.notebook_path);
+          }
+        } else if (e.type === "user") {
+          for (const c of Array.isArray(e.message?.content) ? e.message.content : []) {
+            const file = c.type === "tool_result" && !c.is_error && writes.get(c.tool_use_id);
+            if (!file || answer.files.includes(file)) continue;
+            answer.files.push(file);
+            on.file?.(file);
+          }
+        } else if (e.type === "result") errored = !!e.is_error;
+      };
+      proc.stdout.on("data", (d) => {
+        buf += d.toString();
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line.startsWith("{")) continue;
+          try { handle(JSON.parse(line)); } catch (_) {}
+        }
+      });
+      proc.stdout.setEncoding("utf8");
+      proc.stderr.on("data", (d) => { log = (log + d.toString()).slice(-2000); });
+      proc.on("error", (e) => { console.warn("starting Claude Code failed", e.message); });
+      return new Promise((resolve) => proc.on("close", async (code) => {
+        // Claude Code stopped on purpose exits with a code of its own, which is no failure.
+        if (stopped || code === 0 && !errored) return resolve("");
+        console.warn("the reply failed", code, home ? "" : log.trim());
+        resolve((await reachable()) ? "failed" : "unreachable");
+      }));
+    }
+
+    save();
+    const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then((trouble) => {
+      if (trouble) answer.trouble = trouble;
+      save();
+      return trouble;
+    });
+    return { done, stop: () => { stopped = true; if (proc) proc.kill(); else quit(); } };
+  }
+
+  function close() {
+    closed = true;
+    tunnel?.kill();
+  }
+
+  return { store, wake, reply, close, privateFolder, remove, removeNow, sweep };
+};

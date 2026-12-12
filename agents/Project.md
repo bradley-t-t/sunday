@@ -11,13 +11,15 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
 - `cube/`: the cube's agent (wake word, echo cancelling, audio in and out). Runs on the cube in `/data/sunday`.
 - `popup/`: the desktop app, the Reactor in a popup from its live mark in the Mac's menu bar and
   the Windows notification area. `popup/services/ears/` is the Mac's wake word.
-  Its menu also opens a chat window (`popup/services/chats/`): Sunday written to instead of
-  spoken to. Each message runs Claude Code headless on that computer, with its own settings in the
-  app's data folder, against a local model that Magnitude serves on the PC (`127.0.0.1:10100`
-  there, an SSH tunnel to `trentons-desktop` from the Mac), started by the app when it isn't running.
-  A message that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.md`
-  decides). Private Mode keeps the conversation in memory and its working folder in the system's
-  temporary folder, removed when the conversation ends.
+  Its menu also opens a chat window (`LocalChatService.js` in `popup/services/chats/`): Sunday
+  written to instead of spoken to, with the saved chats on the left and the files and steps on the
+  right. `ChatEngineService.js` there writes the replies, and the Pi runs the same file for the
+  iPhone. Each message runs Claude Code headless on the computer the engine is on, with its own
+  settings in the app's data folder, against a local model that Magnitude serves on the PC
+  (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop` from anywhere else), started by the
+  engine when it isn't running. A message that doesn't ask for a change runs without the writing
+  tools (`ChangeGatePrompt.md` decides). Private Mode keeps the chat in memory and its working folder
+  in the system's temporary folder, removed when the chat ends.
 - `clients/ios/`: the iPhone app, its widgets and its Control Center control.
 - `clients/MacLive.py`: the Mac's push of calendar, mail and presence to the Pi every minute (LaunchAgent).
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.

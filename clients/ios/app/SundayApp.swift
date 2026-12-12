@@ -4,6 +4,7 @@ import SwiftUI
 struct SundayApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = SundayContext()
+    @State private var chatting = false
     @ObservedObject private var bridge = IntentBridge.shared
     @Environment(\.scenePhase) private var phase
 
@@ -26,6 +27,7 @@ struct SundayApp: App {
                         Task { await TruckRoutine.run(slot: slot, location: nil, test: true) }
                         return
                     }
+                    if url.host == "chat" { chatting = true; return }
                     if url.host == "listen" { bridge.pending = .listen }
                     handle()
                 }
@@ -38,9 +40,9 @@ struct SundayApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if DemoLaunch.name == "widgets" { WidgetGalleryView() } else { ReactorView(model: model) }
+        if DemoLaunch.name == "widgets" { WidgetGalleryView() } else { ReactorView(model: model, chatting: $chatting) }
         #else
-        ReactorView(model: model)
+        ReactorView(model: model, chatting: $chatting)
         #endif
     }
 
@@ -49,6 +51,7 @@ struct SundayApp: App {
         if SharedStore.takeListenRequest(), bridge.pending == nil { bridge.pending = .listen }
         guard let pending = bridge.pending else { return }
         bridge.pending = nil
+        chatting = false      // each of these is spoken, which is the Reactor's
         switch pending {
         case .listen: Task { await model.start(); await model.listenNow() }
         case .wake: Task { await model.start(); await model.alwaysListen() }

@@ -1,7 +1,9 @@
 # Design
 
-Sunday shows one thing: the Reactor. The iPhone app and the popup on the Mac and Windows are the
-Reactor on a plain ground, and nothing else: no words, buttons, numbers, tabs or logo. It is drawn
+Sunday shows one thing: the Reactor. The iPhone app's first screen and the popup on the Mac and
+Windows are the Reactor on a plain ground: no words, numbers, tabs or logo, and no button but the
+iPhone's way into the chat. The chat, a window on the Mac and Windows and a screen on the iPhone, is
+the same black and white with words in it. The Reactor is drawn
 by `popup/components/drawings/ReactorParts.js`, one file for every device (the iPhone app bundles
 the same one). Where this file and the code disagree, the code is usually right.
 

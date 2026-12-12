@@ -1,77 +1,183 @@
-// Sunday's chat window: one conversation, written to and answered in text.
-// Private Mode starts a conversation that is saved nowhere; switching it either way starts over.
+// Sunday's chat app: the saved chats on the left, the open one in the middle, and on the right how
+// Sunday is, the files it wrote and the steps it took.
+// Private Mode is a chat that is saved nowhere; switching it either way starts a new one.
 // Enter sends, Shift+Enter starts a new line, Escape stops a reply, and Cmd/Ctrl+N starts over.
 
-const lines = document.getElementById("lines");
-const empty = document.getElementById("empty");
-const input = document.getElementById("input");
-const go = document.getElementById("go");
-const dot = document.getElementById("dot");
-const hint = document.getElementById("hint");
-const lock = document.getElementById("private");
-const mod = window.chat.platform === "darwin" ? "⌘" : "Ctrl+";
-
-const SEND = '<svg viewBox="0 0 14 14"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const STOP = '<svg viewBox="0 0 14 14"><rect x="3" y="3" width="8" height="8" rx="1.5" fill="currentColor"/></svg>';
+const $ = (id) => document.getElementById(id);
+const [scroller, column, empty, input, go, hint] = ["lines", "column", "empty", "input", "go", "hint"].map($);
+const isMac = window.chat.platform === "darwin";
+const SEND = '<svg viewBox="0 0 14 14"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5"/></svg>';
+const STOP = '<svg viewBox="0 0 14 14"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>';
+const STATUS = { ready: "Ready", waking: "Waking Up", unreachable: "Out of Reach" };
 const TROUBLE = {
   unreachable: "Sunday is out of reach right now. The computer she runs on may be asleep or off.",
   failed: "Something went wrong with that one. Try it again.",
 };
+const NARROW = [["side-off", 760], ["detail-off", 1060]];   // a window this narrow has no room for the panel
 
-let fresh = true;        // the next message starts a new conversation
-let said = false;        // anything has been said in this conversation
-let isPrivate = false;   // this conversation is kept nowhere but this window
+let chats = [];          // the saved chats, newest first
+let openId = "";         // the saved chat in the middle, "" for a new one
+let isPrivate = false;
 let writing = null;      // { id, el, text } while a reply comes in
+
+document.body.classList.toggle("mac", isMac);
+$("place").textContent = isMac ? "This Mac" : "This PC";
 
 function escapeHtml(s) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-// Enough markdown for a chat: code blocks, inline code, bold, italics, lists and paragraphs.
+// Enough markdown for a chat: headings, code, bold, italics, lists and paragraphs.
 function render(src) {
   const blocks = [];
-  let s = src.replace(/```[^\n]*\n?([\s\S]*?)(```|$)/g, (_m, code) => {
+  const s = escapeHtml(src.replace(/\u0000/g, "").replace(/```[^\n]*\n?([\s\S]*?)(```|$)/g, (_m, code) => {
     blocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
-    return `\u0000${blocks.length - 1}\u0000`;
-  });
-  s = escapeHtml(s)
+    return `\n\n\u0000${blocks.length - 1}\u0000\n\n`;
+  })).replace(/^(#{1,6} .*)$/gm, "\n\n$1\n\n")
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-  const out = [];
-  for (const para of s.split(/\n{2,}/)) {
-    const rows = para.split("\n");
-    if (/^\u0000\d+\u0000$/.test(para.trim())) out.push(para.trim());
-    else if (rows.every((r) => /^\s*[-*]\s+/.test(r))) out.push(`<ul>${rows.map((r) => `<li>${r.replace(/^\s*[-*]\s+/, "")}</li>`).join("")}</ul>`);
-    else if (rows.every((r) => /^\s*\d+[.)]\s+/.test(r))) out.push(`<ol>${rows.map((r) => `<li>${r.replace(/^\s*\d+[.)]\s+/, "")}</li>`).join("")}</ol>`);
-    else if (para.trim()) out.push(`<p>${rows.join("<br>")}</p>`);
-  }
-  return out.join("").replace(/\u0000(\d+)\u0000/g, (_m, i) => blocks[i]);
+    .replace(/(^|[^*])\*([^*\s][^*\n]*)\*/g, "$1<em>$2</em>");
+  const items = (rows, mark) => rows.map((r) => `<li>${r.replace(mark, "")}</li>`).join("");
+  return s.split(/\n{2,}/).map((para) => {
+    const text = para.trim(), rows = text.split("\n");
+    if (!text) return "";
+    if (/^\u0000\d+\u0000$/.test(text)) return blocks[+text.slice(1, -1)];
+    if (/^#{1,6} /.test(text)) return `<h3>${text.replace(/^#+ /, "")}</h3>`;
+    if (rows.every((r) => /^\s*[-*] /.test(r))) return `<ul>${items(rows, /^\s*[-*] /)}</ul>`;
+    if (rows.every((r) => /^\s*\d+[.)] /.test(r))) return `<ol start="${parseInt(text, 10)}">${items(rows, /^\s*\d+[.)] /)}</ol>`;
+    return `<p>${rows.join("<br>")}</p>`;
+  }).join("");
 }
 
-function nearBottom() { return lines.scrollHeight - lines.scrollTop - lines.clientHeight < 80; }
-
-function addLine(who, text) {
-  empty.hidden = true;
-  const el = document.createElement("div");
-  el.className = `line ${who}`;
-  el.innerHTML = `<div class="who">${who === "you" ? "You" : "Sunday"}</div><div class="text"></div>`;
-  el.querySelector(".text").innerHTML = render(text);
-  lines.appendChild(el);
-  lines.scrollTop = lines.scrollHeight;
+function add(parent, tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text != null) el.textContent = text;
+  parent.appendChild(el);
   return el;
+}
+
+// Keeps the newest line in view, unless the reader has scrolled up.
+function keepingEnd(change) {
+  const stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  change();
+  if (stick) scroller.scrollTop = scroller.scrollHeight;
+}
+
+function addLine({ who, text = "", steps = [], files = [], trouble }) {
+  empty.hidden = true;
+  const el = add(column, "div", `line ${who}`);
+  if (who === "sunday") add(el, "div", "steps");
+  const body = add(el, "div", "text");
+  if (who === "you") body.textContent = text;
+  else body.innerHTML = render(text);
+  for (const s of steps) addStep(el, s);
+  for (const f of files) addFile(f);
+  if (trouble) add(el, "div", "trouble", TROUBLE[trouble] || TROUBLE.failed);
+  return el;
+}
+
+function addStep(el, label) {
+  add(el.querySelector(".steps"), "div", "step", label);
+  $("steps").querySelector(".none")?.remove();
+  add($("steps"), "div", "step", label).title = label;
+}
+
+function addFile(file) {
+  const list = $("files");
+  if ([...list.children].some((c) => c.title === file)) return;
+  list.querySelector(".none")?.remove();
+  const row = add(list, "button", "file", file.split(/[\\/]/).pop());
+  row.title = file;
+  row.addEventListener("click", () => window.chat.reveal(file));
 }
 
 function refresh() {
   go.innerHTML = writing ? STOP : SEND;
   go.setAttribute("aria-label", writing ? "Stop" : "Send");
   go.disabled = !writing && !input.value.trim();
-  hint.textContent = writing ? "Esc to stop" : said ? `${mod}N for a new conversation` : "";
+  hint.textContent = writing ? "Esc to stop" : "";
+  $("private").setAttribute("aria-pressed", String(isPrivate));
+  $("kept").textContent = isPrivate ? "Private" : "Saved";
+  $("title").textContent = isPrivate ? "Private Chat" : chats.find((c) => c.id === openId)?.title || "New Chat";
+}
+
+function greet() {
+  const hour = new Date().getHours();
+  empty.replaceChildren();
+  add(empty, "div", "", isPrivate ? "Private Mode" : `Good ${hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, sir.`);
+  if (isPrivate) add(empty, "small", "", "Nothing in this chat is saved.");
+  empty.hidden = false;
+}
+
+function clear() {
+  writing = null;
+  column.replaceChildren();
+  for (const [id, none] of [["files", "None yet"], ["steps", "None yet"]]) {
+    $(id).replaceChildren();
+    add($(id), "div", "none", none);
+  }
+  greet();
+}
+
+function startOver(asPrivate = isPrivate) {
+  window.chat.reset();
+  openId = "";
+  isPrivate = asPrivate;
+  clear();
+  refresh();
+  drawChats();
+  input.focus();
+}
+
+async function openChat(id) {
+  if (id === openId) return;
+  const chat = await window.chat.open(id);
+  if (!chat) return;
+  openId = id;
+  isPrivate = false;
+  clear();
+  chat.lines.forEach(addLine);
+  scroller.scrollTop = scroller.scrollHeight;
+  refresh();
+  drawChats();
+  input.focus();
+}
+
+function dayOf(time) {
+  const start = new Date().setHours(0, 0, 0, 0);
+  if (time >= start) return "Today";
+  if (time >= start - 864e5) return "Yesterday";
+  return time >= start - 6 * 864e5 ? "This Week" : "Earlier";
+}
+
+function drawChats() {
+  const list = $("chats"), words = $("search").value.trim().toLowerCase();
+  const shown = chats.filter((c) => c.title.toLowerCase().includes(words));
+  let day = "";
+  list.replaceChildren();
+  if (!shown.length) add(list, "div", "none", words ? "No matches" : "No chats yet");
+  for (const c of shown) {
+    if (dayOf(c.updated) !== day) add(list, "h2", "", day = dayOf(c.updated));
+    const row = add(list, "div", `chat${c.id === openId ? " open" : ""}`);
+    const name = add(row, "button", "name", c.title);
+    name.title = c.title;
+    name.addEventListener("click", () => openChat(c.id));
+    const drop = add(row, "button", "drop", "Delete");
+    // The first press asks, the second deletes.
+    drop.addEventListener("click", async () => {
+      if (!drop.classList.contains("sure")) { drop.classList.add("sure"); drop.textContent = "Delete?"; return; }
+      chats = await window.chat.remove(c.id);
+      if (c.id === openId) startOver(false);
+      else drawChats();
+    });
+    row.addEventListener("mouseleave", () => { drop.classList.remove("sure"); drop.textContent = "Delete"; });
+  }
 }
 
 function grow() {
   input.style.height = "auto";
-  input.style.height = Math.min(input.scrollHeight, 200) + "px";
+  input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
   refresh();
 }
 
@@ -79,85 +185,77 @@ function send() {
   const text = input.value.trim();
   if (!text || writing) return;
   input.value = "";
-  grow();
-  addLine("you", text);
-  said = true;
-  const id = Date.now().toString(36);
-  const el = addLine("sunday", "");
+  addLine({ who: "you", text });
+  const el = addLine({ who: "sunday" });
   el.classList.add("writing");
-  writing = { id, el, text: "", steps: 0 };
-  refresh();
-  window.chat.send(id, text, fresh, isPrivate);
-  fresh = false;
+  writing = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, el, text: "" };
+  scroller.scrollTop = scroller.scrollHeight;
+  grow();
+  window.chat.send(writing.id, text, isPrivate);
 }
 
 function finish(id, trouble) {
-  if (!writing || writing.id !== id) return;
+  if (writing?.id !== id) return;
   const { el, text } = writing;
   el.classList.remove("writing");
-  if (!text && !writing.steps) el.remove();
-  if (trouble) addLine("sunday", TROUBLE[trouble] || TROUBLE.failed).classList.add("trouble");
+  if (trouble) keepingEnd(() => add(el, "div", "trouble", TROUBLE[trouble] || TROUBLE.failed));
+  else if (!text && !el.querySelector(".step")) el.remove();
   writing = null;
   refresh();
   input.focus();
 }
 
-function startOver() {
-  window.chat.reset();
-  writing = null;
-  fresh = true;
-  said = false;
-  lines.querySelectorAll(".line").forEach((el) => el.remove());
-  empty.hidden = false;
-  refresh();
-  input.focus();
+// The panels remember being closed, and step aside on their own in a narrow window.
+const closed = new Set(JSON.parse(localStorage.getItem("closed") || "[]"));
+function fit() {
+  for (const [name, width] of NARROW) document.body.classList.toggle(name, closed.has(name) || window.innerWidth < width);
+}
+function togglePanel(name) {
+  if (document.body.classList.toggle(name)) closed.add(name);
+  else closed.delete(name);
+  localStorage.setItem("closed", JSON.stringify([...closed]));
 }
 
 window.chat.onToken((id, token) => {
-  if (!writing || writing.id !== id) return;
-  const stick = nearBottom();
+  if (writing?.id !== id) return;
   writing.text += token;
-  writing.el.querySelector(".text").innerHTML = render(writing.text);
-  if (stick) lines.scrollTop = lines.scrollHeight;
+  keepingEnd(() => { writing.el.querySelector(".text").innerHTML = render(writing.text); });
 });
-window.chat.onStep((id, label) => {
-  if (!writing || writing.id !== id) return;
-  const stick = nearBottom();
-  let steps = writing.el.querySelector(".steps");
-  if (!steps) {
-    steps = document.createElement("div");
-    steps.className = "steps";
-    writing.el.insertBefore(steps, writing.el.querySelector(".text"));
-  }
-  const row = document.createElement("div");
-  row.className = "step";
-  row.textContent = label;
-  steps.appendChild(row);
-  writing.steps++;
-  if (stick) lines.scrollTop = lines.scrollHeight;
-});
+window.chat.onStep((id, label) => { if (writing?.id === id) keepingEnd(() => addStep(writing.el, label)); });
+window.chat.onFile((id, file) => { if (writing?.id === id) addFile(file); });
 window.chat.onDone((id) => finish(id));
 window.chat.onError((id, why) => finish(id, why));
+window.chat.onList((list, id) => {
+  chats = list;
+  if (writing && !openId && !isPrivate) openId = id;
+  refresh();
+  drawChats();
+});
 window.chat.onStatus((s) => {
-  dot.className = `dot ${s}`;
-  dot.title = { ready: "Ready", waking: "Waking up", unreachable: "Out of reach" }[s] || "";
+  $("dot").className = `dot ${s}`;
+  $("status").textContent = STATUS[s] || "";
 });
 
 input.addEventListener("input", grow);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 });
-lock.addEventListener("click", () => {
-  isPrivate = !isPrivate;
-  lock.setAttribute("aria-pressed", String(isPrivate));
-  empty.textContent = isPrivate ? "Private Mode. This conversation isn\u2019t saved." : "Write to Sunday.";
-  startOver();
-});
 go.addEventListener("click", () => (writing ? window.chat.stop() : send()));
+$("new").addEventListener("click", () => startOver(false));
+$("private").addEventListener("click", () => startOver(!isPrivate));
+$("search").addEventListener("input", drawChats);
+$("side-toggle").addEventListener("click", () => togglePanel("side-off"));
+$("detail-toggle").addEventListener("click", () => togglePanel("detail-off"));
+window.addEventListener("resize", fit);
 document.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
   if (e.key === "Escape" && writing) { e.preventDefault(); window.chat.stop(); }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); startOver(); }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w" && window.chat.platform !== "darwin") { e.preventDefault(); window.chat.close(); }
+  if (mod && key === "n") { e.preventDefault(); startOver(); }
+  if (mod && key === "w" && !isMac) { e.preventDefault(); window.chat.close(); }
 });
+
+fit();
+clear();
 refresh();
+window.chat.chats().then((list) => { chats = list; drawChats(); });
 input.focus();

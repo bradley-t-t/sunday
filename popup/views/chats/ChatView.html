@@ -4,75 +4,43 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Sunday</title>
-<style>
-  :root {
-    color-scheme: light dark;
-    --ground: #fff; --ink: #000; --soft: rgba(0, 0, 0, 0.55); --edge: rgba(0, 0, 0, 0.12); --well: rgba(0, 0, 0, 0.05);
-    --you: #0091b5; --sunday: #1457e8; --red: #d8281c;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --ground: #000; --ink: #fff; --soft: rgba(255, 255, 255, 0.55); --edge: rgba(255, 255, 255, 0.16); --well: rgba(255, 255, 255, 0.07);
-      --you: #3fdcff; --sunday: #3b82ff; --red: #ff4a40; }
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
-  header { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; gap: 8px;
-    -webkit-app-region: drag; user-select: none; border-bottom: 1px solid var(--edge); }
-  header .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); transition: background 0.3s; }
-  header .dot.ready { background: var(--sunday); }
-  header .dot.waking { background: var(--soft); animation: breathe 1.6s ease-in-out infinite; }
-  header .dot.unreachable { background: transparent; border: 1px solid var(--soft); }
-  header h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
-  #private { position: absolute; right: 14px; width: auto; height: 26px; margin: 0; padding: 0 11px 0 9px; gap: 5px; border-radius: 13px;
-    border: 1px solid var(--edge); background: transparent; color: var(--soft); font: 500 12px/1 inherit; font-family: inherit; -webkit-app-region: no-drag; }
-  #private svg { width: 11px; height: 11px; }
-  #private[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
-  @keyframes breathe { 50% { opacity: 0.25; } }
-  main { flex: 1; overflow-y: auto; padding: 20px 22px 8px; }
-  .empty { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--soft); font-size: 14px; }
-  .empty[hidden] { display: none; }
-  .line { margin: 0 0 18px; max-width: 100%; overflow-wrap: anywhere; }
-  .line .who { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
-  .you .who { color: var(--you); }
-  .sunday .who { color: var(--sunday); }
-  .line .text p { margin: 0 0 10px; }
-  .line .text p:last-child { margin-bottom: 0; }
-  .line .text ul, .line .text ol { margin: 0 0 10px; padding-left: 22px; }
-  .line .text code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--well); padding: 1px 4px; border-radius: 4px; }
-  .line .text pre { background: var(--well); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 0 0 10px; }
-  .line .text pre code { background: none; padding: 0; }
-  .line.writing .text::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px;
-    background: var(--sunday); animation: breathe 1s ease-in-out infinite; }
-  .line.trouble .text { color: var(--red); }
-  .steps { margin: 2px 0 8px; }
-  .step { font-size: 13px; color: var(--soft); padding-left: 14px; position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .step::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--sunday); }
-  footer { flex: none; padding: 10px 16px 16px; }
-  .box { display: flex; align-items: flex-end; border: 1px solid var(--edge); border-radius: 14px; padding: 8px 8px 8px 14px; background: var(--ground); }
-  .box:focus-within { border-color: var(--soft); }
-  textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit;
-    max-height: 200px; min-height: 24px; padding: 2px 0; }
-  textarea::placeholder { color: var(--soft); }
-  button { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--ink); color: var(--ground);
-    cursor: pointer; display: flex; align-items: center; justify-content: center; margin-left: 8px; }
-  button:disabled { opacity: 0.25; cursor: default; }
-  button svg { width: 14px; height: 14px; }
-  .hint { text-align: center; color: var(--soft); font-size: 11px; margin-top: 6px; }
-</style>
+<link rel="stylesheet" href="ChatView.css">
 </head>
 <body>
-  <header><span class="dot" id="dot"></span><h1>Sunday</h1>
-    <button id="private" aria-pressed="false" title="Private Mode: nothing in the conversation is saved"><svg viewBox="0 0 12 12"><path d="M3.5 5.5V3.75a2.5 2.5 0 0 1 5 0V5.5M2.5 5.5h7v5h-7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>Private</button></header>
-  <main id="lines"><div class="empty" id="empty">Write to Sunday.</div></main>
-  <footer>
-    <div class="box">
-      <textarea id="input" rows="1" placeholder="Message Sunday" autofocus></textarea>
-      <button id="go" aria-label="Send" disabled></button>
-    </div>
-    <div class="hint" id="hint"></div>
-  </footer>
+  <nav id="side" aria-label="Chats">
+    <div class="bar"></div>
+    <button class="row" id="new"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New Chat</button>
+    <label class="row search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></svg><input id="search" type="text" placeholder="Search" aria-label="Search chats"></label>
+    <div id="chats"></div>
+  </nav>
+  <section id="middle">
+    <header class="bar">
+      <button class="icon" id="side-toggle" aria-label="Chats" title="Chats"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+      <h1 id="title">New Chat</h1>
+      <button id="private" aria-pressed="false" title="Private Mode: nothing in the chat is saved"><svg viewBox="0 0 12 12"><path d="M3.5 5.5V3.75a2.5 2.5 0 0 1 5 0V5.5M2.5 5.5h7v5h-7z"/></svg>Private</button>
+      <button class="icon" id="detail-toggle" aria-label="Details" title="Details"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></svg></button>
+    </header>
+    <main id="lines"><div class="column" id="column"></div></main>
+    <div id="empty"></div>
+    <footer class="column">
+      <div class="box">
+        <textarea id="input" rows="1" placeholder="Message Sunday" autofocus></textarea>
+        <button id="go" aria-label="Send" disabled></button>
+      </div>
+      <div class="hint" id="hint"></div>
+    </footer>
+  </section>
+  <aside id="detail" aria-label="Details">
+    <div class="bar"></div>
+    <h2>Sunday</h2>
+    <div class="fact"><span>Status</span><b><i class="dot" id="dot"></i><span id="status">Waking Up</span></b></div>
+    <div class="fact"><span>Working on</span><b id="place"></b></div>
+    <div class="fact"><span>Chat</span><b id="kept">Saved</b></div>
+    <h2>Files</h2>
+    <div id="files"></div>
+    <h2>Steps</h2>
+    <div id="steps"></div>
+  </aside>
   <script src="ChatView.js"></script>
 </body>
 </html>

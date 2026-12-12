@@ -21,6 +21,7 @@
       "host.json",
       "views/**/*.html",
       "views/**/*.js",
+      "views/**/*.css",
       "components/drawings/ReactorParts.js",
       "utils/circumstances/CircumstanceUtility.js",
       "services/bridges/*.js",
