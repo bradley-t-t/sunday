@@ -355,7 +355,8 @@ class Handler(BaseHTTPRequestHandler):
         """The chats: what is said comes in the body, so it never sits in a URL or a log."""
         path = self.path.partition("?")[0]
         path = path[4:] if path.startswith("/car/") else path
-        if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file"):
+        if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file",
+                        "/chat/begin", "/chat/push", "/chat/finish", "/chat/import"):
             return self.send(404, b"not found\n")
         if not self.admitted():
             return
@@ -383,11 +384,21 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/chat/stop":
                 chats.stop(str(body.get("reply") or ""))
                 return self.send_json({"ok": True})
+            if path == "/chat/push":
+                return self.send_json(chats.push(body))
+            if path == "/chat/finish":
+                return self.send_json({"ok": True}) if chats.finish(body) else self.send(404, b"no such chat\n")
+            if path == "/chat/import":
+                return self.send_json(chats.take(body))
             if not str(body.get("text") or "").strip():
                 return self.send(400, b"no text\n")
+            if path == "/chat/begin":
+                return self.send_json(chats.begin(body))
             return self.send_json({"ok": True, "reply": chats.send(body)})
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
-            log("%s failed: %s" % (path, type(e).__name__ if body.get("private") else e))
+        except chats.Busy:
+            return self.send(409, b"being answered\n")
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+            log("%s failed: %s" % (path, type(e).__name__))
             return self.send(502, b"sunday failed\n")
 
     def chat_events(self, q):

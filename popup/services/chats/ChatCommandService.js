@@ -1,8 +1,10 @@
-// The chat engine as a command, which the iPhone's gateway (car/CarGateway.py) runs on the Core:
+// The chats as a command, which the gateway (car/CarGateway.py) runs on the Core for every device:
 //
-//   node ChatCommandService.js <data folder> list|open|delete|wake|reply   with a JSON object on stdin
+//   node ChatCommandService.js <data folder> <what>   with a JSON object on stdin
 //
-// list, open and delete print one JSON line. wake gets the model ready and reply answers a message;
+// list, open and delete print one JSON line, and so do the three a desktop's reply needs: begin puts
+// a message and its empty answer in a chat and prints the chat as it was before them, finish fills the
+// answer in, and import takes in a whole chat. wake gets the model ready and reply answers a message;
 // both print a line for each thing that happens, the last of them {"type":"done"} or {"type":"error"}.
 
 const fs = require("fs");
@@ -13,6 +15,7 @@ const asked = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
 const print = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
 const engine = chatEngine({ dataDir, onStatus: (status) => print({ type: "status", status }) });
 const { store } = engine;
+const { answerLine } = chatEngine;
 
 async function reply({ id, text, private: isPrivate }) {
   const chat = store.read(id || "") || store.create(text, !!isPrivate);
@@ -20,6 +23,7 @@ async function reply({ id, text, private: isPrivate }) {
   print({ type: "chat", id: chat.id, title: chat.title });
   const job = engine.reply({
     chat, text,
+    save: () => store.save(chat),
     on: {
       token: (t) => print({ type: "token", text: t }),
       step: (step) => print({ type: "step", text: step }),
@@ -39,8 +43,35 @@ async function wake() {
   print(ready ? { type: "done" } : { type: "error", why: "unreachable" });
 }
 
+function begin({ id, text, private: isPrivate, place, reply }) {
+  const chat = store.read(id || "") || store.create(text, !!isPrivate);
+  const before = { ...chat, lines: [...chat.lines] };
+  chat.lines.push({ who: "you", text }, { ...answerLine(place), reply });
+  store.save(chat);
+  return { chat: before };
+}
+
+// An answer given up on can still arrive whole, so its line is found by its reply and not by its place.
+function finish({ id, reply, answer, session, trouble }) {
+  const chat = store.read(id || "");
+  const line = chat?.lines.find((l) => l.reply === reply);
+  if (!line) return { found: false };
+  const { text, steps, files } = answer;
+  Object.assign(line, { text, steps, files, trouble: trouble || undefined });
+  chat.session = session || null;
+  store.save(chat);
+  return { found: true };
+}
+
+function take({ chat }) {
+  if (!store.read(chat.id)) store.save(chat, chat.updated);
+  return { found: !!store.read(chat.id) };
+}
+
+const ANSWERS = { begin, finish, import: take, open: ({ id }) => ({ chat: store.read(id || "") }), list: () => ({ chats: store.list() }) };
+
 if (what === "reply" || what === "wake") (what === "wake" ? wake() : reply(asked)).then(() => process.exit(0));
 else {
   if (what === "delete") store.remove(asked.id || "");
-  print(what === "open" ? { chat: store.read(asked.id || "") } : { chats: store.list() });
+  print(ANSWERS[what === "delete" ? "list" : what](asked));
 }

@@ -35,9 +35,13 @@ phone key in `X-Sunday-Key`.
     GET  /car/chat/events?reply=<id>&after=<n>    what happens in the reply, past the first n things
     POST /car/chat/stop  {reply}              ends a reply early
     POST /car/chat/wake                       gets the model ready, followed like a reply
-    POST /car/chat/file  {id, file}           a file that chat wrote, and no other
+    POST /car/chat/file  {id, file}           a file that chat wrote on the Pi, and no other
+    POST /car/chat/begin  {reply, id, text, private, place}   a message the Mac or the PC answers itself
+    POST /car/chat/push   {reply, id, from, events}    what happened in that reply; says whether to stop
+    POST /car/chat/finish {reply, id, answer, session, trouble}   the whole answer, which ends it
+    POST /car/chat/import {chat}              a whole chat from a computer that kept its own
 
-- `car/services/chats/LocalChatService.py` runs the desktop app's chat engine on the Pi, one
+- `car/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
   command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-car.sh`
   copies the engine to `~/sunday-car/popup`. The chats are in `state/chat`.
 - What is said comes in a request's body and is never logged.

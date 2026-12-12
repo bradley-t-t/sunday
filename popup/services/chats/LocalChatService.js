@@ -1,62 +1,132 @@
-// The chat window on the Mac and Windows: the chats, the open one and Private Mode, over the engine
-// that writes the replies (ChatEngineService.js) on the computer the window is on. A reply goes on
-// whatever the window shows, and whether it is open at all, until it is done, stopped or its chat is
-// deleted.
+// The chat window on the Mac and Windows. The chats are the Core's, the same on every device, and are
+// fetched from it (ChatLinkService.js). A message is answered on this computer, in a process of its own
+// (ChatHostService.js) that hands the Core each word, so a reply goes on whatever the window shows and
+// whether the app is open at all. The window follows the open chat's reply from the Core, wherever it
+// is being written.
 
+const { fork } = require("child_process");
+const fs = require("fs");
 const path = require("path");
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron");
 const chatEngine = require("./ChatEngineService.js");
+const chatLink = require("./ChatLinkService.js");
 
 const TUNNEL_PORT = 18795;         // the Mac's end of the tunnel, so one left by a crash is used again
+const LIST_MS = 5000;              // how often the list is fetched while the window is in front
+const TRIES = 15;                  // in a row at a reply's stream before it counts as out of reach
 const isMac = process.platform === "darwin";
+const { PLACE } = chatEngine;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = function startLocalChat() {
+module.exports = function startLocalChat({ ssh }) {
   let win = null;
-  const writing = new Map();       // the replies being written, by their chat's id: { id, chat, stop, done, save }
+  let followed = null;             // ends the following of the open chat's reply
+  let sending = Promise.resolve(); // the message on its way to the Core
 
   function send(channel, ...data) {
     if (win && !win.isDestroyed()) win.webContents.send(channel, ...data);
   }
   const status = (s) => send("chat:status", s);
-  const engine = chatEngine({ dataDir: app.getPath("userData"), tunnelPort: TUNNEL_PORT, onStatus: status });
+  const dataDir = app.getPath("userData");
+  const engine = chatEngine({ dataDir, tunnelPort: TUNNEL_PORT, onStatus: status });
   const { store } = engine;
+  const link = chatLink(ssh);
 
-  const chats = () => store.list().map((c) => ({ ...c, writing: writing.has(c.id) }));
-  const chatOf = (id) => writing.get(id)?.chat || store.read(id);
+  const listed = (chats) => { send("chat:list", chats); return chats; };
+  async function refresh() {
+    const asked = Date.now();
+    try {
+      const { chats } = await link.ask("/chat/list");
+      store.prune(chats.map((c) => c.id), asked);
+      listed(chats);
+      if (await handOver()) return refresh();
+    } catch (e) { console.warn("fetching the chats failed", e.message); status("unreachable"); }
+  }
+
+  // Follows a reply on the Core from its start. A stream that breaks is picked up where it left off.
+  async function follow(id, chatId) {
+    followed?.abort();
+    const { signal } = followed = new AbortController();
+    let seen = 0;
+    for (let misses = 0; misses < TRIES && !signal.aborted; misses++) {
+      try {
+        for await (const [number, event] of link.events(id, seen, signal)) {
+          if (signal.aborted) return;
+          seen = number;
+          misses = 0;
+          if (event.type === "status") status(event.status);
+          else if (event.type === "done" || event.type === "error") {
+            send(`chat:${event.type}`, id, event.why);
+            return refresh();
+          } else send(`chat:${event.type}`, id, event.text);
+        }
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e.status === 404) return openChat(chatId);     // over and let go: the chat has it
+      }
+      await sleep(Math.min(misses + 1, 4) * 1000);
+    }
+    if (!signal.aborted) send("chat:error", id, "unreachable");
+  }
+
+  // Opens a chat, "" for a new one, and follows the reply being written in it.
+  async function openChat(id) {
+    followed?.abort();
+    if (!id) return;
+    const { signal } = followed = new AbortController();
+    try {
+      const { chat, reply: writing } = await link.ask("/chat/open", { id });
+      if (signal.aborted) return;
+      if (!chat) return refresh();
+      // The reply is followed from its start, so its line starts empty.
+      if (writing) Object.assign(chat.lines.at(-1), { text: "", steps: [], files: [] });
+      send("chat:opened", chat, writing);
+      if (writing) follow(writing, id);
+    } catch (e) { console.warn("opening a chat failed", e.message); }
+  }
 
   // Answers a message in chat `chatId`, or in a new one when there is no such chat.
-  function reply(id, text, chatId, isPrivate) {
-    if (writing.has(chatId)) return;
-    const chat = store.read(chatId) || store.create(text, isPrivate);
+  async function reply(id, text, chatId, isPrivate) {
+    followed?.abort();
+    const { signal } = followed = new AbortController();
+    let chat;
+    try { ({ chat } = await link.ask("/chat/begin", { reply: id, id: chatId, text, private: isPrivate, place: PLACE })); } catch (e) {
+      console.warn("sending a message failed", e.message);
+      return send("chat:error", id, "unsent");
+    }
     send("chat:started", id, chat.id);
-    const job = engine.reply({
-      chat,
-      text,
-      on: {
-        token: (t) => send("chat:token", id, t),
-        step: (label) => send("chat:step", id, label),
-        file: (file) => send("chat:file", id, file),
-      },
-    });
-    writing.set(chat.id, { id, chat, ...job });
-    send("chat:list", chats());
-    job.done.then((trouble) => {
-      writing.delete(chat.id);
-      if (!chat.deleted) send("chat:list", chats());
-      if (trouble) send("chat:error", id, trouble);
-      else send("chat:done", id);
-    });
+    const host = fork(path.join(__dirname, "ChatHostService.js"), [dataDir], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
+    host.on("error", (e) => console.warn("starting a reply failed", e.message));
+    host.send({ ssh, reply: id, chat, text }, () => { host.disconnect(); host.unref(); });
+    refresh();
+    if (!signal.aborted) follow(id, chat.id);       // another chat may be open by now
   }
 
   async function remove(id) {
-    const job = writing.get(id);
-    if (job) {
-      job.chat.deleted = true;
-      job.stop();
-      await job.done;
-    }
-    try { store.remove(id); } catch (e) { console.warn("deleting a chat failed", e.code); }
-    return chats();
+    try {
+      const { chats } = await link.ask("/chat/delete", { id });
+      store.removeWork(id);
+      listed(chats);
+      return true;
+    } catch (e) { console.warn("deleting a chat failed", e.message); return false; }
+  }
+
+  // The chats this computer kept for itself, handed to the Core and then gone from here. True when
+  // any were.
+  let handing = false;
+  async function handOver() {
+    const own = handing ? [] : store.list();
+    if (!own.length) return false;
+    handing = true;
+    try { for (const { id } of own) await handOne(id); } finally { handing = false; }
+    fs.rmSync(path.join(dataDir, "agent", "projects"), { recursive: true, force: true });
+    return true;
+  }
+  async function handOne(id) {
+    const chat = store.read(id);
+    for (const line of chat.lines) if (line.who === "sunday") line.place ||= PLACE;
+    if (!(await link.ask("/chat/import", { chat })).ok) throw new Error("the Core didn't keep a chat handed to it");
+    store.remove(id);
   }
 
   const ground = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff");
@@ -82,32 +152,32 @@ module.exports = function startLocalChat() {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.maximize(); win.show(); win.focus(); });
-    win.on("closed", () => { win = null; if (isMac) app.dock?.hide(); });
+    win.on("focus", refresh);
+    win.on("closed", () => { followed?.abort(); win = null; if (isMac) app.dock?.hide(); });
+    win.webContents.on("did-finish-load", refresh);
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
     engine.wake().then((ok) => status(ok ? "ready" : "unreachable"));
   }
 
-  ipcMain.on("chat:send", (_e, id, text, chatId, isPrivate) => reply(id, text, chatId, isPrivate));
-  ipcMain.on("chat:stop", (_e, id) => [...writing.values()].find((w) => w.id === id)?.stop());
-  ipcMain.handle("chat:chats", chats);
-  // Sent the way the reply's words are, so none of them falls between the chat and what follows it.
-  ipcMain.on("chat:open", (_e, id) => {
-    const chat = chatOf(id);
-    if (chat) send("chat:opened", chat, writing.get(id)?.id || "");
+  ipcMain.on("chat:send", (_e, ...message) => { sending = reply(...message); });
+  ipcMain.on("chat:stop", async (_e, id) => {
+    await sending;
+    link.ask("/chat/stop", { reply: id }).catch((e) => console.warn("stopping a reply failed", e.message));
   });
+  ipcMain.on("chat:open", (_e, id) => openChat(id));
   ipcMain.handle("chat:delete", (_e, id) => remove(id));
-  // Shows a file in its folder, and only one that chat wrote.
-  ipcMain.on("chat:reveal", (_e, id, file) => {
-    if (chatOf(id)?.lines.some((l) => l.files?.includes(file))) shell.showItemInFolder(path.normalize(file));
+  // Shows a file in its folder, and only one that chat wrote on this computer.
+  ipcMain.on("chat:reveal", async (_e, id, file) => {
+    const { chat } = await link.ask("/chat/open", { id }).catch(() => ({}));
+    if (chat?.lines.some((l) => l.place === PLACE && l.files?.includes(file))) shell.showItemInFolder(path.normalize(file));
   });
   ipcMain.on("chat:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
-  app.on("before-quit", () => {
-    for (const job of writing.values()) { job.stop(); job.save(); }
-    engine.close();
-  });
+  app.on("before-quit", () => { engine.close(); link.close(); });
   engine.sweep();
+  setInterval(() => { if (win?.isFocused()) refresh(); }, LIST_MS);
+  refresh();
 
   return { open };
 };

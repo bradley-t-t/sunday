@@ -350,7 +350,7 @@ app.whenReady().then(() => {
   }
   app.dock?.hide();
   const direct = HOST.tailnet_ip || HOST.lan_ip;
-  chat = require("./services/chats/LocalChatService.js")();
+  chat = require("./services/chats/LocalChatService.js")({ ssh: HOST.ssh || "sunday" });
   menubar = require("./services/menus/MenuBarService.js")({
     settings: () => settings,
     save: saveSettings,

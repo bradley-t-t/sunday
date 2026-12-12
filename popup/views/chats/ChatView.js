@@ -1,5 +1,6 @@
 // Sunday's chat app: the chats on the left, the open one in the middle, and on the right how Sunday
-// is, the files it wrote and the steps it took. A reply goes on while another chat is open.
+// is, the files it wrote and the steps it took. The chats are the same on every device, and a reply goes
+// on while another chat is open.
 // Private Mode has chats of its own, listed only while it is on; switching it either way starts a new one.
 // Enter sends, Shift+Enter starts a new line, Escape stops a reply, and Cmd/Ctrl+N starts over.
 
@@ -12,12 +13,14 @@ const STATUS = { ready: "Ready", waking: "Waking Up", unreachable: "Out of Reach
 const TROUBLE = {
   unreachable: "Sunday is out of reach right now. The computer she runs on may be asleep or off.",
   failed: "Something went wrong with that one. Try it again.",
+  unsent: "That one didn't reach Sunday. Try it again.",
 };
 const NARROW = [["side-off", 760], ["detail-off", 1060]];   // a window this narrow has no room for the panel
 
 let chats = [];          // the chats, private ones too, newest first
 let openId = "";         // the chat in the middle, "" for a new one
 let isPrivate = false;
+let count = 0;           // how many lines the open chat has
 let writing = null;      // { id, el, text } while the open chat's reply comes in
 
 document.body.classList.toggle("mac", isMac);
@@ -64,7 +67,7 @@ function keepingEnd(change) {
   if (stick) scroller.scrollTop = scroller.scrollHeight;
 }
 
-function addLine({ who, text = "", steps = [], files = [], trouble }) {
+function addLine({ who, text = "", steps = [], files = [], place, trouble }) {
   empty.hidden = true;
   const el = add(column, "div", `line ${who}`);
   if (who === "sunday") add(el, "div", "steps");
@@ -72,7 +75,7 @@ function addLine({ who, text = "", steps = [], files = [], trouble }) {
   if (who === "you") body.textContent = text;
   else body.innerHTML = render(text);
   for (const s of steps) addStep(el, s);
-  for (const f of files) addFile(f);
+  for (const f of files) addFile(f, place);
   if (trouble) add(el, "div", "trouble", TROUBLE[trouble] || TROUBLE.failed);
   return el;
 }
@@ -83,12 +86,16 @@ function addStep(el, label) {
   add($("steps"), "div", "step", label).title = label;
 }
 
-function addFile(file) {
+// A file can be shown on the computer it was written on.
+const PLACES = { mac: "the Mac", pc: "the PC", core: "the Core" };
+function addFile(file, place = window.chat.place) {
   const list = $("files");
   if ([...list.children].some((c) => c.title === file)) return;
   list.querySelector(".none")?.remove();
   const row = add(list, "button", "file", file.split(/[\\/]/).pop());
   row.title = file;
+  row.disabled = place !== window.chat.place;
+  if (row.disabled) add(row, "small", "", `On ${PLACES[place] || "another device"}`);
   row.addEventListener("click", () => window.chat.reveal(openId, file));
 }
 
@@ -112,6 +119,7 @@ function greet() {
 
 function clear() {
   writing = null;
+  count = 0;
   column.replaceChildren();
   for (const [id, none] of [["files", "None yet"], ["steps", "None yet"]]) {
     $(id).replaceChildren();
@@ -121,6 +129,7 @@ function clear() {
 }
 
 function startOver(asPrivate = isPrivate) {
+  window.chat.open("");
   openId = "";
   isPrivate = asPrivate;
   clear();
@@ -134,9 +143,10 @@ function show(chat, replyId) {
   openId = chat.id;
   isPrivate = !!chat.private;
   clear();
+  count = chat.lines.length;
   const els = chat.lines.map(addLine);
   if (replyId) {
-    writing = { id: replyId, el: els.at(-1), text: chat.lines.at(-1).text };
+    writing = { id: replyId, el: els.at(-1), text: "", place: chat.lines.at(-1).place };
     writing.el.classList.add("writing");
   }
   scroller.scrollTop = scroller.scrollHeight;
@@ -169,9 +179,7 @@ function drawChats() {
     // The first press asks, the second deletes.
     drop.addEventListener("click", async () => {
       if (!drop.classList.contains("sure")) { drop.classList.add("sure"); drop.textContent = "Delete?"; return; }
-      chats = await window.chat.remove(c.id);
-      if (c.id === openId) startOver();
-      else drawChats();
+      if (await window.chat.remove(c.id) && c.id === openId) startOver();
     });
     row.addEventListener("mouseleave", () => { drop.classList.remove("sure"); drop.textContent = "Delete"; });
   }
@@ -187,6 +195,7 @@ function send() {
   const text = input.value.trim();
   if (!text || writing) return;
   input.value = "";
+  count += 2;
   addLine({ who: "you", text });
   const el = addLine({ who: "sunday" });
   el.classList.add("writing");
@@ -202,6 +211,7 @@ function finish(id, trouble) {
   el.classList.remove("writing");
   if (trouble) keepingEnd(() => add(el, "div", "trouble", TROUBLE[trouble] || TROUBLE.failed));
   else if (!text && !el.querySelector(".step")) el.remove();
+  if (trouble === "unsent") count -= 2;
   writing = null;
   refresh();
   input.focus();
@@ -226,13 +236,17 @@ window.chat.onToken((id, token) => {
   keepingEnd(() => { writing.el.querySelector(".text").innerHTML = render(writing.text); });
 });
 window.chat.onStep((id, label) => { if (writing?.id === id) keepingEnd(() => addStep(writing.el, label)); });
-window.chat.onFile((id, file) => { if (writing?.id === id) addFile(file); });
+window.chat.onFile((id, file) => { if (writing?.id === id) addFile(file, writing.place); });
 window.chat.onDone((id) => finish(id));
 window.chat.onError((id, why) => finish(id, why));
 window.chat.onList((list) => {
+  const asked = chats.some((c) => c.id === openId);
   chats = list;
   refresh();
   drawChats();
+  // The open chat went on, or was deleted, on another device.
+  const open = chats.find((c) => c.id === openId);
+  if (!open) { if (asked) startOver(); } else if (!writing && (open.writing || open.lines !== count)) window.chat.open(openId);
 });
 window.chat.onStatus((s) => {
   $("dot").className = `dot ${s}`;
@@ -260,5 +274,5 @@ document.addEventListener("keydown", (e) => {
 fit();
 clear();
 refresh();
-window.chat.chats().then((list) => { chats = list; drawChats(); });
+drawChats();
 input.focus();

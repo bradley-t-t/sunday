@@ -51,9 +51,9 @@ opens on the Reactor, whose one button opens the chat.
   iPhone's layout. The chats are in a menu that slides in from the left, and how Sunday is,
   the files and the steps are in the Details sheet. `sunday://chat` opens it.
 - The replies come from the local model on the PC. The Pi runs the desktop's own chat engine for the
-  phone (`/car/chat/...`, Car.md), so its tools work on the Pi, and the phone's chats are the Pi's
-  and not the Mac's or the PC's.
-- A reply goes on without the phone, and opening its chat again picks it up. A stream that breaks is
+  phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the same ones the
+  Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
+- A reply goes on without the phone once the Pi has the message, and opening its chat again picks it up. A stream that breaks is
   picked up where it left off.
 - Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them
   is kept on the phone. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
