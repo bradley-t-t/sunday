@@ -20,6 +20,8 @@ const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "const
 const PROMPT = prompt("LocalChatPrompt.md");
 const CHANGE_GATE = prompt("ChangeGatePrompt.md");
 const PRIVATE_PREFIX = "sunday-private-";
+const SAME_STEP_MAX = 4;           // the same step this many times in a row is a model going in circles ...
+const STEPS_MAX = 100;             // ... and so is a reply this long. Either ends it.
 // A message that asks for a change gets every tool. Any other gets Claude Code's default mode with
 // the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
 const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
@@ -191,9 +193,16 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
   }
 
   // The lines so far, sent with the message when no session on disk carries them.
-  const withLines = (lines, text) => (lines.length
-    ? `The conversation so far:\n\n${lines.filter((l) => l.text).map((l) => `${l.who === "you" ? "Trent" : "Sunday"}: ${l.text}`).join("\n\n")}\n\nThe new message, which is the one to answer:\n\n${text}`
-    : text);
+  const withLines = (lines, text) => {
+    const said = lines.filter((l) => l.text).map((l) => `<${l.who === "you" ? "trent" : "sunday"}>\n${l.text}\n</${l.who === "you" ? "trent" : "sunday"}>`);
+    return said.length ? `<earlier_in_this_chat>
+${said.join("\n")}
+</earlier_in_this_chat>
+
+You are Sunday in the chat above, and you remember all of it. It is kept in no file, so never look for it with a tool. Answer only this new message from Trent, in your own words and with no name or tag in front:
+
+${text}` : text;
+  };
 
   // Answers `text` in `chat` ({ session, lines }), adding both lines to it. `home` is a private
   // chat's folder, and "" for a saved chat. Returns { done, stop }: done resolves to what went
@@ -237,6 +246,8 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
           ANTHROPIC_DEFAULT_OPUS_MODEL: model,
           MAX_THINKING_TOKENS: "0",
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          // Its memory tells the model to keep what it learns in files, and to look for answers there.
+          CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
           DISABLE_AUTOUPDATER: "1",
         },
       });
@@ -246,10 +257,11 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
     }
 
     function follow() {
-      let buf = "", errored = false, log = "";
+      let buf = "", errored = false, log = "", lastStep = "", same = 0;
       const writes = new Map();    // a write under way, by its tool call, until it is known to have worked
       const say = (t) => { answer.text += t; on.token?.(t); };
       const handle = (e) => {
+        if (errored) return;
         if (!home && e.session_id && (e.type === "result" || e.type === "system" && e.subtype === "init")) chat.session = e.session_id;
         if (e.type === "stream_event") {
           const ev = e.event;
@@ -258,6 +270,10 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
         } else if (e.type === "assistant") {
           for (const c of e.message?.content || []) {
             if (c.type !== "tool_use") continue;
+            const key = `${c.name} ${JSON.stringify(c.input)}`;
+            same = key === lastStep ? same + 1 : 1;
+            lastStep = key;
+            if (same >= SAME_STEP_MAX || answer.steps.length >= STEPS_MAX) { errored = true; proc.kill(); return; }
             const step = stepLabel(c.name, c.input);
             answer.steps.push(step);
             on.step?.(step);
