@@ -135,10 +135,12 @@ module.exports = function startLocalChat() {
   }
   const status = (s) => send("chat:status", s);
 
-  // Claude Code's settings, kept apart from the owner's own so their hooks and rules stay out of it.
+  // Claude Code's settings and its working folder, kept apart from the owner's own: started in the
+  // home folder, it would read ~/.claude/settings.json as that folder's project settings and run
+  // every one of the owner's hooks.
   const agentHome = () => {
     const dir = path.join(app.getPath("userData"), "agent");
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, "workspace"), { recursive: true });
     return dir;
   };
 
@@ -150,16 +152,18 @@ module.exports = function startLocalChat() {
     if (current?.id !== id) return;
     status("ready");
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      "--permission-mode", "bypassPermissions", "--model", model, "--append-system-prompt", PROMPT];
+      "--permission-mode", "bypassPermissions", "--setting-sources", "user", "--disallowedTools", "Skill",
+      "--model", model, "--append-system-prompt", PROMPT];
     if (session) args.push("--resume", session);
+    const home = agentHome();
     const proc = spawn(CLAUDE, args, {
-      cwd: HOME,
+      cwd: path.join(home, "workspace"),
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
         PATH: [process.env.PATH, isMac ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" : ""].filter(Boolean).join(path.delimiter),
-        CLAUDE_CONFIG_DIR: agentHome(),
+        CLAUDE_CONFIG_DIR: home,
         ANTHROPIC_BASE_URL: `${origin}/inference/anthropic`,
         ANTHROPIC_AUTH_TOKEN: "local",
         ANTHROPIC_API_KEY: "",
