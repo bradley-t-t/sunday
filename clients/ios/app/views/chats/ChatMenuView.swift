@@ -42,11 +42,13 @@ struct ChatMenuView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .buttonStyle(.plain)
+        // The list's own button style, in the text's color: a plain button takes a swipe for a tap.
+        .tint(.primary)
     }
 
     private func deleteButton(_ entry: ChatEntry) -> some View {
         Button("Delete", systemImage: "trash", role: .destructive) { Task { await chat.delete(entry.id) } }
+            .tint(.red)
     }
 
     /// The chats that match the search, newest first, under the day they were last used.
