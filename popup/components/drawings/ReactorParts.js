@@ -79,7 +79,7 @@ class Actor{
     ARCS.forEach((a,i)=>{this.arcs[i]+=dt*(.32*spin*a[4]*(1-call)+7*call*wrap(a[7]-this.arcs[i]))});
     const al=cl(Math.max(p.work,p.full,p.call));this.seg+=dt*(-.18*spin*(1-al)+9*al*wrap(-this.seg,TAU/SEG));
     const pg=this.id!=="working"?0:this.done%(SEG+1);
-    for(let k=0;k<SEG;k++){const tg=this.id==="working"?(pg>SEG+1?0:cl(pg-k)):this.id==="finished"?(this.loops&&st>s[4]-.5?0:st>.05*k?1:0):0;this.lvl[k]+=(tg-this.lvl[k])*(1-Math.exp(-dt*12))}
+    for(let k=0;k<SEG;k++){const tg=this.id==="working"?cl(pg-k):this.id==="finished"?(this.loops&&st>s[4]-.5?0:st>.05*k?1:0):0;this.lvl[k]+=(tg-this.lvl[k])*(1-Math.exp(-dt*12))}
     this.moons=this.moons.map((m,n)=>m+((n<this.ops?1:0)-m)*(1-Math.exp(-dt*6)));
     this.left+=((this.id==="your-turn"?cl(1-st/this.turn):1)-this.left)*(1-Math.exp(-dt*(this.id==="your-turn"?7:2)));
     // a real level when there is one; a made-up voice when the sound can't be measured from here
