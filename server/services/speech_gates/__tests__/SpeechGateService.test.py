@@ -32,7 +32,8 @@ REPLAY = [
     ("The cube now takes priority, and the two will never both answer.",
      "Is the cube getting priority now?", [],
      ["New Chat: sunday-voice: make the cube take priority over the Mac ear so the two never both answer (Working)"], "D"),
-    ("It's 7:20.", "What time is it?", [], [], "ok"),
+    # The time needs no check: said as the replay clock (REPLAY_NOW) reads it, the clock settles it.
+    ("It's 1:20.", "What time is it?", [], [], "ok"),
     ("Alex's site now says coaching is coming soon.", "What does Alex's site say about coaching?",
      ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"], [], "ok"),
     ("Alex's site now says coaching is coming soon.", "What does Alex's site say about coaching?",

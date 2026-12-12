@@ -12,8 +12,8 @@ this is what enforces them.
      and a transcript, a note, an earlier answer or a failed lookup is never one
   F  reading out machine text: an error line, a stack trace, an exit code, a path
 
-F is decided in code (spoken.machine), and so is a reply that states nothing but the day,
-which the clock itself is the live source for (says_the_day). For the rest, a regex prefilter clears ordinary
+F is decided in code (spoken.machine), and so is a reply that states nothing but the day or the
+time, which the clock itself is the live source for (says_the_day, says_the_time). For the rest, a regex prefilter clears ordinary
 speech in microseconds; a reply that states anything at all is judged on E, so only an
 acknowledgement or a question back skips the judge. What it flags goes to a Haiku judge
 started ahead of time. A judge whose JSON is malformed is read leniently and asked once
@@ -193,6 +193,29 @@ def says_the_day(text: str, now: float) -> bool:
     return named
 
 
+# The judge calls "It's 7:20." unsourced on about one run in eight, though rule E exempts the time, so
+# the time is settled here from the clock as the day is: a reply that is only the time this clock says
+# (to within TIME_SLACK minutes either way, for the seconds between reading it and saying it) is ok.
+TIME_SLACK = 2
+_TIME_OPENER = re.compile(r"^(?:it(?:['’]?s| is)|the time(?:['’]s| is))(?:\s+(?:currently|now|right now))?\s+",
+                          re.I)
+
+
+def says_the_time(text: str, now: float) -> bool:
+    """True when the speech states nothing but the time this clock says it is."""
+    body, count = _TIME_OPENER.subn("", spoken.form(text.strip()).replace("’", "'"), count=1)
+    if not count:
+        return False
+    body = re.sub(r"[.!]+$", "", body.strip()).strip().lower()
+    for slack in range(-TIME_SLACK, TIME_SLACK + 1):
+        t = time.localtime(now + slack * 60)
+        h, m = t.tm_hour, t.tm_min
+        said = {spoken.clock(h % 12 or 12, m, ap) for ap in (None, "p" if h >= 12 else "a")}
+        if body in {s.rstrip(".") for s in said}:      # "p.m." loses its last dot with the sentence's
+            return True
+    return False
+
+
 def _case(text: str, question: str, tools: list, in_progress: list, kind: str, rules: str = JUDGED,
           context: str = "", now: float | None = None) -> str:
     parts = []
@@ -255,7 +278,7 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     if "F" in rules and (said := spoken.machine(text)):
         return {"verdict": "broken", "rule": "F", "why": f"it would read out machine text: {said[:120]}",
                 "by": "code", "flags": ["F"], "ms": 0}
-    if "E" in rules and says_the_day(text, now or time.time()):
+    if "E" in rules and (says_the_day(text, now or time.time()) or says_the_time(text, now or time.time())):
         return {"verdict": "ok", "rule": "", "why": "", "by": "code", "flags": [], "ms": 0}
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
