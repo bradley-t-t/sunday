@@ -17,7 +17,16 @@ const TUNNEL_PORT = 18795;         // the Mac's end of the tunnel
 const PC_SSH = "trentons-desktop";
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
-const PROMPT = fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", "LocalChatPrompt.md"), "utf8").trim();
+const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8").trim();
+const PROMPT = prompt("LocalChatPrompt.md");
+const CHANGE_GATE = prompt("ChangeGatePrompt.md");
+const PRIVATE_PREFIX = "sunday-private-";
+// A message that asks for a change gets every tool. Any other gets Claude Code's default mode with
+// the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
+const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
+const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
+  "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "Bash(ping:*)",
+  "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
 const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
 const HOME = os.homedir();
 const CLAUDE = (isWindows
@@ -51,6 +60,7 @@ module.exports = function startLocalChat() {
   let model = "";
   let current = null;              // the reply being written: { id, proc }
   let session = "";                // the conversation, as Claude Code's session id
+  let secret = null;               // a private conversation: { dir, turns }, its turns only in memory
   let waking = null;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -144,18 +154,74 @@ module.exports = function startLocalChat() {
     return dir;
   };
 
-  async function reply(id, text, fresh) {
-    if (fresh) session = "";
-    current?.proc.kill();
-    current = { id, proc: null };
-    if (!(await wake())) { if (current?.id === id) current = null; send("chat:error", id, "unreachable"); return; }
-    if (current?.id !== id) return;
+  // A private conversation's folder holds only what Claude Code needs while it runs. It goes with
+  // the conversation, and one left by a crash goes the next time the app starts.
+  const remove = (dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 },
+    (e) => { if (e) console.warn("removing a private folder failed", e.code); });
+  function sweep() {
+    for (const name of fs.readdirSync(os.tmpdir())) if (name.startsWith(PRIVATE_PREFIX)) remove(path.join(os.tmpdir(), name));
+  }
+  function privateHome() {
+    if (!secret) secret = { dir: fs.mkdtempSync(path.join(os.tmpdir(), PRIVATE_PREFIX)), turns: [] };
+    fs.mkdirSync(path.join(secret.dir, "workspace"), { recursive: true });
+    return secret.dir;
+  }
+
+  // Ends the conversation: the reply being written, the session, and everything private.
+  function reset() {
+    const { proc } = current || {};
+    const dir = secret?.dir;
+    current = null;
+    session = "";
+    secret = null;
+    if (proc && proc.exitCode === null) {
+      if (dir) proc.once("close", () => remove(dir));
+      proc.kill();
+    } else if (dir) remove(dir);
+  }
+
+  function stop() {
+    if (current?.proc) { current.proc.kill(); return; }
+    if (current) { const { id } = current; current = null; send("chat:done", id); }
+  }
+
+  // Whether a message asks for something on a computer to change. Anything but a clear yes is no.
+  async function asksForChange(text) {
+    try {
+      const r = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        signal: AbortSignal.timeout(120000),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer local" },
+        body: JSON.stringify({
+          model, temperature: 0, max_tokens: 4, chat_template_kwargs: { enable_thinking: false },
+          messages: [{ role: "system", content: CHANGE_GATE }, { role: "user", content: `Last message:\n${text}` }],
+        }),
+      });
+      return r.ok && /^\W*yes\b/i.test((await r.json()).choices?.[0]?.message?.content || "");
+    } catch (_) { return false; }
+  }
+
+  const withTurns = (turns, text) => (turns.length
+    ? `The conversation so far:\n\n${turns.map((t) => `${t.who}: ${t.text}`).join("\n\n")}\n\nThe new message, which is the one to answer:\n\n${text}`
+    : text);
+
+  async function reply(id, text, fresh, isPrivate) {
+    if (fresh) reset();
+    else current?.proc?.kill();
+    const mine = { id, proc: null };
+    current = mine;
+    const awake = await wake();
+    if (current !== mine) return;
+    if (!awake) { current = null; send("chat:error", id, "unreachable"); return; }
     status("ready");
+    const change = await asksForChange(text);
+    if (current !== mine) return;
+    const home = isPrivate ? privateHome() : agentHome();
+    const turns = isPrivate ? secret.turns : null;
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      "--permission-mode", "bypassPermissions", "--setting-sources", "user", "--disallowedTools", "Skill",
-      "--model", model, "--append-system-prompt", PROMPT];
-    if (session) args.push("--resume", session);
-    const home = agentHome();
+      "--setting-sources", "user", "--model", model, "--append-system-prompt", PROMPT, ...(change ? CHANGES : READS)];
+    if (isPrivate) args.push("--no-session-persistence");
+    else if (session) args.push("--resume", session);
     const proc = spawn(CLAUDE, args, {
       cwd: path.join(home, "workspace"),
       windowsHide: true,
@@ -164,6 +230,7 @@ module.exports = function startLocalChat() {
         ...process.env,
         PATH: [process.env.PATH, isMac ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" : ""].filter(Boolean).join(path.delimiter),
         CLAUDE_CONFIG_DIR: home,
+        ...(isPrivate ? { CLAUDE_CODE_TMPDIR: home } : {}),
         ANTHROPIC_BASE_URL: `${origin}/inference/anthropic`,
         ANTHROPIC_AUTH_TOKEN: "local",
         ANTHROPIC_API_KEY: "",
@@ -178,18 +245,18 @@ module.exports = function startLocalChat() {
     });
     current.proc = proc;
     proc.stdin.on("error", () => {});
-    proc.stdin.end(text);
-    let buf = "", said = false, errored = false, log = "";
+    proc.stdin.end(turns ? withTurns(turns, text) : text);
+    let buf = "", out = "", said = false, errored = false, log = "";
     const handle = (e) => {
-      if (e.type === "system" && e.subtype === "init" && e.session_id) session = e.session_id;
+      if (!turns && current === mine && e.type === "system" && e.subtype === "init" && e.session_id) session = e.session_id;
       else if (e.type === "stream_event") {
         const ev = e.event;
-        if (ev.type === "content_block_start" && ev.content_block?.type === "text" && said) send("chat:token", id, "\n\n");
-        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { said = true; send("chat:token", id, ev.delta.text); }
+        if (ev.type === "content_block_start" && ev.content_block?.type === "text" && said) { out += "\n\n"; send("chat:token", id, "\n\n"); }
+        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { said = true; out += ev.delta.text; send("chat:token", id, ev.delta.text); }
       } else if (e.type === "assistant") {
         for (const c of e.message?.content || []) if (c.type === "tool_use") send("chat:step", id, stepLabel(c.name, c.input));
       } else if (e.type === "result") {
-        if (e.session_id) session = e.session_id;
+        if (!turns && current === mine && e.session_id) session = e.session_id;
         errored = !!e.is_error;
       }
     };
@@ -206,9 +273,10 @@ module.exports = function startLocalChat() {
     proc.stderr.on("data", (d) => { log = (log + d.toString()).slice(-2000); });
     proc.on("error", (e) => { console.warn("starting Claude Code failed", e.message); });
     proc.on("close", async (code, signal) => {
-      if (current?.proc === proc) current = null;
+      if (current === mine) current = null;
+      if (turns) turns.push({ who: "Trent", text }, ...(out ? [{ who: "Sunday", text: out }] : []));
       if (signal || code === 0 && !errored) { send("chat:done", id); return; }
-      console.warn("the reply failed", code, log.trim());
+      console.warn("the reply failed", code, turns ? "" : log.trim());
       send("chat:error", id, (await reachable()) ? "failed" : "unreachable");
     });
   }
@@ -236,17 +304,24 @@ module.exports = function startLocalChat() {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.show(); win.focus(); });
-    win.on("closed", () => { current?.proc?.kill(); current = null; session = ""; win = null; if (isMac) app.dock?.hide(); });
+    win.on("closed", () => { reset(); win = null; if (isMac) app.dock?.hide(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
     wake().then((ok) => status(ok ? "ready" : "unreachable"));
   }
 
-  ipcMain.on("chat:send", (_e, id, text, fresh) => { reply(id, text, fresh); });
-  ipcMain.on("chat:stop", () => current?.proc?.kill());
+  ipcMain.on("chat:send", (_e, id, text, fresh, isPrivate) => { reply(id, text, fresh, isPrivate); });
+  ipcMain.on("chat:stop", stop);
+  ipcMain.on("chat:reset", reset);
   ipcMain.on("chat:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
-  app.on("before-quit", () => tunnel?.kill());
+  app.on("before-quit", () => {
+    tunnel?.kill();
+    const dir = secret?.dir;
+    current?.proc?.kill();
+    if (dir) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.warn("removing a private folder failed", e.code); }
+  });
+  sweep();
 
   return { open };
 };
