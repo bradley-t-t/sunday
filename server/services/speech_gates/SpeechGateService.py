@@ -308,6 +308,12 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
+    # A verdict stands only on a rule the prefilter found words for: the judge named C for speech holding
+    # none of rule C's words on 5 runs in 15. It still reads every rule, since a case naming only the
+    # flagged ones pulls its verdict onto them.
+    judged = rules if ALWAYS_JUDGE else "".join(flags)
+    if "E" in judged and "D" in rules:
+        judged += "D"    # an unchecked "still working on it" is named under D as readily as E
     case = _case(text, question, tools, in_progress, kind, rules, context, now or time.time())
     out, failures = "", []
     for _ in range(2):
@@ -323,8 +329,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
             log.warning("speech gate: unreadable verdict (%s: %s): %r", type(e).__name__, e, out[:300],
                         exc_info=not isinstance(e, (asyncio.TimeoutError, RuntimeError)))
             continue
-        if v["verdict"] == "broken" and v["rule"] not in rules:
-            # A rule this kind of speech is not judged on here is never a reason to drop it.
+        if v["verdict"] == "broken" and v["rule"] not in judged:
+            # A rule this speech gave no grounds for, or is not judged on here, is never a reason to drop it.
             v = {"verdict": "ok", "rule": "", "why": f"rule {v['rule']} not judged here: {v['why']}"[:300]}
         v.update(by="judge", flags=flags, ms=int((time.monotonic() - t0) * 1000))
         return v
