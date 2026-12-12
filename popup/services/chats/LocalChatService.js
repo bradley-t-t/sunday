@@ -1,4 +1,6 @@
-// The chat window: Sunday as a local model on the PC, written to instead of spoken to.
+// The chat window: Sunday as a local model on the PC, written to instead of spoken to, working on
+// the computer the window is on. Each message runs Claude Code headless against that model, which
+// gives it Claude Code's tools (shell, files, edits, search, the web); the session carries the conversation.
 // The model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
 // directly; the Mac reaches it through an SSH tunnel to the PC. When nothing answers, the service
 // starts `magnitude serve` itself, so the chat never waits on anyone.
@@ -6,6 +8,7 @@
 const { spawn, execFile } = require("child_process");
 const fs = require("fs");
 const net = require("net");
+const os = require("os");
 const path = require("path");
 const { app, BrowserWindow, ipcMain, nativeTheme } = require("electron");
 
@@ -16,13 +19,38 @@ const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 const PROMPT = fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", "LocalChatPrompt.md"), "utf8").trim();
 const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
+const HOME = os.homedir();
+const CLAUDE = (isWindows
+  ? [path.join(HOME, ".local", "bin", "claude.exe")]
+  : [path.join(HOME, ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]).find((p) => fs.existsSync(p)) || "claude";
+
+// What a step did, in a few words: the tool and the thing it worked on.
+function stepLabel(name, input = {}) {
+  const file = (p) => (p ? path.basename(String(p)) : "");
+  const clip = (t, n = 80) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "\u2026" : s; };
+  switch (name) {
+    case "Bash": case "PowerShell": return input.description ? clip(input.description) : `Ran ${clip(input.command)}`;
+    case "Read": return `Read ${file(input.file_path)}`;
+    case "Write": return `Wrote ${file(input.file_path)}`;
+    case "Edit": case "MultiEdit": return `Edited ${file(input.file_path)}`;
+    case "Grep": return `Searched for ${clip(input.pattern, 50)}`;
+    case "Glob": return `Looked for ${clip(input.pattern, 50)}`;
+    case "WebFetch": return `Opened ${clip(input.url, 60)}`;
+    case "WebSearch": return `Searched the web for ${clip(input.query, 50)}`;
+    case "TodoWrite": case "TaskCreate": case "TaskUpdate": return "Planned the steps";
+    case "Task": case "Agent": return `Worked on ${clip(input.description, 50)}`;
+    default: return name.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ");
+  }
+}
 
 module.exports = function startLocalChat() {
-  const base = `http://127.0.0.1:${isMac ? TUNNEL_PORT : MODEL_PORT}/inference/v1`;
+  const origin = `http://127.0.0.1:${isMac ? TUNNEL_PORT : MODEL_PORT}`;
+  const base = `${origin}/inference/v1`;
   let win = null;
   let tunnel = null;
   let model = "";
-  let current = null;              // the reply being written: { id, controller }
+  let current = null;              // the reply being written: { id, proc }
+  let session = "";                // the conversation, as Claude Code's session id
   let waking = null;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,48 +135,78 @@ module.exports = function startLocalChat() {
   }
   const status = (s) => send("chat:status", s);
 
-  async function reply(id, messages) {
-    current?.controller.abort();
-    const controller = new AbortController();
-    current = { id, controller };
-    try {
-      if (!(await wake())) { send("chat:error", id, "unreachable"); return; }
-      status("ready");
-      const r = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "Content-Type": "application/json", Authorization: "Bearer local" },
-        body: JSON.stringify({
-          model,
-          stream: true,
-          chat_template_kwargs: { enable_thinking: false },
-          messages: [{ role: "system", content: PROMPT }, ...messages],
-        }),
-      });
-      if (!r.ok) { console.warn("the model refused", r.status, await r.text()); send("chat:error", id, "failed"); return; }
-      const decoder = new TextDecoder();
-      let buf = "";
-      for await (const chunk of r.body) {
-        buf += decoder.decode(chunk, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, i).trim();
-          buf = buf.slice(i + 1);
-          if (!line.startsWith("data:")) continue;
-          const data = line.slice(5).trim();
-          if (data === "[DONE]") continue;
-          let delta;
-          try { delta = JSON.parse(data).choices?.[0]?.delta || {}; } catch (_) { continue; }
-          if (delta.content) send("chat:token", id, delta.content);
-        }
+  // Claude Code's settings, kept apart from the owner's own so their hooks and rules stay out of it.
+  const agentHome = () => {
+    const dir = path.join(app.getPath("userData"), "agent");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+
+  async function reply(id, text, fresh) {
+    if (fresh) session = "";
+    current?.proc.kill();
+    current = { id, proc: null };
+    if (!(await wake())) { if (current?.id === id) current = null; send("chat:error", id, "unreachable"); return; }
+    if (current?.id !== id) return;
+    status("ready");
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+      "--permission-mode", "bypassPermissions", "--model", model, "--append-system-prompt", PROMPT];
+    if (session) args.push("--resume", session);
+    const proc = spawn(CLAUDE, args, {
+      cwd: HOME,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        PATH: [process.env.PATH, isMac ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" : ""].filter(Boolean).join(path.delimiter),
+        CLAUDE_CONFIG_DIR: agentHome(),
+        ANTHROPIC_BASE_URL: `${origin}/inference/anthropic`,
+        ANTHROPIC_AUTH_TOKEN: "local",
+        ANTHROPIC_API_KEY: "",
+        ANTHROPIC_MODEL: model,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+        ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+        MAX_THINKING_TOKENS: "0",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        DISABLE_AUTOUPDATER: "1",
+      },
+    });
+    current.proc = proc;
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(text);
+    let buf = "", said = false, errored = false, log = "";
+    const handle = (e) => {
+      if (e.type === "system" && e.subtype === "init" && e.session_id) session = e.session_id;
+      else if (e.type === "stream_event") {
+        const ev = e.event;
+        if (ev.type === "content_block_start" && ev.content_block?.type === "text" && said) send("chat:token", id, "\n\n");
+        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { said = true; send("chat:token", id, ev.delta.text); }
+      } else if (e.type === "assistant") {
+        for (const c of e.message?.content || []) if (c.type === "tool_use") send("chat:step", id, stepLabel(c.name, c.input));
+      } else if (e.type === "result") {
+        if (e.session_id) session = e.session_id;
+        errored = !!e.is_error;
       }
-      send("chat:done", id);
-    } catch (e) {
-      if (controller.signal.aborted) send("chat:done", id);
-      else { console.warn("the reply failed", e.message); send("chat:error", id, (await reachable()) ? "failed" : "unreachable"); }
-    } finally {
-      if (current?.controller === controller) current = null;
-    }
+    };
+    proc.stdout.on("data", (d) => {
+      buf += d.toString();
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith("{")) continue;
+        try { handle(JSON.parse(line)); } catch (_) {}
+      }
+    });
+    proc.stderr.on("data", (d) => { log = (log + d.toString()).slice(-2000); });
+    proc.on("error", (e) => { console.warn("starting Claude Code failed", e.message); });
+    proc.on("close", async (code, signal) => {
+      if (current?.proc === proc) current = null;
+      if (signal || code === 0 && !errored) { send("chat:done", id); return; }
+      console.warn("the reply failed", code, log.trim());
+      send("chat:error", id, (await reachable()) ? "failed" : "unreachable");
+    });
   }
 
   const ground = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff");
@@ -174,14 +232,14 @@ module.exports = function startLocalChat() {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.show(); win.focus(); });
-    win.on("closed", () => { current?.controller.abort(); win = null; if (isMac) app.dock?.hide(); });
+    win.on("closed", () => { current?.proc?.kill(); current = null; session = ""; win = null; if (isMac) app.dock?.hide(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
     wake().then((ok) => status(ok ? "ready" : "unreachable"));
   }
 
-  ipcMain.on("chat:send", (_e, id, messages) => { reply(id, messages); });
-  ipcMain.on("chat:stop", () => current?.controller.abort());
+  ipcMain.on("chat:send", (_e, id, text, fresh) => { reply(id, text, fresh); });
+  ipcMain.on("chat:stop", () => current?.proc?.kill());
   ipcMain.on("chat:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
   app.on("before-quit", () => tunnel?.kill());

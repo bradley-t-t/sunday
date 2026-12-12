@@ -42,6 +42,9 @@
   .line.writing .text::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px;
     background: var(--sunday); animation: breathe 1s ease-in-out infinite; }
   .line.trouble .text { color: var(--red); }
+  .steps { margin: 2px 0 8px; }
+  .step { font-size: 13px; color: var(--soft); padding-left: 14px; position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--sunday); }
   footer { flex: none; padding: 10px 16px 16px; }
   .box { display: flex; align-items: flex-end; border: 1px solid var(--edge); border-radius: 14px; padding: 8px 8px 8px 14px; background: var(--ground); }
   .box:focus-within { border-color: var(--soft); }

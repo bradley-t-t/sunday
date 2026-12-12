@@ -16,7 +16,8 @@ const TROUBLE = {
   failed: "Something went wrong with that one. Try it again.",
 };
 
-let messages = [];       // the conversation as the model sees it
+let fresh = true;        // the next message starts a new conversation
+let said = false;        // anything has been said in this conversation
 let writing = null;      // { id, el, text } while a reply comes in
 
 function escapeHtml(s) {
@@ -62,7 +63,7 @@ function refresh() {
   go.innerHTML = writing ? STOP : SEND;
   go.setAttribute("aria-label", writing ? "Stop" : "Send");
   go.disabled = !writing && !input.value.trim();
-  hint.textContent = writing ? "Esc to stop" : messages.length ? `${mod}N for a new conversation` : "";
+  hint.textContent = writing ? "Esc to stop" : said ? `${mod}N for a new conversation` : "";
 }
 
 function grow() {
@@ -77,26 +78,22 @@ function send() {
   input.value = "";
   grow();
   addLine("you", text);
-  messages.push({ role: "user", content: text });
+  said = true;
   const id = Date.now().toString(36);
   const el = addLine("sunday", "");
   el.classList.add("writing");
-  writing = { id, el, text: "" };
+  writing = { id, el, text: "", steps: 0 };
   refresh();
-  window.chat.send(id, messages);
+  window.chat.send(id, text, fresh);
+  fresh = false;
 }
 
 function finish(id, trouble) {
   if (!writing || writing.id !== id) return;
   const { el, text } = writing;
   el.classList.remove("writing");
-  if (trouble) {
-    if (text) messages.push({ role: "assistant", content: text });
-    else { messages.pop(); el.remove(); }
-    const t = addLine("sunday", TROUBLE[trouble] || TROUBLE.failed);
-    t.classList.add("trouble");
-  } else if (text) messages.push({ role: "assistant", content: text });
-  else el.remove();
+  if (!text && !writing.steps) el.remove();
+  if (trouble) addLine("sunday", TROUBLE[trouble] || TROUBLE.failed).classList.add("trouble");
   writing = null;
   refresh();
   input.focus();
@@ -105,7 +102,8 @@ function finish(id, trouble) {
 function startOver() {
   if (writing) window.chat.stop();
   writing = null;
-  messages = [];
+  fresh = true;
+  said = false;
   lines.querySelectorAll(".line").forEach((el) => el.remove());
   empty.hidden = false;
   refresh();
@@ -117,6 +115,22 @@ window.chat.onToken((id, token) => {
   const stick = nearBottom();
   writing.text += token;
   writing.el.querySelector(".text").innerHTML = render(writing.text);
+  if (stick) lines.scrollTop = lines.scrollHeight;
+});
+window.chat.onStep((id, label) => {
+  if (!writing || writing.id !== id) return;
+  const stick = nearBottom();
+  let steps = writing.el.querySelector(".steps");
+  if (!steps) {
+    steps = document.createElement("div");
+    steps.className = "steps";
+    writing.el.insertBefore(steps, writing.el.querySelector(".text"));
+  }
+  const row = document.createElement("div");
+  row.className = "step";
+  row.textContent = label;
+  steps.appendChild(row);
+  writing.steps++;
   if (stick) lines.scrollTop = lines.scrollHeight;
 });
 window.chat.onDone((id) => finish(id));
