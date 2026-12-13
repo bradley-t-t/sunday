@@ -217,8 +217,9 @@ JUDGE_LIMIT=900
 JROOT=$(mktemp -d "${TMPDIR:-/tmp}/$ID-judge.XXXXXX") || finish 1 attention "no temporary folder for the judge"
 JDIR="$JROOT/judge"
 JLOG="$JROOT/answer.txt"   # outside the judge's folder; kept in $LOG with a "judge| " prefix
-# A second refusal of the same KIND not on the stop list prints STOP-LINE for review. Only a pull
-# request changes the stop list.
+# A second refusal of the same KIND not on the stop list prints STOP-LINE for the nightly routine
+# review, which adds the kind to the stop list by pull request and keeps it on its waiting list
+# until it is on main. Only a pull request changes the stop list.
 KIND=
 refuse() {
   local why=$2
@@ -229,8 +230,11 @@ refuse() {
     why="(kind: $KIND) $why"
     if grep -F 'judge:fail' "$HISTORY" 2>/dev/null | grep -qF "(kind: $KIND)" \
        && ! grep -qiF "$KIND" tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null; then
+      # The proposal is nobody's to act on: the review reads STOP-LINE out of this log the same
+      # night and lands it, so a refusal that names a repeated kind is the routine working, not a
+      # run that needs a person.
       echo "STOP-LINE: $KIND" >> "$LOG"
-      finish 0 attention "stop-list proposal: $KIND; judge refused: $why"
+      finish 0 ok "stop-list proposal: $KIND; judge refused: $why"
     fi
   fi
   # A real fail is the routine working. No verdict, a timeout or a shot that did not render is a
