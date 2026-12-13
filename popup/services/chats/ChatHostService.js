@@ -25,6 +25,7 @@ async function host(dataDir, { ssh, reply, chat, text, model }) {
     chat, text, model,
     on: {
       token: (t) => add({ type: "token", text: t }),
+      answer: (t) => add({ type: "answer", text: t }),
       step: (step) => add({ type: "step", text: step }),
       file: (file) => add({ type: "file", text: file }),
     },

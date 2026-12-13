@@ -89,7 +89,12 @@ def give_up():
         gone = [(k, r) for k, r in replies.items()
                 if r["proc"] is None and not r["over"] and time.time() - r["seen"] > GONE_S]
     for reply_id, r in gone:
-        said = {kind: [e["text"] for e in r["lines"] if e.get("type") == kind] for kind in ("token", "step", "file")}
+        said = {"token": [], "step": [], "file": []}
+        for e in r["lines"]:
+            if e.get("type") == "answer":
+                said["token"] = [e["text"]]     # in place of the words before it
+            elif e.get("type") in said:
+                said[e["type"]].append(e["text"])
         add(r, {"type": "error", "why": "unreachable"}, over=True)
         ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable",
                        "answer": {"text": "".join(said["token"]), "steps": said["step"], "files": said["file"]}})

@@ -54,6 +54,9 @@ phone key in `X-Sunday-Key`.
   copies the engine to `~/sunday-car/popup`. The chats are in `state/chat`.
 - A `model` is an id from the list. Without one it is the local model, and a private chat has no other.
   A wake for a Claude model is answered at once and leaves the PC alone.
+- A reply's events are `chat`, `status`, `token`, `step`, `file`, `answer`, then `done` or `error`. `answer`
+  puts its text in place of every token before it, and more tokens may follow. It comes when an answer
+  was cut off and started over. A device that skips it reads the chat again once the reply is over.
 - What is said comes in a request's body and is never logged.
 - The engine isn't given the truck's login, which is in the gateway's environment.
 

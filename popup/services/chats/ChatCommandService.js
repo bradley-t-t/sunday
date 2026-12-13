@@ -5,7 +5,8 @@
 // list, open and delete print one JSON line, the list with every model there is, and so do the three a desktop's reply needs: begin puts
 // a message and its empty answer in a chat and prints the chat as it was before them, finish fills the
 // answer in, and import takes in a whole chat. wake gets the model ready and reply answers a message;
-// both print a line for each thing that happens, the last of them {"type":"done"} or {"type":"error"}.
+// both print a line for each thing that happens ("answer" puts its text in place of the tokens before
+// it, when an answer that was cut off starts over), the last of them {"type":"done"} or {"type":"error"}.
 
 const fs = require("fs");
 const chatEngine = require("./ChatEngineService.js");
@@ -27,6 +28,7 @@ async function reply({ id, text, model, private: isPrivate }) {
     save: () => store.save(chat),
     on: {
       token: (t) => print({ type: "token", text: t }),
+      answer: (t) => print({ type: "answer", text: t }),
       step: (step) => print({ type: "step", text: step }),
       file: (file) => print({ type: "file", text: file }),
     },

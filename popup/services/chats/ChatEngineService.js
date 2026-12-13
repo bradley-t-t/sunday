@@ -250,7 +250,8 @@ ${text}` : text;
   };
 
   // What Claude Code is told of the model it runs: the one on the PC, or Claude with the owner's sign-in.
-  const modelEnv = (token) => (token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {
+  // Claude overloaded is asked twice more, not for minutes.
+  const modelEnv = (token) => (token ? { CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_MAX_RETRIES: "2" } : {
     ANTHROPIC_BASE_URL: `${origin()}/inference/anthropic`,
     ANTHROPIC_AUTH_TOKEN: "local",
     ANTHROPIC_API_KEY: "",
@@ -325,19 +326,46 @@ ${text}` : text;
     }
 
     function follow() {
-      let buf = "", errored = false, log = "", lastStep = "", same = 0, refusal = "failed";
+      let buf = "", errored = false, log = "", lastStep = "", same = 0, refusal = "failed", isPlanLimit = false;
+      let confirmed = "", coming = "", isNewBlock = false;     // the text Claude Code stands by, and what has streamed since
       const writes = new Map();    // a write under way, by its tool call, until it is known to have worked
       const say = (t) => { answer.text += t; on.token?.(t); };
+      // Starts a piece of text. One that was cut off before it was confirmed is asked for again, so it
+      // is taken back once the new one has something to show.
+      const startText = () => {
+        if (coming.trim()) { answer.text = confirmed; on.answer?.(confirmed); }
+        coming = "";
+        if (answer.text) say("\n\n");
+      };
+      const stream = (t) => {
+        if (isNewBlock) startText();
+        isNewBlock = false;
+        coming += t;
+        say(t);
+      };
+      // The whole of a piece, which streamed before it, in part, or not at all.
+      const confirm = (t) => {
+        if (!t.trim()) return;
+        if (coming.trim() !== t.trim()) {
+          if (!coming || !t.startsWith(coming)) startText();
+          say(t.slice(coming.length));
+        }
+        confirmed = answer.text;
+        coming = "";
+      };
       const handle = (e) => {
         if (errored) return;
         if (!home && e.session_id && e.type === "result") session = e.session_id;
-        if (e.type === "stream_event") {
+        if (e.type === "rate_limit_event") isPlanLimit = !!e.rate_limit_info?.rateLimitType;
+        else if (e.type === "stream_event" && !e.parent_tool_use_id) {
           const ev = e.event;
-          if (ev.type === "content_block_start" && ev.content_block?.type === "text" && answer.text) say("\n\n");
-          if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") say(ev.delta.text);
+          if (ev.type === "content_block_start" && ev.content_block?.type === "text") isNewBlock = true;
+          if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") stream(ev.delta.text);
         } else if (e.type === "assistant") {
-          if (e.error) refusal = REFUSALS[e.error] || "failed";
+          // A short hold-up at the server is a rate_limit too, but names no limit of the plan's.
+          if (e.error) refusal = e.error === "rate_limit" && !isPlanLimit ? "failed" : REFUSALS[e.error] || "failed";
           for (const c of e.message?.content || []) {
+            if (c.type === "text" && !e.error && !e.parent_tool_use_id) confirm(c.text);
             if (c.type !== "tool_use") continue;
             const key = `${c.name} ${JSON.stringify(c.input)}`;
             same = key === lastStep ? same + 1 : 1;
