@@ -18,6 +18,13 @@ targets:
     scheme: {}
     sources:
       - path: app
+        excludes: ["**/*.metal"]
+      # Copied as text and compiled on the phone: the Mac has no Metal toolchain, and the resources
+      # phase would call it.
+      - path: app/components/chats/ChatRing.metal
+        buildPhase:
+          copyFiles:
+            destination: resources
       - path: app-group
       # The desktop's drawing engine, so there is only ever one.
       - path: ../../popup/components/drawings/ReactorParts.js

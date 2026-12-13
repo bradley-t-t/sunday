@@ -15,6 +15,17 @@ enum Theme {
     /// Sunday's own color and trouble's, from ReactorParts.js HEX.
     static let sunday = Color(light: 0x1457E8, dark: 0x3B82FF)
     static let trouble = Color(light: 0xD8281C, dark: 0xFF4A40)
+    /// The owner's color and thinking's, from the same HEX. Cyan is for marks in light, never text.
+    static let owner = Color(light: 0x0091B5, dark: 0x3FDCFF)
+    static let thinking = Color(light: 0x6A34DF, dark: 0xA974FF)
+    /// What is finished, from the same HEX. For marks in light, never text.
+    static let finished = Color(light: 0x0D964A, dark: 0x3FE482)
+
+    /// Second to the ink, and still 4.5 to 1 on the ground, a panel and a well. The system's
+    /// secondary isn't in light.
+    static let quiet = Color(light: 0x68686E, dark: 0x9A9AA2)
+    /// The edge of a panel, a card or a field.
+    static let hairline = Color.primary.opacity(0.11)
 
     /// Behind a widget: a soft white-to-gray in light, gray-to-black in dark, so it reads as a
     /// pane of glass. In the clear and tinted Home Screen looks the system swaps in its own glass.
@@ -32,6 +43,23 @@ enum Theme {
         case .trouble, .micOff: return trouble
         default: return nil
         }
+    }
+}
+
+/// How the chat moves: one spring for everything, and only a fade with Reduce Motion.
+enum Motion {
+    static func spring(_ still: Bool) -> Animation {
+        still ? .easeOut(duration: 0.2) : .interpolatingSpring(stiffness: 380, damping: 32)
+    }
+
+    /// One symbol becoming another in a button.
+    static func symbol(_ still: Bool) -> ContentTransition {
+        still ? .opacity : .symbolEffect(.replace, options: .speed(2))
+    }
+
+    /// A line or a notice that arrives rises a little as it fades in.
+    static func rise(_ still: Bool) -> AnyTransition {
+        still ? .opacity : .offset(y: 8).combined(with: .opacity)
     }
 }
 

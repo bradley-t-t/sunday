@@ -29,7 +29,7 @@ struct ReactorView: View {
                 .accessibilityLabel("Chat With Sunday")
             }
             .fullScreenCover(isPresented: $chatting) {
-                ChatView(chat: chat) { chatting = false }.tint(Theme.accent)
+                ChatView(chat: chat, dictation: model.dictation) { chatting = false }.tint(Theme.accent)
             }
             .onAppear {
                 reactor.canvas.onPress = { model.press() }
