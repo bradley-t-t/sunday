@@ -10,7 +10,8 @@
     "dist:mac": "npm run host && npm run build:native && electron-builder --mac zip --arm64",
     "dist:win": "npm run host && electron-builder --win zip --x64",
     "build:native": "swiftc -O -target arm64-apple-macos14.2 -o services/audio/AudioPlayingService services/audio/AudioPlayingService.swift && swiftc -O -target arm64-apple-macos14.2 -o services/ears/EarAudioService services/ears/EarAudioService.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o services/menus/MenuBarInkService.node services/menus/MenuBarInkService.m",
-    "host": "node services/builds/HostBakeService.js"
+    "host": "node services/builds/HostBakeService.js",
+    "build:chat": "tsc -p . && node services/builds/ChatBuildService.js"
   },
   "build": {
     "appId": "com.taylorurl.sunday-popup",
@@ -22,6 +23,7 @@
       "views/**/*.html",
       "views/**/*.js",
       "views/**/*.css",
+      "views/**/*.woff2",
       "components/drawings/ReactorParts.js",
       "utils/circumstances/CircumstanceUtility.js",
       "services/bridges/*.js",
@@ -89,7 +91,26 @@
     }
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
     "electron": "^44.5.1",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "lucide-react": "1.91.0",
+    "motion": "15.0.2",
+    "radix-ui": "1.8.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "4.3.5",
+    "three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
   }
 }

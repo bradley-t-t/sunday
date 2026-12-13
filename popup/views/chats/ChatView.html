@@ -4,43 +4,10 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Sunday</title>
-<link rel="stylesheet" href="ChatView.css">
+<link rel="stylesheet" href="ChatView.min.css">
+<script defer src="ChatView.min.js"></script>
 </head>
 <body>
-  <nav id="side" aria-label="Chats">
-    <div class="bar"></div>
-    <button class="row" id="new"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New Chat</button>
-    <label class="row search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></svg><input id="search" type="text" placeholder="Search" aria-label="Search chats"></label>
-    <div id="chats"></div>
-  </nav>
-  <section id="middle">
-    <header class="bar">
-      <button class="icon" id="side-toggle" aria-label="Chats" title="Chats"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
-      <h1 id="title">New Chat</h1>
-      <button id="private" aria-pressed="false" title="Private Mode: chats kept until you delete them, then gone for good"><svg viewBox="0 0 12 12"><path d="M3.5 5.5V3.75a2.5 2.5 0 0 1 5 0V5.5M2.5 5.5h7v5h-7z"/></svg>Private</button>
-      <button class="icon" id="detail-toggle" aria-label="Details" title="Details"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></svg></button>
-    </header>
-    <main id="lines"><div class="column" id="column"></div></main>
-    <div id="empty"></div>
-    <footer class="column">
-      <div class="box">
-        <textarea id="input" rows="1" placeholder="Message Sunday" autofocus></textarea>
-        <button id="go" aria-label="Send" disabled></button>
-      </div>
-      <div class="hint" id="hint"></div>
-    </footer>
-  </section>
-  <aside id="detail" aria-label="Details">
-    <div class="bar"></div>
-    <h2>Sunday</h2>
-    <div class="fact"><span>Status</span><b><i class="dot" id="dot"></i><span id="status">Waking Up</span></b></div>
-    <div class="fact"><span>Working on</span><b id="place"></b></div>
-    <div class="fact"><span>Chat</span><b id="kept">Saved</b></div>
-    <h2>Files</h2>
-    <div id="files"></div>
-    <h2>Steps</h2>
-    <div id="steps"></div>
-  </aside>
-  <script src="ChatView.js"></script>
+  <div id="root"></div>
 </body>
 </html>

@@ -13,6 +13,10 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   the Windows notification area. `popup/services/ears/` is the Mac's wake word.
   Its menu also opens a chat window (`LocalChatService.js` in `popup/services/chats/`): Sunday
   written to instead of spoken to, with the chats on the left and the files and steps on the right.
+  - The window's page is React and Tailwind, compiled into `popup/views/chats/ChatView.min.*` and
+    `fonts/`, which are committed. After any change to it run the build in Deploy.md and commit them.
+    The open chat's state is `popup/hooks/chats/useChat.ts`, over `window.chat`
+    (`ChatBridgeService.js`). Libraries go in `devDependencies`: nothing is installed beside the app.
   - The chats are kept in one place, the Pi (`~/sunday-car/state/chat`), and every device fetches
     them from the car gateway (Car.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).

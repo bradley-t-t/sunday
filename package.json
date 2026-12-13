@@ -1,0 +1,7 @@
+{
+  "name": "sunday",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix popup ci --ignore-scripts --no-audit --no-fund && npm --prefix popup run build:chat && git status --porcelain -- popup/views/chats && test -z \"$(git status --porcelain -- popup/views/chats)\""
+  }
+}
