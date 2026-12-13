@@ -10,6 +10,7 @@ const path = require("path");
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron");
 const chatEngine = require("./ChatEngineService.js");
 const chatLink = require("./ChatLinkService.js");
+const { modelOf } = require("./ChatModelService.js");
 
 const TUNNEL_PORT = 18795;         // the Mac's end of the tunnel, so one left by a crash is used again
 const LIST_MS = 5000;              // how often the list is fetched while the window is in front
@@ -22,23 +23,30 @@ module.exports = function startLocalChat({ ssh }) {
   let win = null;
   let followed = null;             // ends the following of the open chat's reply
   let sending = Promise.resolve(); // the message on its way to the Core
+  let picked = null;               // the model the window said it writes to, null until it has
 
-  function send(channel, ...data) {
-    if (win && !win.isDestroyed()) win.webContents.send(channel, ...data);
-  }
+  const window = () => (win && !win.isDestroyed() ? win : null);
+  const send = (channel, ...data) => window()?.webContents.send(channel, ...data);
   const status = (s) => send("chat:status", s);
   const dataDir = app.getPath("userData");
-  const engine = chatEngine({ dataDir, tunnelPort: TUNNEL_PORT, onStatus: status });
+  const engine = chatEngine({ dataDir, tunnelPort: TUNNEL_PORT, onStatus: (s) => { if (picked?.local) status(s); } });
   const { store } = engine;
   const link = chatLink(ssh);
 
-  const listed = (chats) => { send("chat:list", chats); return chats; };
+  // Gets the model ready, and says how it is unless the window has picked another since.
+  async function wake(id) {
+    const mine = picked = modelOf(id);
+    const ok = await engine.wake(mine.id);
+    if (picked === mine) status(ok ? "ready" : "unreachable");
+  }
+
+  const listed = ({ chats, models }) => send("chat:list", chats, models);
   async function refresh() {
     const asked = Date.now();
     try {
-      const { chats } = await link.ask("/chat/list");
-      store.prune(chats.map((c) => c.id), asked);
-      listed(chats);
+      const list = await link.ask("/chat/list");
+      store.prune(list.chats.map((c) => c.id), asked);
+      listed(list);
       if (await handOver()) return refresh();
     } catch (e) { console.warn("fetching the chats failed", e.message); status("unreachable"); }
   }
@@ -86,27 +94,27 @@ module.exports = function startLocalChat({ ssh }) {
   }
 
   // Answers a message in chat `chatId`, or in a new one when there is no such chat.
-  async function reply(id, text, chatId, isPrivate) {
+  async function reply(id, text, chatId, isPrivate, model) {
     followed?.abort();
     const { signal } = followed = new AbortController();
     let chat;
-    try { ({ chat } = await link.ask("/chat/begin", { reply: id, id: chatId, text, private: isPrivate, place: PLACE })); } catch (e) {
+    try { ({ chat } = await link.ask("/chat/begin", { reply: id, id: chatId, text, model, private: isPrivate, place: PLACE })); } catch (e) {
       console.warn("sending a message failed", e.message);
       return send("chat:error", id, "unsent");
     }
     send("chat:started", id, chat.id);
     const host = fork(path.join(__dirname, "ChatHostService.js"), [dataDir], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
     host.on("error", (e) => console.warn("starting a reply failed", e.message));
-    host.send({ ssh, reply: id, chat, text }, () => { host.disconnect(); host.unref(); });
+    host.send({ ssh, reply: id, chat, text, model }, () => { host.disconnect(); host.unref(); });
     refresh();
     if (!signal.aborted) follow(id, chat.id);       // another chat may be open by now
   }
 
   async function remove(id) {
     try {
-      const { chats } = await link.ask("/chat/delete", { id });
+      const list = await link.ask("/chat/delete", { id });
       store.removeWork(id);
-      listed(chats);
+      listed(list);
       return true;
     } catch (e) { console.warn("deleting a chat failed", e.message); return false; }
   }
@@ -132,7 +140,7 @@ module.exports = function startLocalChat({ ssh }) {
   const ground = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff");
 
   function open() {
-    if (win && !win.isDestroyed()) {
+    if (window()) {
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
@@ -153,14 +161,14 @@ module.exports = function startLocalChat({ ssh }) {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.maximize(); win.show(); win.focus(); });
     win.on("focus", refresh);
-    win.on("closed", () => { followed?.abort(); win = null; if (isMac) app.dock?.hide(); });
-    win.webContents.on("did-finish-load", refresh);
+    win.on("closed", () => { followed?.abort(); win = null; picked = null; if (isMac) app.dock?.hide(); });
+    win.webContents.on("did-finish-load", () => { refresh(); if (!picked) wake(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
-    engine.wake().then((ok) => status(ok ? "ready" : "unreachable"));
   }
 
   ipcMain.on("chat:send", (_e, ...message) => { sending = reply(...message); });
+  ipcMain.on("chat:wake", (_e, model) => wake(model));
   ipcMain.on("chat:stop", async (_e, id) => {
     await sending;
     link.ask("/chat/stop", { reply: id }).catch((e) => console.warn("stopping a reply failed", e.message));
@@ -179,5 +187,5 @@ module.exports = function startLocalChat({ ssh }) {
   setInterval(() => { if (win?.isFocused()) refresh(); }, LIST_MS);
   refresh();
 
-  return { open };
+  return { open, link, window };
 };

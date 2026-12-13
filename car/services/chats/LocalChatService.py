@@ -1,4 +1,4 @@
-"""Every device's chats with the local model, kept here on the Core. Each call runs the chat engine
+"""Every device's chats with Sunday, kept here on the Core. Each call runs the chat engine
 (popup/services/chats/ChatCommandService.js). What the iPhone is told is written here, by the engine. What
 the Mac or the PC is told is written there (ChatHostService.js), which hands over each thing that happens.
 Either way the reply is kept here as those lines, so it goes on with nobody following it, and any device
@@ -26,7 +26,7 @@ PASSED = ("HOME", "USER", "LOGNAME", "PATH", "LANG")
 replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over", "told", "seen"}; "proc" is None
                         # for one written on another computer, "told" what it is to do and "seen" its last word
 lock = threading.Lock()
-listing = {"moves": 0, "at": -1, "chats": []}     # the engine's list, kept until a chat changes
+listing = {"moves": 0, "at": -1, "said": {}}     # the engine's list, kept until a chat changes
 
 
 class Busy(ValueError):
@@ -105,15 +105,15 @@ def writing():
 
 
 def list_chats():
-    """The chats, newest first, each with whether a reply is being written in it."""
+    """The chats, newest first, each with whether a reply is being written in it, and the models."""
     now = writing()
     with lock:
-        moves, chats = listing["moves"], listing["chats"] if listing["at"] == listing["moves"] else None
-    if chats is None:
-        chats = ask("list", {})["chats"]
+        moves, said = listing["moves"], listing["said"] if listing["at"] == listing["moves"] else None
+    if said is None:
+        said = ask("list", {})
         with lock:
-            listing.update(at=moves, chats=chats)
-    return {"chats": [{**chat, "writing": chat["id"] in now} for chat in chats]}
+            listing.update(at=moves, said=said)
+    return {**said, "chats": [{**chat, "writing": chat["id"] in now} for chat in said["chats"]]}
 
 
 def open_chat(chat_id):
@@ -141,8 +141,8 @@ def delete(chat_id):
 
 
 def begin(body):
-    """Take a message a computer answers itself: {"reply", "id", "text", "private", "place"}. Returns the
-    chat as it was before it. The computer names the reply, so a call sent twice starts one."""
+    """Take a message a computer answers itself: {"reply", "id", "text", "model", "private",
+    "place"}. Returns the chat as it was before it. The computer names the reply, so a call sent twice starts one."""
     reply_id, chat_id = str(body["reply"]), str(body.get("id") or "")
     with lock:
         known = replies.get(reply_id)
@@ -208,8 +208,8 @@ def read_file(chat_id, name):
 
 
 def send(body, what="reply"):
-    """Start a reply and return its id. body is the message: {"id", "text", "private"}.
-    With what="wake" it only gets the model ready, and says so the same way."""
+    """Start a reply and return its id. body is the message: {"id", "text", "model", "private"}.
+    With what="wake" it only gets body's model ready, and says so the same way."""
     private, chat_id = bool(body.get("private")), str(body.get("id") or "")
     if chat_id and chat_id in writing():
         raise Busy("the chat is being answered")

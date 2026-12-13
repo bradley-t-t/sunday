@@ -29,21 +29,31 @@ phone key in `X-Sunday-Key`.
 
 ## Chats
 
-    GET  /car/chat/list                       the chats, newest first, and which are being answered
+    GET  /car/chat/list                       the chats, newest first, which are being answered, and the models
     POST /car/chat/open, /delete  {id}        one chat's lines and the reply being written; the list without it
-    POST /car/chat/send  {id, text, private}  starts a reply and returns its id ("" starts a chat)
+    POST /car/chat/send  {id, text, model, private}   starts a reply and returns its id ("" starts a chat)
     GET  /car/chat/events?reply=<id>&after=<n>    what happens in the reply, past the first n things
     POST /car/chat/stop  {reply}              ends a reply early
-    POST /car/chat/wake                       gets the model ready, followed like a reply
+    POST /car/chat/wake  {model, private}     gets that model ready, followed like a reply
     POST /car/chat/file  {id, file}           a file that chat wrote on the Pi, and no other
-    POST /car/chat/begin  {reply, id, text, private, place}   a message the Mac or the PC answers itself
+    POST /car/chat/begin  {reply, id, text, model, private, place}   a message the Mac or the PC answers itself
     POST /car/chat/push   {reply, id, from, events}    what happened in that reply; says whether to stop
     POST /car/chat/finish {reply, id, answer, session, trouble}   the whole answer, which ends it
     POST /car/chat/import {chat}              a whole chat from a computer that kept its own
+    POST /car/chat/dictate    a WAV           its words, {text}
+    POST /car/chat/dictating  {s}             holds the wake word at home for s seconds; 0 lets go
 
+- A dictated clip is 16 kHz mono 16-bit WAV, at most 600,000 bytes and 15 seconds. Another format is
+  refused with 400 and a longer one with 413 before anything is sent on; 502 means the voice server gave no
+  words. Neither the sound nor the words are logged or kept. Whoever dictates renews the hold every 8
+  seconds for 20 (Server.md, Dictation, says what it does to the cube). On the Mac and Windows
+  `popup/services/dictations/DictationService.js` does that, asks for the microphone, and lets go when the
+  dictating stops, the window closes, its page goes or the app quits.
 - `car/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
   command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-car.sh`
   copies the engine to `~/sunday-car/popup`. The chats are in `state/chat`.
+- A `model` is an id from the list. Without one it is the local model, and a private chat has no other.
+  A wake for a Claude model is answered at once and leaves the PC alone.
 - What is said comes in a request's body and is never logged.
 - The engine isn't given the truck's login, which is in the gateway's environment.
 

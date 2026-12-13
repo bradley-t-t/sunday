@@ -35,6 +35,26 @@
 - **Talking over it.** Sunday ducks instead of stopping, and `BargeInService.py` sorts what was said
   into stop, redirect or continue.
 
+## Dictation
+
+What someone dictates in a chat is written down here and is never a question. Both addresses answer
+this machine only, with the phone key; the car gateway is their caller (Car.md).
+
+- `ws /dictate`: one binary message of 16 kHz mono s16le, at most 15 s, answered `{"text"}` or
+  `{"error"}`. It is a websocket because `websockets` reads no request body. The same recognizer
+  reads it, one clip at a time, and a decode can't be interrupted, so a question asked meanwhile waits
+  for the clip. The log gets its length and time; the sound and the words are neither logged nor kept.
+- `GET /dictating?s=20`: holds the wake word for that many seconds, 30 at most, and `s=0` lets go.
+  The hold is one number in memory (`dictating_until`), so a device that dies while dictating lets go by
+  itself. There is one for everybody: when two people dictate, the first to stop frees it until the
+  other's next renewal.
+- During a hold, saying "Sunday" to the cube or any ear does nothing, for anyone in the house: the device
+  is told to stand down, with no chime or ring. No follow-up window opens, always listening opens nothing,
+  talking over Sunday is ignored by the server (the cube's own "stop" still works), and the open ears'
+  sound is kept as silence. A listen always listening had opened, and a follow-up window nobody has spoken
+  in, close when the hold starts. A button press always listens, and a question already being asked goes on.
+- A wake the cube held while it was disconnected doesn't say what started it, so during a hold it stands down.
+
 ## Around the pipeline
 
 - `TalkModeService.py`: the conversation windows and who holds the conversation (`local`, `grok`

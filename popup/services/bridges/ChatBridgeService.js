@@ -5,10 +5,15 @@ const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...a
 contextBridge.exposeInMainWorld("chat", {
   platform: process.platform,
   place: process.platform === "darwin" ? "mac" : "pc",
-  send: (id, text, chatId, isPrivate) => ipcRenderer.send("chat:send", id, text, chatId, isPrivate),
+  send: (id, text, chatId, isPrivate, model) => ipcRenderer.send("chat:send", id, text, chatId, isPrivate, model),
+  wake: (model) => ipcRenderer.send("chat:wake", model),
   stop: (id) => ipcRenderer.send("chat:stop", id),
   close: () => ipcRenderer.send("chat:close"),
   reveal: (chatId, file) => ipcRenderer.send("chat:reveal", chatId, file),
+  // dictation
+  micAccess: () => ipcRenderer.invoke("mic:access"),
+  dictating: (isOn) => ipcRenderer.send("mic:hold", isOn),
+  dictate: (wav) => ipcRenderer.invoke("mic:dictate", wav),
   // the chats
   open: (id) => ipcRenderer.send("chat:open", id),
   onOpened: on("chat:opened"),

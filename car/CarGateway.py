@@ -2,6 +2,7 @@
 """The phone's gateway to Sunday and the truck, reached through Tailscale Funnel at /car on port 8795.
 Every route but /health needs the phone key in X-Sunday-Key; Funnel hides the caller's address, so it is never trusted."""
 import hmac
+import io
 import json
 import queue
 import re
@@ -11,6 +12,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from services.briefings import BriefingService as briefing
@@ -18,7 +20,7 @@ from services.chats import LocalChatService as chats
 from services.feeds import HomeFeedService as home_feed
 import CarRoutine as routine
 from utils.cars.CarUtility import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
-                    VOICE_DATA, ask_truck, log, read_json, voice_json, voice_request, write_json)
+                    VOICE_DATA, ask_truck, log, read_json, voice_json, voice_request, voice_words, write_json)
 
 PORT = 8795
 PHONE_KEY = VOICE_DATA / "phone_key"
@@ -27,6 +29,10 @@ FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting fo
 
 STREAM_WAIT_S = 50      # the phone drops a request that sends nothing for about a minute
 MESSAGE_MAX = 4_000_000   # bytes in one chat message
+CLIP_MAX = 600_000      # bytes in one dictated clip ...
+CLIP_MAX_S = 15         # ... and its seconds, the voice server's own limit
+CLIP_RATE = 16000
+DICTATE_WAIT_S = 25     # the desktop gives up on a call after 30
 BAD_KEYS = 5            # wrong keys from one address before it is shut out ...
 SHUT_OUT_S = 900        # ... for this long
 
@@ -307,6 +313,19 @@ def stream_piece(job, wait):
             job["cond"].wait(left)
 
 
+def clip_pcm(body):
+    """The samples of a dictated clip. Raises ValueError unless it is 16 kHz mono 16-bit WAV."""
+    try:
+        with wave.open(io.BytesIO(body)) as w:
+            form = (w.getframerate(), w.getnchannels(), w.getsampwidth())
+            pcm = w.readframes(w.getnframes())
+    except (wave.Error, EOFError, RuntimeError) as e:      # RuntimeError: a chunk's size is wrong
+        raise ValueError("not a WAV") from e
+    if form != (CLIP_RATE, 1, 2) or not pcm or len(pcm) % 2:
+        raise ValueError("not 16 kHz mono 16-bit")
+    return pcm
+
+
 def arg(q, name):
     """One field of a parsed query, stripped, or ''."""
     return (q.get(name, [""])[0] or "").strip()
@@ -356,7 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0]
         path = path[4:] if path.startswith("/car/") else path
         if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file",
-                        "/chat/begin", "/chat/push", "/chat/finish", "/chat/import"):
+                        "/chat/begin", "/chat/push", "/chat/finish", "/chat/import",
+                        "/chat/dictate", "/chat/dictating"):
             return self.send(404, b"not found\n")
         if not self.admitted():
             return
@@ -364,7 +384,10 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length") or 0)
             if not 0 < size <= MESSAGE_MAX:
                 return self.send(413, b"too long\n")
-            body = json.loads(self.rfile.read(size))
+            body = self.rfile.read(size)
+            if path == "/chat/dictate":
+                return self.dictate(body)
+            body = json.loads(body)
             if not isinstance(body, dict):
                 raise ValueError("not an object")
         except ValueError:
@@ -375,7 +398,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/chat/delete":
                 return self.send_json(chats.delete(str(body.get("id") or "")))
             if path == "/chat/wake":
-                return self.send_json({"ok": True, "reply": chats.send({}, "wake")})
+                return self.send_json({"ok": True, "reply": chats.send({k: body.get(k) for k in ("model", "private")}, "wake")})
             if path == "/chat/file":
                 found = chats.read_file(str(body.get("id") or ""), str(body.get("file") or ""))
                 if found is None:
@@ -384,6 +407,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/chat/stop":
                 chats.stop(str(body.get("reply") or ""))
                 return self.send_json({"ok": True})
+            if path == "/chat/dictating":
+                return self.send_json(voice_json("/dictating", {"s": body.get("s")}, timeout=10, key=phone_key()))
             if path == "/chat/push":
                 return self.send_json(chats.push(body))
             if path == "/chat/finish":
@@ -400,6 +425,23 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
             log("%s failed: %s" % (path, type(e).__name__))
             return self.send(502, b"sunday failed\n")
+
+    def dictate(self, clip):
+        """A dictated clip's words. Neither the sound nor the words are logged or kept."""
+        if len(clip) > CLIP_MAX:
+            return self.send(413, b"too long\n")
+        try:
+            pcm = clip_pcm(clip)
+        except ValueError:
+            return self.send(400, b"not 16 kHz mono 16-bit WAV\n")
+        if len(pcm) > CLIP_MAX_S * CLIP_RATE * 2:
+            return self.send(413, b"too long\n")
+        try:
+            text = voice_words(pcm, timeout=DICTATE_WAIT_S, key=phone_key())
+        except (OSError, ValueError) as e:
+            log("/chat/dictate failed: %s" % type(e).__name__)
+            return self.send(502, b"sunday failed\n")
+        self.send_json({"text": text})
 
     def chat_events(self, q):
         """One reply as server-sent events, each numbered so a phone can come back for the rest."""
