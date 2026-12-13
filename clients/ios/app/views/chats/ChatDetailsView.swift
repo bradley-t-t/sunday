@@ -65,9 +65,11 @@ struct ChatDetailsView: View {
         }
     }
 
+    /// How the reply that took the last step stands. One after it may have taken none.
     private var end: ChatStepEnd {
-        if chat.isWriting { return .working }
-        return chat.lines.last?.trouble == nil ? .finished : .failed
+        let line = chat.lines.last { !$0.steps.isEmpty }
+        if chat.isWriting, line?.id == chat.lines.last?.id { return .working }
+        return line?.trouble == nil ? .finished : .failed
     }
 
     private func section(_ name: String, isEmpty: Bool, @ViewBuilder _ content: () -> some View) -> some View {
