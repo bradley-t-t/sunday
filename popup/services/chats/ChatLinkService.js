@@ -49,16 +49,18 @@ module.exports = function chatLink(ssh) {
     return mine;
   }
 
+  // `body` is a recording when it is a Buffer (WAV), and otherwise goes as JSON.
   // A call that doesn't get through is tried once more over a new tunnel. One the gateway refuses
   // throws with its `status`.
   async function call(where, body, signal) {
+    const isWav = Buffer.isBuffer(body);
     for (let last = false; ; last = true) {
       const { url, key, proc } = await connect();
       try {
         const r = await fetch(url + where, {
           method: body ? "POST" : "GET", signal,
-          headers: { "X-Sunday-Key": key, ...(body ? { "Content-Type": "application/json" } : {}) },
-          body: body && JSON.stringify(body),
+          headers: { "X-Sunday-Key": key, ...(body ? { "Content-Type": isWav ? "audio/wav" : "application/json" } : {}) },
+          body: isWav ? body : body && JSON.stringify(body),
         });
         if (r.ok) return r;
         throw Object.assign(new Error(`the Core refused ${where.split("?")[0]}: ${r.status}`), { status: r.status });

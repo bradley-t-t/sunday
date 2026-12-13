@@ -2,27 +2,28 @@
 //
 //   node ChatCommandService.js <data folder> <what>   with a JSON object on stdin
 //
-// list, open and delete print one JSON line, and so do the three a desktop's reply needs: begin puts
+// list, open and delete print one JSON line, the list with every model there is, and so do the three a desktop's reply needs: begin puts
 // a message and its empty answer in a chat and prints the chat as it was before them, finish fills the
 // answer in, and import takes in a whole chat. wake gets the model ready and reply answers a message;
 // both print a line for each thing that happens, the last of them {"type":"done"} or {"type":"error"}.
 
 const fs = require("fs");
 const chatEngine = require("./ChatEngineService.js");
+const { MODELS } = require("./ChatModelService.js");
 
 const [dataDir, what] = process.argv.slice(2);
 const asked = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
 const print = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
 const engine = chatEngine({ dataDir, onStatus: (status) => print({ type: "status", status }) });
 const { store } = engine;
-const { answerLine } = chatEngine;
+const { answerLine, modelIn } = chatEngine;
 
-async function reply({ id, text, private: isPrivate }) {
+async function reply({ id, text, model, private: isPrivate }) {
   const chat = store.read(id || "") || store.create(text, !!isPrivate);
   engine.sweep();
   print({ type: "chat", id: chat.id, title: chat.title });
   const job = engine.reply({
-    chat, text,
+    chat, text, model,
     save: () => store.save(chat),
     on: {
       token: (t) => print({ type: "token", text: t }),
@@ -36,17 +37,18 @@ async function reply({ id, text, private: isPrivate }) {
   print(trouble ? { type: "error", why: trouble } : { type: "done" });
 }
 
-async function wake() {
-  const ready = await engine.wake();
+async function wake({ model, private: isPrivate }) {
+  const ready = await engine.wake(modelIn({ private: isPrivate }, model).id);
   engine.close();
   if (ready) print({ type: "status", status: "ready" });
   print(ready ? { type: "done" } : { type: "error", why: "unreachable" });
 }
 
-function begin({ id, text, private: isPrivate, place, reply }) {
+function begin({ id, text, model, private: isPrivate, place, reply }) {
   const chat = store.read(id || "") || store.create(text, !!isPrivate);
   const before = { ...chat, lines: [...chat.lines] };
-  chat.lines.push({ who: "you", text }, { ...answerLine(place), reply });
+  chat.model = modelIn(chat, model).id;
+  chat.lines.push({ who: "you", text }, { ...answerLine(chat.model, place), reply });
   store.save(chat);
   return { chat: before };
 }
@@ -56,8 +58,8 @@ function finish({ id, reply, answer, session, trouble }) {
   const chat = store.read(id || "");
   const line = chat?.lines.find((l) => l.reply === reply);
   if (!line) return { found: false };
-  const { text, steps, files } = answer;
-  Object.assign(line, { text, steps, files, trouble: trouble || undefined });
+  const { text, steps, files, model = line.model } = answer;
+  Object.assign(line, { text, steps, files, model, trouble: trouble || undefined });
   chat.session = session || null;
   store.save(chat);
   return { found: true };
@@ -68,9 +70,9 @@ function take({ chat }) {
   return { found: !!store.read(chat.id) };
 }
 
-const ANSWERS = { begin, finish, import: take, open: ({ id }) => ({ chat: store.read(id || "") }), list: () => ({ chats: store.list() }) };
+const ANSWERS = { begin, finish, import: take, open: ({ id }) => ({ chat: store.read(id || "") }), list: () => ({ chats: store.list(), models: MODELS }) };
 
-if (what === "reply" || what === "wake") (what === "wake" ? wake() : reply(asked)).then(() => process.exit(0));
+if (what === "reply" || what === "wake") (what === "wake" ? wake(asked) : reply(asked)).then(() => process.exit(0));
 else {
   if (what === "delete") store.remove(asked.id || "");
   print(ANSWERS[what === "delete" ? "list" : what](asked));

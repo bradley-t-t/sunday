@@ -84,3 +84,20 @@ def voice_request(path, q=None, *, timeout, key=None):
 def voice_json(path, q=None, *, timeout, key=None):
     """voice_request's answer read as JSON, {} when it is empty. Raises ValueError when it isn't JSON."""
     return json.loads(voice_request(path, q, timeout=timeout, key=key).decode() or "{}")
+
+
+def voice_words(pcm, *, timeout, key):
+    """The words in a clip (16 kHz mono s16le), from the voice server's recognizer. It takes sound only over
+    a websocket. Raises OSError when it can't be reached or refuses, ValueError when it can't use the clip."""
+    from websockets.exceptions import WebSocketException
+    from websockets.sync.client import connect
+    try:
+        with connect(VOICE.replace("http", "ws", 1) + "/dictate", additional_headers={"X-Sunday-Key": key},
+                     open_timeout=10) as ws:
+            ws.send(pcm)
+            answer = json.loads(ws.recv(timeout=timeout))
+    except WebSocketException as e:
+        raise ConnectionError(type(e).__name__) from e
+    if "text" not in answer:
+        raise ValueError(answer.get("error"))
+    return answer["text"]

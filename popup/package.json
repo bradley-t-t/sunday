@@ -27,6 +27,7 @@
       "services/bridges/*.js",
       "services/menus/MenuBarService.js",
       "services/chats/*.js",
+      "services/dictations/*.js",
       "constants/prompts/*.md"
     ],
     "mac": {
@@ -36,7 +37,7 @@
       "extendInfo": {
         "LSUIElement": true,
         "NSAudioCaptureUsageDescription": "Sunday listens to what this Mac is playing so the speaker can tell it apart from your voice.",
-        "NSMicrophoneUsageDescription": "Sunday listens for its name on this Mac when the speaker cube can't hear you."
+        "NSMicrophoneUsageDescription": "Sunday listens for its name and takes down what you dictate."
       },
       "extraResources": [
         {

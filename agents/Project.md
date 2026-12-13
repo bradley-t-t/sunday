@@ -16,11 +16,21 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   - The chats are kept in one place, the Pi (`~/sunday-car/state/chat`), and every device fetches
     them from the car gateway (Car.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).
-  - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless against a local
-    model that Magnitude serves on the PC (`127.0.0.1:10100` there, an SSH tunnel to
-    `trentons-desktop` from anywhere else), started by the engine when it isn't running. A message
-    from the Mac or the PC is answered on that computer, and one from the iPhone on the Pi. A message
-    that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.md` decides).
+  - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
+    sends it with the chats. A message that names no model, or one not listed, gets the local model.
+    So does every message in a private chat, whatever it names.
+  - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless. The local model
+    is served by Magnitude on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
+    from anywhere else), started by the engine when it isn't running. Claude needs no PC: it answers
+    through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
+    `~/.claude/machine.env` on each computer, read for each reply and never logged or kept.
+    A message from the Mac or the PC is answered on that computer, and one from the iPhone on the Pi.
+    A message that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.md`
+    decides, put to the local model for its own replies and to Claude Haiku for Claude's).
+  - Each answer keeps the model that wrote it, and a chat the last one. A Claude Code session is picked
+    up only by the same kind of model, local or Claude. Otherwise the earlier lines go with the message.
+  - A reply that fails says why: `unreachable` (the PC), `signedOut` (no Claude sign-in on that computer,
+    or a refused one), `limit` (the Claude plan's) or `failed`. What it had said is kept.
   - On the Mac and the PC each reply is a process of its own (`ChatHostService.js`) that hands the Pi
     each word. It goes on when its chat, the window or the app is closed, and any device can follow it.
     A computer asleep writes nothing, and the Pi counts its reply as cut off after 90 quiet seconds.

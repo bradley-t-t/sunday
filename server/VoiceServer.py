@@ -134,6 +134,18 @@ ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anyth
 last_spoke_to = {"device": "", "at": 0.0}
 always_state = {"dev": None}
 
+# Dictation: while someone dictates in a chat, what they say isn't for Sunday, so no wake word, follow-up
+# window or open ear starts a listen before this moment. A lease: whoever dictates keeps renewing it, and
+# one that dies lets go by itself. A button press still listens.
+dictating_until = 0.0
+DICTATING_MAX_S = 30         # the furthest ahead one call can hold it
+DICTATE_MAX_S = 15           # the longest clip written down at once: a decode can't be interrupted
+dictate_turn = asyncio.Lock()    # one clip at a time, so dictation never has two of the shared threads
+
+
+def dictating() -> bool:
+    return time.monotonic() < dictating_until
+
 from services.devices.CubeRegistryService import (
     arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
     light_on, orphans, others_listening, others_saying_trigger, over_claim, over_live, over_woken, overlay_line,
@@ -2554,6 +2566,9 @@ class CubeSession:
                  and data.get("level") is not None else "",
                  f", echo {'playing' if echo.get('playing') else 'quiet'} residual "
                  f"{echo.get('excess_db')} dB over its own" if echo else "")
+        if dictating() and data.get("by") != "button":
+            await self.standdown("someone is dictating")
+            return
         if word:
             self.wake_info = {k: data.get(k) for k in ("prob", "level", "sure", "floor", "echo", "by", "lead")}
             self.preroll = decode_pcm(data.get("preroll"))
@@ -3017,7 +3032,8 @@ class CubeSession:
         """The open ear's audio: talk-over while speaking (BargeInService.py); when quiet and always listening,
         speech opens a listen, and the audio from just before is returned to hear first."""
         samples = talk.pcm_float(pcm)
-        self.over_audio.append((self.over_n, samples))
+        # What is dictated is never kept, here either.
+        self.over_audio.append((self.over_n, np.zeros_like(samples) if dictating() else samples))
         self.over_n += len(samples)
         while self.over_audio and self.over_n - self.over_audio[0][0] > OVER_KEEP * RATE:
             self.over_audio.popleft()
@@ -3070,7 +3086,7 @@ class CubeSession:
     def idle_ok(self) -> bool:
         """Whether this device's open ear is always listening now: it is the chosen device and nothing else
         talks or listens. While a computer plays sound, it needs its name."""
-        if always_state["dev"] is not self or not listen_always.on or muted or self.hw_muted \
+        if always_state["dev"] is not self or not listen_always.on or muted or self.hw_muted or dictating() \
                 or self.over_seg is not None or self.vad is not None:
             return False
         if any(d.is_talking() for d in speakers()) or any(c.vad is not None for c in cubes if c is not self):
@@ -3157,7 +3173,7 @@ class CubeSession:
         now = time.monotonic()
         frm = max(start - int(OVER_PAD * RATE), self.over_audio[0][0] if self.over_audio else 0)
         talking = [d for d in dict.fromkeys([self] + list(cubes)) if d.is_talking()]
-        ignore = "muted" if muted else "nothing is talking" if not talking else ""
+        ignore = "muted" if muted else "dictating" if dictating() else "nothing is talking" if not talking else ""
         # Only a plain stop counts while a computer plays sound or another device's mic is open:
         # anything else could be answered twice.
         stop_only = (OVER_AUDIO_GATE if AUDIO_GATE and computer_playing() else
@@ -5303,6 +5319,54 @@ def route_phone_note(q: dict) -> Response:
     return respond(200 if ok else 400, {"ok": ok})
 
 
+async def route_dictating(q: dict) -> Response:
+    """/dictating?s=20: someone is dictating for the next s seconds; s=0 lets go."""
+    global dictating_until
+    try:
+        s = float(q.get("s", ""))
+    except ValueError:
+        s = -1.0
+    if not s >= 0:
+        return respond(400, {"ok": False})
+    was = dictating()
+    dictating_until = time.monotonic() + min(s, DICTATING_MAX_S) if s else 0.0
+    if was != dictating():
+        log.info("dictation %s", "over: wakes are answered again" if was else "started: only a button press is answered")
+    if s and not was:
+        for cube in list(cubes):
+            if cube.vad is None or not (cube.idle or cube.followup and not cube.heard_speech):
+                continue
+            qid = cube.qid
+            cube.drop_idle("someone is dictating")
+            if cube.vad is not None:
+                await cube.standdown("someone is dictating")     # a follow-up window nobody has spoken in
+            broadcast(type="idle", id=qid)      # no listen follows to take its place on the popups
+    return respond(200, {"ok": True})
+
+
+async def dictate(ws):
+    """/dictate: one message of 16 kHz mono s16le, answered {"text"} or {"error"}. The words are
+    neither logged nor kept."""
+    try:
+        pcm = await ws.recv()
+    except websockets.ConnectionClosed:
+        return
+    if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:
+        answer = {"error": "not audio"}
+    elif len(pcm) > DICTATE_MAX_S * RATE * 2:
+        answer = {"error": "too long"}
+    else:
+        async with dictate_turn:
+            if ws.state is not State.OPEN:
+                return              # given up on while it waited its turn
+            began = time.monotonic()
+            text = await asyncio.get_running_loop().run_in_executor(None, transcribe, talk.pcm_float(pcm), False)
+        log.info("dictation: %.1f s written down in %.0f ms", len(pcm) / (RATE * 2), (time.monotonic() - began) * 1000)
+        answer = {"text": text}
+    with contextlib.suppress(websockets.ConnectionClosed):
+        await ws.send(json.dumps(answer))
+
+
 async def route_speak(q: dict, qs: dict) -> Response:
     """/speak: the WAV the phone plays, for a service answering the phone itself."""
     # For the car gateway, in the voice /phone answers in (rate=24000 for a smaller file).
@@ -5385,6 +5449,10 @@ async def health(connection, request):
     if path in ("/phone", "/phone/text", "/phone/note", "/speak") and (home if path == "/phone" else local) \
             and not phone_keyed(request):
         return route_wrong_key()
+    if path in ("/dictate", "/dictating") and not (local and phone_keyed(request)):
+        return route_wrong_key()
+    if path == "/dictating":
+        return await route_dictating(q)
     if path == "/phone" and home:
         return await route_phone(q)
     if path == "/phone/text" and local:
@@ -5401,6 +5469,9 @@ async def health(connection, request):
 
 
 async def handler(ws):
+    if ws.request.path.partition("?")[0] == "/dictate":
+        await dictate(ws)
+        return
     if ws.request.path.startswith("/events"):
         # A popup: it says whether its computer is playing sound, how its overlay stands (Windows),
         # and what was switched there.

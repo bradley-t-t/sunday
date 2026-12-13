@@ -1,16 +1,18 @@
-// Sunday as a local model on the PC, written to instead of spoken to. The Mac and Windows run this for
-// what is written on them (ChatHostService.js), and the Core for the iPhone (ChatCommandService.js).
-// Each message runs Claude Code headless against that model, on the computer this file runs on, which
-// gives it Claude Code's tools (shell, files, edits, search, the web).
-// The model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
+// Sunday written to instead of spoken to, as a local model on the PC or as Claude (ChatModelService.js).
+// The Mac and Windows run this for what is written on them (ChatHostService.js), and the Core for the
+// iPhone (ChatCommandService.js). Each message runs Claude Code headless on the computer this file runs
+// on, which gives the model Claude Code's tools (shell, files, edits, search, the web).
+// The local model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
 // directly; anything else reaches it through an SSH tunnel to the PC. When nothing answers, the
-// engine starts `magnitude serve` itself.
+// engine starts `magnitude serve` itself. Claude needs nothing of the PC's: it answers through the
+// owner's long-lived sign-in in ~/.claude/machine.env, which each computer has.
 
 const { spawn, execFile } = require("child_process");
 const fs = require("fs");
 const net = require("net");
 const os = require("os");
 const path = require("path");
+const { modelOf, GATE } = require("./ChatModelService.js");
 const chatStore = require("./ChatStoreService.js");
 
 const MODEL_PORT = 10100;          // Magnitude on the PC
@@ -24,6 +26,7 @@ const CHANGE_GATE = prompt("ChangeGatePrompt.md");
 const PRIVATE_PREFIX = "sunday-private-";
 const SAME_STEP_MAX = 4;           // the same step this many times in a row is a model going in circles ...
 const STEPS_MAX = 100;             // ... and so is a reply this long. Either ends it.
+const GATE_MS = 120000;            // how long the change gate may take
 // A message that asks for a change gets every tool. Any other gets Claude Code's default mode with
 // the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
 const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
@@ -32,6 +35,9 @@ const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
   "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
 const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
 const HOME = os.homedir();
+const SIGN_IN = path.join(HOME, ".claude", "machine.env");
+// What Claude Code says is wrong, as the chat's own troubles. Any other error is "failed".
+const REFUSALS = { authentication_failed: "signedOut", rate_limit: "limit", billing_error: "limit" };
 const CLAUDE = (isWindows
   ? [path.join(HOME, ".local", "bin", "claude.exe")]
   : [path.join(HOME, ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]).find((p) => fs.existsSync(p)) || "claude";
@@ -55,8 +61,22 @@ function stepLabel(name, input = {}) {
   }
 }
 
-// An answer before its first word.
-const answerLine = (place = PLACE) => ({ who: "sunday", text: "", steps: [], files: [], place });
+// The model that answers in a chat when `id` is asked for. A private chat stays on the owner's own
+// computers, so only the local model answers there.
+const modelIn = (chat, id) => modelOf(chat.private ? "" : id);
+
+// An answer before its first word, by the model with that id.
+const answerLine = (model, place = PLACE) => ({ who: "sunday", text: "", steps: [], files: [], place, model });
+
+// The owner's Claude sign-in, "" when this computer has none. It is read for each reply, given to that
+// reply's Claude Code and kept nowhere else.
+function signIn() {
+  try { return /^CLAUDE_CODE_OAUTH_TOKEN=["']?([^\s"']+)/m.exec(fs.readFileSync(SIGN_IN, "utf8"))?.[1] || ""; } catch (_) { return ""; }
+}
+
+// This program's environment without what another Claude Code left in it, which would send a reply
+// somewhere else or change its tools.
+const ownEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|ANTHROPIC)/i.test(name)));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -72,7 +92,7 @@ const freePort = () => new Promise((resolve, reject) => {
 module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () => {} }) {
   let port = isWindows ? MODEL_PORT : tunnelPort;
   let tunnel = null;
-  let model = "";
+  let served = "";                 // the local model's own name on the PC
   let waking = null;
   let closed = false;
   const store = chatStore(dataDir);
@@ -85,8 +105,8 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       const r = await fetch(`${base()}/models`, { headers: { Authorization: "Bearer local" }, signal: AbortSignal.timeout(3000) });
       if (!r.ok) return false;
       const ids = ((await r.json()).data || []).map((m) => m.id);
-      model = ids.find((id) => /abliterated|uncensored/i.test(id)) || ids[0] || "";
-      return !!model;
+      served = ids.find((id) => /abliterated|uncensored/i.test(id)) || ids[0] || "";
+      return !!served;
     } catch (_) { return false; }
   }
 
@@ -134,8 +154,10 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       { timeout: 60000 }, (e) => { if (e) console.warn("starting the model failed", e.message); });
   }
 
-  // Ready when the model answers; otherwise opens the way to it, starts it, and waits for it.
-  function wake() {
+  // Ready when the local model answers; otherwise opens the way to it, starts it, and waits for it.
+  // Claude is always ready.
+  async function wake(id) {
+    if (!modelOf(id).local) return true;
     if (waking) return waking;
     waking = (async () => {
       if (await reachable()) return true;
@@ -165,10 +187,10 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
     return dir;
   };
 
-  // The session that carries `chat`, when it was written here, holds every line before this one and
-  // Claude Code still has it (it clears them after a month).
-  function sessionOf({ session, lines }, config) {
-    if (session?.place !== PLACE || session.lines !== lines.length) return "";
+  // The session that carries `chat`, when it was written here, by the same kind of model (local or
+  // Claude), holds every line before this one and Claude Code still has it (it clears them after a month).
+  function sessionOf({ session, lines }, config, { local }) {
+    if (session?.place !== PLACE || session.lines !== lines.length || modelOf(session.model).local !== local) return "";
     const projects = path.join(config, "projects");
     try { return fs.readdirSync(projects).some((p) => fs.existsSync(path.join(projects, p, `${session.id}.jsonl`))) ? session.id : ""; } catch (_) { return ""; }
   }
@@ -193,20 +215,20 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
     }
   }
 
-  // Whether a message asks for something on a computer to change. Anything but a clear yes is no.
-  async function asksForChange(text) {
+  // The local model's answer to the change gate's question, "" when it gives none.
+  async function localGate(question) {
     try {
       const r = await fetch(`${base()}/chat/completions`, {
         method: "POST",
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(GATE_MS),
         headers: { "Content-Type": "application/json", Authorization: "Bearer local" },
         body: JSON.stringify({
-          model, temperature: 0, max_tokens: 4, chat_template_kwargs: { enable_thinking: false },
-          messages: [{ role: "system", content: CHANGE_GATE }, { role: "user", content: `Last message:\n${text}` }],
+          model: served, temperature: 0, max_tokens: 4, chat_template_kwargs: { enable_thinking: false },
+          messages: [{ role: "system", content: CHANGE_GATE }, { role: "user", content: question }],
         }),
       });
-      return r.ok && /^\W*yes\b/i.test((await r.json()).choices?.[0]?.message?.content || "");
-    } catch (_) { return false; }
+      return r.ok ? (await r.json()).choices?.[0]?.message?.content || "" : "";
+    } catch (_) { return ""; }
   }
 
   // The lines so far, sent with the message when no session on disk carries them.
@@ -221,47 +243,56 @@ You are Sunday in the chat above, and you remember all of it. It is kept in no f
 ${text}` : text;
   };
 
-  // Answers `text` in `chat`, adding both lines to it. `save` is called with the question in it, and
+  // What Claude Code is told of the model it runs: the one on the PC, or Claude with the owner's sign-in.
+  const modelEnv = (token) => (token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {
+    ANTHROPIC_BASE_URL: `${origin()}/inference/anthropic`,
+    ANTHROPIC_AUTH_TOKEN: "local",
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_MODEL: served,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: served,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: served,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: served,
+  });
+
+  // Answers `text` in `chat` with the model asked for, adding both lines to it. `save` is called with the question in it, and
   // again with the answer. Returns { answer, done, stop }: done resolves to what went wrong, "" when
   // nothing did or the reply was stopped.
-  function reply({ chat, text, save = () => {}, on = {} }) {
+  function reply({ chat, text, model, save = () => {}, on = {} }) {
     const before = { session: chat.session, lines: [...chat.lines] };
-    const answer = answerLine();
+    const { id, local } = modelIn(chat, model);
+    const answer = answerLine(id);
+    chat.model = id;
     chat.lines.push({ who: "you", text }, answer);
     let session = "";
     let proc = null, stopped = false, home = "", quit;
     const halted = new Promise((resolve) => { quit = () => resolve(""); });   // stopped before Claude Code began
 
+    // Claude's answer to the change gate's question. Stopping the reply ends this too.
+    const claudeGate = (question, how) => new Promise((resolve) => {
+      proc = execFile(CLAUDE, ["-p", "--setting-sources", "user", "--strict-mcp-config", "--tools", "", "--no-session-persistence",
+        "--system-prompt", CHANGE_GATE, "--model", GATE], { ...how, timeout: GATE_MS }, (e, said) => resolve(e ? "" : said));
+      proc.stdin.on("error", () => {});
+      proc.stdin.end(question);
+    });
+
     async function run() {
-      const awake = await wake();
+      const awake = await wake(id);
       if (stopped) return "";
       if (!awake) return "unreachable";
+      const token = local ? "" : signIn();
+      if (!local && !token) return "signedOut";
       onStatus("ready");
-      const change = await asksForChange(text);
-      if (stopped) return "";
       if (chat.private) home = privateHome();
       const config = home || path.join(store.work(chat.id), "agent");
-      const resumed = home ? "" : sessionOf(before, config);
-      const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-        "--setting-sources", "user", "--model", model, "--append-system-prompt", PROMPT, ...(change ? CHANGES : READS)];
-      if (home) args.push("--no-session-persistence");
-      else if (resumed) args.push("--resume", resumed);
-      proc = spawn(CLAUDE, args, {
+      const how = {
         cwd: workspace(chat),
         windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
         env: {
-          ...process.env,
+          ...ownEnv(),
           PATH: [process.env.PATH, isWindows ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"].filter(Boolean).join(path.delimiter),
           CLAUDE_CONFIG_DIR: config,
           ...(home ? { CLAUDE_CODE_TMPDIR: home } : {}),
-          ANTHROPIC_BASE_URL: `${origin()}/inference/anthropic`,
-          ANTHROPIC_AUTH_TOKEN: "local",
-          ANTHROPIC_API_KEY: "",
-          ANTHROPIC_MODEL: model,
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-          ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-          ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+          ...modelEnv(token),
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           // Its memory tells the model to keep what it learns in files, and to look for answers there.
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
@@ -270,14 +301,25 @@ ${text}` : text;
           CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
           DISABLE_AUTOUPDATER: "1",
         },
-      });
+      };
+      // Whether the message asks for something on a computer to change. Anything but a clear yes is no.
+      const question = `Last message:\n${text}`;
+      const change = /^\W*yes\b/i.test(await (local ? localGate(question) : claudeGate(question, how)));
+      if (stopped) return "";
+      const resumed = home ? "" : sessionOf(before, config, { local });
+      const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--setting-sources", "user", "--model", local ? served : id, "--append-system-prompt", PROMPT, ...(change ? CHANGES : READS)];
+      if (!local) args.push("--strict-mcp-config");
+      if (home) args.push("--no-session-persistence");
+      else if (resumed) args.push("--resume", resumed);
+      proc = spawn(CLAUDE, args, { ...how, stdio: ["pipe", "pipe", "pipe"] });
       proc.stdin.on("error", () => {});
       proc.stdin.end(resumed ? text : withLines(before.lines, text));
       return follow();
     }
 
     function follow() {
-      let buf = "", errored = false, log = "", lastStep = "", same = 0;
+      let buf = "", errored = false, log = "", lastStep = "", same = 0, refusal = "failed";
       const writes = new Map();    // a write under way, by its tool call, until it is known to have worked
       const say = (t) => { answer.text += t; on.token?.(t); };
       const handle = (e) => {
@@ -288,6 +330,7 @@ ${text}` : text;
           if (ev.type === "content_block_start" && ev.content_block?.type === "text" && answer.text) say("\n\n");
           if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") say(ev.delta.text);
         } else if (e.type === "assistant") {
+          if (e.error) refusal = REFUSALS[e.error] || "failed";
           for (const c of e.message?.content || []) {
             if (c.type !== "tool_use") continue;
             const key = `${c.name} ${JSON.stringify(c.input)}`;
@@ -325,6 +368,7 @@ ${text}` : text;
         // Claude Code stopped on purpose exits with a code of its own, which is no failure.
         if (stopped || code === 0 && !errored) return resolve("");
         console.warn("the reply failed", code, home ? "" : log.trim());
+        if (!local) return resolve(refusal);
         resolve((await reachable()) ? "failed" : "unreachable");
       }));
     }
@@ -333,7 +377,7 @@ ${text}` : text;
     const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then(async (trouble) => {
       if (trouble) answer.trouble = trouble;
       // One cut short doesn't hold the answer as it was left, so the lines are sent next time.
-      chat.session = session && !stopped && !trouble ? { place: PLACE, id: session, lines: chat.lines.length } : null;
+      chat.session = session && !stopped && !trouble ? { place: PLACE, id: session, lines: chat.lines.length, model: id } : null;
       save();
       if (home) await remove(home);
       return trouble;
@@ -352,4 +396,5 @@ ${text}` : text;
 };
 
 module.exports.PLACE = PLACE;
+module.exports.modelIn = modelIn;
 module.exports.answerLine = answerLine;

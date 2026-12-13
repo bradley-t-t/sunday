@@ -1,6 +1,6 @@
 // One reply of the desktop chat's, in a process of its own, so quitting or updating the app doesn't end
 // it. LocalChatService.js starts it as `ChatHostService.js <data folder>` and sends it { ssh, reply,
-// chat, text }. It writes the reply on this computer and hands the Core each thing that happens, where
+// chat, text, model }. It writes the reply on this computer and hands the Core each thing that happens, where
 // any device can follow it, and the whole answer at the end. The Core's answers say when to stop.
 
 const { spawn } = require("child_process");
@@ -13,7 +13,7 @@ const FINISH_WAIT_MS = 15000;          // many tries, this far apart
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function host(dataDir, { ssh, reply, chat, text }) {
+async function host(dataDir, { ssh, reply, chat, text, model }) {
   const link = chatLink(ssh);
   const events = [];
   let sent = 0, told = "", over = false, wake = () => {};
@@ -22,7 +22,7 @@ async function host(dataDir, { ssh, reply, chat, text }) {
   // An idle Mac stays awake for as long as this process runs.
   if (process.platform === "darwin") spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).on("error", () => {});
   const job = engine.reply({
-    chat, text,
+    chat, text, model,
     on: {
       token: (t) => add({ type: "token", text: t }),
       step: (step) => add({ type: "step", text: step }),

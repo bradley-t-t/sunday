@@ -1,5 +1,5 @@
 // The chats, kept on the Core until they are deleted. A saved one is a JSON file in chats/ with its
-// title, its lines and the Claude Code session that last carried it. A private one is a folder of its
+// title, its lines, the model that last answered and the Claude Code session that last carried it. A private one is a folder of its
 // own in private/: the chat, sealed with a key only that folder holds. Deleting it overwrites the key
 // first, so no copy of the chat that the disk still holds can be read.
 // Every computer that writes a chat's replies has a folder for it in work/: what Claude Code keeps of
@@ -8,6 +8,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { modelOf } = require("./ChatModelService.js");
 
 const ID = /^[0-9a-z]+$/;
 const TITLE_LENGTH = 60;
@@ -27,6 +28,13 @@ const unseal = (key, data) => {
 
 const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 
+// A chat or an answer saved with no model is the local model's.
+function withModels(chat) {
+  chat.model = modelOf(chat.model).id;
+  for (const line of chat.lines) if (line.who === "sunday") line.model ||= modelOf().id;
+  return chat;
+}
+
 module.exports = function chatStore(dataDir) {
   const dir = path.join(dataDir, "chats"), privateDir = path.join(dataDir, "private"), workDir = path.join(dataDir, "work");
   const file = (id) => path.join(dir, `${id}.json`);
@@ -38,8 +46,8 @@ module.exports = function chatStore(dataDir) {
   function read(id) {
     if (!ID.test(id)) return null;
     try {
-      if (fs.existsSync(folder(id))) return JSON.parse(unseal(fs.readFileSync(keyFile(id)), fs.readFileSync(sealed(id))));
-      return JSON.parse(fs.readFileSync(file(id), "utf8"));
+      if (fs.existsSync(folder(id))) return withModels(JSON.parse(unseal(fs.readFileSync(keyFile(id)), fs.readFileSync(sealed(id)))));
+      return withModels(JSON.parse(fs.readFileSync(file(id), "utf8")));
     } catch (e) {
       if (e.code !== "ENOENT") console.warn("reading a chat failed", e.code || e.name);
       return null;
@@ -51,14 +59,14 @@ module.exports = function chatStore(dataDir) {
   function list() {
     const ids = [...names(dir).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)), ...names(privateDir)];
     return ids.map(read).filter(Boolean)
-      .map(({ id, title, updated, private: isPrivate, lines }) => ({ id, title, updated, private: !!isPrivate, lines: lines.length }))
+      .map(({ id, title, updated, private: isPrivate, model, lines }) => ({ id, title, updated, private: !!isPrivate, model, lines: lines.length }))
       .sort((a, b) => b.updated - a.updated);
   }
 
   function create(text, isPrivate = false) {
     const line = text.replace(/\s+/g, " ").trim();
     const title = line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line;
-    return { id: Date.now().toString(36), title, private: isPrivate, session: null, updated: Date.now(), lines: [] };
+    return { id: Date.now().toString(36), title, private: isPrivate, model: modelOf().id, session: null, updated: Date.now(), lines: [] };
   }
 
   // A private chat's key, made with its folder.
