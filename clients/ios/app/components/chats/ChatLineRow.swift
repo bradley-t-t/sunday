@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// One line of a chat: the owner's in a soft bubble, Sunday's plain on the ground under the name of
-/// the model that wrote it.
+/// One line of a chat: the owner's in a soft bubble, Sunday's plain on the ground, under a word for
+/// how it is going while it is being written.
 struct ChatLineRow: View, Equatable {
     let line: ChatLine
-    /// The name of the model that wrote it.
-    let name: String
     /// What Sunday is doing on this line; nil once it is over.
     let mood: ChatRing.Mood?
+    /// The computer that writes it is still waking up.
+    let isWaking: Bool
     /// Its files that can be shown here.
     let opens: [String]
     let onFile: (String) -> Void
@@ -16,7 +16,7 @@ struct ChatLineRow: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var still
 
     static func == (a: ChatLineRow, b: ChatLineRow) -> Bool {
-        a.line == b.line && a.name == b.name && a.mood == b.mood && a.opens == b.opens
+        a.line == b.line && a.mood == b.mood && a.isWaking == b.isWaking && a.opens == b.opens
     }
 
     var body: some View {
@@ -33,7 +33,7 @@ struct ChatLineRow: View, Equatable {
                 .padding(.leading, 56)
         case .sunday:
             VStack(alignment: .leading, spacing: 10) {
-                label
+                if let mood { state(mood).transition(.opacity) }
                 if !line.steps.isEmpty { ChatSteps(steps: line.steps, end: mood != nil ? .working : line.trouble != nil ? .failed : .finished).transition(Motion.rise(still)) }
                 if !line.text.isEmpty { MarkdownText(text: line.text) }
                 if !line.files.isEmpty { files.transition(Motion.rise(still)) }
@@ -42,15 +42,19 @@ struct ChatLineRow: View, Equatable {
             .animation(Motion.spring(still), value: line.steps)
             .animation(Motion.spring(still), value: line.files)
             .animation(Motion.spring(still), value: line.trouble)
+            .animation(Motion.spring(still), value: mood == nil)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Sunday")
         }
     }
 
-    private var label: some View {
+    private func state(_ mood: ChatRing.Mood) -> some View {
         HStack(spacing: 7) {
-            ChatMark(mood: mood ?? .resting)
-            Text(name).foregroundStyle(Theme.quiet)
-            if mood == .thinking { Text("Thinking").foregroundStyle(Theme.thinking).transition(.opacity) }
+            ChatMark(mood: mood)
+            Text(isWaking ? ChatStatus.waking.words : mood == .thinking ? "Thinking" : "Writing")
+                .foregroundStyle(mood.color)
+                .contentTransition(.opacity)
         }
         .font(.caption.weight(.medium))
         .animation(Motion.spring(still), value: mood)

@@ -85,9 +85,6 @@ final class ChatContext {
         waking = Task { await wake() }
     }
 
-    /// The name of the model with that id, or nil when it isn't in the list.
-    func name(of id: String?) -> String? { models.first { $0.id == id }?.name }
-
     var steps: [String] { lines.flatMap(\.steps) }
     var files: [String] {
         var seen = Set<String>()

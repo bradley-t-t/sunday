@@ -50,10 +50,10 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
   The conversation slides aside to show the chats under it, and how Sunday is, the files and the steps are in the
   Details sheet. `sunday://chat` opens it.
 - The title opens the models the Pi lists. The choice is kept on the phone, and an open chat brings its own. Private
-  Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model,
-  named above it: a Claude model, or the local one, the only one that needs the PC on. The Pi runs the desktop's own
-  chat engine for the phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the same ones the
-  Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
+  Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model:
+  a Claude model, or the local one, the only one that needs the PC on. Only the title names it. The Pi runs the
+  desktop's own chat engine for the phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the
+  same ones the Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
 - Once the Pi has the message the reply goes on without the phone. Opening the chat, or a broken stream, picks it up.
 - Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them is kept on the
   phone. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
