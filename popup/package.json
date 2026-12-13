@@ -2,7 +2,7 @@
   "name": "sunday-popup",
   "productName": "Sunday",
   "version": "1.0.0",
-  "description": "Sunday on the desktop: one popup from its mark in the Mac menu bar and the Windows notification area",
+  "description": "Sunday on the desktop: a popup and a chat window from its mark in the Mac menu bar and the Windows notification area",
   "main": "main.js",
   "private": true,
   "scripts": {
