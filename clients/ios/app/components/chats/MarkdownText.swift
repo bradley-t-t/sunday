@@ -34,7 +34,7 @@ private enum MarkdownBlock: Equatable {
     }
 
     static func read(_ text: String) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = [], paragraph: [String] = [], code: (fence: Int, language: String, lines: [String])?
+        var blocks: [MarkdownBlock] = [], paragraph: [String] = [], code: (fence: Substring, language: String, lines: [String])?
         let lines = text.components(separatedBy: "\n")
         func endParagraph() {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
@@ -50,10 +50,10 @@ private enum MarkdownBlock: Equatable {
             at += 1
             if let open = code {
                 // A shorter fence inside is part of the code.
-                if bare.count >= open.fence, bare.allSatisfy({ $0 == "`" }) { endCode() } else { code?.lines.append(line) }
-            } else if let m = bare.firstMatch(of: /^(`{3,})\s*([^`\s]*)[^`]*$/) {
+                if bare.count >= open.fence.count, bare.allSatisfy({ $0 == open.fence.first }) { endCode() } else { code?.lines.append(line) }
+            } else if let m = bare.firstMatch(of: /^(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/) {
                 endParagraph()
-                code = (m.1.count, String(m.2), [])
+                code = (m.1, String(m.2), [])
             } else if bare.isEmpty {
                 endParagraph()
             } else if let m = bare.firstMatch(of: /^(#{1,6}) (.+)$/) {
