@@ -51,11 +51,19 @@ module.exports = function startLocalChat({ ssh }) {
     } catch (e) { console.warn("fetching the chats failed", e.message); status("unreachable"); }
   }
 
+  // Shows a chat as the Core has it, after a reply whose words changed on the way.
+  async function reread(id, signal) {
+    try {
+      const { chat } = await link.ask("/chat/open", { id });
+      if (chat && !signal.aborted) send("chat:opened", chat, "");
+    } catch (e) { console.warn("reading a chat again failed", e.message); }
+  }
+
   // Follows a reply on the Core from its start. A stream that breaks is picked up where it left off.
   async function follow(id, chatId) {
     followed?.abort();
     const { signal } = followed = new AbortController();
-    let seen = 0;
+    let seen = 0, isRewritten = false;
     for (let misses = 0; misses < TRIES && !signal.aborted; misses++) {
       try {
         for await (const [number, event] of link.events(id, seen, signal)) {
@@ -65,8 +73,10 @@ module.exports = function startLocalChat({ ssh }) {
           if (event.type === "status") status(event.status);
           else if (event.type === "done" || event.type === "error") {
             send(`chat:${event.type}`, id, event.why);
+            if (isRewritten) await reread(chatId, signal);
             return refresh();
-          } else send(`chat:${event.type}`, id, event.text);
+          } else if (event.type === "answer") isRewritten = true;
+          else send(`chat:${event.type}`, id, event.text);
         }
       } catch (e) {
         if (signal.aborted) return;

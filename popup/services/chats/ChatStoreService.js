@@ -66,7 +66,7 @@ module.exports = function chatStore(dataDir) {
   function create(text, isPrivate = false) {
     const line = text.replace(/\s+/g, " ").trim();
     const title = line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line;
-    return { id: Date.now().toString(36), title, private: isPrivate, model: modelOf().id, session: null, updated: Date.now(), lines: [] };
+    return { id: Date.now().toString(36), title, private: isPrivate, session: null, updated: Date.now(), lines: [] };
   }
 
   // A private chat's key, made with its folder.
