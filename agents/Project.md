@@ -27,10 +27,14 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     is served by Magnitude on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
     from anywhere else), started by the engine when it isn't running. Claude needs no PC: it answers
     through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
-    `~/.claude/machine.env` on each computer, read for each reply and never logged or kept.
+    `~/.claude/machine.env` on each computer (`ChatSignInService.js`), read for each reply and never logged or kept.
     A message from the Mac or the PC is answered on that computer, and one from the iPhone on the Pi.
     A message that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.md`
     decides, put to the local model for its own replies and to Claude Haiku for Claude's).
+    The web search in Claude Code runs on Anthropic's servers, which the local model can't use, so
+    `ChatSearchService.js` has Claude Haiku search for it. The local model is asked first whether a
+    message needs a search (`SearchGatePrompt.md`), and the engine runs that one before the answer.
+    In a private chat nothing is searched: the answer opens by saying it is from memory.
   - Each answer keeps the model that wrote it, and a chat the last one. A Claude Code session is picked
     up only by the same kind of model, local or Claude. Otherwise the earlier lines go with the message.
   - A reply that fails says why: `unreachable` (the PC), `signedOut` (no Claude sign-in on that computer,

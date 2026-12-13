@@ -187,9 +187,9 @@ def clients_on_8794():
     return st
 
 
-# A reply in the chat is written in a Sunday.exe of its own (popup/services/chats/ChatHostService.js),
-# which is not the app: it says nothing about the app running, and a restart leaves it alone.
-WIN_REPLIES = """$replies = @(Get-CimInstance Win32_Process -Filter "name='Sunday.exe'" | ? { $_.CommandLine -match 'ChatHostService' } | % ProcessId)"""
+# A reply in the chat is written in a Sunday.exe of its own (popup/services/chats/ChatHostService.js), with
+# one more for its web search (ChatSearchService.js). Neither is the app: it says nothing about the app running, and a restart leaves it alone.
+WIN_REPLIES = """$replies = @(Get-CimInstance Win32_Process -Filter "name='Sunday.exe'" | ? { $_.CommandLine -match 'Chat(Host|Search)Service' } | % ProcessId)"""
 WIN_APP = "Get-Process Sunday -ErrorAction SilentlyContinue | ? { $replies -notcontains $_.Id }"
 
 WIN_PROBE = r"""
