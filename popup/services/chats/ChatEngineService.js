@@ -105,7 +105,13 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       const r = await fetch(`${base()}/models`, { headers: { Authorization: "Bearer local" }, signal: AbortSignal.timeout(3000) });
       if (!r.ok) return false;
       const ids = ((await r.json()).data || []).map((m) => m.id);
-      served = ids.find((id) => /abliterated|uncensored/i.test(id)) || ids[0] || "";
+      // Prefer the uncensored instruct build: a gentle "heretic" decensor of an instruction-tuned
+      // model, which follows instructions and recovers from a wrong step far better than a raw
+      // abliteration of the base model does. Fall back to any uncensored model, then to whatever is
+      // loaded, so a reply is never refused for lack of a match.
+      served = ids.find((id) => /instruct/i.test(id) && /heretic|uncensored|abliterated/i.test(id))
+        || ids.find((id) => /heretic|uncensored|abliterated/i.test(id))
+        || ids[0] || "";
       return !!served;
     } catch (_) { return false; }
   }
