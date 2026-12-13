@@ -4,6 +4,7 @@ The file list comes from main's popup/package.json `build.files`, so it follows 
 import base64
 import datetime as dt
 import hashlib
+import html
 import json
 import re
 import subprocess
@@ -24,7 +25,7 @@ BRANCH = "origin/main"
 FETCH_LOCK = HOME / "routine-logs" / "sunday-src-fetch.lock"
 # App code from build.files is compared, except host.json, which is baked in at build.
 SKIP_CODE = ("host.json",)
-CODE_EXT = (".js", ".html", ".css")
+CODE_EXT = (".js", ".html", ".css", ".woff2")
 # Resources compared, by their shipped (`to`) names. The Mac's ear runs outside the app's code: its
 # Python as shipped, and the audio helper's source, shipped beside the binary so a change is seen.
 SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
@@ -34,6 +35,8 @@ CUBE_IP = "192.0.2.37"
 WIN_STAGE = "C:/Users/trent/AppData/Local/Temp/sunday-deploy"
 SIGNED_OUT = "nobody is signed in, so there is no desktop to run Sunday on; it starts at sign-in"
 OFFLINE = "offline (asleep or off), nothing to check"
+# cmd.exe on the PC refuses a line of about 8,170 characters.
+WIN_COMMAND_MAX = 8000
 SSH = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
 # A problem the check could not repair that has lasted this long goes in the run's ROUTINE-STATUS
 # line, so routine-run.py files a ticket; most last one or two checks while an app restarts.
@@ -58,10 +61,23 @@ def run(cmd, timeout=60, inp=None):
         return 124, "timed out"
 
 
+def ps_error(out):
+    """What went wrong, from the XML PowerShell writes its errors in, without the script position after it."""
+    text = html.unescape("".join(re.findall(r'<S S="Error">(.*?)</S>', out, re.S)))
+    text = re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m[1], 16)), text)
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return " ".join(re.split(r"^At line:", text, maxsplit=1, flags=re.M)[0].split())[:200]
+
+
 def ps(script, timeout=180):
     enc = base64.b64encode(script.encode("utf-16-le")).decode()
-    rc, out = run(SSH + [WIN, f"powershell -NoProfile -NonInteractive -EncodedCommand {enc}"], timeout)
+    command = f"powershell -NoProfile -NonInteractive -EncodedCommand {enc}"
+    if len(command) > WIN_COMMAND_MAX:
+        return 1, f"the command for the PC is {len(command):,} characters, over the {WIN_COMMAND_MAX:,} it can take, so it was not sent"
+    rc, out = run(SSH + [WIN, command], timeout)
     lines = [l for l in out.splitlines() if not l.startswith("#< CLIXML") and not l.startswith("<Objs")]
+    if rc != 0:
+        lines.append(ps_error(out))
     return rc, "\n".join(lines).strip()
 
 
@@ -201,6 +217,7 @@ Remove-Item $tmp -Recurse -Force
 $h | ConvertTo-Json -Compress
 """
 
+# The stage holds only changed files, so it is copied whole: naming each would outgrow the command line.
 WIN_DEPLOY = r"""
 $ErrorActionPreference = 'Stop'
 $res = "$env:LOCALAPPDATA\Programs\Sunday\resources"
@@ -209,7 +226,8 @@ $x = "$stage\x"
 if (Test-Path $x) { Remove-Item $x -Recurse -Force }
 & npx.cmd -y @electron/asar extract "$res\app.asar" $x 2>$null | Out-Null
 if (-not (Test-Path "$x\main.js")) { throw 'could not open the installed app.asar' }
-foreach ($f in @(__APPCHANGED__)) { $d = Join-Path $x $f; New-Item -ItemType Directory -Force (Split-Path $d) | Out-Null; Copy-Item (Join-Path "$stage\app" $f) $d -Force }
+if (@(Get-ChildItem "$stage\app" -Recurse -Force -File).Count -ne __APPCOUNT__) { throw 'the stage does not hold exactly the files sent' }
+Copy-Item "$stage\app\*" $x -Recurse -Force
 foreach ($f in @(__APPGONE__)) { Remove-Item (Join-Path $x $f) -Force -ErrorAction SilentlyContinue }
 Get-ChildItem $x -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending | ? { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
 if (Test-Path "$stage\app.asar.new") { Remove-Item "$stage\app.asar.new" -Force }
@@ -287,9 +305,10 @@ def check_windows(state, tree, app, files, res):
     day = now().strftime("%Y-%m-%d")
     if tree and not probe.get("writing") and (state.get("win_tree") != tree or state.get("win_day") != day):
         script = WIN_HASHES.replace("__FILES__", ps_list(app)).replace("__RES__", ps_list(SHIPPED_RES["win"]))
-        have = last_json(ps(script, 240)[1])
+        _, txt = ps(script, 240)
+        have = last_json(txt)
         if have is None:
-            out["problems"].append("couldn't read the installed app's code to compare it with main")
+            out["problems"].append("couldn't read the installed app's code to compare it with main: " + (txt[-300:] or "no answer"))
         else:
             app_changed = [n for n in app if files.get(n) is not None and have.get(n) != sha(files[n])]
             res_changed = [n for n in SHIPPED_RES["win"] if res.get(n) is not None and have.get("res:" + n) != sha(res[n])]
@@ -328,7 +347,7 @@ def deploy_windows(files, res, app_changed, res_changed, app_gone):
     rc, txt = run(["scp", "-q", "-r", "-o", "ConnectTimeout=10", str(stage / "app"), str(stage / "res"), f"{WIN}:{WIN_STAGE}/"], 180)
     if rc != 0:
         return False, "copy to the PC failed: " + txt.strip()[:200]
-    script = (WIN_DEPLOY.replace("__APPCHANGED__", ps_list(app_changed)).replace("__APPGONE__", ps_list(app_gone))
+    script = (WIN_DEPLOY.replace("__APPCOUNT__", str(len(app_changed))).replace("__APPGONE__", ps_list(app_gone))
               .replace("__RESCHANGED__", ps_list(res_changed)).replace("__SHIPPED__", ps_list(SHIPPED_RES["win"])))
     rc, txt = ps(script, 400)
     res_json = last_json(txt)
