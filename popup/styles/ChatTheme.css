@@ -1,0 +1,111 @@
+/* The committed bundle sits beside the sources, so only the sources are scanned. */
+@import "tailwindcss" source(none);
+@source "../views/chats/**/*.tsx";
+@source "../components/**/*.tsx";
+
+@font-face { font-family: "Geist"; src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist"; src: url("@fontsource-variable/geist/files/geist-latin-wght-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; }
+@font-face { font-family: "Geist Mono"; src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+
+/* The six colors are HEX in components/drawings/ReactorParts.js, one set per ground. */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#fff, #000);
+  --ink: light-dark(#0a0a0a, #f5f5f5);
+  --soft: light-dark(#0009, #fff9);
+  --edge: light-dark(#0000001a, #ffffff1c);
+  --well: light-dark(#0000000d, #ffffff14);
+  --panel: light-dark(#f7f7f7b8, #101010b8);
+  --raised: light-dark(#ffffffeb, #171717eb);
+  --owner: light-dark(#0091b5, #3fdcff);
+  --sunday: light-dark(#1457e8, #3b82ff);
+  --thinking: light-dark(#6a34df, #a974ff);
+  --needs: light-dark(#c77400, #ffae1f);
+  --finished: light-dark(#0d964a, #3fe482);
+  --trouble: light-dark(#d8281c, #ff4a40);
+  --trouble-ink: light-dark(#b3190f, #ff8078);   /* trouble as small words on a pressed or open row */
+  --lift: 0 1px 2px light-dark(#0000000a, #0006), 0 12px 40px -12px light-dark(#0000002e, #000c);
+}
+
+@theme inline {
+  --font-sans: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --text-greeting: clamp(16px, calc(var(--ring) * 0.047), 40px);
+  --text-greeting--line-height: 1.1;
+  --text-greeting--letter-spacing: -0.035em;
+  --text-greeting--font-weight: 500;
+  --text-body: 15px;
+  --text-body--line-height: 1.6;
+  --text-row: 13.5px;
+  --text-row--line-height: 1.45;
+  --text-label: 12px;
+  --text-label--line-height: 1.4;
+
+  --radius-composer: 24px;
+  --radius-card: 14px;
+  --radius-row: 10px;
+  --shadow-lift: var(--lift);
+
+  --color-ground: var(--ground);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-edge: var(--edge);
+  --color-well: var(--well);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-owner: var(--owner);
+  --color-sunday: var(--sunday);
+  --color-thinking: var(--thinking);
+  --color-needs: var(--needs);
+  --color-finished: var(--finished);
+  --color-trouble: var(--trouble);
+  --color-trouble-ink: var(--trouble-ink);
+}
+
+@layer base {
+  html, body, #root { height: 100%; overflow: hidden; }
+  body { background: var(--ground); color: var(--ink); font-family: "Geist", system-ui, sans-serif; font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--sunday); outline-offset: 2px; }
+  ::selection { background: color-mix(in oklab, var(--sunday) 30%, transparent); }
+}
+
+/* The parts of the page that move the window, and the controls on them that don't. */
+@utility drag { -webkit-app-region: drag; user-select: none; }
+@utility no-drag { -webkit-app-region: no-drag; }
+
+/* The greeting and the ring around it. The ring's threads take up 0.72 of its box and leave 0.45 clear
+   inside, so the box is sized for the threads to clear what is above and below, and the words to fit in. */
+@utility stage {
+  --gap: clamp(16px, 5cqh, 32px);
+  --ring: min(860px, calc((100cqh - 2 * var(--gap)) / 0.72), calc((100cqw - 48px) / 0.72));
+}
+/* Room above the greeting's group, and the composer's with the room around it, which close as --open goes
+   from 1 to 0. The composer is 54px and its hint 32px. The 28px over them, with the stage's own gap, are
+   for the row that dictation opens, so it covers none of the ring. */
+@utility room-above { height: calc(var(--open) * max(0px, (100vh - 873px) / 2)); }
+@utility room-composer {
+  min-height: calc(var(--open) * (138px + max(0px, (100vh - 873px) / 2)));
+  padding-top: calc(var(--open) * 28px);
+}
+
+/* Radix opens and closes these by itself, so they move by keyframes. */
+@utility pop {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, center);
+  &[data-state="open"] { animation: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+  &[data-state="closed"] { animation: fade-out 120ms ease-in forwards; }
+}
+@utility fold {
+  &[data-state="open"] { animation: fold-in 240ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+  &[data-state="closed"] { animation: fold-in 180ms ease-in reverse forwards; }
+}
+@keyframes pop-in { from { opacity: 0; scale: 0.96; translate: 0 -4px; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes fold-in { from { height: 0; opacity: 0; } to { height: var(--radix-collapsible-content-height); } }
+@keyframes breathe { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes pop-in { from { opacity: 0; } }
+  @keyframes fold-in { from { opacity: 0; } }
+  @keyframes breathe { 50% { opacity: 0.8; } }
+}

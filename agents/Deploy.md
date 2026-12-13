@@ -6,7 +6,8 @@
   lands as one squash pull request into `main`; that merge is the release. Never create `develop`,
   a release pull request or a version bump.
 - Land work the way SHIP.md says (`/home/sunday/ship/SHIP.md` on the Pi).
-  `.github/workflows/ci.yml` runs the shared check on every pull request.
+  `.github/workflows/ci.yml` runs the shared check on every pull request. It builds the chat window
+  again and fails when `popup/views/chats` differs from what was committed.
 - `main` is live within a minute on the Pi and the iPhone, and within three on the Mac and the PC.
   So every change gets its review before it lands.
 
@@ -33,7 +34,8 @@
   asleep Mac is tried again every ten minutes; a Mac that refuses the copy puts the run on attention.
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
   connected, has the Mac build, sign and install its own app, and patches the Windows app's
-  `app.asar` with the changed files and `Sunday.exe` with a changed icon.
+  `app.asar` with the changed files and `Sunday.exe` with a changed icon. Neither builds the chat
+  window; they ship its committed files.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library and its
   init script, installs `config.json` only when missing (the volume buttons write to it), retires
   the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
@@ -60,6 +62,7 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
 deploy/deploy-server.sh                          # deploy the voice server to the Pi and restart it
 deploy/deploy-cube.sh                            # deploy the cube's agent and restart it
 tools/Ask.sh "What's the weather like on Mars?"  # ask the voice server as a stand-in cube, from the Mac
+cd popup && npm ci --ignore-scripts && npm run build:chat  # build the chat window's page, then commit popup/views/chats
 cd popup && npm run dist:mac                     # build the Mac app (npm run dist:win for Windows)
 python3 clients/MacLive.py install               # install the Mac's live push (the autodeploy does this from ~/.sunday/live)
 ```
@@ -68,6 +71,8 @@ python3 clients/MacLive.py install               # install the Mac's live push (
   (`popup/services/builds/MacSignService.js`), so macOS keeps its microphone and system audio
   permissions across updates. With no certificate the build fails.
 - `popup/services/builds/IconService.py` redraws the icons.
+- Pin the chat window's libraries to exact versions: the check compares the built files byte for byte.
+  Delete a font from `popup/views/chats/fonts` by hand when nothing uses it, since the build clears nothing.
 
 Another computer as an ear:
 

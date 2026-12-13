@@ -3,7 +3,7 @@
 Sunday shows one thing: the Reactor. The iPhone app's first screen and the popup on the Mac and
 Windows are the Reactor on a plain ground: no words, numbers, tabs or logo, and no button but the
 iPhone's way into the chat. The chat, a window on the Mac and Windows and a screen on the iPhone, is
-the same black and white with words in it. The Reactor is drawn
+the same black and white with words in it and a ring of light of its own. The Reactor is drawn
 by `popup/components/drawings/ReactorParts.js`, one file for every device (the iPhone app bundles
 the same one). Where this file and the code disagree, the code is usually right.
 
@@ -29,7 +29,7 @@ the same one). Where this file and the code disagree, the code is usually right.
   rest on battery.
 - **Words elsewhere.** The menu on the mark (right click), and what the iPhone has to say to
   VoiceOver, are in Title Case or plain sentences. Never name the hardware, the service or a model:
-  Sunday, the Core, conversations, operations, this computer.
+  Sunday, the Core, conversations, operations, this computer. Only the chat names models, where one is picked.
 
 ## Circumstances
 
@@ -58,6 +58,16 @@ The first that holds is shown. Worked out from `/events` by
 - **The popup:** 380 by 380 under the mark, rounded on the Mac by the page (24) and on Windows by
   the system. A press stops Sunday, turns the mic back on, or starts a listen (Mac). A right click,
   on it or on the mark, opens the one menu. Escape closes it.
+- **The chat window:** `popup/views/chats/ChatView.tsx`, with its parts in `parts/`. Panels of chats and
+  details float over the ground behind hairline edges, and the composer has the one soft shadow.
+  - One ring (`popup/components/drawings/LightRing.tsx`) stands around the greeting, and moves beside
+    the composer when a chat has lines: quiet at rest, violet thinking, blue writing, cyan dictating.
+    Everything else is plain. `stage` in ChatTheme.css sizes the ring and the greeting together.
+  - Colors, type and corners are tokens in `popup/styles/ChatTheme.css`; take them from there. Its six
+    colors are `HEX` in ReactorParts.js, so change both.
+  - Moves use the springs in `popup/utils/motions/MotionUtility.ts`. Reduced motion leaves
+    only fades.
+  - Type is Geist and Geist Mono, shipped with the page.
 - **The mark:** `Reactor.mark`, three arcs, a ring and a colored core, drawn live from the same
   actor as the popup and sent to the menu bar and the tray. Its ink goes by the menu bar
   (`popup/services/menus/MenuBarInkService.m`) or the taskbar.
