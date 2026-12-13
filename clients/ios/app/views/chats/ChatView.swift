@@ -190,7 +190,8 @@ private struct ChatLines: View {
             // one is plain and holds only the lines near where the chat is being read.
             VStack(spacing: 26) {
                 ForEach(chat.lines[first...]) { line in
-                    ChatLineRow(line: line, name: chat.name(of: line.model) ?? "Sunday", mood: mood(line),
+                    let mood = mood(line)
+                    ChatLineRow(line: line, mood: mood, isWaking: mood == .thinking && chat.status == .waking,
                                 opens: line.files.filter(chat.canOpen), onFile: onFile, onRetry: { retry(line) })
                         // Only the line being written is drawn again as its words come.
                         .equatable()

@@ -21,7 +21,7 @@ struct ChatPresence: View {
     }
 }
 
-/// The ring at the size of a letter, beside a model's name and in the menu of chats.
+/// The ring at the size of a letter, beside what Sunday is doing and in the menu of chats.
 struct ChatMark: View {
     let mood: ChatRing.Mood
     @Environment(\.accessibilityReduceMotion) private var still
@@ -29,12 +29,11 @@ struct ChatMark: View {
 
     var body: some View {
         Circle()
-            .strokeBorder(mood == .resting ? Theme.quiet : mood.color, lineWidth: mood == .resting ? 1.5 : 2)
+            .strokeBorder(mood.color, lineWidth: 2)
             .frame(width: size, height: size)
-            .phaseAnimator(mood == .resting || still ? [1.0] : [1.0, 0.3]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.55) }
+            .phaseAnimator(still ? [1.0] : [1.0, 0.3]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.55) }
             .accessibilityElement()
             .accessibilityLabel("Sunday is writing")
-            .accessibilityHidden(mood == .resting)
     }
 }
 
