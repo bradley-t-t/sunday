@@ -22,19 +22,26 @@ struct ChatEntry: Decodable, Identifiable, Equatable {
 struct ChatLine: Identifiable, Equatable {
     enum Who: String { case you, sunday }
     enum Trouble: String {
-        case unreachable, failed
+        case unreachable, failed, signedOut, limit, busy
+        /// `unreachable` for a model that doesn't run on the owner's computer. ChatContext tells the two apart.
+        case unanswered
 
         var words: String {
             switch self {
             case .unreachable: return "Sunday is out of reach right now. The computer she runs on may be asleep or off."
-            case .failed: return "Something went wrong with that one. Try it again."
+            case .unanswered: return "This reply couldn't be reached. Another model may answer."
+            case .failed: return "Something went wrong with that one."
+            case .signedOut: return "Claude Code is signed out on the computer that was answering. Sign in there, or choose another model."
+            case .limit: return "The Claude plan's limit is reached for now. Choose another model, or try again later."
+            case .busy: return "This chat is already being answered. Send it again once that reply is done."
             }
         }
     }
 
     static let core = "core"
 
-    let id = UUID()
+    /// Kept by the line in the same place when the chat is read again.
+    var id = UUID()
     let who: Who
     var text = ""
     var steps: [String] = []
@@ -42,6 +49,8 @@ struct ChatLine: Identifiable, Equatable {
     /// Where it was written. Its files are there.
     var place = Self.core
     var trouble: Trouble?
+    /// The id of the model that wrote it.
+    var model: String?
 }
 
 extension ChatLine {
@@ -54,6 +63,7 @@ extension ChatLine {
         files = json["files"] as? [String] ?? []
         place = Loose.string(json["place"]) ?? Self.core
         trouble = Loose.string(json["trouble"]).map { Trouble(rawValue: $0) ?? .failed }
+        model = Loose.string(json["model"])
     }
 }
 
@@ -62,6 +72,8 @@ enum ChatEvent: Equatable {
     case chat(id: String, title: String)
     case status(ChatStatus)
     case token(String)
+    /// The reply's whole text, in place of all its tokens so far.
+    case answer(String)
     case step(String)
     case file(String)
     case done
@@ -73,6 +85,7 @@ enum ChatEvent: Equatable {
         case "chat": self = .chat(id: Loose.string(json["id"]) ?? "", title: Loose.string(json["title"]) ?? "")
         case "status": self = .status(Loose.string(json["status"]).flatMap(ChatStatus.init) ?? .ready)
         case "token": self = .token(text)
+        case "answer": self = .answer(text)
         case "step": self = .step(text)
         case "file": self = .file(text)
         case "done": self = .done

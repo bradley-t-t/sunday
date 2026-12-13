@@ -25,6 +25,7 @@ final class SundayContext {
 
     let voice = Voice()
     let home = HomeFeed()
+    let dictation: DictationContext
     private let player = Player()
     private var exchange: Exchange?
     /// True while audio is playing; it goes false in the gaps between streamed pieces too.
@@ -51,7 +52,9 @@ final class SundayContext {
     static weak var running: SundayContext?
 
     init() {
+        dictation = DictationContext(voice: voice)
         Self.running = self
+        dictation.onStart = { [weak self] in self?.stopSpeaking(resume: false) }
         player.onChange = { [weak self] playing in self?.speaking = playing }
         voice.onHeard = { [weak self] question in self?.ask(question) }
         voice.onWake = { [weak self] in self?.heardName() }
@@ -85,6 +88,7 @@ final class SundayContext {
     func alwaysListen() async {
         Settings.alwaysListen = true
         voice.alwaysListen = true
+        voice.endDictating()
         if voice.phase == .off { await voice.startWaiting() }
     }
 
@@ -92,7 +96,7 @@ final class SundayContext {
     private var talking: Bool { speaking || (current != nil && exchange?.speaking == true) }
 
     /// A question is out, or its last words are being taken down.
-    private var asking: Bool { busy || voice.closing }
+    private var asking: Bool { busy || (voice.phase == .hearing && voice.closing) }
 
     private func facts(_ now: Date) -> ReactorFacts {
         ReactorFacts(
@@ -276,10 +280,10 @@ final class SundayContext {
 
     private var inFront: Bool { UIApplication.shared.applicationState == .active }
 
-    /// True when the app is in front, nothing else is being said or heard, and the follow-up answers
+    /// True when the app is in front, nothing else is being said, heard or dictated, and the follow-up answers
     /// the last question asked on this phone, not long ago.
     private func answersLast(_ item: FollowUpFeed.Item) -> Bool {
-        guard inFront, !busy, !talking, voice.phase != .hearing, let last = exchange, !last.key.isEmpty,
+        guard inFront, !busy, !talking, voice.phase != .hearing, voice.phase != .dictating, let last = exchange, !last.key.isEmpty,
               last.key == Exchange.key(item.asked) else { return false }
         return Date().timeIntervalSince(last.at) < Self.talkingWindow
     }
@@ -403,6 +407,8 @@ final class SundayContext {
 
     private func updateActivity() {
         guard !demo, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // Dictation is on the chat's own screen: one already up stays, and none is started for it.
+        guard voice.phase != .dictating || activity != nil else { return }
         let now = Date()
         let shown = ReactorState.resolve(facts(now).lasting, now: now)
         let detail: String

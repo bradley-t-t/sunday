@@ -1,6 +1,6 @@
 import Foundation
 
-/// The chats on the Core (`/car/chat/...`), whose replies a local model writes. What is said goes in
+/// The chats on the Core (`/car/chat/...`), whose replies the chosen model writes. What is said goes in
 /// the body of a request, never in its URL.
 struct ChatClient {
     private static let session: URLSession = {
@@ -40,8 +40,11 @@ struct ChatClient {
 
     private struct Entries: Decodable { let chats: [ChatEntry] }
 
-    func list() async throws -> [ChatEntry] {
-        try JSONDecoder().decode(Entries.self, from: await data("/list")).chats
+    /// The chats, and the models to choose from (none from a Core that doesn't send them).
+    func list() async throws -> (chats: [ChatEntry], models: [ChatModel]) {
+        let data = try await data("/list")
+        return (try JSONDecoder().decode(Entries.self, from: data).chats,
+                Loose.list(Loose.object(data)?["models"]).compactMap(ChatModel.init(json:)))
     }
 
     func delete(_ id: String) async throws -> [ChatEntry] {
@@ -49,11 +52,13 @@ struct ChatClient {
         return try JSONDecoder().decode(Entries.self, from: await data("/delete", body: ["id": id])).chats
     }
 
-    /// A chat's lines and the reply being written in it ("" for none), or nil when the Core no longer has it.
-    func open(_ id: String) async throws -> (lines: [ChatLine], reply: String)? {
+    /// A chat's lines, the reply being written in it ("" for none) and the id of its last model, or nil when
+    /// the Core no longer has it.
+    func open(_ id: String) async throws -> (lines: [ChatLine], reply: String, model: String?)? {
         let answer = Loose.object(try await data("/open", body: ["id": id]))
         guard let chat = answer?["chat"] as? [String: Any] else { return nil }
-        return (Loose.list(chat["lines"]).compactMap(ChatLine.init(json:)), Loose.string(answer?["reply"]) ?? "")
+        return (Loose.list(chat["lines"]).compactMap(ChatLine.init(json:)), Loose.string(answer?["reply"]) ?? "",
+                Loose.string(chat["model"]))
     }
 
     /// Where a chat's file is put for the phone to show, one at a time.
@@ -76,15 +81,25 @@ struct ChatClient {
         return id
     }
 
-    /// Sends a message in a chat ("" for a new one) and returns the reply to follow.
-    func send(_ text: String, in id: String, private isPrivate: Bool) async throws -> String {
-        try await reply("/send", ["id": id, "text": text, "private": isPrivate])
+    /// Sends a message in a chat ("" for a new one) and returns the reply to follow. Without a model the
+    /// Core uses its own.
+    func send(_ text: String, in id: String, private isPrivate: Bool, model: String?) async throws -> String {
+        var body: [String: Any] = ["id": id, "text": text, "private": isPrivate]
+        body["model"] = model
+        return try await reply("/send", body)
     }
 
     /// Gets the model ready. What comes of it is followed like a reply.
-    func wake() async throws -> String { try await reply("/wake", ["wake": true]) }
+    func wake(model: String?) async throws -> String {
+        var body: [String: Any] = ["wake": true]
+        body["model"] = model
+        return try await reply("/wake", body)
+    }
 
     func stop(_ reply: String) async throws { _ = try await data("/stop", body: ["reply": reply]) }
+
+    /// Keeps every device from listening for "Sunday" for that many seconds; 0 lets go.
+    func dictating(_ seconds: Int) async throws { _ = try await data("/dictating", body: ["s": seconds]) }
 
     /// What happens in a reply past the first `after` things, each with its number.
     func events(_ reply: String, after: Int) -> AsyncThrowingStream<(Int, ChatEvent), Error> {

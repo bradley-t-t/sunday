@@ -12,9 +12,19 @@ final class Voice {
         case waiting    // mic open, waiting for "Sunday"
         case hearing    // taking down the question
         case busy       // Sunday is thinking or talking; what the mic hears is ignored
+        case dictating  // taking down words for the chat's composer
     }
 
-    private(set) var phase: Phase = .off { didSet { if phase != oldValue { onPhase?() } } }
+    private(set) var phase: Phase = .off {
+        didSet {
+            guard phase != oldValue else { return }
+            if oldValue == .dictating {
+                dictatedAt = Date()
+                onDictationEnd?()
+            }
+            onPhase?()
+        }
+    }
     /// The finger that was holding has lifted: the recognizer is taking down its last words.
     private(set) var closing = false
     /// When the mic shut, or was found shut; nil while it's open or nothing has tried it yet.
@@ -25,6 +35,12 @@ final class Voice {
     /// Called the moment "Sunday" is heard, so anything playing can stop.
     var onWake: (() -> Void)?
     var onPhase: (() -> Void)?
+    /// Called with everything dictated so far, each time it changes.
+    var onDictated: ((String) -> Void)?
+    /// Called when dictation is over, whatever ended it.
+    var onDictationEnd: (() -> Void)?
+    /// Called after that when the recognizer kept failing.
+    var onDictationFailed: (() -> Void)?
     /// Called when the mic opens or shuts.
     var onMic: (() -> Void)?
 
@@ -46,6 +62,14 @@ final class Voice {
     /// What was taken down before the recognizer had to start over in the middle of a question.
     private var carried = ""
     private var closedAt = Date()
+    /// Dictation opened the mic itself, so the mic shuts after it.
+    private var openedToDictate = false
+    /// Recognition tasks in a row that failed without a word.
+    private var failures = 0
+    /// What the recognition task running now has heard of the dictation.
+    private var transcript = Transcript()
+    /// When dictation ended, until the speaker has paused: a "Sunday" before then belongs to what was dictated.
+    private var dictatedAt: Date?
     private var needsWake = true
     private var changedAt = Date()
     private var taskStarted = Date()
@@ -84,7 +108,10 @@ final class Voice {
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
             Task { @MainActor in
                 guard let self else { return }
-                if type == .began { self.running = false } else if type == .ended { await self.revive() }
+                if type == .began {
+                    self.running = false
+                    self.endDictating()
+                } else if type == .ended { await self.revive() }
             }
         })
         let stopped: [(Notification.Name, AVAudioEngine?)] = [(.AVAudioEngineConfigurationChange, engine),
@@ -147,10 +174,60 @@ final class Voice {
     func endHearing() {
         guard hearing else { return }
         held = false
+        close()
+    }
+
+    private func close() {
         closing = true
         closedAt = Date()
         request?.endAudio()
         request = nil
+    }
+
+    /// Takes down everything said until `finishDictating` or `endDictating`, through any pause. Returns why
+    /// it can't, or nil, also when something else took the mic meanwhile.
+    func startDictating() async -> DictationContext.Refusal? {
+        clear()
+        openedToDictate = phase == .off
+        failures = 0
+        phase = .dictating
+        generation += 1
+        task?.cancel()
+        request?.endAudio()
+        request = nil
+        let refusal = await openToDictate()
+        guard phase == .dictating else {
+            if phase == .off { closeMic() }
+            return nil
+        }
+        if refusal == nil { restartTask(needingWake: false) } else { endDictating() }
+        return refusal
+    }
+
+    private func openToDictate() async -> DictationContext.Refusal? {
+        guard await authorized() else {
+            return AVAudioApplication.shared.recordPermission == .granted ? .speech : .microphone
+        }
+        guard recognizer?.supportsOnDeviceRecognition == true else { return .unsupported }
+        return await openMic() ? nil : .noMic
+    }
+
+    /// The owner is done: dictation ends once the recognizer has its last words.
+    func finishDictating() {
+        guard phase == .dictating, !closing else { return }
+        close()
+    }
+
+    /// Ends dictation at once and puts the mic back as it was.
+    func endDictating() {
+        guard phase == .dictating else { return }
+        clear()
+        if alwaysListen && !openedToDictate {
+            phase = .waiting
+            restartTask(needingWake: true)
+        } else {
+            closeMic()
+        }
     }
 
     /// Stops taking down a question without asking it.
@@ -175,6 +252,7 @@ final class Voice {
 
     /// The answer is over: wait for "Sunday" again, or close the mic.
     func resume() {
+        if phase == .dictating { return endDictating() }
         clear()
         if alwaysListen && running {
             phase = .waiting
@@ -244,14 +322,17 @@ final class Voice {
     /// After an interruption or a route change (CarPlay, a call), open the mic again.
     private func revive() async {
         guard phase != .off else { return }
-        let was = phase
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         running = false
         if await openMic() {
+            // Opening takes a moment, and the phase can change in it.
+            if phase == .off { return closeMic() }
+            if phase == .dictating, closing { return endDictating() }
             carried = heard
-            restartTask(needingWake: was != .hearing)
-            if was == .hearing { phase = .hearing } else if was != .busy { phase = .waiting }
+            restartTask(needingWake: phase != .hearing && phase != .dictating)
+        } else {
+            endDictating()
         }
     }
 
@@ -275,6 +356,7 @@ final class Voice {
         task?.cancel()
         request?.endAudio()
         text = ""
+        transcript = Transcript()
         needsWake = needingWake
         changedAt = Date()
         taskStarted = Date()
@@ -283,11 +365,16 @@ final class Voice {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = ["Sunday"]
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        // What is dictated never goes to Apple's servers, where it would otherwise go without on-device support.
+        if recognizer.supportsOnDeviceRecognition || phase == .dictating { request.requiresOnDeviceRecognition = true }
         self.request = request
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let words = result?.bestTranscription.formattedString
-            let ended = error != nil || (result?.isFinal ?? false)
+            let segments = result?.bestTranscription.segments
+            let start = segments?.first?.timestamp ?? 0, end = segments?.last.map { $0.timestamp + $0.duration } ?? 0
+            let isFinal = result?.isFinal ?? false
+            let isOver = isFinal || result?.speechRecognitionMetadata != nil
+            let ended = error != nil || isFinal
             let failure = error.flatMap(Self.unexpected)
             Task { @MainActor in
                 guard let self, self.generation == mine else { return }
@@ -295,8 +382,10 @@ final class Voice {
                     self.failureLoggedAt = Date()
                     Log.failed("recognizing speech", failure)
                 }
-                if let words { self.got(words) }
-                if ended { self.taskEnded() }
+                if let words {
+                    if self.phase == .dictating { self.takeDown(words, from: start, to: end, isOver: isOver) } else { self.got(words) }
+                }
+                if ended { self.taskEnded(failed: failure != nil) }
             }
         }
     }
@@ -307,6 +396,7 @@ final class Voice {
         let paused = Date().timeIntervalSince(changedAt) >= Self.wakePause
         text = words
         changedAt = Date()
+        if dictatedAt != nil, phase != .hearing { return }
         switch phase {
         case .waiting:
             if let (at, after) = Self.addressed(words, previous: previous, paused: paused) {
@@ -334,9 +424,17 @@ final class Voice {
                 hearingSince = Date()
                 phase = .hearing
             }
-        case .off:
+        case .off, .dictating:
             break
         }
+    }
+
+    private func takeDown(_ words: String, from start: TimeInterval, to end: TimeInterval, isOver: Bool) {
+        guard !words.isEmpty else { return }
+        failures = 0
+        transcript.take(words, from: start, to: end, isOver: isOver)
+        heard = carried.isEmpty ? transcript.text : carried + " " + transcript.text
+        onDictated?(heard)
     }
 
     /// Returns where the addressed "Sunday" starts and the words after it, or nil when there's none
@@ -367,8 +465,20 @@ final class Voice {
         return ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func taskEnded() {
+    private func taskEnded(failed: Bool) {
         // On-device recognition ends a task after a long silence; start another.
+        if phase == .dictating {
+            if closing { return endDictating() }
+            failures = failed ? failures + 1 : 0
+            if failures == 5 {
+                endDictating()
+                onDictationFailed?()
+                return
+            }
+            carried = heard
+            if running { restartTask(needingWake: false) }
+            return
+        }
         if phase == .hearing {
             if closing || (!held && !heard.isEmpty) { finish(); return }
             if held {
@@ -399,9 +509,19 @@ final class Voice {
     private func tick() {
         let now = Date()
         let quiet = now.timeIntervalSince(changedAt)
+        if let since = dictatedAt, phase == .waiting || phase == .busy {
+            // Room talk that never pauses can't keep the wake word off.
+            if quiet > 1.5 || now.timeIntervalSince(since) > 8 {
+                dictatedAt = nil
+                restartTask(needingWake: true)
+            }
+            return
+        }
         switch phase {
         case .hearing where closing:
             if now.timeIntervalSince(closedAt) > 1.2 { finish() }
+        case .dictating where closing:
+            if now.timeIntervalSince(closedAt) > 1.2 { endDictating() }
         case .hearing where held:
             break
         case .hearing:
@@ -414,6 +534,50 @@ final class Voice {
         default:
             break
         }
+    }
+}
+
+/// All the words of one recognition task. Apple doesn't say whether the results after an utterance run on
+/// from it or begin again without it, so this takes either.
+struct Transcript {
+    private(set) var text = ""
+    /// The newest result, the words before it, and when in the audio it ends: 0 when iOS gave no times, as
+    /// it may in partial results.
+    private var words = "", before = "", end: TimeInterval = 0
+    /// The recognizer marked the newest result as the end of an utterance.
+    private var isOver = false
+    /// The last stretch that ended, and whether the results since then begin after it.
+    private var last: (words: String, before: String, end: TimeInterval)?
+    private var beginsAgain = false
+
+    mutating func take(_ new: String, from start: TimeInterval, to newEnd: TimeInterval, isOver newIsOver: Bool) {
+        let old = Self.split(words), now = Self.split(new)
+        let begins: Bool
+        // Times can say it begins again, never that it doesn't: doubled words can be deleted, lost ones are gone.
+        if end > 0, newEnd > 0, start > end {
+            begins = true
+        } else if isOver {
+            // Running on, it still has most of the utterance's words.
+            begins = old.filter(now.contains).count * 2 < old.count || now.count * 2 < old.count
+        } else {
+            // A correction never drops most of the words, except into digits.
+            begins = now.count * 2 < old.count && !new.contains(where: \.isNumber)
+        }
+        if isOver || begins {
+            last = (words, before, end)
+            beginsAgain = begins
+        } else if let last, last.end > 0, newEnd > 0, start > last.end {
+            beginsAgain = true
+        }
+        if let last { before = beginsAgain ? Self.join(last.before, last.words) : last.before }
+        (words, end, isOver) = (new, newEnd, newIsOver)
+        text = Self.join(before, new)
+    }
+
+    private static func join(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + " " + b }
+
+    private static func split(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }.map(String.init)
     }
 }
 

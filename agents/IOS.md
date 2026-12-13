@@ -1,8 +1,7 @@
 # The iPhone app
 
-`clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car
-gateway (`car/CarGateway.py` behind Tailscale Funnel), the same door the Sunday shortcut uses. It
-opens on the Reactor, whose one button opens the chat.
+`clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car gateway (`car/CarGateway.py`
+behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on the Reactor, whose one button opens the chat.
 
 ## Listening
 
@@ -47,17 +46,39 @@ opens on the Reactor, whose one button opens the chat.
 
 ## Chat
 
-- `app/views/chats/`: Sunday written to, with what the desktop's chat window has (Project.md) in an
-  iPhone's layout. The chats are in a menu that slides in from the left, and how Sunday is,
-  the files and the steps are in the Details sheet. `sunday://chat` opens it.
-- The replies come from the local model on the PC. The Pi runs the desktop's own chat engine for the
-  phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the same ones the
+- `app/views/chats/`: Sunday written to, with what the desktop's chat window has (Project.md) in an iPhone's layout.
+  The conversation slides aside to show the chats under it, and how Sunday is, the files and the steps are in the
+  Details sheet. `sunday://chat` opens it.
+- The title opens the models the Pi lists. The choice is kept on the phone, and an open chat brings its own. Private
+  Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model,
+  named above it: a Claude model, or the local one, the only one that needs the PC on. The Pi runs the desktop's own
+  chat engine for the phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the same ones the
   Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
-- A reply goes on without the phone once the Pi has the message, and opening its chat again picks it up. A stream that breaks is
-  picked up where it left off.
-- Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them
-  is kept on the phone. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
-- The greeting lies over the list of lines. Swapping one for the other drops the keyboard.
+- Once the Pi has the message the reply goes on without the phone. Opening the chat, or a broken stream, picks it up.
+- Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them is kept on the
+  phone. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
+- The greeting lies over the list of lines: swapping one for the other drops the keyboard. The list opens at its last
+  20 lines and adds 20 when scrolling stops near its top. On the chat's own screen only `ChatLines` reads the lines,
+  which change on every word; the rest reads `activity`. In a reply only `http` and `https` links open.
+
+## The ring
+
+- `ChatRing` is large behind the greeting and small by the field in an open chat. White or ink at rest, violet
+  thinking, blue writing, cyan dictating, when it moves with the mic's real level.
+- `ChatRing.metal` is compiled on the phone, so a build needs no Metal toolchain. `project.yml` copies it in a phase of
+  its own, as Xcode compiles any it finds among the sources or resources. If that fails the ring is a drawn circle.
+- 60 frames a second while something moves, 24 at rest, 12 and nearly still with Reduce Motion. None when it's hidden
+  or covered, the app isn't in front, or 15 seconds at rest pass with no touch: it eases to a stop, and back.
+
+## Dictation
+
+- The mic in the chat's field uses the app's one mic engine (`Voice`, through `DictationContext`) and on-device
+  recognition, with Always listen on or off. The words go into the field to edit; nothing is sent. A pause doesn't end
+  it, and "Sunday" in it wakes nothing.
+- The check button or a tap on the words ends it. A call, the Live Activity's Stop, a spoken question or leaving the
+  app ends it with the words kept. Opening the menu, another chat or the Reactor cancels it.
+- While it runs the Pi keeps the other devices from answering (`DictationContext` holds and lets go).
+- When it can't start, a card over the field says why, with Open Settings when that is where to allow it.
 
 ## Follow-ups
 
@@ -119,7 +140,8 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 
 - Or open `clients/ios/Sunday.xcodeproj` in Xcode and run it.
 - The Xcode project lists files by name and is generated from `clients/ios/project.yml` by
-  XcodeGen. A new Swift file needs `project.yml` updated, then `xcodegen generate`; commit both.
+  XcodeGen. It takes whole folders, so a new, moved or deleted file needs only `xcodegen generate`; commit
+  the project with it.
 - `clients/ios/scripts/mac-install-main.sh` is what the autodeploy runs on the Mac to build `main`
   and install it on the phone.
 - Debug builds take `-demo <state>` in the simulator: any state in `ReactorState.swift` (`ready`,
