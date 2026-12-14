@@ -202,9 +202,9 @@ function mark(g,R,A,bar="white"){
 
 // Runs an actor on canvases that fill their boxes, until the page hides them.
 function run(actor,canvas,ground){
-  const g=canvas.getContext("2d");let last=performance.now();
+  const g=canvas.getContext("2d"),calm=matchMedia("(prefers-reduced-motion: reduce)");let last=performance.now();
   const frame=now=>{
-    const still=matchMedia("(prefers-reduced-motion: reduce)").matches,dt=Math.min(.1,(now-last)/1000)*(still?.35:1);last=now;actor.step(dt);
+    const dt=Math.min(.1,(now-last)/1000)*(calm.matches?.35:1);last=now;actor.step(dt);
     const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(3,devicePixelRatio||1);
     if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
     g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.translate(w/2,h/2);reactor(g,Math.min(w,h)*.44,ground(),actor);
