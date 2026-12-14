@@ -52,6 +52,11 @@ MAC_LIVE_TRIED=$HOME/routine-logs/mac-live-install.tried
 MAC_LIVE_RETRY=10     # minutes between tries; a Mac that doesn't answer is asleep, a wait
 MAC_LIVE_DIR=.sunday/live
 MAC_LIVE_FILES="clients/MacLive.py popup/services/presences/MacPresenceService.py"
+# A deploy whose gate gave the slot up because the host was too busy for its checks (exit 75) is a
+# release not yet tried: it is held here, retried every run, and raised only if the host never
+# quietens, since a busy minute is a wait and a wait raises nothing.
+BUSY_SINCE=$HOME/routine-logs/voice-deploy.busy
+BUSY_GRACE=60         # minutes with no quiet enough minute to deploy in before it is raised
 WHY=
 DID="main has not moved, so nothing was deployed"
 status() {
@@ -312,8 +317,10 @@ if [ -n "$server" ]; then
   grep -q 'VoiceServer.test.py replay --offline ||' deploy/.autodeploy.sh \
     || echo "$(date -Is) deploy-server.sh no longer has the replay line, so this deploy isn't using --offline"
   rm -f "$COPIED" "$RB_COPIED" "$RESTARTED" "$RB_RESTARTED" "$RB_UNMARKED"
-  if DEPLOY_COPIED=$COPIED DEPLOY_RESTARTED=$RESTARTED sh deploy/.autodeploy.sh; then
+  DEPLOY_COPIED=$COPIED DEPLOY_RESTARTED=$RESTARTED sh deploy/.autodeploy.sh && drc=0 || drc=$?
+  if [ "$drc" = 0 ]; then
     installed=1
+    rm -f "$BUSY_SINCE"
     echo "$WANT" > "$STATE"
     echo "$WANT" > "$ISTATE"
     echo "$(date -Is) deployed $WANT"
@@ -324,9 +331,23 @@ if [ -n "$server" ]; then
         || { echo "the judged replay failed on the installed server (see ~/routine-logs/voice-replay.log)" > "$REPLAY_FAIL"
              : > "$REPLAY_UNSURE"      # one run of a flipping judge raises nothing; the retry above confirms it
              echo "$(date -Is) judged replay FAILED for ${WANT%% *}: see ~/routine-logs/voice-replay.log"; } ) 9>"$REPLAY_LOCK" >> "$LOG" 2>&1 &
+  elif [ "$drc" = 75 ]; then
+    # The gate gave the slot up before anything was copied, so there is nothing to put back and no
+    # release has failed. STATE is left where it is on purpose: the next run deploys this commit.
+    installed=
+    SINCE=$(cat "$BUSY_SINCE" 2>/dev/null)
+    case $SINCE in ""|*[!0-9]*) SINCE=$(date +%s) ;; esac
+    echo "$SINCE" > "$BUSY_SINCE"
+    WAITED=$(( ( $(date +%s) - SINCE ) / 60 ))
+    echo "$(date -Is) deploy of $WANT put off: the host was too busy for the deploy's checks, waiting $WAITED min; tried again next run"
+    DID="waiting for a quiet enough host to deploy $(echo "$WANT" | cut -c1-7), $WAITED min so far"
+    if [ "$WAITED" -ge "$BUSY_GRACE" ]; then
+      WHY="the voice deploy has found no quiet enough minute to run its checks in for $WAITED minutes, so main $(echo "$WANT" | cut -c1-7) is not on the server yet"
+    fi
   else
     # Not retried until main moves again (or --force), so a broken commit isn't redeployed every run.
     installed=
+    rm -f "$BUSY_SINCE"
     echo "$WANT" > "$STATE"
     if [ -e "$RESTARTED" ]; then
       echo "$(date -Is) deploy FAILED for $WANT after its restart, so the running server is this release's code"

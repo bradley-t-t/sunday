@@ -18,7 +18,10 @@
   `deploy/deploy-car.sh`, and refreshes the `ops/` jobs in `~/bin`. A file changed on the Pi
   outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
 - **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/VoiceServer.test.py replay`
-  passes. Then it copies the `server/` tree as it is into `~/voice-assistant`
+  passes. Before it touches the host it waits up to `VOICE_LOAD_WAIT` seconds (600) for the host's
+  one-minute load average to fall to `VOICE_LOAD_MAX` (a quarter over one job a core), because the
+  host checks replay audio through the models on those cores; a host that never quietens makes it
+  exit 75 with nothing copied, which the autodeploy reads as a release still to try. Then it copies the `server/` tree as it is into `~/voice-assistant`
   (old flat files there are cleared), checks the desk and the database are
   reachable, installs Python packages and models, and runs the Mac wake replay, the one-answer
   check, the phone check, the fast path tests and the action check on the Pi before it restarts
