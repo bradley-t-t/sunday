@@ -14,6 +14,31 @@ RUSER=$(profile host.user "$(ssh "$HOST" 'id -un')")
 [ -n "$RUSER" ] || { echo "no remote user: set host.user in the profile, or check that $HOST answers" >&2; exit 1; }
 RHOME=$(profile host.home "$(ssh "$HOST" 'printf %s "$HOME"')")
 [ -n "$RHOME" ] || { echo "no remote home: set host.home in the profile, or check that $HOST answers" >&2; exit 1; }
+# The host checks below replay real audio through the models on the host's own cores, so a host
+# already busy loses races inside them and fails a release whose code is fine - and then fails
+# putting the last one back, on the same cores, for the same reason. Wait here, before anything on
+# the host is touched, for the host's one-minute load to come down to about one job a core. When
+# it never does, exit 75 with nothing copied and nothing restarted: the caller reads 75 as a
+# release still to try rather than a release that failed.
+LOAD_WAIT=${VOICE_LOAD_WAIT:-600}      # seconds to wait out a busy host before giving the slot up
+if [ "$LOAD_WAIT" -gt 0 ]; then
+  LOAD=$(ssh "$HOST" sh -s "$LOAD_WAIT" "${VOICE_LOAD_MAX:-0}" <<'LOADWAIT'
+w=$1; m=$2
+c=$(nproc 2>/dev/null) || c=1
+[ "$m" != 0 ] || m=$(awk -v c="$c" 'BEGIN{print c*1.25}')
+n=$((w / 5)); [ "$n" -gt 0 ] || n=1
+for _ in $(seq 1 "$n"); do
+  l=$(cut -d" " -f1 /proc/loadavg)
+  awk -v l="$l" -v m="$m" 'BEGIN{exit !(l<=m)}' && { echo "ready $l $m $c"; exit 0; }
+  sleep 5
+done
+echo "busy $(cut -d" " -f1 /proc/loadavg) $m $c"
+LOADWAIT
+  ) || { echo "the host's load could not be read, so nothing was deployed" >&2; exit 1; }
+  echo "host load before the checks: $LOAD" >&2
+  set -- $LOAD
+  [ "$1" != busy ] || { echo "the host is too busy for the deploy's checks: a one-minute load of $2 on $4 cores, over the $3 they need, for the whole $LOAD_WAIT seconds this waited. Nothing was copied and the server was not touched" >&2; exit 75; }
+fi
 UNITS=$(mktemp -d)
 trap 'rm -rf "$UNITS"' EXIT
 for unit in voice-assistant.service transcripts-sync.service transcripts-sync.timer voice.conf; do
