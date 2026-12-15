@@ -1,0 +1,51 @@
+# The devices
+
+`devices/` is the house's device manager: every TV and computer by name, one call shape for every
+kind, served as MCP tools and as a command line. It runs on the Pi in `~/sunday-devices`, which is on
+the house LAN; nothing runs as a service.
+
+- `devices/constants/devices/DeviceRegistry.json`: the devices. Each has an `id`, a `name`, a `kind`
+  (its driver), a `room`, `aliases` (what people call it), its hardware addresses in `mac` and either
+  its last known `ip` or the `ssh` host the Pi reaches it by. A new device is a new entry, and a new
+  kind is a new driver in `DRIVERS` (`DeviceService.py`).
+- `devices/services/devices/DeviceService.py`: finds a device from how a person names it (id, name,
+  alias, then room), and runs one command on it. Its command line prints one JSON line whose `say`
+  is the sentence to tell the owner.
+- `devices/DeviceMCPServer.py`: the same commands as MCP tools over stdio, with no MCP library.
+- `devices/services/discoveries/DiscoveryService.py`: the router moves devices, so a device that
+  doesn't answer at its last address is found again by its hardware address (the neighbour table,
+  then an SSDP sweep). The address that answered is kept in `state/addresses.json`.
+
+## The drivers
+
+| Kind | Driver | How |
+| --- | --- | --- |
+| `roku` | `services/rokus/RokuService.py` | Roku's External Control Protocol, HTTP on port 8060. A TV in deep standby is woken by Wake-on-LAN. A TV set to Limited for mobile apps takes buttons and launches but won't list its apps, so common apps are opened by their channel ids. |
+| `webos` | `services/televisions/WebOSService.py` | LG's local websocket API through `aiowebostv`. The first call shows an Allow prompt on the TV and the key it gives is kept in `state/webos-<id>.json`. Turning on is Wake-on-LAN, which needs Turn on via Wi-Fi on the TV. |
+| `mac` | `services/computers/MacService.py` | SSH as the signed-in user: `pmset`, `osascript`, `open`. A sleeping Mac answers nothing. |
+| `windows` | `services/computers/WindowsService.py` | SSH and PowerShell. What the person at the screen should see or hear runs through the scheduled task `SundayDevice` in the signed-in desktop, so it needs someone signed in. Waking is Wake-on-LAN. |
+
+## Commands
+
+    DeviceService.py list
+    DeviceService.py status <device>
+    DeviceService.py power <device> on|off|wake|sleep|lock|screen_off|screen_on|restart|shutdown
+    DeviceService.py volume <device> up|down|mute|unmute|set [amount]
+    DeviceService.py keys <device> <key> [key ...]
+    DeviceService.py open <device> <app, input or URL>
+    DeviceService.py type <device> <text>
+    DeviceService.py notify <device> <message>
+    DeviceService.py apps <device>
+    DeviceService.py pair <device>
+
+Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/devices/DeviceService.py`.
+
+## Who uses it
+
+- The voice session gets the tools through `--mcp-config` (`device_tools()` in `server/VoiceServer.py`).
+- Claude Code on each computer has it as the user-scoped MCP server `devices`: on the Pi,
+  `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`; on the Mac and the PC,
+  the same through `ssh sunday`.
+
+`deploy/deploy-devices.sh` copies `devices/` into `~/sunday-devices` and keeps `venv/` on
+`devices/requirements.txt`. Log: `~/sunday-devices/devices.log`, one line per command that changed something.
