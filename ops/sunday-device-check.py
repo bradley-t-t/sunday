@@ -19,6 +19,7 @@ STATE = DIR / "state.json"
 REPORT = DIR / "report.md"
 LOG = HOME / "routine-logs" / "sunday-device-check.log"
 REPO = HOME / "voice-src" / "Sunday"
+DEVICES = HOME / "sunday-devices"
 BRANCH = "origin/main"
 # voice-autodeploy.sh fetches this checkout every minute; two fetches at once make git refuse the
 # ref update ("cannot lock ref"), so both wait on this lock.
@@ -180,6 +181,16 @@ def check_pi():
                 out["problems"].append("the device manager (sunday-devices, :8796) answered a ping wrongly")
     except Exception as e:
         out["problems"].append(f"the device manager (sunday-devices, :8796) did not answer a ping: {e}")
+    # A TV or computer that joined the house with no registry entry can't be named to the device
+    # manager. Each one is its own problem, so one that stays 15 minutes is raised and a ticket asks
+    # for its entry in devices/constants/devices/DeviceRegistry.json.
+    rc, st = run([str(DEVICES / "venv" / "bin" / "python"), str(DEVICES / "services" / "devices" / "DeviceService.py"), "unknown"], 90)
+    found = last_json(st)
+    if rc != 0 or found is None:
+        out["problems"].append(f"the new device check (DeviceService.py unknown) failed: {st.strip()[-300:]}")
+    else:
+        for f in found.get("unknown") or []:
+            out["problems"].append(f"{f['say']} is in the house with no entry in DeviceRegistry.json")
     try:
         with urllib.request.urlopen("https://sunday.tail1f78d7.ts.net/car/health", timeout=20) as r:
             ok = json.loads(r.read()).get("ok")
