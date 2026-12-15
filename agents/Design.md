@@ -59,9 +59,12 @@ The first that holds is shown. Worked out from `/events` by
   the system. A press stops Sunday, turns the mic back on, or starts a listen (Mac). A right click,
   on it or on the mark, opens the one menu. Escape closes it.
 - **The Devices window:** `popup/views/devices/DeviceView.tsx`, in the chat window's tokens. The devices in
-  a panel on the left, the picked one on the right: a TV as a remote (d-pad, playback, volume and channel,
-  the buttons its kind has, apps and inputs), a computer as a panel (power, volume, open, message).
-  Restart and Shut Down ask for a second press, in trouble red.
+  a panel on the left, or a row of chips over the remote below 760 wide; the picked one on the right. A TV
+  is a remote on a raised slab (power lit when on, a d-pad whose pressed side lights, playback, volume and
+  channel rockers, the buttons its kind has) beside its apps and inputs as tiles; a computer is a status
+  card (battery amber under a fifth) and its power, volume, open and message. A failed press flashes its
+  key trouble red. Restart and Shut Down ask for a second press, in trouble red. The iPhone's is the same
+  remote filling the sheet, with apps and typing in a bar under it.
 - **The chat window:** `popup/views/chats/ChatView.tsx`, with its parts in `parts/`. Panels of chats and
   details float over the ground behind hairline edges, and the composer has the one soft shadow.
   - One ring (`popup/components/drawings/LightRing.tsx`) stands around the greeting, and moves beside

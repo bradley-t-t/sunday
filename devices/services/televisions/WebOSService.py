@@ -45,8 +45,13 @@ class WebOSService:
             client_module.RECEIVE_TIMEOUT = 120
         elif not self._key():
             self._ask_to_pair()
-        last = None
-        for ip in dict.fromkeys(filter(None, [remembered(self.device), locate(self.device)])):
+        last, tried = None, set()
+        # The last known address first; the TV is only looked for on the network when that one fails.
+        for find in (lambda: remembered(self.device), lambda: locate(self.device)):
+            ip = find()
+            if not ip or ip in tried:
+                continue
+            tried.add(ip)
             client = WebOsClient(ip, self._key(), connect_timeout=8 if not pairing else 130)
             try:
                 await client.connect()
@@ -155,9 +160,10 @@ class WebOSService:
             names.append(key)
 
         async def work(client):
-            for key in names:
+            for i, key in enumerate(names):
+                if i:
+                    await asyncio.sleep(0.2)
                 await client.button(key)
-                await asyncio.sleep(0.2)
             return {"ok": True, "pressed": names, "say": f"Pressed {', '.join(names)} on {self.name}."}
         return self._run(work)
 

@@ -1,8 +1,8 @@
 import Foundation
 
 /// A TV or computer in the house, as the Core lists it (`/car/devices`).
-struct Device: Identifiable, Hashable {
-    enum Kind: String { case roku, webos, mac, windows }
+struct Device: Identifiable, Hashable, Codable {
+    enum Kind: String, Codable { case roku, webos, mac, windows }
 
     let id: String
     let name: String
@@ -21,21 +21,24 @@ struct Device: Identifiable, Hashable {
     }
 }
 
-/// What a device said about itself, or why it couldn't.
-struct DeviceStatus: Equatable {
-    let ok: Bool
+/// What a device said about itself, or why it couldn't. Kept between launches, and changed at once by
+/// a press before the device says so.
+struct DeviceStatus: Equatable, Codable {
+    var ok: Bool
     /// The sentence for the owner.
-    let say: String
-    let power: String?
+    var say: String
+    var power: String?
     /// A TV's app or input.
-    let app: String?
-    let volume: Int?
-    let muted: Bool?
-    let battery: String?
-    let locked: Bool?
-    let signedIn: Bool?
-    let frontApp: String?
-    let uptime: String?
+    var app: String?
+    var volume: Int?
+    var muted: Bool?
+    /// The battery's level and whether it's charging, as "18%" and "discharging".
+    var battery: String?
+    var charging: Bool?
+    var locked: Bool?
+    var signedIn: Bool?
+    var frontApp: String?
+    var uptime: String?
 
     init(json: [String: Any]) {
         ok = Loose.bool(json["ok"]) ?? true
@@ -44,7 +47,9 @@ struct DeviceStatus: Equatable {
         app = Loose.string(json["app"])
         volume = Loose.double(json["volume"]).map { Int($0) }
         muted = Loose.bool(json["muted"])
-        battery = Loose.string(json["battery"])?.components(separatedBy: ";").first
+        let battery = Loose.string(json["battery"])?.components(separatedBy: ";")
+        self.battery = battery?.first
+        charging = battery.map { $0.count > 1 && !$0[1].contains("discharging") }
         locked = Loose.bool(json["locked"])
         signedIn = Loose.bool(json["signed_in"])
         frontApp = Loose.string(json["front_app"])
@@ -52,6 +57,9 @@ struct DeviceStatus: Equatable {
     }
 
     var isOn: Bool { ok && power == "on" }
+
+    /// The battery's level, 0 to 100.
+    var batteryLevel: Int? { battery.flatMap { Int($0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")) } }
 
     /// How it is, in a word or two.
     var line: String {

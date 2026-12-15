@@ -1,0 +1,10 @@
+/* The Devices window's own moves, on top of the chat window's tokens (ChatTheme.css). */
+
+/* The window is the app: only its own panes scroll. */
+html, body { overflow: hidden; }
+
+/* A key whose press failed flashes trouble red, then fades back. */
+@keyframes key-failed {
+  0%, 30% { background-color: var(--trouble); color: var(--ground); }
+  100% { background-color: revert-layer; }
+}

@@ -1,6 +1,7 @@
 """A Roku TV through Roku's External Control Protocol on port 8060 (plain HTTP on the LAN)."""
 
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -12,6 +13,10 @@ from utils.devices.DeviceUtility import DeviceError, wake_on_lan
 
 LIMITED = ("{name} is set to Limited for mobile apps, so it only takes remote buttons. On the TV: Settings, "
            "System, Advanced system settings, Control by mobile apps, Network access: Permissive.")
+
+PORT = 8060
+GUESS_S = 1.5               # how long the last known address gets to connect before the TV is looked for
+BETWEEN_KEYS_S = 0.12       # a Roku drops a key sent too soon after the one before
 
 KEYS = {
     "home": "Home", "back": "Back", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
@@ -49,7 +54,7 @@ class RokuService:
     # The wire
 
     def _http(self, path: str, method: str = "GET", timeout: float = 8) -> tuple[int, str]:
-        req = urllib.request.Request(f"http://{self.ip}:8060{path}", method=method,
+        req = urllib.request.Request(f"http://{self.ip}:{PORT}{path}", method=method,
                                      data=b"" if method == "POST" else None)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -57,12 +62,15 @@ class RokuService:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
 
-    def _reach(self, wake: bool = False) -> None:
-        """Finds the TV. Only a command to turn it on wakes it from deep standby."""
+    def _reach(self, wake: bool = False, failed: str | None = None) -> None:
+        """Finds the TV, past an address that just failed. Only a command to turn it on wakes it from
+        deep standby."""
         if self.ip:
             return
         for attempt in range(3 if wake else 2):
             for ip in dict.fromkeys(filter(None, [remembered(self.device), locate(self.device) if attempt else None])):
+                if ip == failed and not attempt:
+                    continue
                 self.ip = ip
                 try:
                     status, body = self._http("/query/device-info", timeout=8)
@@ -77,9 +85,22 @@ class RokuService:
         self.ip = None
         raise DeviceError(f"{self.name} isn't answering on the network: it's in deep standby, unplugged or off its Wi-Fi.")
 
-    def _get(self, path: str) -> str:
+    def _send(self, path: str, method: str = "GET") -> tuple[int, str]:
+        """Goes straight to the address the TV last had, and only looks for it when that doesn't answer,
+        so a key press is one request rather than a check and then the press."""
+        if not self.ip and (known := remembered(self.device)):
+            # Only whether it connects: a TV waking from idle can take seconds to answer, but a wrong
+            # address doesn't connect at all.
+            try:
+                socket.create_connection((known, PORT), timeout=GUESS_S).close()
+                self.ip = known
+            except OSError:
+                self._reach(failed=known)
         self._reach()
-        status, body = self._http(path)
+        return self._http(path, method)
+
+    def _get(self, path: str) -> str:
+        status, body = self._send(path)
         if "Limited mode" in body or status == 403:
             raise DeviceError(LIMITED.format(name=self.name))
         if status != 200:
@@ -87,8 +108,7 @@ class RokuService:
         return body
 
     def _post(self, path: str) -> None:
-        self._reach()
-        status, body = self._http(path, "POST")
+        status, body = self._send(path, "POST")
         if "Limited mode" in body or status == 403:
             raise DeviceError(LIMITED.format(name=self.name))
         if status not in (200, 202, 204):
@@ -159,9 +179,10 @@ class RokuService:
             key = KEYS.get(_norm(raw).replace(" ", ""))
             if not key:
                 raise DeviceError(f"{self.name} has no {raw} button. It has: {', '.join(sorted(KEYS))}.")
+            if pressed:
+                time.sleep(BETWEEN_KEYS_S)
             self._press(key)
             pressed.append(key)
-            time.sleep(0.15)
         return {"ok": True, "pressed": pressed, "say": f"Pressed {', '.join(pressed)} on {self.name}."}
 
     def apps(self) -> list[dict]:

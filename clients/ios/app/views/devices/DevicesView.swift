@@ -4,14 +4,15 @@ import SwiftUI
 /// chat's header, or by `sunday://devices`.
 struct DevicesView: View {
     @State private var context = DeviceContext()
-    @State private var path: [Device] = []
+    @State private var picked: String?
+    @State private var column = NavigationSplitViewColumn.sidebar
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
+        NavigationSplitView(preferredCompactColumn: $column) {
+            List(selection: $picked) {
                 if context.isAway {
                     Text("The Core is out of reach, so the devices can't be listed.")
                         .font(.subheadline).foregroundStyle(Theme.quiet)
@@ -30,8 +31,12 @@ struct DevicesView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .navigationDestination(for: Device.self) { device in
-                DeviceRemoteView(context: context, device: device)
+        } detail: {
+            if let device = context.devices.first(where: { $0.id == picked }) {
+                DeviceRemoteView(context: context, device: device, picked: $picked)
+            } else {
+                Text(context.devices.isEmpty ? "Asking the Core for the devices." : "Pick a device.")
+                    .font(.subheadline).foregroundStyle(Theme.quiet)
             }
         }
         .overlay(alignment: .bottom) { saidLine }
@@ -44,7 +49,7 @@ struct DevicesView: View {
         if !devices.isEmpty {
             Section(title) {
                 ForEach(devices) { device in
-                    NavigationLink(value: device) { row(device) }
+                    NavigationLink(value: device.id) { row(device) }
                 }
             }
         }
@@ -53,8 +58,11 @@ struct DevicesView: View {
     private func row(_ device: Device) -> some View {
         let status = context.statuses[device.id]
         return HStack(spacing: 12) {
-            Image(systemName: device.isTV ? "tv" : device.kind == .mac ? "laptopcomputer" : "desktopcomputer")
-                .font(.system(size: 17)).foregroundStyle(Theme.quiet).frame(width: 28)
+            Image(systemName: device.symbol)
+                .font(.system(size: 15))
+                .foregroundStyle(status?.isOn == true ? Theme.onAccent : Theme.quiet)
+                .frame(width: 32, height: 32)
+                .background(status?.isOn == true ? Theme.accent : Theme.well, in: .rect(cornerRadius: 9))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name).font(.body.weight(.medium))
@@ -76,7 +84,7 @@ struct DevicesView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .glassEffect(.regular, in: .capsule)
-                .padding(.horizontal, 24).padding(.bottom, 12)
+                .padding(.horizontal, 24).padding(.bottom, 72)
                 .transition(Motion.rise(still))
                 .id(said.at)
                 .task(id: said.at) {
@@ -101,29 +109,48 @@ struct PowerDot: View {
     }
 }
 
-/// The remote for a device's kind.
+/// The remote for a device's kind. Its title is a menu of the other devices, to switch without going back.
 struct DeviceRemoteView: View {
     let context: DeviceContext
     let device: Device
+    @Binding var picked: String?
 
     var body: some View {
-        ScrollView {
-            Group {
-                if device.isTV { TVRemoteView(context: context, device: device) }
-                else { ComputerPanelView(context: context, device: device) }
+        Group {
+            if device.isTV {
+                TVRemoteView(context: context, device: device)
+            } else {
+                ScrollView {
+                    ComputerPanelView(context: context, device: device)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 80)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 80)
         }
         .background(Theme.ground)
         .navigationTitle(device.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu {
+            ForEach(context.devices) { other in
+                Button { picked = other.id } label: {
+                    Label(other.name, systemImage: other.id == device.id ? "checkmark" : other.symbol)
+                }
+            }
+        }
         .task(id: device.id) {
-            // Asked again every 15 seconds while it's on screen.
+            // Asked again every 10 seconds while it's on screen.
             while !Task.isCancelled {
                 await context.ask(device.id)
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(10))
             }
         }
     }
+}
+
+extension Device {
+    /// The symbol for its kind.
+    var symbol: String { isTV ? "tv" : kind == .mac ? "laptopcomputer" : "desktopcomputer" }
 }
