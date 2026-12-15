@@ -1,6 +1,7 @@
 /* The committed bundle sits beside the sources, so only the sources are scanned. */
 @import "tailwindcss" source(none);
 @source "../views/chats/**/*.tsx";
+@source "../views/devices/**/*.tsx";
 @source "../components/**/*.tsx";
 
 @font-face { font-family: "Geist"; src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }

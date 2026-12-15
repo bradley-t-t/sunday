@@ -8,6 +8,8 @@ struct ChatView: View {
     let dictation: DictationContext
     /// Goes back to the Reactor.
     let onTalk: () -> Void
+    /// The Devices sheet is open.
+    @Binding var devicesOpen: Bool
 
     @State private var text = ""
     @State private var menuOpen = false
@@ -50,6 +52,7 @@ struct ChatView: View {
             if chat.isPrivate, phase != .active { Theme.ground.ignoresSafeArea() }
         }
         .sheet(isPresented: $detailsOpen) { ChatDetailsView(chat: chat) }
+        .sheet(isPresented: $devicesOpen) { DevicesView().tint(Theme.accent) }
         .quickLookPreview($file)
         .task { await chat.start() }
         .onChange(of: phase) {
@@ -139,6 +142,10 @@ struct ChatView: View {
             }
             .accessibilityLabel("Private Mode")
             .accessibilityValue(chat.isPrivate ? "On" : "Off")
+            Button { typing = false; devicesOpen = true } label: {
+                Image(systemName: "appletvremote.gen4").frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Devices")
             Button { typing = false; detailsOpen = true } label: {
                 Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(.rect)
             }

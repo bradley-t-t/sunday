@@ -39,6 +39,18 @@ OFFLINE = "offline (asleep or off), nothing to check"
 # cmd.exe on the PC refuses a line of about 8,170 characters.
 WIN_COMMAND_MAX = 8000
 SSH = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
+# Claude Code on each machine has the device manager as its `devices` tools: the same entry the chat
+# window's replies get (popup/services/chats/ChatDeviceService.js), so the voice, the chats, the local model
+# and every Claude Code reach the one device registry on the Pi. One missing or changed is put back.
+DEVICE_PY, DEVICE_SERVER = "/home/sunday/sunday-devices/venv/bin/python", "/home/sunday/sunday-devices/DeviceMCPServer.py"
+DEVICE_TOOLS = {
+    "pi": ({"type": "stdio", "command": DEVICE_PY, "args": [DEVICE_SERVER]}, ["--", DEVICE_PY, DEVICE_SERVER]),
+    "mac": ({"type": "stdio", "command": "/usr/bin/ssh", "args": ["-o", "BatchMode=yes", "sunday", DEVICE_PY, DEVICE_SERVER]},
+            ["--", "/usr/bin/ssh", "-o", "BatchMode=yes", "sunday", DEVICE_PY, DEVICE_SERVER]),
+    "pc": ({"type": "http", "url": "http://sunday.tail1f78d7.ts.net:8796/mcp"},
+           ["--transport", "http", "http://sunday.tail1f78d7.ts.net:8796/mcp"]),
+}
+READ_TOOLS = "import json,pathlib;print(json.dumps(json.loads((pathlib.Path.home()/'.claude.json').read_text()).get('mcpServers',{}).get('devices')))"
 # A problem the check could not repair that has lasted this long goes in the run's ROUTINE-STATUS
 # line, so routine-run.py files a ticket; most last one or two checks while an app restarts.
 LASTING = 15 * 60
@@ -191,6 +203,8 @@ def check_pi():
     else:
         for f in found.get("unknown") or []:
             out["problems"].append(f"{f['say']} is in the house with no entry in DeviceRegistry.json")
+    device_tools(out, "pi", lambda: last_json(run([sys.executable, "-c", READ_TOOLS])[1]),
+                 lambda args: run([str(HOME / ".local" / "bin" / "claude"), *args], 60))
     try:
         with urllib.request.urlopen("https://sunday.tail1f78d7.ts.net/car/health", timeout=20) as r:
             ok = json.loads(r.read()).get("ok")
@@ -199,6 +213,22 @@ def check_pi():
     except Exception as e:
         out["problems"].append(f"/car/health (the iPhone's way in) did not answer: {e}")
     return out
+
+
+def device_tools(out, where, read, claude):
+    """Puts the machine's `devices` tools back when they are missing or not DEVICE_TOOLS' entry. read() gives
+    the entry or None; claude(args) runs that machine's Claude Code command line."""
+    want, add = DEVICE_TOOLS[where]
+    have = read()
+    if isinstance(have, dict) and all(have.get(k) == v for k, v in want.items()):
+        return
+    claude(["mcp", "remove", "-s", "user", "devices"])
+    claude(["mcp", "add", "-s", "user", "devices", *add])
+    now_ = read()
+    if isinstance(now_, dict) and all(now_.get(k) == v for k, v in want.items()):
+        out["fixed"].append(f"Claude Code's devices tools were {'missing' if have is None else 'changed'}; put them back")
+    else:
+        out["problems"].append("Claude Code's devices tools are missing or changed and could not be put back")
 
 
 def clients_on_8794():
@@ -291,6 +321,8 @@ def check_windows(state, tree, app, files, res):
         out["note"] = OFFLINE
         return out
     out["online"] = True
+    device_tools(out, "pc", lambda: last_json(ps("(Get-Content \"$env:USERPROFILE\\.claude.json\" -Raw | ConvertFrom-Json).mcpServers.devices | ConvertTo-Json -Compress -Depth 5", 60)[1]),
+                 lambda args: ps("& \"$env:USERPROFILE\\.local\\bin\\claude.exe\" " + " ".join(args), 60))
     if not probe.get("running") and not probe.get("signedin"):
         out["note"] = SIGNED_OUT
     elif not probe.get("running"):
@@ -396,6 +428,8 @@ def check_mac(state, tree, app, files):
         out["note"] = OFFLINE
         return out
     out["online"] = True
+    device_tools(out, "mac", lambda: last_json(run(SSH + [MAC, f"python3 -c \"{READ_TOOLS}\""], 30)[1]),
+                 lambda args: run(SSH + [MAC, "~/.local/bin/claude " + " ".join(args)], 60))
     if not p.get("running"):
         run(SSH + [MAC, "open -a /Applications/Sunday.app; sleep 10"], 60)
         p = mac_probe() or {}

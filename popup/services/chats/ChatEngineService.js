@@ -15,6 +15,7 @@ const path = require("path");
 const { modelOf, GATE } = require("./ChatModelService.js");
 const { search } = require("./ChatSearchService.js");
 const { CLAUDE, signIn, ownEnv } = require("./ChatSignInService.js");
+const { deviceServer } = require("./ChatDeviceService.js");
 const chatStore = require("./ChatStoreService.js");
 
 const MODEL_PORT = 10100;          // Magnitude on the PC
@@ -45,15 +46,19 @@ const GATE_LINES = 4, GATE_LINE_MAX = 600;   // how much of the chat the search 
 // the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
 const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
 const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
-  "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__web__search", "Bash(ping:*)",
+  "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__web__search", "mcp__devices", "Bash(ping:*)",
   "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
-// The local model's web search, in place of Claude Code's own (ChatSearchService.js). In a private chat it
-// turns every search down, since one sends the query to Claude.
-const searchTool = (config, isPrivate) => JSON.stringify({ mcpServers: { web: {
-  command: process.execPath,
-  args: [path.join(__dirname, "ChatSearchService.js"), config, ...(isPrivate ? ["private"] : [])],
-  env: { ELECTRON_RUN_AS_NODE: "1" },        // the desktop app's own program runs it, as Node
-} } });
+// The tools a reply gets beside Claude Code's own: the house's devices for every model (ChatDeviceService.js),
+// and for the local model a web search in place of Claude Code's (ChatSearchService.js). In a private chat the
+// search turns every query down, since one sends the query to Claude.
+const toolServers = (local, config, isPrivate) => JSON.stringify({ mcpServers: {
+  devices: deviceServer(PLACE),
+  ...(local ? { web: {
+    command: process.execPath,
+    args: [path.join(__dirname, "ChatSearchService.js"), config, ...(isPrivate ? ["private"] : [])],
+    env: { ELECTRON_RUN_AS_NODE: "1" },        // the desktop app's own program runs it, as Node
+  } } : {}),
+} });
 const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
 // What Claude Code says is wrong, as the chat's own troubles. Any other error is "failed".
 const REFUSALS = { authentication_failed: "signedOut", rate_limit: "limit", billing_error: "limit" };
@@ -73,7 +78,10 @@ function stepLabel(name, input = {}) {
     case "WebSearch": case "mcp__web__search": return `Searched the web for ${clip(input.query, 50)}`;
     case "TodoWrite": case "TaskCreate": case "TaskUpdate": return "Planned the steps";
     case "Task": case "Agent": return `Worked on ${clip(input.description, 50)}`;
-    default: return name.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ");
+    default: {
+      const said = name.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ");
+      return input.device ? `${said[0].toUpperCase()}${said.slice(1)}, ${clip(input.device, 40)}` : said;
+    }
   }
 }
 
@@ -354,7 +362,7 @@ ${text}` : text;
         ...(change ? CHANGES : READS), ...(local ? ["WebSearch"] : []),    // the last of these is the list of tools it doesn't get
         "--strict-mcp-config"];
       if (isBare) args.push("--tools", "");
-      else if (local) args.push("--mcp-config", searchTool(config, !!home));
+      else args.push("--mcp-config", toolServers(local, config, !!home));
       if (home) args.push("--no-session-persistence");
       else if (resumed) args.push("--resume", resumed);
       proc = spawn(CLAUDE, args, { ...how, stdio: ["pipe", "pipe", "pipe"] });

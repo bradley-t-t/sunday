@@ -69,7 +69,7 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
 deploy/deploy-server.sh                          # deploy the voice server to the Pi and restart it
 deploy/deploy-cube.sh                            # deploy the cube's agent and restart it
 tools/Ask.sh "What's the weather like on Mars?"  # ask the voice server as a stand-in cube, from the Mac
-cd popup && npm ci --ignore-scripts && npm run build:chat  # build the chat window's page, then commit popup/views/chats
+cd popup && npm ci --ignore-scripts && npm run build:pages  # build the chat and devices windows' pages, then commit popup/views
 cd popup && npm run dist:mac                     # build the Mac app (npm run dist:win for Windows)
 python3 clients/MacLive.py install               # install the Mac's live push (the autodeploy does this from ~/.sunday/live)
 ```

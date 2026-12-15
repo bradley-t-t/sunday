@@ -51,9 +51,17 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
 ## Who uses it
 
 - The voice session gets the tools through `--mcp-config` (`device_tools()` in `server/VoiceServer.py`).
-- Claude Code on each computer has it as the user-scoped MCP server `devices`:
+- Every chat reply, the local model's and Claude's, gets the same `devices` entry through `--mcp-config`
+  (`popup/services/chats/ChatDeviceService.js`), picked by the computer answering.
+- The Devices window on the Mac and Windows (`popup/views/devices/`) and the Devices sheet on the iPhone
+  (`clients/ios/app/views/devices/`) are a remote for a TV's kind and a panel for a computer, over the car
+  gateway's `/car/devices` (Car.md). `list_devices` with `status: false` lists at once, each device's
+  `device_status` follows, and the open one is asked again every 15 seconds. A key press that worked says
+  nothing, since the TV shows it; anything else shows what the tool said.
+- Claude Code on each computer has it as the user-scoped MCP server `devices`. The device check
+  (`ops/sunday-device-check.py`, `DEVICE_TOOLS`) puts back an entry that is missing or changed:
   - the Pi: stdio, `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`.
-  - the Mac: the same through `ssh -o BatchMode=yes sunday`. Its Tailscale runs in userspace with no
+  - the Mac: the same through `/usr/bin/ssh -o BatchMode=yes sunday`. Its Tailscale runs in userspace with no
     route to the tailnet, so it can't reach the HTTP port; its SSH goes through the SOCKS proxy.
   - the PC: HTTP, `http://sunday.tail1f78d7.ts.net:8796/mcp`. Windows OpenSSH doesn't pass an open
     pipe through to a remote command, so stdio over SSH hangs there.

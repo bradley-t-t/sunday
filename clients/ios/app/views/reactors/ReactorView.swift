@@ -5,6 +5,8 @@ import SwiftUI
 struct ReactorView: View {
     let model: SundayContext
     @Binding var chatting: Bool
+    /// The Devices sheet, which opens over the chat.
+    @Binding var devicing: Bool
     @State private var chat = ChatContext()
     @StateObject private var reactor = ReactorContext()
     @Environment(\.scenePhase) private var phase
@@ -29,7 +31,7 @@ struct ReactorView: View {
                 .accessibilityLabel("Chat With Sunday")
             }
             .fullScreenCover(isPresented: $chatting) {
-                ChatView(chat: chat, dictation: model.dictation) { chatting = false }.tint(Theme.accent)
+                ChatView(chat: chat, dictation: model.dictation, onTalk: { chatting = false }, devicesOpen: $devicing).tint(Theme.accent)
             }
             .onAppear {
                 reactor.canvas.onPress = { model.press() }

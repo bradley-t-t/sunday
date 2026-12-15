@@ -58,6 +58,10 @@ The first that holds is shown. Worked out from `/events` by
 - **The popup:** 380 by 380 under the mark, rounded on the Mac by the page (24) and on Windows by
   the system. A press stops Sunday, turns the mic back on, or starts a listen (Mac). A right click,
   on it or on the mark, opens the one menu. Escape closes it.
+- **The Devices window:** `popup/views/devices/DeviceView.tsx`, in the chat window's tokens. The devices in
+  a panel on the left, the picked one on the right: a TV as a remote (d-pad, playback, volume and channel,
+  the buttons its kind has, apps and inputs), a computer as a panel (power, volume, open, message).
+  Restart and Shut Down ask for a second press, in trouble red.
 - **The chat window:** `popup/views/chats/ChatView.tsx`, with its parts in `parts/`. Panels of chats and
   details float over the ground behind hairline edges, and the composer has the one soft shadow.
   - One ring (`popup/components/drawings/LightRing.tsx`) stands around the greeting, and moves beside
