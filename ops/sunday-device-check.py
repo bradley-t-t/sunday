@@ -525,7 +525,8 @@ cat > "$T/build.sh" <<'B'
 set -e
 W=$1; R=$2
 cd "$W/popup"
-if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -d "$R/popup/node_modules" ]; then
+# The checkout's modules only when they hold the build tool: an emptied folder still exists.
+if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -x "$R/popup/node_modules/.bin/electron-builder" ]; then
   ln -s "$R/popup/node_modules" node_modules
 else
   npm ci --no-audit --no-fund >/dev/null 2>&1
