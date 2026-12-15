@@ -27,7 +27,7 @@ the house LAN.
 
 | Kind | Driver | How |
 | --- | --- | --- |
-| `roku` | `services/rokus/RokuService.py` | Roku's External Control Protocol, HTTP on port 8060. A TV in deep standby is woken by Wake-on-LAN. A TV set to Limited for mobile apps takes buttons and launches but won't list its apps, so common apps are opened by their channel ids. |
+| `roku` | `services/rokus/RokuService.py` | Roku's External Control Protocol, HTTP on port 8060. A command goes straight to the last known address once it connects; the TV is only looked for when it doesn't. A TV in deep standby is woken by Wake-on-LAN. A TV set to Limited for mobile apps takes buttons and launches but won't list its apps, so common apps are opened by their channel ids. |
 | `webos` | `services/televisions/WebOSService.py` | LG's local websocket API through `aiowebostv`. The first call shows an Allow prompt on the TV and the key it gives is kept in `state/webos-<id>.json`. Turning on is Wake-on-LAN, which needs Turn on via Wi-Fi on the TV. |
 | `mac` | `services/computers/MacService.py` | SSH as the signed-in user: `pmset`, `osascript`, `open`. A sleeping Mac answers nothing. |
 | `windows` | `services/computers/WindowsService.py` | SSH and PowerShell. What the person at the screen should see or hear runs through the scheduled task `SundayDevice` in the signed-in desktop, so it needs someone signed in. Waking is Wake-on-LAN. |
@@ -55,9 +55,12 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
   (`popup/services/chats/ChatDeviceService.js`), picked by the computer answering.
 - The Devices window on the Mac and Windows (`popup/views/devices/`) and the Devices sheet on the iPhone
   (`clients/ios/app/views/devices/`) are a remote for a TV's kind and a panel for a computer, over the car
-  gateway's `/car/devices` (Car.md). `list_devices` with `status: false` lists at once, each device's
-  `device_status` follows, and the open one is asked again every 15 seconds. A key press that worked says
-  nothing, since the TV shows it; anything else shows what the tool said.
+  gateway's `/car/devices` (Car.md). They open on what was last known (localStorage, UserDefaults);
+  `list_devices` with `status: false` then lists at once and each device's `device_status` follows. A key
+  acts on touch-down, arrows and volume repeat while held, and keys pressed while one is on its way go
+  together in the next `press_keys`, in order. Power, mute and volume show at once and go back if the call
+  fails. A device is asked again 1.2 seconds after the last thing done to it, and the open one every 10.
+  A key press that worked says nothing, since the TV shows it; anything else shows what the tool said.
 - Claude Code on each computer has it as the user-scoped MCP server `devices`. The device check
   (`ops/sunday-device-check.py`, `DEVICE_TOOLS`) puts back an entry that is missing or changed:
   - the Pi: stdio, `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`.

@@ -29,8 +29,8 @@ module.exports = function startLocalDevices({ link, others = () => [] }) {
     win = new BrowserWindow({
       width: 980,
       height: 720,
-      minWidth: 640,
-      minHeight: 560,
+      minWidth: 380,
+      minHeight: 540,
       show: false,
       title: "Devices",
       backgroundColor: ground(),

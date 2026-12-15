@@ -1,20 +1,50 @@
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/utils/classes/ClassNameUtility";
 
-interface RemoteKeyProps extends Omit<ComponentProps<"button">, "children"> {
+const HOLD_MS = 380;             // a key held this long starts repeating
+const REPEAT_MS = 130;           // and then repeats this often
+
+interface RemoteKeyProps extends Omit<ComponentProps<"button">, "children" | "onClick"> {
   label: string;                // what it does, for the tooltip and VoiceOver
   children: ReactNode;
-  shape?: "round" | "wide" | "pad";
+  onPress: () => void;
+  repeats?: boolean;            // held, it keeps pressing, like an arrow or volume key
+  lit?: boolean;                // the ink filled in, for a TV that's on
+  failed?: boolean;             // its last press failed: it flashes trouble red
+  hint?: string;                // the keyboard key that does the same
+  shape?: "round" | "tile" | "bare";
 }
 
-// One button on a remote: a quiet well that darkens on hover and sinks a little when pressed.
-export function RemoteKey({ label, children, shape = "round", className, ...rest }: RemoteKeyProps) {
+// One button on a remote. It acts the moment it is pressed rather than when it is let go, the way a
+// remote's buttons do, and a key that repeats keeps going while it's held.
+export function RemoteKey({ label, children, onPress, repeats, lit, failed, hint, shape = "round", className, disabled, ...rest }: RemoteKeyProps) {
+  const timer = useRef(0);
+  const stop = () => { window.clearTimeout(timer.current); timer.current = 0; };
+  useEffect(() => stop, []);
+
+  const down = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || disabled) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    onPress();
+    if (!repeats) return;
+    const again = () => { onPress(); timer.current = window.setTimeout(again, REPEAT_MS); };
+    timer.current = window.setTimeout(again, HOLD_MS);
+  };
+
   return (
-    <button type="button" title={label} aria-label={label}
-      className={cn("no-drag inline-flex shrink-0 items-center justify-center gap-2 bg-well text-ink transition-[background-color,scale,opacity] duration-150 select-none hover:bg-edge active:scale-95 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-[18px] [&_svg]:shrink-0",
-        shape === "round" && "size-12 rounded-full",
-        shape === "wide" && "h-11 rounded-full px-4 text-row font-medium",
-        shape === "pad" && "rounded-none bg-transparent hover:bg-edge",
+    <button type="button" aria-label={label} title={hint ? `${label} (${hint})` : label} disabled={disabled}
+      onPointerDown={down} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
+      // A key pressed from the keyboard, with Space or Return on the focused button.
+      onClick={(e) => { if (e.detail === 0) onPress(); }}
+      className={cn(
+        "no-drag group/key relative inline-flex shrink-0 touch-manipulation items-center justify-center gap-2 text-ink outline-none select-none",
+        "transition-[background-color,color,scale,box-shadow] duration-150 ease-out active:scale-[.93] active:duration-75",
+        "focus-visible:ring-2 focus-visible:ring-ink/40 disabled:pointer-events-none disabled:opacity-35 [&_svg]:shrink-0",
+        shape === "round" && "size-(--key) rounded-full bg-well hover:bg-edge active:bg-edge [&_svg]:size-[calc(var(--key)*.36)]",
+        shape === "tile" && "rounded-card bg-well hover:bg-edge active:bg-edge [&_svg]:size-5",
+        shape === "bare" && "hover:bg-ink/5 active:bg-ink/10 [&_svg]:size-[calc(var(--key)*.4)]",
+        lit && "bg-ink text-ground hover:bg-ink/85 active:bg-ink/75",
+        failed && "animate-[key-failed_900ms_ease-out]",
         className)}
       {...rest}>
       {children}
