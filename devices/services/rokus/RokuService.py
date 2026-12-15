@@ -57,11 +57,11 @@ class RokuService:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
 
-    def _reach(self) -> None:
-        """Finds the TV, waking it from deep standby once if it doesn't answer."""
+    def _reach(self, wake: bool = False) -> None:
+        """Finds the TV. Only a command to turn it on wakes it from deep standby."""
         if self.ip:
             return
-        for attempt in range(3):
+        for attempt in range(3 if wake else 2):
             for ip in dict.fromkeys(filter(None, [remembered(self.device), locate(self.device) if attempt else None])):
                 self.ip = ip
                 try:
@@ -71,11 +71,11 @@ class RokuService:
                 if status in (200, 403):
                     remember(self.device, ip)
                     return
-            if attempt == 1:
+            if attempt == 1 and wake:
                 wake_on_lan(self.device.get("mac", []))
                 time.sleep(4)
         self.ip = None
-        raise DeviceError(f"{self.name} isn't answering on the network. It may be unplugged or off its Wi-Fi.")
+        raise DeviceError(f"{self.name} isn't answering on the network: it's in deep standby, unplugged or off its Wi-Fi.")
 
     def _get(self, path: str) -> str:
         self._reach()
@@ -122,6 +122,7 @@ class RokuService:
 
     def power(self, action: str) -> dict:
         if action in ("on", "wake"):
+            self._reach(wake=True)
             self._press("PowerOn")
         elif action in ("off", "sleep", "shutdown"):
             self._press("PowerOff")
