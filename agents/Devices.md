@@ -2,7 +2,7 @@
 
 `devices/` is the house's device manager: every TV and computer by name, one call shape for every
 kind, served as MCP tools and as a command line. It runs on the Pi in `~/sunday-devices`, which is on
-the house LAN; nothing runs as a service.
+the house LAN.
 
 - `devices/constants/devices/DeviceRegistry.json`: the devices. Each has an `id`, a `name`, a `kind`
   (its driver), a `room`, `aliases` (what people call it), its hardware addresses in `mac` and either
@@ -11,7 +11,9 @@ the house LAN; nothing runs as a service.
 - `devices/services/devices/DeviceService.py`: finds a device from how a person names it (id, name,
   alias, then room), and runs one command on it. Its command line prints one JSON line whose `say`
   is the sentence to tell the owner.
-- `devices/DeviceMCPServer.py`: the same commands as MCP tools over stdio, with no MCP library.
+- `devices/DeviceMCPServer.py`: the same commands as MCP tools, with no MCP library. Over stdio by
+  default; with `--http 8796` over HTTP at `/mcp`, answering only loopback and tailnet addresses
+  (`deploy/sunday-devices.service`).
 - `devices/services/discoveries/DiscoveryService.py`: the router moves devices, so a device that
   doesn't answer at its last address is found again by its hardware address (the neighbour table,
   then an SSDP sweep). The address that answered is kept in `state/addresses.json`.
@@ -43,9 +45,12 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
 ## Who uses it
 
 - The voice session gets the tools through `--mcp-config` (`device_tools()` in `server/VoiceServer.py`).
-- Claude Code on each computer has it as the user-scoped MCP server `devices`: on the Pi,
-  `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`; on the Mac and the PC,
-  the same through `ssh sunday`.
+- Claude Code on each computer has it as the user-scoped MCP server `devices`:
+  - the Pi: stdio, `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`.
+  - the Mac: the same through `ssh -o BatchMode=yes sunday`. Its Tailscale runs in userspace with no
+    route to the tailnet, so it can't reach the HTTP port; its SSH goes through the SOCKS proxy.
+  - the PC: HTTP, `http://sunday.tail1f78d7.ts.net:8796/mcp`. Windows OpenSSH doesn't pass an open
+    pipe through to a remote command, so stdio over SSH hangs there.
 
-`deploy/deploy-devices.sh` copies `devices/` into `~/sunday-devices` and keeps `venv/` on
-`devices/requirements.txt`. Log: `~/sunday-devices/devices.log`, one line per command that changed something.
+`deploy/deploy-devices.sh` copies `devices/` into `~/sunday-devices`, keeps `venv/` on
+`devices/requirements.txt`, installs the `sunday-devices` service and restarts it when code changed. Log: `~/sunday-devices/devices.log`, one line per command that changed something.

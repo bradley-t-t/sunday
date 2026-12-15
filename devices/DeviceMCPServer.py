@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""The house's devices as an MCP server over stdio: the TVs and the computers, by name.
-Runs on the Pi (~/sunday-devices), which is on the house LAN. The Mac and the PC start it with
-`ssh sunday ~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`."""
+"""The house's devices as an MCP server: the TVs and the computers, by name. Runs on the Pi
+(~/sunday-devices), which is on the house LAN. With no arguments it speaks MCP over stdio, as the
+Pi's own Claude Code starts it. With --http PORT it serves MCP over HTTP at /mcp for the Mac and the
+PC (the sunday-devices service), and answers only the loopback and tailnet addresses."""
 
+import ipaddress
 import json
 import sys
 import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -92,51 +95,106 @@ def call(name: str, a: dict) -> dict:
     raise DeviceError(f"There's no tool called {name}.")
 
 
-def reply(rid, result=None, error=None) -> None:
+TAILNET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def answer(rid, result=None, error=None) -> dict:
     message = {"jsonrpc": "2.0", "id": rid}
     message.update({"error": error} if error else {"result": result})
-    sys.stdout.write(json.dumps(message) + "\n")
-    sys.stdout.flush()
+    return message
 
 
-def handle(msg: dict) -> None:
+def handle(msg: dict) -> dict | None:
+    """The reply to one JSON-RPC message; None for a notification."""
     method, rid, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
     if rid is None:
-        return  # a notification
+        return None
     if method == "initialize":
-        reply(rid, {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "sunday-devices", "version": "1.0.0"},
-                    "instructions": "The TVs and computers in the house. Name a device the way a person would; "
-                                    "each result's `say` is the sentence to tell them."})
-    elif method == "tools/list":
-        reply(rid, {"tools": TOOLS})
-    elif method == "tools/call":
+        return answer(rid, {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                            "capabilities": {"tools": {}},
+                            "serverInfo": {"name": "sunday-devices", "version": "1.0.0"},
+                            "instructions": "The TVs and computers in the house. Name a device the way a person "
+                                            "would; each result's `say` is the sentence to tell them."})
+    if method == "tools/list":
+        return answer(rid, {"tools": TOOLS})
+    if method == "tools/call":
         try:
-            out = call(params.get("name"), params.get("arguments") or {})
-            reply(rid, {"content": [{"type": "text", "text": json.dumps(out)}], "isError": False})
+            out, failed = call(params.get("name"), params.get("arguments") or {}), False
         except DeviceError as e:
-            reply(rid, {"content": [{"type": "text", "text": json.dumps({"ok": False, "say": str(e)})}], "isError": True})
+            out, failed = {"ok": False, "say": str(e)}, True
         except Exception as e:
             log(f"tool {params.get('name')} failed: {traceback.format_exc()[-600:]}")
-            reply(rid, {"content": [{"type": "text", "text": json.dumps({"ok": False, "say": f"That failed: {e}"})}],
-                        "isError": True})
-    elif method == "ping":
-        reply(rid, {})
-    else:
-        reply(rid, error={"code": -32601, "message": f"no method {method}"})
+            out, failed = {"ok": False, "say": f"That failed: {e}"}, True
+        return answer(rid, {"content": [{"type": "text", "text": json.dumps(out)}], "isError": failed})
+    if method == "ping":
+        return answer(rid, {})
+    return answer(rid, error={"code": -32601, "message": f"no method {method}"})
 
 
-def main() -> None:
+def serve_stdio() -> None:
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
         try:
-            handle(json.loads(line))
+            out = handle(json.loads(line))
         except ValueError:
-            reply(None, error={"code": -32700, "message": "parse error"})
+            out = answer(None, error={"code": -32700, "message": "parse error"})
+        if out is not None:
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+
+
+class HTTPHandler(BaseHTTPRequestHandler):
+    def _allowed(self) -> bool:
+        peer = ipaddress.ip_address(self.client_address[0].removeprefix("::ffff:"))
+        if peer.is_loopback or peer in TAILNET:
+            return True
+        self._send(403, {"error": "tailnet only"})
+        return False
+
+    def _send(self, code: int, body=None) -> None:
+        data = json.dumps(body).encode() if body is not None else b""
+        self.send_response(code)
+        if body is not None:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        if self.path.split("?")[0] != "/mcp":
+            return self._send(404, {"error": "not found"})
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+        except ValueError:
+            return self._send(400, answer(None, error={"code": -32700, "message": "parse error"}))
+        if isinstance(body, list):
+            replies = [r for r in (handle(m) for m in body) if r is not None]
+            return self._send(200, replies) if replies else self._send(202)
+        reply = handle(body or {})
+        return self._send(200, reply) if reply is not None else self._send(202)
+
+    def do_GET(self):
+        if self._allowed():
+            self._send(405, {"error": "POST JSON-RPC to /mcp"})
+
+    def do_DELETE(self):
+        if self._allowed():
+            self._send(405, {"error": "no sessions"})
+
+    def log_message(self, *args):
+        pass
+
+
+def serve_http(port: int) -> None:
+    ThreadingHTTPServer(("0.0.0.0", port), HTTPHandler).serve_forever()
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--http":
+        serve_http(int(sys.argv[2]))
+    else:
+        serve_stdio()
