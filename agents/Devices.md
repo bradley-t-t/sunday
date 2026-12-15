@@ -16,7 +16,12 @@ the house LAN.
   (`deploy/sunday-devices.service`).
 - `devices/services/discoveries/DiscoveryService.py`: the router moves devices, so a device that
   doesn't answer at its last address is found again by its hardware address (the neighbour table,
-  then an SSDP sweep). The address that answered is kept in `state/addresses.json`.
+  then an SSDP sweep). The address that answered is kept in `state/addresses.json`. `strangers()`
+  finds the Roku and LG TVs answering SSDP on the LAN, and the Macs and Windows PCs seen on the
+  tailnet in the last 7 days, that no entry names by hardware address or `ssh` host.
+- `ops/sunday-device-check.py` runs `DeviceService.py unknown` every 3 minutes. Each device it lists
+  is a problem of its own, and one that stays 15 minutes puts the run in attention, which files a
+  ticket asking for its registry entry.
 
 ## The drivers
 
@@ -39,6 +44,7 @@ the house LAN.
     DeviceService.py notify <device> <message>
     DeviceService.py apps <device>
     DeviceService.py pair <device>
+    DeviceService.py unknown
 
 Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/devices/DeviceService.py`.
 

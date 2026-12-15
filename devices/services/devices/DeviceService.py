@@ -12,8 +12,10 @@ call shape for every kind. Also the command line:
     DeviceService.py notify <device> <message>
     DeviceService.py apps <device>
     DeviceService.py pair <device>
+    DeviceService.py unknown
 
-Each prints one JSON line; `say` is the sentence to tell the owner.
+`unknown` lists the TVs and computers in the house that the device manager could drive but has no
+entry for. Each prints one JSON line; `say` is the sentence to tell the owner.
 """
 
 import json
@@ -26,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from services.computers.MacService import MacService  # noqa: E402
 from services.computers.WindowsService import WindowsService  # noqa: E402
+from services.discoveries.DiscoveryService import strangers  # noqa: E402
 from services.rokus.RokuService import RokuService  # noqa: E402
 from services.televisions.WebOSService import WebOSService  # noqa: E402
 from utils.devices.DeviceUtility import REGISTRY, DeviceError, log, read_json  # noqa: E402
@@ -98,6 +101,13 @@ def listing(with_status: bool = True) -> dict:
     return {"devices": rows, "say": f"{len(rows)} devices; on now: {', '.join(on) if on else 'none'}."}
 
 
+def unknown() -> dict:
+    found = strangers(registry())
+    say = ("Every TV and computer in the house is in the registry." if not found else
+           "Not in the registry: " + "; ".join(f["say"] for f in found) + ".")
+    return {"unknown": found, "say": say}
+
+
 def act(command: str, device: str, *args) -> dict:
     """One command on one device, as the command line and the MCP server both call it."""
     d = driver(device)
@@ -134,7 +144,7 @@ def main(argv: list[str]) -> int:
         print(__doc__.strip())
         return 0
     try:
-        out = listing() if argv[0] == "list" else act(argv[0], argv[1], *argv[2:]) if len(argv) > 1 else None
+        out = listing() if argv[0] == "list" else unknown() if argv[0] == "unknown" else act(argv[0], argv[1], *argv[2:]) if len(argv) > 1 else None
         if out is None:
             raise DeviceError(f"{argv[0]} needs a device.")
     except DeviceError as e:
