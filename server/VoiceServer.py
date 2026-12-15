@@ -359,6 +359,18 @@ def write_turn(name: str, qid: str | None):
     write_json(path, {"at": time.time(), "qid": qid, **who, "context": just_before(heard) if heard else ""})
 
 
+DEVICES = Path.home() / "sunday-devices"
+
+
+def device_tools() -> list:
+    """The house's TVs and computers as MCP tools (devices/DeviceMCPServer.py), once deployed."""
+    server = DEVICES / "DeviceMCPServer.py"
+    python = DEVICES / "venv" / "bin" / "python"
+    if not server.exists() or not python.exists():
+        return []
+    return ["--mcp-config", json.dumps({"mcpServers": {"devices": {"command": str(python), "args": [str(server)]}}})]
+
+
 class Claude:
     """One long-lived Claude Code process in stream-json mode, with tools and the action gate.
     Kept alive so the first token comes quickly; its own session is the short-term memory."""
@@ -392,6 +404,7 @@ class Claude:
             "--model", MODEL, "--setting-sources", "",
             "--permission-mode", "bypassPermissions",
             "--settings", gate_settings(),
+            *device_tools(),
             "--append-system-prompt", self.system_prompt(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             cwd=Path.home(), limit=1 << 24,

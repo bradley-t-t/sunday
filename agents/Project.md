@@ -52,6 +52,8 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
 - `car/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
   truck routine). Runs on the Pi in `~/sunday-car`.
+- `devices/`: the device manager, the house's TVs and computers as MCP tools and a command line.
+  Runs on the Pi in `~/sunday-devices`.
 - `ops/`: the cron jobs that keep Sunday deployed and healthy. Run on the Pi from copies in `~/bin`.
 - `deploy/`: deploy scripts, systemd units and the voice settings. Run from a checkout.
 - `tools/`: the iPhone shortcut builder and a stand-in cube for testing. Run on the Mac.
@@ -112,4 +114,5 @@ gating ones on the Pi (Deploy.md).
 - `agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
 - `agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
 - `agents/IOS.md`: read before changing `clients/ios/`.
+- `agents/Devices.md`: read before changing `devices/` or adding a device.
 - `agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, icons).

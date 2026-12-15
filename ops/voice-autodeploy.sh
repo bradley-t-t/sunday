@@ -191,6 +191,11 @@ if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday"
    && [ -f "$SRC/Sunday/deploy/deploy-car.sh" ]; then
   (cd "$SRC/Sunday" && sh deploy/deploy-car.sh) && echo "$WANT" > "$CAR_STATE" || WHY="deploy-car.sh failed for $WANT"
 fi
+DEVICES_STATE=$HOME/voice-assistant/data/devices-deployed.sha
+if [ "$(cat "$DEVICES_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
+   && [ -f "$SRC/Sunday/deploy/deploy-devices.sh" ]; then
+  (cd "$SRC/Sunday" && sh deploy/deploy-devices.sh) && echo "$WANT" > "$DEVICES_STATE" || WHY="${WHY:-deploy-devices.sh failed for $WANT}"
+fi
 if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; then
   # STATE moves on even after a failed deploy, so only ISTATE says whether the running server is
   # main's; until it is, every run repeats the failed run's words.
@@ -378,6 +383,9 @@ else
 fi
 if [ -f deploy/deploy-car.sh ]; then
   sh deploy/deploy-car.sh && echo "$WANT" > "$HOME/voice-assistant/data/car-deployed.sha" || WHY="${WHY:-deploy-car.sh failed for $WANT}"
+fi
+if [ -f deploy/deploy-devices.sh ]; then
+  sh deploy/deploy-devices.sh && echo "$WANT" > "$HOME/voice-assistant/data/devices-deployed.sha" || WHY="${WHY:-deploy-devices.sh failed for $WANT}"
 fi
 # The ~/bin jobs call server/ code by path, so update them only when this release's server/ was
 # installed. Copies are moved in by rename, so this running script finishes on the old file.

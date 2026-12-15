@@ -29,6 +29,8 @@
   live replay.
 - **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths, and
   the chat engine from `popup/`, and restarts `sunday-car` when `car/` code changed.
+- **`deploy/deploy-devices.sh`** copies changed `devices/` files into `~/sunday-devices` and installs
+  `devices/requirements.txt` into its venv when that file changes. The autodeploy runs it beside the car's.
 - **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
 - **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`
