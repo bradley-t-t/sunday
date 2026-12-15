@@ -5,6 +5,7 @@ struct SundayApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = SundayContext()
     @State private var chatting = false
+    @State private var devicing = false
     @ObservedObject private var bridge = IntentBridge.shared
     @Environment(\.scenePhase) private var phase
 
@@ -28,6 +29,7 @@ struct SundayApp: App {
                         return
                     }
                     if url.host == "chat" { chatting = true; return }
+                    if url.host == "devices" { chatting = true; devicing = true; return }
                     if url.host == "listen" { bridge.pending = .listen }
                     handle()
                 }
@@ -40,9 +42,9 @@ struct SundayApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if DemoLaunch.name == "widgets" { WidgetGalleryView() } else { ReactorView(model: model, chatting: $chatting) }
+        if DemoLaunch.name == "widgets" { WidgetGalleryView() } else { ReactorView(model: model, chatting: $chatting, devicing: $devicing) }
         #else
-        ReactorView(model: model, chatting: $chatting)
+        ReactorView(model: model, chatting: $chatting, devicing: $devicing)
         #endif
     }
 
@@ -52,6 +54,7 @@ struct SundayApp: App {
         guard let pending = bridge.pending else { return }
         bridge.pending = nil
         chatting = false      // each of these is spoken, which is the Reactor's
+        devicing = false
         switch pending {
         case .listen: Task { await model.start(); await model.listenNow() }
         case .wake: Task { await model.start(); await model.alwaysListen() }

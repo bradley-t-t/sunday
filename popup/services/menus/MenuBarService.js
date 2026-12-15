@@ -147,6 +147,7 @@ module.exports = function startMenuBar(ctx) {
         click: () => shell.openExternal(c.link).catch((e) => console.warn("opening a conversation failed", e)) })),
       ...(waiting.length ? [{ type: "separator" }] : []),
       { label: "Chat With Sunday", click: () => ctx.openChat() },
+      { label: "Devices", click: () => ctx.openDevices() },
       { type: "separator" },
       { label: "Microphone", type: "checkbox", checked: !live.muted, enabled: on, click: () => tell({ type: live.muted ? "unmute" : "mute" }) },
       { label: "Always Listening", type: "checkbox", checked: !!live.always, enabled: on && live.always != null, click: () => tell({ type: "always", on: !live.always }) },
@@ -185,6 +186,7 @@ module.exports = function startMenuBar(ctx) {
       { role: "about", label: "About Sunday" },
       { type: "separator" },
       { label: "Chat With Sunday", click: () => ctx.openChat() },
+      { label: "Devices", click: () => ctx.openDevices() },
       { label: "Close", accelerator: "Command+W", click: () => {
         const focused = BrowserWindow.getFocusedWindow();
         if (focused && focused !== win) focused.close();

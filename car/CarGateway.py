@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from services.briefings import BriefingService as briefing
 from services.chats import LocalChatService as chats
+from services.devices import DeviceLinkService as devices
 from services.feeds import HomeFeedService as home_feed
 import CarRoutine as routine
 from utils.cars.CarUtility import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
@@ -376,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
         path = path[4:] if path.startswith("/car/") else path
         if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file",
                         "/chat/begin", "/chat/push", "/chat/finish", "/chat/import",
-                        "/chat/dictate", "/chat/dictating"):
+                        "/chat/dictate", "/chat/dictating", "/devices/do"):
             return self.send(404, b"not found\n")
         if not self.admitted():
             return
@@ -392,6 +393,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("not an object")
         except ValueError:
             return self.send(400, b"not a message\n")
+        if path == "/devices/do":
+            return self.device(str(body.get("tool") or ""), body.get("arguments"))
         try:
             if path == "/chat/open":
                 return self.send_json(chats.open_chat(str(body.get("id") or "")))
@@ -443,6 +446,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, b"sunday failed\n")
         self.send_json({"text": text})
 
+    def device(self, tool, arguments=None):
+        """One call to the device manager for a remote. What it was asked to type or show is never logged."""
+        try:
+            return self.send_json(devices.call(tool, arguments))
+        except devices.Refused:
+            return self.send(400, b"not a device call\n")
+        except (OSError, ValueError, KeyError, IndexError) as e:
+            log("devices %s failed: %s" % (tool, type(e).__name__))
+            return self.send(502, b"the devices failed\n")
+
     def chat_events(self, q):
         """One reply as server-sent events, each numbered so a phone can come back for the rest."""
         try:
@@ -477,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         if path not in ("/phone", "/phone/stream", "/phone/next", "/briefing", "/briefing/text", "/briefing/arm", "/status",
                         "/followups", "/followups/audio", "/routine", "/routine/result", "/routines", "/home/stream",
-                        "/chat/list", "/chat/events"):
+                        "/chat/list", "/chat/events", "/devices"):
             return self.send(404, b"not found\n")
         if not self.admitted():
             return
@@ -488,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.home()
         if path == "/chat/events":
             return self.chat_events(q)
+        if path == "/devices":
+            return self.device("list_devices", {"status": arg(q, "status") != "0"})
         if path == "/chat/list":
             try:
                 return self.send_json(chats.list_chats())

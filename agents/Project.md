@@ -13,7 +13,10 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   the Windows notification area. `popup/services/ears/` is the Mac's wake word.
   Its menu also opens a chat window (`LocalChatService.js` in `popup/services/chats/`): Sunday
   written to instead of spoken to, with the chats on the left and the files and steps on the right.
-  - The window's page is React and Tailwind, compiled into `popup/views/chats/ChatView.min.*` and
+  Its menu opens a Devices window too (`popup/services/devices/LocalDeviceService.js`, page
+  `popup/views/devices/DeviceView.tsx`): every TV and computer, each with a remote for its kind, over
+  the same tunnel to the gateway's `/car/devices`.
+  - Both windows' pages are React and Tailwind, compiled by `npm run build:pages` into `popup/views/<page>/*.min.*` and
     `fonts/`, which are committed. After any change to it run the build in Deploy.md and commit them.
     The open chat's state is `popup/hooks/chats/useChat.ts`, over `window.chat`
     (`ChatBridgeService.js`). Libraries go in `devDependencies`: nothing is installed beside the app.

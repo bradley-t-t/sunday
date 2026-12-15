@@ -19,7 +19,8 @@ const isMac = process.platform === "darwin";
 const { PLACE } = chatEngine;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = function startLocalChat({ ssh }) {
+// others: the app's other windows, any of which keeps the Mac's Dock icon.
+module.exports = function startLocalChat({ ssh, others = () => [] }) {
   let win = null;
   let followed = null;             // ends the following of the open chat's reply
   let sending = Promise.resolve(); // the message on its way to the Core
@@ -171,7 +172,7 @@ module.exports = function startLocalChat({ ssh }) {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.maximize(); win.show(); win.focus(); });
     win.on("focus", refresh);
-    win.on("closed", () => { followed?.abort(); win = null; picked = null; if (isMac) app.dock?.hide(); });
+    win.on("closed", () => { followed?.abort(); win = null; picked = null; if (isMac && !others().some((w) => w && !w.isDestroyed())) app.dock?.hide(); });
     win.webContents.on("did-finish-load", () => { refresh(); if (!picked) wake(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});

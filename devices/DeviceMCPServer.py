@@ -27,7 +27,8 @@ def _names() -> str:
 TOOLS = [
     {"name": "list_devices",
      "description": "Every device in the house with whether it's on and what it's showing. The devices: " + _names() + ".",
-     "inputSchema": {"type": "object", "properties": {}}},
+     "inputSchema": {"type": "object", "properties": {
+         "status": {"type": "boolean", "description": "false lists the devices at once, without asking each how it is."}}}},
     {"name": "device_status",
      "description": "One device's state: power, the app or input on a TV, volume; battery, lock and front app on a computer.",
      "inputSchema": {"type": "object", "properties": {"device": DEVICE}, "required": ["device"]}},
@@ -75,7 +76,11 @@ TOOLS = [
 
 def call(name: str, a: dict) -> dict:
     if name == "list_devices":
-        return listing()
+        if a.get("status") is not False:
+            return listing()
+        out = listing(False)
+        out["say"] = f"{len(out['devices'])} devices: {', '.join(d['name'] for d in out['devices'])}."
+        return out
     if name == "device_status":
         return act("status", a["device"])
     if name == "set_power":

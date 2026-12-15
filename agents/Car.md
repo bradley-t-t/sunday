@@ -60,6 +60,12 @@ phone key in `X-Sunday-Key`.
 - What is said comes in a request's body and is never logged.
 - The engine isn't given the truck's login, which is in the gateway's environment.
 
+## Devices
+
+- `GET /car/devices?status=0` lists every TV and computer (without `status=0` each says how it is), and `POST
+  /car/devices/do {tool, arguments}` runs one device tool (Devices.md). `services/devices/DeviceLinkService.py`
+  passes only those tools and their arguments (else 400; 502 when :8796 is silent) and logs the tool name alone.
+
 ## The truck
 
     GET /car/status    the widgets' JSON

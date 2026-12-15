@@ -48,7 +48,7 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 
 - `app/views/chats/`: Sunday written to, with what the desktop's chat window has (Project.md) in an iPhone's layout.
   The conversation slides aside to show the chats under it, and how Sunday is, the files and the steps are in the
-  Details sheet. `sunday://chat` opens it.
+  Details sheet. `sunday://chat` opens it. The remote button opens Devices (Devices.md), as `sunday://devices` does.
 - The title opens the models the Pi lists. The choice is kept on the phone, and an open chat brings its own. Private
   Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model:
   a Claude model, or the local one, the only one that needs the PC on. Only the title names it. The Pi runs the

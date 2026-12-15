@@ -41,6 +41,7 @@ const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 let menubar = null;       // the popup and its mark (services/menus/MenuBarService.js)
 let chat = null;          // the chat window (services/chats/LocalChatService.js)
+let devices = null;       // the Devices window (services/devices/LocalDeviceService.js)
 let audioPlaying = false;
 
 if (DEV) app.setPath("userData", path.join(app.getPath("temp"), "sunday-dev"));
@@ -350,7 +351,8 @@ app.whenReady().then(() => {
   }
   app.dock?.hide();
   const direct = HOST.tailnet_ip || HOST.lan_ip;
-  chat = require("./services/chats/LocalChatService.js")({ ssh: HOST.ssh || "sunday" });
+  chat = require("./services/chats/LocalChatService.js")({ ssh: HOST.ssh || "sunday", others: () => [devices?.window()] });
+  devices = require("./services/devices/LocalDeviceService.js")({ link: chat.link, others: () => [chat.window()] });
   require("./services/dictations/DictationService.js")({ chat });
   menubar = require("./services/menus/MenuBarService.js")({
     settings: () => settings,
@@ -363,6 +365,7 @@ app.whenReady().then(() => {
     voice: DEV ? DEV.replace(/^ws/, "http").replace(/\/events$/, "") : isMac ? `http://127.0.0.1:${TUNNEL_PORT}` : direct ? `http://${direct}:${VOICE_PORT}` : "",
     frameChanged,
     openChat: () => chat.open(),
+    openDevices: () => devices.open(),
   });
   makeFrames();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"]) {

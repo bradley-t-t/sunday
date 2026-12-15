@@ -11,7 +11,7 @@
     "dist:win": "npm run host && electron-builder --win zip --x64",
     "build:native": "swiftc -O -target arm64-apple-macos14.2 -o services/audio/AudioPlayingService services/audio/AudioPlayingService.swift && swiftc -O -target arm64-apple-macos14.2 -o services/ears/EarAudioService services/ears/EarAudioService.swift && clang -O2 -fobjc-arc -target arm64-apple-macos14.2 -bundle -undefined dynamic_lookup -framework AppKit -I\"$(node -p \"require('path').resolve(process.execPath, '../../include/node')\")\" -o services/menus/MenuBarInkService.node services/menus/MenuBarInkService.m",
     "host": "node services/builds/HostBakeService.js",
-    "build:chat": "tsc -p . && node services/builds/ChatBuildService.js"
+    "build:pages": "tsc -p . && node services/builds/PageBuildService.js"
   },
   "build": {
     "appId": "com.taylorurl.sunday-popup",
@@ -29,6 +29,7 @@
       "services/bridges/*.js",
       "services/menus/MenuBarService.js",
       "services/chats/*.js",
+      "services/devices/*.js",
       "services/dictations/*.js",
       "constants/prompts/*.md"
     ],
