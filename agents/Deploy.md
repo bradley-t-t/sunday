@@ -29,8 +29,9 @@
   live replay.
 - **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths, and
   the chat engine from `popup/`, and restarts `sunday-car` when `car/` code changed.
-- **`deploy/deploy-devices.sh`** copies changed `devices/` files into `~/sunday-devices` and installs
-  `devices/requirements.txt` into its venv when that file changes. The autodeploy runs it beside the car's.
+- **`deploy/deploy-devices.sh`** copies changed `devices/` files into `~/sunday-devices`, installs
+  `devices/requirements.txt` into its venv when that file changes, and installs and restarts the
+  `sunday-devices` service. The autodeploy runs it beside the car's.
 - **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
 - **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`
@@ -59,7 +60,8 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
 | `speech-audit-run.sh` | hourly | Checks the speech log for repeats and stale answers with `server/services/audits/SpeechAuditService.py`; reports only when something needs attention. First installed, with its cron line, by `deploy/deploy-server.sh`. | `~/routine-logs/speech-audit.status.json` |
 | `design-upkeep-run.sh` | daily at 4:30 | At most one fault in the Reactor fixed in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.md`, landed on `main` once all 182 changes between circumstances measure smooth, a separate judge passes it and its check is green. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
 
-`car/` runs on the Pi from `~/sunday-car` as the `sunday-car` service.
+`car/` runs on the Pi from `~/sunday-car` as the `sunday-car` service, and `devices/` from
+`~/sunday-devices` as the `sunday-devices` service (port 8796, tailnet only).
 
 ## Running each piece
 

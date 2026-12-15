@@ -1,0 +1,17 @@
+[Unit]
+Description=Sunday's device manager over HTTP for the computers on the tailnet (devices/DeviceMCPServer.py)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@HOME@/sunday-devices
+Environment=HOME=@HOME@
+Environment=PATH=@HOME@/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@HOME@/sunday-devices/venv/bin/python -u @HOME@/sunday-devices/DeviceMCPServer.py --http 8796
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
