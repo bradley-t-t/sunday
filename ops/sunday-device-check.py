@@ -160,7 +160,7 @@ def sha(b):
 
 def check_pi():
     out = {"name": "Pi", "online": True, "problems": [], "fixed": []}
-    for svc in ("voice-assistant", "sunday-car"):
+    for svc in ("voice-assistant", "sunday-car", "sunday-devices"):
         rc, st = run(["systemctl", "is-active", svc])
         if st.strip() != "active":
             run(["sudo", "-n", "systemctl", "restart", svc], 90)
@@ -172,6 +172,14 @@ def check_pi():
     rc, st = run(["ss", "-ltn", "sport = :8794"])
     if ":8794" not in st:
         out["problems"].append("voice server is not listening on 8794")
+    try:
+        ping = urllib.request.Request("http://127.0.0.1:8796/mcp", method="POST", headers={"Content-Type": "application/json"},
+                                      data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode())
+        with urllib.request.urlopen(ping, timeout=10) as r:
+            if json.loads(r.read()).get("result") != {}:
+                out["problems"].append("the device manager (sunday-devices, :8796) answered a ping wrongly")
+    except Exception as e:
+        out["problems"].append(f"the device manager (sunday-devices, :8796) did not answer a ping: {e}")
     try:
         with urllib.request.urlopen("https://sunday.tail1f78d7.ts.net/car/health", timeout=20) as r:
             ok = json.loads(r.read()).get("ok")
