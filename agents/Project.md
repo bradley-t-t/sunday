@@ -38,6 +38,9 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     `ChatSearchService.js` has Claude Haiku search for it. The local model is asked first whether a
     message needs a search (`SearchGatePrompt.md`), and the engine runs that one before the answer.
     In a private chat nothing is searched: the answer opens by saying it is from memory.
+  - A tool call a model writes out as text never ran, so `ChatMarkupService.js` takes it out of the
+    answer, except in a code block. A reply that was nothing else fails.
+  - What a chat says of the routines comes from `RoutineService.py brief` on the Pi, which every reply may run.
   - Each answer keeps the model that wrote it, and a chat the last one. A Claude Code session is picked
     up only by the same kind of model, local or Claude. Otherwise the earlier lines go with the message.
   - A reply that fails says why: `unreachable` (the PC), `signedOut` (no Claude sign-in on that computer,

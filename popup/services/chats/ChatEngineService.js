@@ -16,6 +16,7 @@ const { modelOf, GATE } = require("./ChatModelService.js");
 const { search } = require("./ChatSearchService.js");
 const { CLAUDE, signIn, ownEnv } = require("./ChatSignInService.js");
 const { deviceServer } = require("./ChatDeviceService.js");
+const { callStripper } = require("./ChatMarkupService.js");
 const chatStore = require("./ChatStoreService.js");
 
 const MODEL_PORT = 10100;          // Magnitude on the PC
@@ -24,7 +25,11 @@ const isWindows = process.platform === "win32";
 // Which computer this is, kept with what is written on it: a file or a session is found only there.
 const PLACE = { win32: "pc", darwin: "mac" }[process.platform] || "core";
 const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8").trim();
-const PROMPT = prompt("LocalChatPrompt.md");
+// The one list of the owner's routines, with how each last went (RoutineService.py, on the Pi).
+const ROUTINES = PLACE === "core"
+  ? `python3 ${os.homedir()}/voice-assistant/services/routines/RoutineService.py brief`
+  : "ssh sunday python3 voice-assistant/services/routines/RoutineService.py brief";
+const PROMPT = prompt("LocalChatPrompt.md").replace("{routines}", ROUTINES);
 const CHANGE_GATE = prompt("ChangeGatePrompt.md");
 const SEARCH_GATE = prompt("SearchGatePrompt.md");
 // Claude's prompt is Sunday's and these lines, which stand in for the care Claude Code's own would ask for.
@@ -47,6 +52,7 @@ const GATE_LINES = 4, GATE_LINE_MAX = 600;   // how much of the chat the search 
 const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
 const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
   "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__web__search", "mcp__devices", "Bash(ping:*)",
+  `Bash(${ROUTINES})`, `PowerShell(${ROUTINES})`,
   "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
 // The tools a reply gets beside Claude Code's own: the house's devices for every model (ChatDeviceService.js),
 // and for the local model a web search in place of Claude Code's (ChatSearchService.js). In a private chat the
@@ -374,6 +380,7 @@ ${text}` : text;
     function follow() {
       let buf = "", errored = false, log = "", lastStep = "", same = 0, refusal = "failed", isPlanLimit = false;
       let confirmed = answer.text, coming = "", isNewBlock = false;     // the text Claude Code stands by, and what has streamed since
+      let tools = [], calls = callStripper(), isCallDropped = false;    // a tool call written out as text is never shown
       const writes = new Map();    // a write under way, by its tool call, until it is known to have worked
       const say = (t) => { answer.text += t; on.token?.(t); };
       // Starts a piece of text. One that was cut off before it was confirmed is asked for again, so it
@@ -383,14 +390,19 @@ ${text}` : text;
         coming = "";
         if (answer.text) say("\n\n");
       };
-      const stream = (t) => {
+      const stream = (piece) => {
+        const t = calls.push(piece);
+        if (!t) return;
         if (isNewBlock) startText();
         isNewBlock = false;
         coming += t;
         say(t);
       };
       // The whole of a piece, which streamed before it, in part, or not at all.
-      const confirm = (t) => {
+      const confirm = (whole) => {
+        const strip = callStripper(tools);
+        const t = strip.push(whole) + strip.end();
+        if (strip.dropped) { isCallDropped = true; console.warn("a tool call written as text was taken out of the reply"); }
         if (!t.trim()) return;
         if (coming.trim() !== t.trim()) {
           if (!coming || !t.startsWith(coming)) startText();
@@ -402,10 +414,11 @@ ${text}` : text;
       const handle = (e) => {
         if (errored) return;
         if (!home && e.session_id && e.type === "result") session = e.session_id;
+        if (e.type === "system" && e.subtype === "init") tools = e.tools || [];
         if (e.type === "rate_limit_event") isPlanLimit = !!e.rate_limit_info?.rateLimitType;
         else if (e.type === "stream_event" && !e.parent_tool_use_id) {
           const ev = e.event;
-          if (ev.type === "content_block_start" && ev.content_block?.type === "text") isNewBlock = true;
+          if (ev.type === "content_block_start" && ev.content_block?.type === "text") { isNewBlock = true; calls = callStripper(tools); }
           if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") stream(ev.delta.text);
         } else if (e.type === "assistant") {
           // A short hold-up at the server is a rate_limit too, but names no limit of the plan's.
@@ -444,7 +457,8 @@ ${text}` : text;
       proc.on("error", (e) => { console.warn("starting Claude Code failed", e.message); });
       return new Promise((resolve) => proc.on("close", async (code) => {
         // Claude Code stopped on purpose exits with a code of its own, which is no failure.
-        if (stopped || code === 0 && !errored) return resolve("");
+        // A reply that was nothing but a call that never ran answered nothing.
+        if (stopped || code === 0 && !errored) return resolve(!stopped && isCallDropped && !answer.text.trim() ? "failed" : "");
         console.warn("the reply failed", code, home ? "" : log.trim());
         if (!local) return resolve(refusal);
         resolve((await reachable()) ? "failed" : "unreachable");
