@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every routine as one list: crontab lines (named by the first sentence of the comment above each)
-and owner systemd timers. Run by itself it prints the list."""
+and owner systemd timers. Run by itself it prints the list; `brief` prints a line for each, for a chat to read."""
 import json
 import logging
 import os
@@ -475,5 +475,15 @@ def view():
     return {"ok": True, "core": core, "at": time.time()}
 
 
+def brief(rows):
+    """One line for each routine: its name, its schedule, when it last ran and how that went."""
+    out = []
+    for r in rows:
+        last = time.strftime("%a %b %-d, %-I:%M %p", time.localtime(r["last"])) if r.get("last") else "never, or not on record"
+        line = f'{r["name"]} | {r["schedule"] or "no schedule on record"} | last ran: {last} | result: {r["result"] or "none on record"}'
+        out.append(line + (f' | {" ".join(r["summary"].split())[:160]}' if r.get("summary") else ""))
+    return "\n".join(out) or "No routines could be read."
+
+
 if __name__ == "__main__":
-    print(json.dumps(view(), indent=1, default=str))
+    print(brief(view()["core"]) if "brief" in sys.argv[1:] else json.dumps(view(), indent=1, default=str))
