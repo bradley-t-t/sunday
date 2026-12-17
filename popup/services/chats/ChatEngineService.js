@@ -13,7 +13,7 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { modelOf, GATE } = require("./ChatModelService.js");
-const { search } = require("./ChatSearchService.js");
+const { search, HELP } = require("./ChatSearchService.js");
 const { CLAUDE, signIn, ownEnv } = require("./ChatSignInService.js");
 const { deviceServer } = require("./ChatDeviceService.js");
 const { callStripper } = require("./ChatMarkupService.js");
@@ -102,6 +102,15 @@ function slipOf(lines, reply) {
   const speaks = name && new RegExp(`^[\\s>*_]*${name}(\\s+[A-Z][\\p{L}'\u2019-]+)?[*_]*\\s*:`, "mu").test(reply);
   return speaks || HIS_ACTS.test(narration) ? "spoke" : "";
 }
+// The local model hands a message to Claude when it is beyond it: by calling ask_claude
+// (ChatSearchService.js), by failing or going in circles, by being unreachable, or by answering with a
+// question back or a "can't" in place of the work. Claude then answers the same message from the start,
+// in the same reply. A private chat stays on the local model, whatever happens.
+const HELPER = "claude-opus-5-5";
+const ASK_CLAUDE = `mcp__web__${HELP.name}`;
+const STALLED = /\b(could you (please )?(clarify|explain|tell me more)|can you clarify|i'?m not (certain|sure) what you|i (do not|don'?t) have (access|the ability|a way|any way|visibility)|i (can ?not|can'?t|am unable to|'?m unable to) (access|monitor|read|see|send|do that|do this|help with)|(isn'?t|is not) clear to me|(don'?t|do not) include [^.]{0,60}capabilit|please clarify)/i;
+const LOCAL_HELP = `
+When a task is beyond you, don't ask him what he means and don't tell him you can't: call ask_claude, and Claude does it in your place. That is for anything you don't know how to do, anything that needs access or a tool you don't have, anything that runs across his machines or his work, and anything your tries keep failing at.`;
 const PRIVATE_PREFIX = "sunday-private-";
 const SAME_STEP_MAX = 4;           // the same step this many times in a row is a model going in circles ...
 const STEPS_MAX = 100;             // ... and so is a reply this long. Either ends it.
@@ -369,7 +378,8 @@ ${text}` : text;
   function reply({ chat, text, model, save = () => {}, on = {} }) {
     const before = { session: chat.session, lines: [...chat.lines] };
     let play = false;
-    const { id, local } = modelIn(chat, model);
+    let { id, local } = modelIn(chat, model);
+    let handOff = "";               // why the local model handed the message to Claude
     const answer = answerLine(id);
     chat.model = id;
     chat.lines.push({ who: "you", text }, answer);
@@ -443,7 +453,7 @@ ${text}` : text;
       // Claude gets the prompt in place of Claude Code's own. Told it is both, it opens with who is speaking.
       const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--setting-sources", "user", "--model", local ? served : id,
-        ...(play ? ["--system-prompt", ROLEPLAY] : local ? [isBare ? "--system-prompt" : "--append-system-prompt", PROMPT] : ["--system-prompt", CLAUDE_PROMPT]),
+        ...(play ? ["--system-prompt", ROLEPLAY] : local ? [isBare ? "--system-prompt" : "--append-system-prompt", isBare || home ? PROMPT : PROMPT + LOCAL_HELP] : ["--system-prompt", CLAUDE_PROMPT]),
         ...(change ? CHANGES : READS), ...(local ? ["WebSearch"] : []),    // the last of these is the list of tools it doesn't get
         "--strict-mcp-config"];
       if (isBare) args.push("--tools", "");
@@ -505,6 +515,7 @@ ${text}` : text;
           for (const c of e.message?.content || []) {
             if (c.type === "text" && !e.error && !e.parent_tool_use_id) confirm(c.text);
             if (c.type !== "tool_use") continue;
+            if (local && !home && c.name === ASK_CLAUDE) { handOff = String(c.input?.why || "asked for help"); proc.kill(); return; }
             const key = `${c.name} ${JSON.stringify(c.input)}`;
             same = key === lastStep ? same + 1 : 1;
             lastStep = key;
@@ -537,6 +548,7 @@ ${text}` : text;
       return new Promise((resolve) => proc.on("close", async (code) => {
         // Claude Code stopped on purpose exits with a code of its own, which is no failure.
         // A reply that was nothing but a call that never ran answered nothing.
+        if (handOff && !stopped) return resolve("handoff");
         if (stopped || code === 0 && !errored) return resolve(!stopped && isCallDropped && !answer.text.trim() ? "failed" : "");
         console.warn("the reply failed", code, home ? "" : log.trim());
         if (!local) return resolve(refusal);
@@ -545,7 +557,25 @@ ${text}` : text;
     }
 
     save();
-    const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then(async (trouble) => {
+    const attempt = () => Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; });
+    // The local model's message, handed to Claude when it is beyond it (HELPER). Claude starts the message
+    // over, so the local model's words are taken back and its steps stay as what it tried.
+    const helped = async (trouble) => {
+      const why = trouble === "handoff" ? `it asked: ${handOff}`
+        : ["failed", "unreachable"].includes(trouble) ? `its reply ${trouble === "failed" ? "failed" : "found the PC unreachable"}`
+        : !trouble && !play && STALLED.test(answer.text) ? "it answered with a question or a can't in place of the work" : "";
+      if (!local || home || stopped || !why) return trouble;
+      console.warn(`the local model handed a message to Claude, since ${why}`);
+      ({ id, local } = modelOf(HELPER));
+      answer.model = id;
+      answer.text = "";
+      on.answer?.("");
+      tellStep("Handed this to Claude");
+      proc = null;
+      handOff = "";
+      return attempt();
+    };
+    const done = attempt().then(helped).then(async (trouble) => {
       if (trouble) answer.trouble = trouble;
       const slip = play && !trouble && !stopped && !ASIDE.test(text) && slipOf(before.lines, answer.text);
       if (slip) {
