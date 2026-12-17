@@ -83,7 +83,29 @@ crontab -l > "$HOME/voice-assistant/data/crontab.tmp" 2>/dev/null \
 # sunday-device-check.py fetches this checkout every three minutes, and two fetches at once make
 # git refuse the ref update ("cannot lock ref"), so both fetchers wait on this one lock.
 FETCH_LOCK=$HOME/routine-logs/sunday-src-fetch.lock
-flock -w 150 "$FETCH_LOCK" git -C "$SRC/Sunday" fetch -q origin main || { echo "$(date -Is) fetch of Sunday failed"; WHY="fetch of Sunday failed"; status; exit 1; }
+# GitHub is the only step here that needs the public internet, and a name that fails to resolve
+# for one minute is a blip, not a fault: this runs again in a minute and the next fetch gets it.
+# So the first failures are held here and raise nothing, the fetch is retried every run, and it is
+# raised only once it has failed for FETCH_GRACE minutes together - ten straight failed fetches,
+# well past any blip, and short enough that a network that is really gone is still reported while
+# a release sits undeployed.
+FETCH_SINCE=$HOME/routine-logs/voice-fetch.failing
+FETCH_GRACE=10
+if flock -w 150 "$FETCH_LOCK" git -C "$SRC/Sunday" fetch -q origin main; then
+  rm -f "$FETCH_SINCE"
+else
+  SINCE=$(cat "$FETCH_SINCE" 2>/dev/null)
+  case $SINCE in ""|*[!0-9]*) SINCE=$(date +%s) ;; esac
+  echo "$SINCE" > "$FETCH_SINCE"
+  WAITED=$(( ( $(date +%s) - SINCE ) / 60 ))
+  echo "$(date -Is) fetch of Sunday failed, failing $WAITED min; tried again next run"
+  DID="waiting to reach GitHub to see whether main has moved, $WAITED min so far"
+  if [ "$WAITED" -ge "$FETCH_GRACE" ]; then
+    WHY="the autodeploy has not been able to reach GitHub for $WAITED minutes, so anything landed on main is not deployed"
+    status; exit 1
+  fi
+  status; exit 0
+fi
 WANT=$(git -C "$SRC/Sunday" rev-parse origin/main)
 # The iPhone install runs in the background under its own lock and is retried until it succeeds:
 # every run while the phone is there to install on, every IOS_WAIT_RETRY minutes while it is not.
