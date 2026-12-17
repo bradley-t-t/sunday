@@ -1,7 +1,9 @@
-// The local model's web search. Claude Code's own runs on Anthropic's servers, which Magnitude can't
-// ask, so Claude Haiku does each search here with the owner's sign-in. It is sent the query and nothing
-// else of the chat. The engine calls search() for a message that needs one, and gives the model this
-// file as an MCP server, over stdin and stdout, for any search of its own:
+// The local model's tools that lean on Claude. Its web search: Claude Code's own runs on Anthropic's
+// servers, which Magnitude can't ask, so Claude Haiku does each search here with the owner's sign-in. It is
+// sent the query and nothing else of the chat. And ask_claude, which hands the message to Claude: the
+// engine sees the call, ends the local model's reply and has Claude answer in its place
+// (ChatEngineService.js), so the tool itself only says so. The engine calls search() for a message that
+// needs one, and gives the model this file as an MCP server, over stdin and stdout:
 //
 //   node ChatSearchService.js <Claude Code's config folder for the reply> [private]
 //
@@ -20,6 +22,12 @@ const TOOL = {
   description: "Searches the web and returns what it found: titles, URLs, dates and the facts on each page. Use it for news, weather, prices, anything recent and anything you don't know.",
   inputSchema: { type: "object", properties: { query: { type: "string", description: "What to search for" } }, required: ["query"] },
   annotations: { readOnlyHint: true, openWorldHint: true },
+};
+const HELP = {
+  name: "ask_claude",
+  description: "Hands this message to Claude, a stronger model with more tools, who answers it in your place. Call it, instead of asking him what he means or saying you can't, when the task is beyond you: you don't know how to do it, you would need a tool or access you don't have, it needs several steps across his machines or his work, or your tries keep failing.",
+  inputSchema: { type: "object", properties: { why: { type: "string", description: "In a sentence, what you couldn't do" } }, required: ["why"] },
+  annotations: { readOnlyHint: true, openWorldHint: false },
 };
 
 // What the web has on `query`, as { text, isError }. `onStart` hears the process doing it.
@@ -44,15 +52,20 @@ function search(query, config, onStart = () => {}) {
 
 function serve([config, isPrivate]) {
   const tell = ({ text, isError = false }) => ({ content: [{ type: "text", text }], isError });
-  async function call(query) {
+  async function call(name, args = {}) {
+    if (name === HELP.name) {
+      return isPrivate ? tell({ text: "Private chats stay on your own computers, so Claude can't take this one. Answer it yourself as well as you can.", isError: true })
+        : tell({ text: "Handed to Claude." });
+    }
+    const query = String(args.query || "").trim();
     if (isPrivate) return tell({ text: "Private chats don't search the web, so that what is asked in them stays on your own computers. Nothing was searched.", isError: true });
     return tell(query ? await search(query, config) : { text: "The web search needs a query.", isError: true });
   }
   async function answer({ method, params }) {
     switch (method) {
       case "initialize": return { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "web", version: "1.0.0" } };
-      case "tools/list": return { tools: [TOOL] };
-      case "tools/call": return call(String(params.arguments?.query || "").trim());
+      case "tools/list": return { tools: [TOOL, HELP] };
+      case "tools/call": return call(params.name, params.arguments);
       case "ping": return {};
       default: throw new Error(`no method ${method}`);
     }
@@ -67,4 +80,4 @@ function serve([config, isPrivate]) {
 }
 
 if (require.main === module) serve(process.argv.slice(2));
-module.exports = { search };
+module.exports = { search, HELP };
