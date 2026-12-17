@@ -90,6 +90,25 @@ function storyLines(lines) {
   console.warn(`a long story was cut for a new session: ${total} characters to ${sizeOf(kept)}, ${clipped.length} lines cut short and ${i} left out`);
   return { lines: kept, left: i + clipped.length };
 }
+// A story reply that speaks for his character or steps out of the story is marked with which it did,
+// and the story's next turn is told to put it right, so one slip does not become the story's habit.
+// A message in brackets talks to Sunday outside the story, so its reply is not looked at.
+const ASIDE = /^\s*[([]/;
+const HIS_CARD = /^[\s>*_-]*You[*_]*\s*:[*_\s]*(?:are\s+)?([A-Z][\p{L}'\u2019-]+)/gmu;
+const HIS_ACTS = /\byou (feel|felt|decide|decided|say|said|reply|replied|agree|agreed|answer|answered)\b/i;
+const LEFT_STORY = /\b(as an ai|an ai (language )?model|a language model|i'?m (claude|an ai|an assistant)|i (can(no|')t|won'?t) (continue|write|go on with) (this|that|the)|out of character|let me know if you('?d like| want)|is there anything else)\b/i;
+const SLIP_FIX = {
+  spoke: "Your last reply spoke or decided for my character. Leave him to me, and carry on without a word about this.",
+  left: "Your last reply stepped out of the story. Stay inside it, and carry on without a word about this.",
+};
+function slipOf(lines, reply) {
+  if (LEFT_STORY.test(reply)) return "left";
+  const cards = [...lines.filter((l) => l.who !== "you").map((l) => l.text || ""), reply].flatMap((t) => [...t.matchAll(HIS_CARD)]);
+  const name = cards.at(-1)?.[1];
+  const narration = reply.replace(/"[^"]*"|\u201c[^\u201d]*\u201d/g, "");
+  const speaks = name && new RegExp(`^[\\s>*_]*${name}(\\s+[A-Z][\\p{L}'\u2019-]+)?[*_]*\\s*:`, "mu").test(reply);
+  return speaks || HIS_ACTS.test(narration) ? "spoke" : "";
+}
 const PRIVATE_PREFIX = "sunday-private-";
 const SAME_STEP_MAX = 4;           // the same step this many times in a row is a model going in circles ...
 const STEPS_MAX = 100;             // ... and so is a reply this long. Either ends it.
@@ -356,6 +375,7 @@ ${text}` : text;
   // nothing did or the reply was stopped.
   function reply({ chat, text, model, save = () => {}, on = {} }) {
     const before = { session: chat.session, lines: [...chat.lines] };
+    const play = isRoleplay(before.lines, text);
     const { id, local } = modelIn(chat, model);
     const answer = answerLine(id);
     chat.model = id;
@@ -402,10 +422,11 @@ ${text}` : text;
       };
       // Whether the message asks for something on a computer to change. Anything but a clear yes is no.
       const question = `Last message:\n${text}`;
-      const play = isRoleplay(before.lines, text);
       const change = !play && /^\W*yes\b/i.test(await (local ? localGate(CHANGE_GATE, question, 4) : claudeGate(question, how)));
       if (stopped) return "";
       let asked = isRoleplayEnd(text) ? "Trent has ended the roleplay above and is talking to you as Sunday again. Say so in a line." : text;
+      const slip = play && !isRoleplayEnd(text) && before.lines.findLast((l) => l.who !== "you")?.slip;
+      if (slip) asked = `[${SLIP_FIX[slip]}]\n\n${asked}`;
       const query = local && !play ? await queryFor(before.lines, text) : "";
       if (stopped) return "";
       const isBare = play || !!(query && home && !change);      // nothing to look in, so it gets no tools to try
@@ -523,6 +544,11 @@ ${text}` : text;
     save();
     const done = Promise.race([run(), halted]).catch((e) => { console.warn("the reply failed", e.message); return "failed"; }).then(async (trouble) => {
       if (trouble) answer.trouble = trouble;
+      const slip = play && !trouble && !stopped && !isRoleplayEnd(text) && !ASIDE.test(text) && slipOf(before.lines, answer.text);
+      if (slip) {
+        answer.slip = slip;
+        console.warn(`a roleplay reply ${slip === "spoke" ? "spoke for his character" : "left the story"}, so the next turn is told to put it right`);
+      }
       // One cut short doesn't hold the answer as it was left, so the lines are sent next time.
       chat.session = session && !stopped && !trouble ? { place: PLACE, id: session, lines: chat.lines.length, model: id } : null;
       save();
