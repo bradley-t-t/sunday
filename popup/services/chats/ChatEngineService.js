@@ -52,6 +52,44 @@ function isRoleplay(lines, text) {
   return !!last && !ROLEPLAY_ENDS.test(last[1]);
 }
 const isRoleplayEnd = (text) => ROLEPLAY_ENDS.test(ROLEPLAY_COMMAND.exec(text)?.[1] || "");
+// A story sent whole to a new session (another computer, another model, a private chat, a reply that
+// failed) can outgrow what the model takes in, and then every turn fails. Past STORY_MAX characters the
+// setup up to the scenario card and the newest lines stay whole, the lines between are cut to their
+// opening words, and the oldest of those are left out when that is still too much.
+const STORY_MAX = 48000;
+const STORY_SETUP_MAX = 8;         // the card is in the first lines or it is not looked for
+const STORY_CLIP = 240;            // what is kept of a line between the setup and the newest lines
+const CARD = /^[\s>*_-]*You[*_]*\s*:/m;
+const sizeOf = (lines) => lines.reduce((n, l) => n + l.text.length, 0);
+function storyLines(lines) {
+  const total = sizeOf(lines);
+  if (total <= STORY_MAX) return { lines, left: 0 };
+  const card = lines.findIndex((l, i) => i < STORY_SETUP_MAX && l.who !== "you" && CARD.test(l.text));
+  const setup = lines.slice(0, card >= 0 ? card + 1 : Math.min(2, lines.length));
+  const rest = lines.slice(setup.length);
+  let room = STORY_MAX - sizeOf(setup);
+  let whole = Math.floor(room * 0.6);
+  let i = rest.length;
+  const tail = [];
+  while (i > 0 && (tail.length === 0 || rest[i - 1].text.length <= whole)) {
+    const l = rest[--i];
+    tail.unshift(l);
+    whole -= l.text.length;
+    room -= l.text.length;
+  }
+  const clipped = [];
+  while (i > 0) {
+    const l = rest[i - 1];
+    const t = l.text.length > STORY_CLIP ? `${l.text.slice(0, STORY_CLIP).trimEnd()} [...]` : l.text;
+    if (t.length > room) break;
+    clipped.unshift({ ...l, text: t });
+    room -= t.length;
+    i--;
+  }
+  const kept = [...setup, ...(i ? [{ left: i, text: "" }] : []), ...clipped, ...tail];
+  console.warn(`a long story was cut for a new session: ${total} characters to ${sizeOf(kept)}, ${clipped.length} lines cut short and ${i} left out`);
+  return { lines: kept, left: i + clipped.length };
+}
 const PRIVATE_PREFIX = "sunday-private-";
 const SAME_STEP_MAX = 4;           // the same step this many times in a row is a model going in circles ...
 const STEPS_MAX = 100;             // ... and so is a reply this long. Either ends it.
@@ -285,13 +323,17 @@ That search was just run for the message below. Answer the message from what it 
 ${text}`;
 
   // The lines so far, sent with the message when no session on disk carries them.
+  // A story too long for that is cut to fit (storyLines).
   const withLines = (lines, text, play) => {
-    const said = lines.filter((l) => l.text).map((l) => `<${l.who === "you" ? "trent" : "sunday"}>\n${l.text}\n</${l.who === "you" ? "trent" : "sunday"}>`);
+    const kept = lines.filter((l) => l.text);
+    const story = play ? storyLines(kept) : { lines: kept, left: 0 };
+    const said = story.lines.map((l) => (l.left ? `<left_out>${l.left} earlier lines of the story</left_out>`
+      : `<${l.who === "you" ? "trent" : "sunday"}>\n${l.text}\n</${l.who === "you" ? "trent" : "sunday"}>`));
     return said.length ? `<earlier_in_this_chat>
 ${said.join("\n")}
 </earlier_in_this_chat>
 
-${play ? "You are running the roleplay in the chat above, and you remember all of it. Carry it on from Trent's new message, with no tag in front:" : "You are Sunday in the chat above, and you remember all of it. It is kept in no file, so never look for it with a tool. Answer only this new message from Trent, in your own words and with no name or tag in front:"}
+${play ? `You are running the roleplay in the chat above, and you remember all of it.${story.left ? " Where lines are cut short or left out, keep to the scenario card and to what the lines after it show has happened." : ""} Carry it on from Trent's new message, with no tag in front:` : "You are Sunday in the chat above, and you remember all of it. It is kept in no file, so never look for it with a tool. Answer only this new message from Trent, in your own words and with no name or tag in front:"}
 
 ${text}` : text;
   };
