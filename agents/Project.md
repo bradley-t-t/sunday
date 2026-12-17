@@ -38,6 +38,11 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     `ChatSearchService.js` has Claude Haiku search for it. The local model is asked first whether a
     message needs a search (`SearchGatePrompt.md`), and the engine runs that one before the answer.
     In a private chat nothing is searched: the answer opens by saying it is from memory.
+  - A message that opens with `/roleplay` makes the chat a roleplay, until one that says `/roleplay end` (or `off`,
+    `stop`). The chat's own lines decide it, so every device agrees. Its replies get `RoleplayPrompt.md` in place of
+    Sunday's prompt and run with no tools, gates or search, on whichever model the chat uses: first the story's
+    essentials are settled, then Sunday narrates and plays every character but the owner's. Plain text is the owner's
+    character; text in brackets or parentheses is direction to the narrator.
   - A tool call a model writes out as text never ran, so `ChatMarkupService.js` takes it out of the
     answer, except in a code block. A reply that was nothing else fails.
   - What a chat says of the routines comes from `RoutineService.py brief` on the Pi, which every reply may run.
