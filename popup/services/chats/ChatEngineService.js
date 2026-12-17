@@ -117,12 +117,15 @@ const STEPS_MAX = 100;             // ... and so is a reply this long. Either en
 const FROM_MEMORY = "Private chats don't search the web, so this is from memory and may be out of date.";
 const GATE_MS = 120000;            // how long a gate may take
 const GATE_LINES = 4, GATE_LINE_MAX = 600;   // how much of the chat the search gate reads
+const READ_DB = "sqlite3 -readonly -safe";
 // A message that asks for a change gets every tool. Any other gets Claude Code's default mode with
 // the writing tools gone: nobody is there to approve, so a command that isn't read-only is refused.
 const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", "Skill"];
 const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
   "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__web__search", "mcp__devices", "Bash(ping:*)",
   `Bash(${ROUTINES})`, `PowerShell(${ROUTINES})`,
+  // The Mac's texts and contacts, read with sqlite3 in its read-only, no-shell mode.
+  ...["Bash", "PowerShell"].flatMap((t) => [`${t}(${READ_DB}:*)`, `${t}(ssh trenton-mac ${READ_DB}:*)`]),
   "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
 // The tools a reply gets beside Claude Code's own: the house's devices for every model (ChatDeviceService.js),
 // and for the local model a web search in place of Claude Code's (ChatSearchService.js). In a private chat the
