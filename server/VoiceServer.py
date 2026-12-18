@@ -5121,8 +5121,7 @@ def reserve(text: str, qid: str, source: str):
     back what never plays. Late answers are never reserved."""
     now = time.time()
     for part in sentences(text):
-        guard.said(repeats.Line(speakable(part), now, qid, "",
-                                "greeting" if repeats.is_greeting(part) else "content", source))
+        guard.said(repeats.Line(speakable(part), now, qid, "", repeats.kind_of(part), source))
 
 
 def is_home(addr: str) -> bool:

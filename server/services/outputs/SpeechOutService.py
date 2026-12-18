@@ -191,7 +191,7 @@ async def vet_line(chunk: str, text: str, utt: dict | None, device: str, final: 
     """The repeat guard on one line about to go out of this speaker: True to say it. Not final: the free
     check before synthesis. Final: just before playback, may ask the judge, and records the line."""
     utt = utt if utt is not None else {"qid": None, "source": "say", "filler": [], "sentences": []}
-    kind = "filler" if chunk in utt.get("filler", ()) else "greeting" if repeats.is_greeting(text) else "content"
+    kind = "filler" if chunk in utt.get("filler", ()) else repeats.kind_of(text)
     async with REPEAT_LOCK:
         now = time.time()
         line = repeats.Line(text, now, utt.get("qid"), device, kind, utt.get("source", ""))
@@ -203,7 +203,7 @@ async def vet_line(chunk: str, text: str, utt: dict | None, device: str, final: 
             sents = utt.get("sentences") or []
             rest = sents[sents.index(chunk) + 1:] if chunk in sents else []
             rest = [repeats.Line(speakable(s), now, line.qid, device, "content", line.source)
-                    for s in rest if speakable(s) and not repeats.is_greeting(s)]
+                    for s in rest if speakable(s) and repeats.kind_of(s) == "content"]
             v = (await repeats.vet(guard, [line] + rest, since, greet))[0]
         else:
             d = guard.decide(line, since, greet)
@@ -225,7 +225,7 @@ async def precheck(text: str, since: float, qid: str, source: str, use_judge: bo
     before any speaker gets it; each speaker checks again on the way out. quiet: no refusal logs."""
     now = time.time()
     parts = sentences(text)
-    lines = [repeats.Line(speakable(p), now, qid, "", "greeting" if repeats.is_greeting(p) else "content", source)
+    lines = [repeats.Line(speakable(p), now, qid, "", repeats.kind_of(p), source)
              for p in parts]
     async with REPEAT_LOCK:
         verdicts = await repeats.vet(guard, lines, since, repeats.greeting_since(guard, now), use_judge)

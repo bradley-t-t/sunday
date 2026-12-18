@@ -14,9 +14,11 @@ What a line is checked against depends on what it answers:
   /late            what was said since the question it answers was asked.
   /say, relayed    everything said in the last half hour: nobody asked for it.
   a command's line only what is being said at the same moment.
+  a holding line   what was said in the last five minutes, whatever he asked since.
 
-Him asking again moves the starting point, so a question asked twice is answered twice. A
-line is a repeat of one said since that point when it is:
+Him asking again moves the starting point, so a question asked twice is answered twice; a
+holding line, which answers nothing, is the one thing it does not make new. A line is a repeat
+of one said since that point when it is:
 
   exact      the same words once case, punctuation, contractions and numbers are put in one
              form ("11:13" is "eleven thirteen", "I'm" is "I am", "twenty-two" is "22")
@@ -38,6 +40,12 @@ else?") and the filler said while an answer is worked out carry no news, so they
 compared word by word. One is said only when nothing else has been said since his latest
 request and in the last two minutes: an answer, an announcement or another greeting has
 already told him Sunday is here.
+
+A holding line ("Still checking on that", "I don't have a straight answer for that yet", "I'll
+tell you the moment it comes back") answers nothing either, so him asking again does not make it
+new the way it makes an answer new: one is said only when no holding line has been said in the
+last five minutes, or when news has been said since the last one. He heard it the first time,
+and saying it again tells him nothing twice.
 
 A refused line is silent: nothing about it is said aloud. SpeechOutService.py writes it to the
 speech log as {"kind": "repeat"} with the earlier line it matched, and to the main log.
@@ -70,6 +78,7 @@ log = logging.getLogger("voice")
 
 NEWS_WINDOW = float(os.environ.get("VOICE_NEWS_WINDOW", "1800"))        # what an announcement is checked against
 GREETING_WINDOW = float(os.environ.get("VOICE_GREETING_WINDOW", "120"))  # a greeting after this much quiet is fine
+HOLD_WINDOW = float(os.environ.get("VOICE_HOLD_WINDOW", "300"))          # a holding line after this much is fine
 KEEP_FOR = 6 * 3600                 # an answer keyed on a request this old still sees what was said since
 NEAR_EXTRA = 0.25                   # near: the longer line may add this share of meaningful words
 NEAR_ORDER = 0.6                    # and the two must line up this well, word for word
@@ -214,6 +223,59 @@ def is_greeting(text: str) -> bool:
     return True
 
 
+# A holding line says only that the answer is not here yet: it answers nothing, so being asked
+# again does not make it new. Each shape is matched against a whole clause, in the compared form
+# ("I'm" is "i am", "one" is "1"), so a line that names anything of its own is never one of them.
+_HOLD_LEAD = set("and so but okay ok well oh right alright now then also".split())
+_HOLDING_SHAPES = [
+    # still at it
+    r"(?:i am |we are )?still (?:checking|looking|working|digging|going|running|waiting|at it|on it"
+    r"|on that|on this)(?:(?: on| into| through| for| at)? (?:that|it|this|them|those))?(?: 1)?",
+    r"(?:i am )?(?:checking|looking|working) on (?:that|it|this)(?: 1)?(?: (?:now|still))?",
+    # nothing to give yet
+    r"(?:i )?(?:do not|cannot) (?:have|give you) (?:a |an |the )?"
+    r"(?:straight |clear |real |firm |full |good )?(?:answer|read|verdict|result|number)"
+    r"(?:(?: on| for)? (?:that|it|this|you))?(?: yet)?",
+    r"(?:i have )?(?:no|nothing) (?:word |answer |news |result )?(?:back )?yet",
+    r"(?:there is |i have )?(?:no|not) (?:word|answer|news|result) (?:back )?yet",
+    # the promise to come back with it
+    r"(?:i will|i am going to) (?:tell|let) you (?:know )?(?:as soon as|the moment|the second|when"
+    r"|once) (?:it|i|that|they) (?:comes? back|come back|know|hear|hears? back|have it|has it"
+    r"|lands?|is done|are done|finish(?:es)?|turns? up)",
+    r"(?:i will|i am going to) (?:come|get) back to you(?:(?: on| about)? (?:that|it|this))?(?: 1)?",
+    # it is still out there
+    r"(?:it|that|this) is still (?:running|going|working|out|open)",
+    r"(?:i am )?(?:waiting|hanging) on (?:it|that|them|a reply|an answer|the result)",
+    # asking for a moment
+    r"(?:just )?give me (?:a|1) (?:minute|moment|second|sec|bit)(?:(?: on| with)? (?:that|it|this))?(?: 1)?",
+    r"(?:that|this)(?: 1)? is taking (?:a (?:minute|moment|bit|while)"
+    r"|longer than (?:i |we )?(?:would like|expected|thought))",
+]
+_HOLDING = re.compile("|".join(f"(?:{shape})" for shape in _HOLDING_SHAPES))
+
+
+def is_holding(text: str) -> bool:
+    """A line that only says the answer is not here yet: "Still checking on that", "I don't have a
+    straight answer for that yet", "I'll tell you the moment it comes back". Every clause of it must
+    be nothing but the wait, so "Still checking the 401 schedule" carries news and is not one."""
+    parts = [p for p in re.split(r"[,.;:!?\u2014-]+\s*", text or "") if p.strip()]
+    if not parts:
+        return False
+    for part in parts:
+        ws = words(part)
+        while ws and ws[0] in _HOLD_LEAD:
+            ws.pop(0)
+        if not ws or not _HOLDING.fullmatch(" ".join(ws)):
+            return False
+    return True
+
+
+def kind_of(text: str) -> str:
+    """What one line said aloud is: a greeting, a holding line that says the answer is not here
+    yet, or content that carries news. Every path that records or vets a line decides it here."""
+    return "greeting" if is_greeting(text) else "holding" if is_holding(text) else "content"
+
+
 class Guard:
     """Every line said aloud lately and every request the speaker made, and the rule over them."""
 
@@ -277,6 +339,22 @@ class Guard:
         return [x for x in self.lines if x.at >= since and x.kind == "content" and x is not line
                 and (x.qid != line.qid or x.device == line.device)]
 
+    def holding(self, line: Line) -> dict:
+        """The verdict on a line that only says the answer is not here yet. It answers nothing, so a
+        question asked again does not make it new: one already said in the last HOLD_WINDOW, with no
+        news said since, has told the listener this. The same words twice inside one reply are a
+        repeat whatever they say, so that is checked first."""
+        held = [x for x in self.lines if x.at >= line.at - HOLD_WINDOW and x.kind == "holding"]
+        for x in reversed(held):
+            if x.qid == line.qid:
+                rule = compare(line, x)
+                if rule:
+                    return {"say": False, "rule": rule, "matched": x}
+        prior = [x for x in held if x.qid != line.qid]
+        if prior and not [x for x in self.lines if x.kind == "content" and x.at > prior[-1].at]:
+            return {"say": False, "rule": "holding", "matched": prior[-1]}
+        return {"say": True, "ask": []}
+
     def decide(self, line: Line, since: float, greet_since: float) -> dict:
         """The deterministic verdict on one line. {"say": False, "rule", "matched"} refuses it;
         {"say": True, "ask": [...]} says it unless the judge finds it restates one of "ask"."""
@@ -285,6 +363,8 @@ class Guard:
             if prior:
                 return {"say": False, "rule": "greeting", "matched": prior[-1]}
             return {"say": True, "ask": []}
+        if line.kind == "holding":
+            return self.holding(line)
         earlier = self.earlier(line, since)
         for x in reversed(earlier):
             rule = compare(line, x)
@@ -328,7 +408,7 @@ class Guard:
             elif r.get("kind") == "said":
                 played = (r.get("sentences") or [])[: r.get("played", 0)]
                 for i, s in enumerate(played):
-                    kind = "greeting" if is_greeting(s) else "content"
+                    kind = kind_of(s)
                     self.lines.append(Line(s, at + i * 0.01, r.get("qid"), r.get("device"), kind, r.get("source", "")))
                 for s in r.get("filler_played") or []:
                     self.lines.append(Line(s, at, r.get("qid"), r.get("device"), "filler", r.get("source", "")))
@@ -468,8 +548,8 @@ async def _check_cli(argv):
     guard = Guard()
     t0 = time.time() - 60
     for k, s in enumerate(said):
-        guard.said(Line(s, t0 + k, f"old{k}", "cube"))
-    lines = [Line(s, time.time(), "new", "cube", "greeting" if is_greeting(s) else "content")
+        guard.said(Line(s, t0 + k, f"old{k}", "cube", kind_of(s)))
+    lines = [Line(s, time.time(), "new", "cube", kind_of(s))
              for s in barge.sentences(new)]
     v = await vet(guard, lines, t0 - 1, t0 - 1)
     for line, r in zip(lines, v):
