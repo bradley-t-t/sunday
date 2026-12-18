@@ -290,7 +290,12 @@ say "refused changes given to the judge: $(grep -c . "$JROOT/refused.txt")"
 say "judge starting ($MODEL, limit ${JUDGE_LIMIT}s)"
 # The claude CLI has no working-directory flag, so cd first. --safe-mode and --restricted drop all
 # settings, CLAUDE.md, skills and hooks and keep file tools inside the folder.
-( cd "$JDIR" && timeout "$JUDGE_LIMIT" "$CLAUDE" -p --model "$MODEL" --safe-mode --restricted \
+# LOCAL_FIRST=off, for three reasons that each rule the local model out of this one turn: it decides
+# from the before-and-after screenshots, which a text model cannot see; it is the check on the turn
+# above, and on a local-first day both would be the same model grading its own work; and its own
+# JUDGE_LIMIT is the whole of what a local try would be given, so the kill lands before it can hand
+# the turn over, which on 2026-12-18 burned the 900 seconds and returned no verdict at all.
+( cd "$JDIR" && LOCAL_FIRST=off timeout "$JUDGE_LIMIT" "$CLAUDE" -p --model "$MODEL" --safe-mode --restricted \
     --strict-mcp-config --tools Read --allowedTools Read --permission-prompts none \
     < prompt.md > "$JLOG" 2>> "$LOG" )
 JSTATUS=$?
