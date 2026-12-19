@@ -222,7 +222,7 @@ def pieces(text):
 streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "count", "sent", "done", "at", "said"}
 
 
-def stream_start(sid, heard):
+def stream_start(sid, heard, mark=""):
     """Start answering `heard` for the streaming shortcut, one WAV piece at a time in order."""
     job = {"cond": threading.Condition(), "wavs": [], "sent": 0, "done": False, "at": time.time()}
     with lock:
@@ -261,7 +261,8 @@ def stream_start(sid, heard):
         with job["cond"]:
             job["done"] = True
             job["cond"].notify_all()
-        log("stream %r -> %s in %.1fs, %d piece(s)" % (heard[:80], how, time.time() - started, len(parts)))
+        log("stream %r -> %s%s in %.1fs, %d piece(s)"
+            % (heard[:80], how, mark, time.time() - started, len(parts)))
     threading.Thread(target=work, daemon=True).start()
     return job
 
@@ -349,6 +350,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_json(self, data, code=200):
         self.send(code, json.dumps(data).encode(), "application/json")
+
+    def asked_mark(self):
+        """What a timed line says about where the question came from: nothing for the phone and the
+        truck, which reach this gateway only through the Funnel and so carry a forwarded address, and
+        " (local probe)" for a call made on this machine. The answer-speed measure reads those lines
+        and counts the unmarked ones, so a test run here is never mistaken for an answer anyone heard."""
+        return "" if self.headers.get("X-Forwarded-For") else " (local probe)"
 
     def admitted(self):
         """True when the request carries the phone key. Otherwise the refusal has been sent."""
@@ -526,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
             return self.send(502, b"sunday failed\n")
-        log("phone %r -> %s in %.1fs" % (heard[:80], how, time.time() - started))
+        log("phone %r -> %s%s in %.1fs" % (heard[:80], how, self.asked_mark(), time.time() - started))
         self.send(200, wav, "audio/wav")
 
     def home(self):
@@ -646,9 +654,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"no sid\n")
         if path == "/phone/stream":
             started = time.time()
-            job = stream_start(sid, arg(q, "text"))
+            mark = self.asked_mark()
+            job = stream_start(sid, arg(q, "text"), mark)
             wav = stream_piece(job, STREAM_WAIT_S + 20)
-            log("stream first piece in %.1fs" % (time.time() - started))
+            log("stream first piece%s in %.1fs" % (mark, time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}
             if not wav:
                 # The shortcut plays this one whatever it is, so it is always sound.
