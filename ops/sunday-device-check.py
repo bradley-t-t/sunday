@@ -7,6 +7,7 @@ import hashlib
 import html
 import json
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -565,10 +566,56 @@ def deploy_mac():
     return False, (txt.strip()[-300:] or f"exit {rc}")
 
 
-def check_cube(conns):
+def cube_answers():
+    """Whether the cube is on the house network at all. Off the network there is nothing to restart.
+    Its login is tried after the ping, so a cube that is up with ICMP blocked still counts as there."""
+    rc, _ = run(["ping", "-c", "2", "-W", "2", CUBE_IP], 20)
+    if rc == 0:
+        return True
+    try:
+        with socket.create_connection((CUBE_IP, 22), timeout=5):
+            return True
+    except OSError:
+        return False
+
+
+def restart_cube():
+    """(ok, what happened): the cube's agent restarted and back on the voice server.
+    The cube takes the key the Mac deploys it with (`ssh cube`, deploy/deploy-cube.sh), so the
+    restart goes through the Mac; the Pi has no login of its own and can't be given one while the
+    cube is down."""
+    rc, txt = run(SSH + [MAC, "ssh -o ConnectTimeout=10 -o BatchMode=yes cube '/etc/init.d/S99sunday restart'"], 120)
+    if rc != 0:
+        return False, (" ".join(txt.split())[-200:] or f"exit {rc}")
+    # It reconnects as soon as its agent is up, so wait on the connection appearing, not on a clock.
+    for _ in range(20):
+        if f"{CUBE_IP}:" in clients_on_8794():
+            return True, "back on the voice server"
+        time.sleep(2)
+    return False, "it restarted but did not come back on the voice server"
+
+
+def check_cube(conns, state):
     out = {"name": "Cube (speaker)", "online": True, "problems": [], "fixed": []}
-    if f"{CUBE_IP}:" not in conns:
-        out["problems"].append("the speaker isn't connected to the voice server")
+    if f"{CUBE_IP}:" in conns:
+        state["cube_restarted"] = False
+        return out
+    if not cube_answers():
+        state["cube_restarted"] = False
+        out["problems"].append("the speaker is off the house network: unplug its power and plug it back in")
+        return out
+    # On the network and not talking to the brain: its agent is wedged. One restart an outage, so a
+    # cube that will not come back is reported instead of restarted every three minutes.
+    if state.get("cube_restarted"):
+        out["problems"].append("the speaker is on the house network but won't connect to the voice server: "
+                               "restarting it didn't bring it back")
+        return out
+    state["cube_restarted"] = True
+    ok, what = restart_cube()
+    if ok:
+        out["fixed"].append("the speaker had stopped talking to the voice server; restarted it")
+    else:
+        out["problems"].append("the speaker is on the house network but won't connect to the voice server: " + what)
     return out
 
 
@@ -585,7 +632,7 @@ def main():
     results = [check_pi()]
     results.append(check_windows(state, tree, app, files, res))
     results.append(check_mac(state, tree, app, files))
-    results.append(check_cube(clients_on_8794()))
+    results.append(check_cube(clients_on_8794(), state))
     # Each problem by its device and the words before any detail, so the same fault reads the same
     # from run to run, with the time it was first seen; a fault gone from this run is dropped.
     since = state.get("problems_since") or {}
