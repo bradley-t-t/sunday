@@ -1,6 +1,6 @@
 // A model sometimes writes a tool call out as text ("<monitor command=... />") instead of making it.
 // Nothing ran, and the markup is nothing the owner should read, so it is taken out of the answer. Only a
-// call that opens a line counts, and never one inside a code block, which is code he asked to see.
+// call that opens a line counts, and never one inside a code block, which is code the owner asked to see.
 
 const WRAPPERS = ["function_calls", "antml:function_calls", "invoke", "antml:invoke", "tool_call", "tool_use"];
 // Claude Code's own tools. A run also names the ones it has, but a call is often written out because
