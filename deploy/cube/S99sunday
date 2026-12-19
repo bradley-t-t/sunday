@@ -31,6 +31,13 @@ run_loop() {
     done
 }
 
+# A reboot costs about ninety seconds off the air and loses /tmp, so it is the last remedy and
+# never a loop: on 18 December the access point turned the cube's handshake away for twenty-five
+# minutes, and the cube spent most of that booting instead of trying to join, a reboot every two
+# minutes. After one, the cheap remedies run again and the next reboot waits this long.
+REBOOT_HOLD=900
+REBOOT_MARK=/data/sunday/last-reboot
+
 wifi_watch() {
     # Wi-Fi can stay connected while traffic stops; only a link bounce fixes that, so it comes early.
     # Renew DHCP with SIGUSR1 to the running udhcpc: starting a second one clears the address first.
@@ -55,7 +62,20 @@ wifi_watch() {
                sleep 4; killall -USR1 udhcpc 2>/dev/null
                pidof udhcpc >/dev/null || /sbin/udhcpc -i wlan0 -A 1 -T 1 -b ;;
         esac
-        [ $misses -ge 24 ] && { snapshot; sync; reboot; }
+        if [ $misses -ge 24 ]; then
+            # A mark the last reboot cut short is no mark, and a clock carried backwards reads as
+            # no reboot at all: either way the remedy stays.
+            last=$(cat $REBOOT_MARK 2>/dev/null)
+            case $last in ''|*[!0-9]*) last=0 ;; esac
+            since=$(( $(date +%s) - last ))
+            if [ $since -ge 0 ] && [ $since -lt $REBOOT_HOLD ]; then
+                echo "$(date) wifi: down ${since}s after a reboot; joining again instead" >> $LOG
+                misses=0
+                continue
+            fi
+            date +%s > $REBOOT_MARK.tmp && mv $REBOOT_MARK.tmp $REBOOT_MARK
+            snapshot; sync; reboot
+        fi
     done
 }
 
