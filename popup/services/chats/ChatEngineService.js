@@ -206,12 +206,11 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       const r = await fetch(`${base()}/models`, { headers: { Authorization: "Bearer local" }, signal: AbortSignal.timeout(3000) });
       if (!r.ok) return false;
       const ids = ((await r.json()).data || []).map((m) => m.id);
-      // Prefer the uncensored instruct build: a gentle "heretic" decensor of an instruction-tuned
-      // model, which follows instructions and recovers from a wrong step far better than a raw
-      // abliteration of the base model does. Fall back to any uncensored model, then to whatever is
-      // loaded, so a reply is never refused for lack of a match.
-      served = ids.find((id) => /instruct/i.test(id) && /heretic|uncensored|abliterated/i.test(id))
-        || ids.find((id) => /heretic|uncensored|abliterated/i.test(id))
+      // Prefer an abliterated build: its refusals are taken out of the weights, so no subject is turned
+      // down. Fall back to any other uncensored model, then to whatever is loaded, so a reply is never
+      // refused for lack of a match.
+      served = ids.find((id) => /abliterated/i.test(id))
+        || ids.find((id) => /heretic|uncensored/i.test(id))
         || ids[0] || "";
       return !!served;
     } catch (_) { return false; }
@@ -381,6 +380,12 @@ ${text}` : text;
     ANTHROPIC_DEFAULT_SONNET_MODEL: served,
     ANTHROPIC_DEFAULT_OPUS_MODEL: served,
     ENABLE_TOOL_SEARCH: "false",               // it has every tool in front of it, and looks for none
+    // It thinks before it answers unless a request turns that off, and at the PC's speed a reply spent
+    // thinking runs out before it says a word. Told not to think, Claude Code leaves thinking out of the
+    // request, so every request is sent with it turned off, and with no effort setting, which the PC refuses
+    // beside that.
+    CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: "disabled" } }),
+    CLAUDE_CODE_EFFORT_LEVEL: "unset",
   });
 
   // Answers `text` in `chat` with the model asked for, adding both lines to it. `save` is called with the question in it, and
