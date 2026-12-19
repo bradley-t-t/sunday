@@ -83,7 +83,7 @@ function storyLines(lines) {
   console.warn(`a long story was cut for a new session: ${total} characters to ${sizeOf(kept)}, ${clipped.length} lines cut short and ${i} left out`);
   return { lines: kept, left: i + clipped.length };
 }
-// A story reply that speaks for his character or steps out of the story is marked with which it did,
+// A story reply that speaks for the owner's character or steps out of the story is marked with which it did,
 // and the story's next turn is told to put it right, so one slip does not become the story's habit.
 // A message in brackets talks to Sunday outside the story, so its reply is not looked at.
 const ASIDE = /^\s*[([]/;
