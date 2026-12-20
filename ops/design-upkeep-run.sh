@@ -23,9 +23,6 @@ MAIL_CRED=$(python3 "$CONFIG" get notify.mail_credential resend-api-key)
 [ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
-# A local-model try closes this run on "ok" with "Nothing changed today" in under a minute (Dec 15
-# and 16), where the routine had landed one improvement a day before it. The run goes to Claude.
-export LOCAL_FIRST=off
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 # The scripts are checked with node --check below.
