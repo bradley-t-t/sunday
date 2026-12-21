@@ -27,7 +27,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     sends it with the chats. A message that names no model, or one not listed, gets the local model.
     So does every message in a private chat, whatever it names.
   - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless. The local model
-    is served by Magnitude on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
+    is served by llama.cpp on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
     from anywhere else), started by the engine when it isn't running. Claude needs no PC: it answers
     through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
     `~/.claude/machine.env` on each computer (`ChatSignInService.js`), read for each reply and never logged or kept.
