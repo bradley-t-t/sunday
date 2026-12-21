@@ -2,9 +2,9 @@
 // The Mac and Windows run this for what is written on them (ChatHostService.js), and the Core for the
 // iPhone (ChatCommandService.js). Each message runs Claude Code headless on the computer this file runs
 // on, which gives the model Claude Code's tools (shell, files, edits, search, the web).
-// The local model is served by Magnitude on the PC (127.0.0.1:10100). Windows on the PC reaches it
+// The local model is served by llama.cpp on the PC (127.0.0.1:10100). Windows on the PC reaches it
 // directly; anything else reaches it through an SSH tunnel to the PC. When nothing answers, the
-// engine starts `magnitude serve` itself. Claude needs nothing of the PC's: it answers through the
+// engine runs `serve-model.cmd` there itself. Claude needs nothing of the PC's: it answers through the
 // owner's long-lived sign-in in ~/.claude/machine.env, which each computer has.
 
 const { spawn, execFile } = require("child_process");
@@ -19,7 +19,7 @@ const { deviceServer } = require("./ChatDeviceService.js");
 const { callStripper } = require("./ChatMarkupService.js");
 const chatStore = require("./ChatStoreService.js");
 
-const MODEL_PORT = 10100;          // Magnitude on the PC
+const MODEL_PORT = 10100;          // the local model on the PC
 const PC_SSH = "trentons-desktop";
 const isWindows = process.platform === "win32";
 // Which computer this is, kept with what is written on it: a file or a session is found only there.
@@ -146,7 +146,7 @@ const toolServers = (local, config, isPrivate) => JSON.stringify({ mcpServers: {
     env: { ELECTRON_RUN_AS_NODE: "1" },        // the desktop app's own program runs it, as Node
   } } : {}),
 } });
-const MAGNITUDE = isWindows ? path.join(process.env.LOCALAPPDATA || "", "Programs", "Magnitude CLI", "magnitude.exe") : "";
+const SERVE_MODEL = isWindows ? path.join(os.homedir(), ".claude", "skills", "locust", "serve-model.cmd") : "";
 // What Claude Code says is wrong, as the chat's own troubles. Any other error is "failed".
 const REFUSALS = { authentication_failed: "signedOut", rate_limit: "limit", billing_error: "limit" };
 
@@ -206,12 +206,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       const r = await fetch(`${base()}/models`, { headers: { Authorization: "Bearer local" }, signal: AbortSignal.timeout(3000) });
       if (!r.ok) return false;
       const ids = ((await r.json()).data || []).map((m) => m.id);
-      // Prefer an abliterated build: its refusals are taken out of the weights, so no subject is turned
-      // down. Fall back to any other uncensored model, then to whatever is loaded, so a reply is never
-      // refused for lack of a match.
-      served = ids.find((id) => /abliterated/i.test(id))
-        || ids.find((id) => /heretic|uncensored/i.test(id))
-        || ids[0] || "";
+      served = ids[0] || "";
       return !!served;
     } catch (_) { return false; }
   }
@@ -240,19 +235,16 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
     proc.on("error", (e) => { console.warn("the chat tunnel failed", e.message); gone(); });
   }
 
-  // Magnitude on the PC, started where it lives: as a detached process on Windows, and over SSH
+  // The model's server on the PC, started where it lives: as a detached process on Windows, and over SSH
   // through WMI from the Mac, so it outlives the connection that started it.
   function startServe() {
     if (isWindows) {
-      if (!fs.existsSync(MAGNITUDE)) return;
-      spawn(MAGNITUDE, ["serve"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      if (!fs.existsSync(SERVE_MODEL)) return;
+      spawn("cmd.exe", ["/c", SERVE_MODEL], { detached: true, stdio: "ignore", windowsHide: true }).unref();
       return;
     }
     const ps = [
-      '$exe="$env:LOCALAPPDATA\\Programs\\Magnitude CLI\\magnitude.exe"',
-      '$logs="$env:USERPROFILE\\.magnitude\\logs"',
-      "New-Item -ItemType Directory -Force $logs | Out-Null",
-      '$cmd="cmd.exe /c `"`"$exe`" serve > `"$logs\\serve.log`" 2>&1`""',
+      '$cmd="cmd.exe /c `"$env:USERPROFILE\\.claude\\skills\\locust\\serve-model.cmd`""',
       "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$cmd; CurrentDirectory=$env:USERPROFILE} | Out-Null",
     ].join("; ");
     const enc = Buffer.from(ps, "utf16le").toString("base64");
@@ -274,7 +266,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       }
       onStatus("waking");
       startServe();
-      for (let i = 0; i < 90 && !closed; i++) {
+      for (let i = 0; i < 240 && !closed; i++) {
         await sleep(1000);
         if (!isWindows && !tunnel) await openTunnel();
         if (await reachable()) return true;
@@ -372,7 +364,7 @@ ${text}` : text;
   // What Claude Code is told of the model it runs: the one on the PC, or Claude with the owner's sign-in.
   // Claude overloaded is asked twice more, not for minutes.
   const modelEnv = (token) => (token ? { CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_MAX_RETRIES: "2" } : {
-    ANTHROPIC_BASE_URL: `${origin()}/inference/anthropic`,
+    ANTHROPIC_BASE_URL: `${origin()}/inference`,
     ANTHROPIC_AUTH_TOKEN: "local",
     ANTHROPIC_API_KEY: "",
     ANTHROPIC_MODEL: served,

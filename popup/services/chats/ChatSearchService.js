@@ -1,5 +1,5 @@
 // The local model's tools that lean on Claude. Its web search: Claude Code's own runs on Anthropic's
-// servers, which Magnitude can't ask, so Claude Haiku does each search here with the owner's sign-in. It is
+// servers, which the local model's server can't ask, so Claude Haiku does each search here with the owner's sign-in. It is
 // sent the query and nothing else of the chat. And ask_claude, which hands the message to Claude: the
 // engine sees the call, ends the local model's reply and has Claude answer in its place
 // (ChatEngineService.js), so the tool itself only says so. The engine calls search() for a message that
