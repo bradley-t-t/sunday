@@ -7,18 +7,17 @@ LaunchAgent as DATA/live-mac.json:
             already has repeating events laid out. Suggested events ("Found in Mail") and
             declined or cancelled ones are left out. Nothing launches Calendar.
   mail      unread mail in Apple Mail's inboxes (its Envelope Index): how many, and the newest
-            five by sender and subject. The new Outlook's store is a closed format, so its mail
-            is left out and the push says so ("not_read").
+            five by sender and subject. The owner's Outlook mail is in no store this can read, so
+            the picture says it is left out ("not_read").
   presence  the app in front (lsappinfo), how long since he last typed or pointed, whether the
             screen is locked, and whether the Mac is on the home network (null when the profile
             names no home). The idle time and home come from popup/services/presences/MacPresenceService.py, which the
             Mac ear uses too.
 
-Both stores need Full Disk Access, which the python a LaunchAgent starts doesn't have; this
-Mac's own ssh server does. So when this process can't open them it reads them through the Pi and
-back (ssh sunday "ssh trenton-mac MacLive.py read"). Access is tested on the privacy database's
-own file, which never puts up a prompt. A run that is itself over ssh already has the access and
-reads them here, so the Pi can collect the whole picture in one call when the Mac can't push it.
+The calendar and mail are read on the Mac mini, which is always on, by way of the Pi
+(ssh sunday "ssh trenton-mini MacLive.py read"). Both stores need Full Disk Access, which the mini's
+ssh server has. When this Mac is asleep and pushes nothing, the Pi asks the mini the same thing itself,
+so the calendar and mail stay current without it.
 
 The hop's first leg is the Tailscale SOCKS proxy, and it is slow as well as lossy: three to
 twenty-five seconds a time, with a drop every few minutes. So a push sends the calendar and mail
@@ -85,8 +84,6 @@ PUSH_TRIES, PUSH_TIMEOUT = 2, 12
 APPLE_EPOCH = 978307200          # Core Data's 2001-01-01, which both stores count from
 CAL_DB = HOME / "Library" / "Group Containers" / "group.com.apple.calendar" / "Calendar.sqlitedb"
 ACCOUNTS_DB = HOME / "Library" / "Accounts" / "Accounts4.sqlite"
-TCC_DB = HOME / "Library" / "Application Support" / "com.apple.TCC" / "TCC.db"
-OUTLOOK = Path("/Applications/Microsoft Outlook.app")
 # Calendars that hold guesses rather than the owner's plans, and the reminders' own list.
 SKIP_CALENDARS = {"Found in Mail", "Found in Natural Language", "DEFAULT_TASK_CALENDAR_NAME"}
 CANCELED, DECLINED = 3, 3        # EKEventStatusCanceled, EKParticipantStatusDeclined
@@ -113,7 +110,9 @@ TO_PI = ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
 SYSTEM_PYTHON = "/usr/bin/python3"
 PROFILE = mac_presence.PROFILE
 PI = os.environ.get("SUNDAY_LIVE_PI") or (PROFILE.get("host") or {}).get("ssh") or "sunday"
-DESK = os.environ.get("SUNDAY_LIVE_DESK") or (PROFILE.get("desk") or {}).get("ssh") or "trenton-mac"
+# The Mac whose calendar and mail are read, and where the autodeploy keeps this file on it.
+SOURCE = os.environ.get("SUNDAY_LIVE_SOURCE") or "trenton-mini"
+SOURCE_COPY = ".sunday/live/clients/MacLive.py"
 
 
 def _iso(t) -> str:
@@ -239,20 +238,8 @@ def mail(now) -> dict:
     recent = [{"from": (name or "").strip() or (addr or "").strip() or "someone",
                "subject": " ".join((subject or "").split())[:120],
                "at": _iso(received) if received else None} for addr, name, subject, received in rows]
-    out = {"at": now, "unread": int(unread), "recent": recent, "accounts": _account_names(uuids) or ["Apple Mail"]}
-    if OUTLOOK.exists():
-        out["not_read"] = ["Outlook"]
-    return out
-
-
-def can_open_stores() -> bool:
-    """Full Disk Access, asked of the privacy database's own file: opening it is refused or allowed
-    outright, with no prompt, where opening a calendar or mail file might put one up."""
-    try:
-        os.close(os.open(str(TCC_DB), os.O_RDONLY))
-        return True
-    except OSError:
-        return False
+    return {"at": now, "unread": int(unread), "recent": recent, "accounts": _account_names(uuids) or ["Apple Mail"],
+            "not_read": ["Outlook"]}
 
 
 def read_here(now) -> dict:
@@ -288,10 +275,9 @@ def hang_up():
 
 
 def read_through_hop(now) -> dict:
-    """The same read, run by this Mac's ssh server, which has Full Disk Access, by way of the Pi."""
-    far = " ".join(shlex.quote(x) for x in (SYSTEM_PYTHON if Path(SYSTEM_PYTHON).exists() else sys.executable,
-                                             str(HERE), "read"))
-    inner = " ".join(shlex.quote(x) for x in SSH + [DESK, far])
+    """The calendar and mail as the Mac mini reads them, asked for by way of the Pi."""
+    far = " ".join(shlex.quote(x) for x in (SYSTEM_PYTHON, SOURCE_COPY, "read"))
+    inner = " ".join(shlex.quote(x) for x in SSH + [SOURCE, far])
     try:
         p = subprocess.run(to_pi(inner), capture_output=True, text=True, timeout=20)
         got = json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 and p.stdout.strip() else None
@@ -363,17 +349,8 @@ def carry(stores, now) -> None:
 
 
 def read_stores(now) -> dict:
-    """Calendar and mail, read and kept for whatever asks next.
-
-    A run started over ssh is already running under this Mac's ssh server, which holds the access
-    the hop goes out and back to borrow, so it reads the stores itself. The gate can't see that:
-    it probes the privacy database, which stays shut even to a process that has the access. This
-    is what lets the Pi pull the whole picture when it can't be pushed, which is the one time the
-    hop cannot work either, because the hop's first leg is the leg that is down.
-    """
-    here = can_open_stores() or bool(os.environ.get("SSH_CONNECTION"))
-    stores = read_here(now) if here else read_through_hop(now)
-    stores.setdefault("via", "here")
+    """Calendar and mail, read and kept for whatever asks next."""
+    stores = read_through_hop(now)
     carry(stores, now)
     return stores
 
@@ -446,8 +423,7 @@ def run_push(dest=None) -> int:
     """One run: push the picture, then read the stores for the run after this one. A line reaches
     the log only when the outcome changes.
 
-    The push goes first and the read follows it. A LaunchAgent's python has no Full Disk Access, so
-    the read goes through the hop, and the hop takes anything from three to twenty-five seconds over
+    The push goes first and the read follows it. The read goes through the hop, and the hop takes anything from three to twenty-five seconds over
     this Mac's Tailscale proxy. Reading first put that wait in front of every single push, which
     left the file on the Pi over a minute old most minutes with nothing failing at all. Pushing
     first costs calendar and mail a minute of age, against the ten minutes LivePictureService.py

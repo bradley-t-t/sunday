@@ -60,7 +60,8 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   - A chat's files are written in `work/<chat>` on the computer that answered. That folder goes when
     the chat is deleted, or when the app there next fetches the chats.
 - `clients/ios/`: the iPhone app, its widgets and its Control Center control.
-- `clients/MacLive.py`: the Mac's push of calendar, mail and presence to the Pi every minute (LaunchAgent).
+- `clients/MacLive.py`: the Mac's push to the Pi every minute (LaunchAgent): the owner's presence there, and
+  the calendar and mail read on the Mac mini. The Pi asks the mini itself while the Mac sleeps.
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
 - `car/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
   truck routine). Runs on the Pi in `~/sunday-car`.

@@ -45,7 +45,8 @@ REPLAY_LOCK=$HOME/routine-logs/voice-replay.lock
 # until it is emptied, so a fix made on the Pi is never undone unseen.
 DRIFT_UNREAD=$HOME/routine-logs/voice-drift.unread
 # The Mac's live push runs from MAC_LIVE_DIR, a copy no session edits; `MacLive.py install` points
-# the LaunchAgent there. A Mac that answers but refuses keeps its reason in MAC_LIVE_FAIL.
+# the LaunchAgent there. The Mac mini gets the same copy and no LaunchAgent: calendar and mail are
+# read there. A Mac that answers but refuses keeps its reason in MAC_LIVE_FAIL.
 MAC_LIVE_STATE=$HOME/voice-assistant/data/mac-live-installed.sha
 MAC_LIVE_FAIL=$HOME/routine-logs/mac-live-install.failed
 MAC_LIVE_TRIED=$HOME/routine-logs/mac-live-install.tried
@@ -184,24 +185,26 @@ if [ "$MAC_LIVE_HAD" != "$WANT" ]; then
     MAC_LIVE_TAR=$HOME/routine-logs/mac-live.tar
     MAC_LIVE_LOG=$HOME/routine-logs/mac-live-install.log
     MAC_LIVE_TMP=$(mktemp -d)
+    MAC_LIVE_SWAP="rm -rf $MAC_LIVE_DIR.new && mkdir -p $MAC_LIVE_DIR.new \
+      && tar -x -f - -C $MAC_LIVE_DIR.new && rm -rf $MAC_LIVE_DIR.old \
+      && { [ ! -d $MAC_LIVE_DIR ] || mv $MAC_LIVE_DIR $MAC_LIVE_DIR.old; } && mv $MAC_LIVE_DIR.new $MAC_LIVE_DIR"
     # Parsed here first, so a release whose push code does not compile never replaces a working copy.
     if ! { git -C "$SRC/Sunday" archive -o "$MAC_LIVE_TAR" "$WANT" -- $MAC_LIVE_FILES \
            && tar -x -C "$MAC_LIVE_TMP" -f "$MAC_LIVE_TAR" \
            && (cd "$MAC_LIVE_TMP" && python3 -m py_compile $MAC_LIVE_FILES); } > "$MAC_LIVE_LOG" 2>&1; then
       echo "$(date -Is) Mac live push: main $(echo "$WANT" | cut -c1-7) does not compile, so the Mac keeps its copy (see $MAC_LIVE_LOG)"
       echo "the Mac's live push was not updated: main $(echo "$WANT" | cut -c1-7)'s push code does not compile (see $MAC_LIVE_LOG)" > "$MAC_LIVE_FAIL"
-    elif ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac "rm -rf $MAC_LIVE_DIR.new && mkdir -p $MAC_LIVE_DIR.new \
-           && tar -x -f - -C $MAC_LIVE_DIR.new && rm -rf $MAC_LIVE_DIR.old \
-           && { [ ! -d $MAC_LIVE_DIR ] || mv $MAC_LIVE_DIR $MAC_LIVE_DIR.old; } && mv $MAC_LIVE_DIR.new $MAC_LIVE_DIR \
-           && /usr/bin/python3 $MAC_LIVE_DIR/clients/MacLive.py install" < "$MAC_LIVE_TAR" > "$MAC_LIVE_LOG" 2>&1; then
+    elif ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mini "$MAC_LIVE_SWAP" < "$MAC_LIVE_TAR" > "$MAC_LIVE_LOG" 2>&1 \
+         && ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac "$MAC_LIVE_SWAP \
+              && /usr/bin/python3 $MAC_LIVE_DIR/clients/MacLive.py install" < "$MAC_LIVE_TAR" > "$MAC_LIVE_LOG" 2>&1; then
       echo "$WANT" > "$MAC_LIVE_STATE"
       rm -f "$MAC_LIVE_FAIL"
-      echo "$(date -Is) Mac live push: main $(echo "$WANT" | cut -c1-7) copied to ~/$MAC_LIVE_DIR on the Mac and the LaunchAgent pointed at it: $(tail -1 "$MAC_LIVE_LOG")"
+      echo "$(date -Is) Mac live push: main $(echo "$WANT" | cut -c1-7) copied to ~/$MAC_LIVE_DIR on the Mac mini and the Mac, and the LaunchAgent pointed at it: $(tail -1 "$MAC_LIVE_LOG")"
     elif [ $? = 255 ]; then
-      echo "$(date -Is) Mac live push: the Mac did not answer, so main $(echo "$WANT" | cut -c1-7) is not on it yet; trying again in $MAC_LIVE_RETRY min"
+      echo "$(date -Is) Mac live push: a Mac did not answer, so main $(echo "$WANT" | cut -c1-7) is not on it yet; trying again in $MAC_LIVE_RETRY min"
     else
-      echo "$(date -Is) Mac live push: the Mac answered but the copy or the install failed (see $MAC_LIVE_LOG); trying again in $MAC_LIVE_RETRY min"
-      echo "the Mac's live push is not on main $(echo "$WANT" | cut -c1-7): the Mac answered but the copy or the install failed: $(tail -1 "$MAC_LIVE_LOG" | cut -c1-200)" > "$MAC_LIVE_FAIL"
+      echo "$(date -Is) Mac live push: a Mac answered but the copy or the install failed (see $MAC_LIVE_LOG); trying again in $MAC_LIVE_RETRY min"
+      echo "the Mac's live push is not on main $(echo "$WANT" | cut -c1-7): a Mac answered but the copy or the install failed: $(tail -1 "$MAC_LIVE_LOG" | cut -c1-200)" > "$MAC_LIVE_FAIL"
     fi
     rm -rf "$MAC_LIVE_TMP" "$MAC_LIVE_TAR"
   fi
