@@ -5,24 +5,22 @@ Who the owner is, which GitHub owners count as theirs, where the host is, what
 the assistant is called: everything a tool, a guard, a host service or the voice
 server needs to know about the person running it is read from one JSON file.
 
-The file is the first of these that exists:
+The file is the first of these:
 
-  $MTOA_CONFIG                     an explicit path, which is how a case suite
+  $OWNER_CONFIG                    an explicit path, which is how a case suite
                                    hands a tool its fixture
-  ~/.claude/profile/mtoa.json      the profile the setup sync carries to every
-                                   machine
-  ~/.config/mtoa/mtoa.json         a host that holds no ~/.claude
+  ~/.config/owner/owner.json       every machine's own copy
 
 A key the file does not set falls back to DEFAULTS, which name nobody. A value
 that is still empty after that means the feature it drives is not set up here,
 and the caller stands that feature down rather than guessing.
 
-  MTOAConfig.py get <key> [default]   print one value by dotted key; a list or
+  OwnerConfig.py get <key> [default]   print one value by dotted key; a list or
                                        an object prints as JSON, a missing or
                                        empty value prints the default or nothing
-  MTOAConfig.py path                  print the file in use, or nothing
-  MTOAConfig.py show                  print the merged settings as JSON
-  MTOAConfig.py render <file> [name]  print a prompt file with the profile's
+  OwnerConfig.py path                  print the file in use, or nothing
+  OwnerConfig.py show                  print the merged settings as JSON
+  OwnerConfig.py render <file> [name]  print a prompt file with the profile's
                                        values filled in, and the passages the
                                        profile keeps for routine <name>
 
@@ -95,12 +93,11 @@ _CACHE = {}
 
 
 def candidates():
-    explicit = os.environ.get("MTOA_CONFIG")
+    explicit = os.environ.get("OWNER_CONFIG")
     if explicit:
         return [Path(explicit).expanduser()]
     home = Path.home()
-    return [home / ".claude" / "profile" / "mtoa.json",
-            home / ".config" / "mtoa" / "mtoa.json"]
+    return [home / ".config" / "owner" / "owner.json"]
 
 
 def path():
@@ -139,7 +136,7 @@ def load():
             if isinstance(data, dict):
                 _merge(merged, data)
         except (OSError, ValueError) as problem:
-            sys.stderr.write("mtoa_config: %s is unreadable (%s); using defaults\n"
+            sys.stderr.write("owner_config: %s is unreadable (%s); using defaults\n"
                              % (found, problem))
     _CACHE.clear()
     _CACHE[key] = merged
@@ -220,7 +217,7 @@ def main(argv):
         try:
             text = Path(argv[2]).read_text(encoding="utf-8")
         except OSError as problem:
-            sys.stderr.write("mtoa_config: cannot read %s (%s)\n" % (argv[2], problem))
+            sys.stderr.write("owner_config: cannot read %s (%s)\n" % (argv[2], problem))
             return 1
         own = get("routines.%s" % argv[3]) if len(argv) > 3 else None
         extra = {k: v for k, v in (own or {}).items() if isinstance(v, str)}

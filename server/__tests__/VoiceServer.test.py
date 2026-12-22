@@ -31,15 +31,15 @@ def _paths():
     sys.path.insert(0, str(TESTS))
 
 
-history = mtoa_config = nonspeech = spoken = VOICE_PORT_DEFAULT = DAY = None
+history = owner_config = nonspeech = spoken = VOICE_PORT_DEFAULT = DAY = None
 failures = []
 
 
 def _replay_load():
-    global history, mtoa_config, nonspeech, spoken, VOICE_PORT_DEFAULT, DAY
+    global history, owner_config, nonspeech, spoken, VOICE_PORT_DEFAULT, DAY
     _paths()
     from services.conversations import HistoryService as history
-    from constants.profiles import MTOAConfig as mtoa_config
+    from constants.profiles import OwnerConfig as owner_config
     from services.utterances import NonspeechService as nonspeech
     from utils.spoken_forms import SpokenFormUtility as spoken
     from constants.servers.ServerConstants import VOICE_PORT_DEFAULT
@@ -53,8 +53,8 @@ def check(name: str, ok: bool, detail: str = ""):
 
 
 def homes(text: str) -> str:
-    return (text.replace("{desk_home}", mtoa_config.get("desk.home", "").rstrip("/"))
-                .replace("{host_home}", mtoa_config.get("host.home", "").rstrip("/")))
+    return (text.replace("{desk_home}", owner_config.get("desk.home", "").rstrip("/"))
+                .replace("{host_home}", owner_config.get("host.home", "").rstrip("/")))
 
 
 def _offline_spoken():
@@ -115,7 +115,7 @@ def _offline_desk(tmp):
     transcripts.DB = db
     c = transcripts.db()
     # The index holds the desk chat under its newer title, "Sunday", not "Sunday Desk".
-    desk = mtoa_config.get("desk.session", "") or t["session"]
+    desk = owner_config.get("desk.session", "") or t["session"]
     c.execute("insert into sessions values (?, 'mac', ?, ?, ?, ?, 0, 1)",
               (desk, t["title"], homes("{desk_home}/Development/sunday-voice"), t["ts"], t["ts"]))
     c.execute("insert into messages (session, ts, role, text) values (?, ?, 'assistant', ?)",
@@ -123,8 +123,8 @@ def _offline_desk(tmp):
     c.commit()
     row = transcripts.desk_row(c)
     check("the desk is found by its id though its chat is titled \"Sunday\"",
-          bool(mtoa_config.get("desk.session", "")) and bool(row) and row[0] == desk,
-          f"desk.session={mtoa_config.get('desk.session', '')!r}, found {row!r}")
+          bool(owner_config.get("desk.session", "")) and bool(row) and row[0] == desk,
+          f"desk.session={owner_config.get('desk.session', '')!r}, found {row!r}")
     out = subprocess.run([sys.executable, str(HERE / "services" / "transcripts" / "TranscriptService.py"), "search", t["query"]],
                          capture_output=True, text=True, env={**os.environ, "TRANSCRIPTS_DB": str(db)})
     check("a transcript hit says when it was written, by whom, and that it is no source",

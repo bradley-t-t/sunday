@@ -56,9 +56,9 @@ CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reache
 
 
 def _config():
-    """mtoa_config, the owner's names, from beside this file."""
-    from constants.profiles import MTOAConfig as mtoa_config
-    return mtoa_config
+    """owner_config, the owner's names, from beside this file."""
+    from constants.profiles import OwnerConfig as owner_config
+    return owner_config
 
 
 _render_logged = False      # the names failing to fill in is logged once, not on every line
@@ -69,7 +69,7 @@ def render(text: str) -> str:
     try:
         return _config().render(text)
     except Exception as e:
-        # No mtoa_config at all is expected; it has the built-in names instead.
+        # No owner_config at all is expected; it has the built-in names instead.
         if not isinstance(e, ImportError) and not _render_logged:
             _render_logged = True
             log.exception("could not fill the names in; using the built-in ones")

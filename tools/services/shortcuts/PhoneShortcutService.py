@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("mtoa_config", HERE.parents[2] / "server" / "constants" / "profiles" / "MTOAConfig.py")
+spec = importlib.util.spec_from_file_location("owner_config", HERE.parents[2] / "server" / "constants" / "profiles" / "OwnerConfig.py")
 cfg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cfg)
 

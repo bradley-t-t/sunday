@@ -16,13 +16,13 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # when imported from another directory
-from constants.profiles import MTOAConfig as mtoa_config  # noqa: E402  the owner's names and hosts; see MTOAConfig.py
+from constants.profiles import OwnerConfig as owner_config  # noqa: E402  the owner's names and hosts; see OwnerConfig.py
 from constants.servers.ServerConstants import VOICE_PORT_DEFAULT  # noqa: E402
 from utils.commands.CommandUtility import ssh_argv  # noqa: E402
 from utils.environments.EnvironmentUtility import env_int  # noqa: E402
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] / "data" / "transcripts.sqlite3"))
-MAC = mtoa_config.get("desk.ssh", "")
+MAC = owner_config.get("desk.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
 # Live Chat visitors' words are a stranger's, kept by Live Chat only 72 hours, so the index never
@@ -237,7 +237,7 @@ def by_id(c: sqlite3.Connection, sid: str):
 
 def desk_row(c: sqlite3.Connection):
     """(id, machine, cwd, title) of the desk chat, or None when it can't be found."""
-    sid = mtoa_config.get("desk.session", "")
+    sid = owner_config.get("desk.session", "")
     if sid:
         row = by_id(c, sid)
         if row:
@@ -269,7 +269,7 @@ RECORD = ("Records of what was said in chats, each with when it was written. A r
 
 
 def where(cwd: str) -> str:
-    desk, host = mtoa_config.get("desk.home", ""), mtoa_config.get("host.home", "")
+    desk, host = owner_config.get("desk.home", ""), owner_config.get("host.home", "")
     if desk:
         cwd = cwd.replace(desk.rstrip("/") + "/", "~/")
     if host:

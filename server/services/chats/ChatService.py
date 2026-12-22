@@ -133,6 +133,6 @@ if __name__ == "__main__":
         exec(compile(SCAN, "scan", "exec"))
         sys.exit(0)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from constants.profiles import MTOAConfig as mtoa_config
-    c = Chats(hosts_from_config(mtoa_config))
+    from constants.profiles import OwnerConfig as owner_config
+    c = Chats(hosts_from_config(owner_config))
     print(json.dumps(asyncio.run(c.refresh()), indent=2))

@@ -31,7 +31,7 @@ import sys
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from constants.profiles import MTOAConfig as mtoa_config
+from constants.profiles import OwnerConfig as owner_config
 from utils.spoken_forms.SpokenFormUtility import cap
 
 I = re.I
@@ -42,7 +42,7 @@ def _own_rules():
     """Rows from the profile's voice.pronounce: a name, a pattern whose group `w` is the word, what to
     say (one string, or {"eleven", "kokoro"}), and an optional `unless`."""
     rows = []
-    for rule in mtoa_config.get("voice.pronounce") or []:
+    for rule in owner_config.get("voice.pronounce") or []:
         try:
             say = rule["say"]
             by = dict(say) if isinstance(say, dict) else {"eleven": say, "kokoro": say}

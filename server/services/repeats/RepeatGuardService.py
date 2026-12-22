@@ -68,12 +68,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from services.barge_ins import BargeInService as barge
 from services.claude_sessions import ClaudeCLIService as claude_cli
-from constants.profiles import MTOAConfig as mtoa_config
+from constants.profiles import OwnerConfig as owner_config
 from utils.files.FileUtility import prompt_text
 from utils.texts.TextUtility import clock
 from utils.commands.CommandUtility import cli_pairs
 
-_render = mtoa_config.render
+_render = owner_config.render
 log = logging.getLogger("voice")
 
 NEWS_WINDOW = float(os.environ.get("VOICE_NEWS_WINDOW", "1800"))        # what an announcement is checked against
@@ -188,8 +188,8 @@ def has_content(heard: str) -> bool:
     return any(w not in _NOT_ASKING for w in words(heard))
 
 
-_NAMES = tuple(dict.fromkeys(w for w in (str(mtoa_config.get("user.name", "")).split()[:1]
-                                          + str(mtoa_config.get("assistant.name", "Sunday")).split()[:1])
+_NAMES = tuple(dict.fromkeys(w for w in (str(owner_config.get("user.name", "")).split()[:1]
+                                          + str(owner_config.get("assistant.name", "Sunday")).split()[:1])
                               for w in [w.lower()] if w))
 _GREETING_LEAD = set("yes yeah yep yup hi hey hello sure okay ok oh right alright so well mhm".split()) | set(_NAMES)
 _GREETINGS = {" ".join(words(p)) for p in """i'm here|i'm still here|still here|right here|here|i'm listening|listening|

@@ -44,7 +44,7 @@ def mac_helper(spec: dict):
     if p.returncode == 1:
         _emit(event="folder", ok=False, folder=folder, why="no_folder",
               detail=f"there is no folder {folder} on the Mac. The projects are under "
-                     f"{relay.mtoa_config.get('desk.home', '~')}/Development; list it with ssh {relay.MAC} ls and "
+                     f"{relay.owner_config.get('desk.home', '~')}/Development; list it with ssh {relay.MAC} ls and "
                      "pass the absolute path")
         return
     _emit(event="folder", ok=True, folder=folder)

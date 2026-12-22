@@ -52,7 +52,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from constants.profiles import MTOAConfig as mtoa_config  # the owner's names and hosts; see MTOAConfig.py
+from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
 from utils.files.FileUtility import read_json, write_json
 from utils.environments.EnvironmentUtility import machine_env
 
@@ -191,8 +191,8 @@ def write_atomic(path, doc):
 def home_town():
     """(place, lat, lon): the profile's home.place, home.lat and home.lon where all three are
     set, else the town the truck's briefing reads."""
-    place, lat, lon = mtoa_config.get("home.place"), _num(mtoa_config.get("home.lat")), \
-        _num(mtoa_config.get("home.lon"))
+    place, lat, lon = owner_config.get("home.place"), _num(owner_config.get("home.lat")), \
+        _num(owner_config.get("home.lon"))
     if place and lat is not None and lon is not None:
         return str(place), lat, lon
     return DEFAULT_TOWN
@@ -390,7 +390,7 @@ def parse_issues(issues, known, infrastructure, now) -> dict:
 
 def fetch_sites(now, old=None) -> dict:
     reporter = read_json(REPORTER)
-    repo = reporter.get("errors_repo") or mtoa_config.get("github.tickets")
+    repo = reporter.get("errors_repo") or owner_config.get("github.tickets")
     if not repo:
         raise LookupError("no errors repository is set")
     token = github_token(reporter)
@@ -399,7 +399,7 @@ def fetch_sites(now, old=None) -> dict:
     issues = _get_json("https://api.github.com/repos/%s/issues?state=open&labels=auto-report&per_page=100" % repo,
                        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"},
                        timeout=TIMEOUT["sites"] - 5)
-    return parse_issues(issues, known_sites(reporter), mtoa_config.get("host.status_name", "Cloud Services"), now)
+    return parse_issues(issues, known_sites(reporter), owner_config.get("host.status_name", "Cloud Services"), now)
 
 
 def uptime_section(now, monitor_dir=None) -> dict:

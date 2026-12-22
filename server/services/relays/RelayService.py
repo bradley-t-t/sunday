@@ -47,7 +47,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
-from constants.profiles import MTOAConfig as mtoa_config  # the owner's names and hosts; see MTOAConfig.py
+from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
 from services.transcripts import TranscriptService as transcripts
 from services.transcripts.TranscriptService import working
 from constants.servers.ServerConstants import VOICE_PORT_DEFAULT
@@ -55,7 +55,7 @@ from utils.files.FileUtility import read_json, write_json
 from utils.commands.CommandUtility import ssh_argv
 from utils.environments.EnvironmentUtility import env_float, env_int, machine_env
 
-_render = mtoa_config.render
+_render = owner_config.render
 
 # A killed relay still says its work has ended: SIGTERM unwinds like an exception,
 # so every `working` block below reports "end" on the way out.
@@ -64,8 +64,8 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
-MAC = mtoa_config.get("desk.ssh", "")
-HOST = mtoa_config.get("host.ssh", "")
+MAC = owner_config.get("desk.ssh", "")
+HOST = owner_config.get("host.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server this runs beside (a test copy has its own)
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
          'in the first person, from that one point of view. A voice reads out every character, so write it the way '
@@ -272,7 +272,7 @@ def _run(sid, machine, cwd, title, message):
 def on_mac(folder: str) -> str:
     """The folder as the Mac names it. A path arrives with this host's home already expanded, which
     the Mac doesn't have, so that home (or a ~) becomes the Mac's."""
-    mac, host = mtoa_config.get("desk.home", "").rstrip("/"), mtoa_config.get("host.home", "").rstrip("/")
+    mac, host = owner_config.get("desk.home", "").rstrip("/"), owner_config.get("host.home", "").rstrip("/")
     folder = folder.strip()
     if mac and folder in ("~", "$HOME"):
         return mac
@@ -295,7 +295,7 @@ def new(folder: str, task: str):
     if p.returncode == 1:
         log("new refused, no such folder on the Mac |", folder, "|", task)
         sys.exit(f"there is no folder {folder} on the Mac, so nothing was started. The projects are under "
-                 f"{mtoa_config.get('desk.home', '~')}/Development; list it with ssh {MAC} ls and pass the absolute path")
+                 f"{owner_config.get('desk.home', '~')}/Development; list it with ssh {MAC} ls and pass the absolute path")
     background("_new", folder, task)
     print(f"started a new chat in {folder} on the Mac; its result will be spoken when it finishes")
 

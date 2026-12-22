@@ -7,8 +7,8 @@ cat cube/SundayCube.py | ssh cube 'cat > /data/sunday/SundayCube.py'
 cat cube/services/audio/CubeAudioService.py | ssh cube 'cat > /data/sunday/services/audio/CubeAudioService.py'
 # The settings are only installed when missing: the volume buttons write to them. The
 # server is the host's LAN address and voice port from the owner's profile.
-HOST=$(python3 server/constants/profiles/MTOAConfig.py get host.lan_ip "$(python3 server/constants/profiles/MTOAConfig.py get host.lan_name localhost)")
-PORT=$(python3 server/constants/profiles/MTOAConfig.py get host.voice_port 8794)
+HOST=$(python3 server/constants/profiles/OwnerConfig.py get host.lan_ip "$(python3 server/constants/profiles/OwnerConfig.py get host.lan_name localhost)")
+PORT=$(python3 server/constants/profiles/OwnerConfig.py get host.voice_port 8794)
 [ -n "$HOST" ] && [ -n "$PORT" ] || { echo "no server address for the cube: check host.lan_ip and host.voice_port in the profile" >&2; exit 1; }
 SERVER="ws://$HOST:$PORT"
 sed "s|@VOICE_SERVER@|$SERVER|" deploy/cube/config.json | ssh cube '[ -f /data/sunday/config.json ] || cat > /data/sunday/config.json'

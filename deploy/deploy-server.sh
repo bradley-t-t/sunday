@@ -4,7 +4,7 @@
 # points this run reached, so a caller can say what the host and the running server hold.
 set -e
 cd "$(dirname "$0")/.."
-profile() { python3 server/constants/profiles/MTOAConfig.py get "$@"; }
+profile() { python3 server/constants/profiles/OwnerConfig.py get "$@"; }
 # Nothing is copied until the replay passes here (server/__tests__/VoiceServer.test.py replay).
 # ops/voice-autodeploy.sh runs this file with the next line edited to the replay's --offline form.
 python3 server/__tests__/VoiceServer.test.py replay || { echo "the replay failed, so nothing was deployed" >&2; exit 1; }

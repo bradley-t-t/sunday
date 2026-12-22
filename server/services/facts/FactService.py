@@ -11,15 +11,15 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
 try:
-    from constants.profiles import MTOAConfig as mtoa_config  # the owner's names and hosts; see MTOAConfig.py
+    from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
 except ImportError:  # run as a script, sys.path starts at services/facts, not the top of server/
-    _spec = importlib.util.spec_from_file_location("mtoa_config", str(HERE / "constants" / "profiles" / "MTOAConfig.py"))
-    mtoa_config = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(mtoa_config)
+    _spec = importlib.util.spec_from_file_location("owner_config", str(HERE / "constants" / "profiles" / "OwnerConfig.py"))
+    owner_config = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(owner_config)
 
 HOUSTON = ZoneInfo("America/Chicago")
 
-MAP = mtoa_config.render((HERE / "constants" / "prompts" / "facts_map_prompt.md").read_text(encoding="utf-8").removesuffix("\n"))
+MAP = owner_config.render((HERE / "constants" / "prompts" / "facts_map_prompt.md").read_text(encoding="utf-8").removesuffix("\n"))
 
 
 def said_day(d: date) -> str:
@@ -53,8 +53,8 @@ def blob(path: Path) -> str:
 def voice():
     """Whether voice server work is finished and live: uncommitted Mac changes are open work, and a file
     here that differs from the latest commit is not yet deployed."""
-    repo = mtoa_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/sunday"
-    p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", mtoa_config.get("desk.ssh", ""),
+    repo = owner_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/sunday"
+    p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", owner_config.get("desk.ssh", ""),
                         f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree -r HEAD server/ && echo -- "
                         f"&& git status --short"], capture_output=True, text=True, timeout=40)
     if p.returncode or "--" not in p.stdout.split("\n"):
@@ -81,7 +81,7 @@ def voice():
                              capture_output=True, text=True).stdout.strip()
     active = subprocess.run(["systemctl", "is-active", "voice-assistant"], capture_output=True, text=True).stdout.strip()
     committed = when_said(datetime.fromtimestamp(int(at), timezone.utc).isoformat())
-    me = mtoa_config.render("{assistant}")
+    me = owner_config.render("{assistant}")
     out = [(f"Work on {me} itself is still open: {len(open_files)} file"
             f"{'s are' if len(open_files) != 1 else ' is'} changed on the Mac and not committed "
             f"({', '.join(open_files[:6])}).") if open_files

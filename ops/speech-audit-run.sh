@@ -6,7 +6,7 @@ set -uo pipefail
 ID=speech-audit
 LOGS="$HOME/routine-logs"
 # The routine mail key's name in the credential store, from the profile.
-MAIL_CRED=$(python3 "$HOME/bin/mtoa_config.py" get notify.mail_credential resend-api-key)
+MAIL_CRED=$(python3 "$HOME/bin/owner_config.py" get notify.mail_credential resend-api-key)
 [ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG="$LOGS/$ID-$STAMP.log"
