@@ -33,7 +33,10 @@ CODE_EXT = (".js", ".html", ".css", ".woff2")
 SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
-CUBE_IP = "192.0.2.37"
+try:
+    CUBE_IP = json.loads((HOME / ".config" / "owner" / "owner.json").read_text())["cube"]["lan_ip"]
+except (OSError, ValueError, KeyError):
+    CUBE_IP = ""                   # check_cube reports it
 WIN_STAGE = "C:/Users/trent/AppData/Local/Temp/sunday-deploy"
 SIGNED_OUT = "nobody is signed in, so there is no desktop to run Sunday on; it starts at sign-in"
 OFFLINE = "offline (asleep or off), nothing to check"
@@ -196,14 +199,14 @@ def check_pi():
         out["problems"].append(f"the device manager (sunday-devices, :8796) did not answer a ping: {e}")
     # A TV or computer that joined the house with no registry entry can't be named to the device
     # manager. Each one is its own problem, so one that stays 15 minutes is raised and a ticket asks
-    # for its entry in devices/constants/devices/DeviceRegistry.json.
+    # for its entry in ~/.config/owner/devices.json.
     rc, st = run([str(DEVICES / "venv" / "bin" / "python"), str(DEVICES / "services" / "devices" / "DeviceService.py"), "unknown"], 90)
     found = last_json(st)
     if rc != 0 or found is None:
         out["problems"].append(f"the new device check (DeviceService.py unknown) failed: {st.strip()[-300:]}")
     else:
         for f in found.get("unknown") or []:
-            out["problems"].append(f"{f['say']} is in the house with no entry in DeviceRegistry.json")
+            out["problems"].append(f"{f['say']} is in the house with no entry in ~/.config/owner/devices.json")
     device_tools(out, "pi", lambda: last_json(run([sys.executable, "-c", READ_TOOLS])[1]),
                  lambda args: run([str(HOME / ".local" / "bin" / "claude"), *args], 60))
     try:
@@ -597,6 +600,9 @@ def restart_cube():
 
 def check_cube(conns, state):
     out = {"name": "Cube (speaker)", "online": True, "problems": [], "fixed": []}
+    if not CUBE_IP:
+        out["problems"].append("the speaker can't be checked: cube.lan_ip is not in ~/.config/owner/owner.json")
+        return out
     if f"{CUBE_IP}:" in conns:
         state["cube_restarted"] = False
         return out

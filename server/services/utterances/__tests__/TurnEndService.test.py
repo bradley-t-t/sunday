@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of server/
+from constants.profiles import OwnerConfig as owner_config  # noqa: E402
 from services.utterances import NonspeechService as nonspeech  # noqa: E402
 from services.utterances.TurnEndService import (  # noqa: E402
     CEILING_S, EARLIEST_S, RATE, TurnEnd, explain, features, model_path)
@@ -24,7 +25,7 @@ TEXT_CASES = [
     ("Shut up.", True),
     ("Wait.", True),
     ("Huh? No, I didn't.", True),
-    ("Uh-huh. Nice booty.", True),
+    ("Uh-huh. Nice weather.", True),
     ("Sunday. Stop talking.", True),
     ("I'm standing. Any news on the phone? Nothing.", True),
     ("Wait, wait, Er, how? How do I start?", True),
@@ -225,8 +226,8 @@ def _check_loaded(check, path):
     check(te.has_model, f"the model did not load: {te.model_why}")
     # Real Mac mic clips: a whole question whose speech ends 6.12 s in, and one cut off
     # mid-sentence 2.62 s in, followed by room sound.
-    whole = _clip(SERVER / "__tests__" / "fixtures" / "mac_wakes" / "yeah-sunday-what-time.wav")
-    cut_src = _clip(TESTS / "fixtures" / "cut-off-wake.wav")
+    whole = _clip(owner_config.beside("voice-fixtures") / "mac_wakes" / "yeah-sunday-what-time.wav")
+    cut_src = _clip(owner_config.beside("voice-fixtures") / "utterances" / "cut-off-wake.wav")
     if te.has_model and whole is not None and cut_src is not None:
         room = cut_src[int(0.05 * RATE):int(0.45 * RATE)]
         _check_silences(check, te, whole, cut_src, room)

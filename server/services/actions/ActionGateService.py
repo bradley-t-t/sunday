@@ -146,8 +146,9 @@ def review(heard: str, how: str, context: str, what: str, command: str) -> dict:
         return {"verdict": v, "why": f"test reviewer said {v}", "ms": 0}
     # Imported here: the hook runs before every Bash call, and most never reach the reviewer.
     from services.claude_sessions.ClaudeCLIService import ask, first_json
+    from constants.profiles import OwnerConfig as owner_config
     prompt = prompt_text("action_gate_prompt.md").format(
-        prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
+        user=owner_config.get("user.name") or "the owner", prefs=preferences(), how=how, heard=heard.strip() or "(nothing)",
         context=context.strip() or "(nothing before it)", what=what, command=command.strip())
     t = time.monotonic()
     try:

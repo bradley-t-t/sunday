@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REGISTRY = ROOT / "constants" / "devices" / "DeviceRegistry.json"
+# The house's devices, kept beside the owner's profile and never in the repo (agents/Devices.md).
+REGISTRY = Path(os.environ.get("SUNDAY_DEVICES_REGISTRY") or Path.home() / ".config" / "owner" / "devices.json")
 STATE = Path(os.environ.get("SUNDAY_DEVICES_STATE", ROOT / "state"))
 LOG = ROOT / "devices.log"
 
@@ -70,15 +71,22 @@ def last_json(text: str) -> dict | None:
     return None
 
 
+def lan_broadcasts() -> list[str]:
+    """The broadcast address of each /24 the registry's devices are on, after the general one."""
+    ips = [d.get("ip") for d in (read_json(REGISTRY, {}) or {}).get("devices", [])]
+    return ["255.255.255.255", *sorted({ip.rsplit(".", 1)[0] + ".255" for ip in ips if ip})]
+
+
 def wake_on_lan(macs: list[str]) -> None:
     """Sends the magic packet for each address to the LAN broadcast, three times."""
+    targets = lan_broadcasts()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         for mac in macs:
             raw = bytes.fromhex(mac.replace(":", "").replace("-", ""))
             packet = b"\xff" * 6 + raw * 16
             for _ in range(3):
-                for target in ("255.255.255.255", "192.168.1.255"):
+                for target in targets:
                     for port in (9, 7):
                         try:
                             s.sendto(packet, (target, port))

@@ -31,7 +31,7 @@ MIC_GPIO = "/sys/class/gpio/gpio438/value"
 
 TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
 DEFAULTS = {
-    "server": "ws://192.0.2.66:8794",
+    "server": "ws://sunday.local:8794",  # config.json holds the real one (deploy/deploy-cube.sh)
     "volume": 70,
     "wake_word": "sunday",
     "echo_tail_ms": 160,

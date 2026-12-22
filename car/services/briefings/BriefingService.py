@@ -3,6 +3,7 @@
 connects during a remote start; Driving Focus plays it within ARM_WINDOW_S. Usage: [--force]."""
 import datetime
 import json
+import os
 import re
 import struct
 import subprocess
@@ -23,18 +24,19 @@ MAC = "trenton-mini"
 
 DEBOUNCE_S = 30 * 60
 ARM_WINDOW_S = 20 * 60
-TOWN = (29.7355, -94.9774)
+OWNER = read_json(Path(os.environ.get("OWNER_CONFIG") or Path.home() / ".config" / "owner" / "owner.json"), {}) or {}
+TOWN = {"place": "Houston", "lat": 29.7604, "lon": -95.3698, **(OWNER.get("home") or {})}
 RANGE_LOW_MILES = 50
 MAIL_HOURS = 36
 WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
                "&current=temperature_2m,weather_code&daily=temperature_2m_max,"
                "temperature_2m_min,weather_code,precipitation_probability_max"
                "&temperature_unit=fahrenheit&timezone=America/Chicago&forecast_days=1"
-               % TOWN)
+               % (TOWN["lat"], TOWN["lon"]))
 
 # Calendars worth saying out loud. Holidays and Siri suggestions stay off the list.
-CALENDARS = ["Home", "Work", "Work Schedule", "Scheduled Reminders", "Birthdays"]
-PARTNER = re.compile(r"\b(owner)\b", re.I)
+CALENDARS = ["Home", "Work", "Scheduled Reminders", "Birthdays", *(OWNER.get("calendars") or [])]
+PARTNER = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, OWNER.get("partners") or ["owner"])), re.I)
 
 WMO = {
     0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy",
@@ -232,9 +234,9 @@ def weather_sentence(w, now=None):
     temp, code = _deg(w["temp"]), w.get("code")
     cond = WMO.get(code, None)
     if cond:
-        line = "It's %d and %s in Springfield" % (temp, cond)
+        line = "It's %d and %s in %s" % (temp, cond, TOWN["place"])
     else:
-        line = "It's %d in Springfield" % temp
+        line = "It's %d in %s" % (temp, TOWN["place"])
     raining_now = code in PRECIP
     likely = w.get("daily_code")
     pop = w.get("pop") or 0

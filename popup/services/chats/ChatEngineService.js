@@ -24,7 +24,12 @@ const PC_SSH = "trentons-desktop";
 const isWindows = process.platform === "win32";
 // Which computer this is, kept with what is written on it: a file or a session is found only there.
 const PLACE = { win32: "pc", darwin: "mac" }[process.platform] || "core";
-const prompt = (name) => fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8").trim();
+// The owner's own folder: owner.json, and in prompts/ what is added to the prompt of the same name. Neither is in the repo.
+const OWNER = process.env.OWNER_CONFIG ? path.dirname(process.env.OWNER_CONFIG) : path.join(os.homedir(), ".config", "owner");
+const readOwner = (...at) => { try { return fs.readFileSync(path.join(OWNER, ...at), "utf8"); } catch { return ""; } };
+const USER = (() => { try { return JSON.parse(readOwner("owner.json")).user.name; } catch { return ""; } })() || "the owner";
+const prompt = (name) => [fs.readFileSync(path.join(__dirname, "..", "..", "constants", "prompts", name), "utf8"), readOwner("prompts", name)]
+  .map((s) => s.trim()).filter(Boolean).join("\n\n").replaceAll("{user}", USER);
 // The one list of the owner's routines, with how each last went (RoutineService.py, on the Pi).
 const ROUTINES = PLACE === "core"
   ? `python3 ${os.homedir()}/voice-assistant/services/routines/RoutineService.py brief`
@@ -356,7 +361,7 @@ ${text}`;
 ${said.join("\n")}
 </earlier_in_this_chat>
 
-${play ? `You are running the roleplay in the chat above, and you remember all of it.${story.left ? " Where lines are cut short or left out, keep to the scenario card and to what the lines after it show has happened." : ""} Carry it on from Trent's new message, with no tag in front:` : "You are Sunday in the chat above, and you remember all of it. It is kept in no file, so never look for it with a tool. Answer only this new message from Trent, in your own words and with no name or tag in front:"}
+${play ? `You are running the roleplay in the chat above, and you remember all of it.${story.left ? " Where lines are cut short or left out, keep to the scenario card and to what the lines after it show has happened." : ""} Carry it on from ${USER}'s new message, with no tag in front:` : "You are Sunday in the chat above, and you remember all of it. It is kept in no file, so never look for it with a tool. Answer only this new message from ${USER}, in your own words and with no name or tag in front:"}
 
 ${text}` : text;
   };
