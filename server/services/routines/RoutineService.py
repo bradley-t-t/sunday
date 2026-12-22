@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Every routine as one list: crontab lines (named by the first sentence of the comment above each)
 and owner systemd timers. Run by itself it prints the list; `brief` prints a line for each, for a chat to read."""
+import calendar
 import json
 import logging
 import os
@@ -26,6 +27,10 @@ CRONTAB_COPY = DATA / "crontab.txt"
 DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 SCRIPT = re.compile(r"(/[\w./~-]+\.(?:sh|py|mjs|js))\b")
+# Cron runs almost every job as `routine-run.py <id> -- <command>`. The wrapper is not the routine: the
+# id is, and each of its runs is a line in the ledger (start UTC, id, outcome, exit, seconds, reason).
+WRAPPED = re.compile(r"routine-run\.py\s+([\w.-]+)\s+--\s+")
+LEDGER = LOGS / "run-ledger.tsv"
 LOGFILE = re.compile(r">>?\s*(/[\w./~-]+\.log)\b")
 
 
@@ -246,8 +251,28 @@ def _parse_lines(text):
 
 
 def _script(cmd):
-    found = [p for p in SCRIPT.findall(cmd) if not p.endswith("with-credential.py")]
+    found = [p for p in SCRIPT.findall(WRAPPED.sub("", cmd)) if not p.endswith("with-credential.py")]
     return found[0] if found else ""
+
+
+def _ledger():
+    """Each routine's last run that did something, by id. One that found the last still going is a skip."""
+    last = {}
+    try:
+        with open(LEDGER, encoding="utf-8", errors="replace") as rows:
+            for row in rows:
+                parts = row.rstrip("\n").split("\t")
+                if len(parts) < 5 or parts[2] == "skip":
+                    continue
+                try:
+                    at = calendar.timegm(time.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ"))
+                except ValueError:
+                    continue
+                said = re.sub(r"^ROUTINE-STATUS:\s*\w+\s*", "", parts[5] if len(parts) > 5 else "")
+                last[parts[1]] = {"at": at, "outcome": "failed" if parts[2] == "fail" else parts[2], "reason": said}
+    except OSError:
+        pass
+    return last
 
 
 def _status(rid):
@@ -275,8 +300,9 @@ def _log_for(rid, cmd, status):
     return newest[0] if newest else None
 
 
-def _running(script, procs):
-    return bool(script) and any(script in p for p in procs)
+def _running(wrapped, script, procs):
+    mark = f"routine-run.py {wrapped} " if wrapped else script
+    return bool(mark) and any(mark in p for p in procs)
 
 
 def _procs():
@@ -292,15 +318,17 @@ def _keyed(text):
     seen = {}
     for e in _parse_lines(text):
         script = _script(e["cmd"])
-        stem = _stem(script) if script else re.sub(r"\W+", "-", e["cmd"].split()[0]).strip("-")
+        run = WRAPPED.search(e["cmd"])
+        wrapped = run.group(1) if run else ""
+        stem = wrapped or _stem(script) if wrapped or script else re.sub(r"\W+", "-", e["cmd"].split()[0]).strip("-")
         rid = _rid(stem)
-        e.update(script=script, stem=stem, rid=rid, key=rid if rid not in seen else f"{rid}-{seen[rid] + 1}")
+        e.update(wrapped=wrapped, script=script, stem=stem, rid=rid, key=rid if rid not in seen else f"{rid}-{seen[rid] + 1}")
         seen[rid] = seen.get(rid, 0) + 1
         yield e
 
 
 def cron_routines(now=None):
-    procs = _procs()
+    procs, ledger = _procs(), _ledger()
     rows = []
     for e in _keyed(_crontab()):
         fields, cmd, block, shared = e["fields"], e["cmd"], e["comment"], e["shared"]
@@ -315,14 +343,16 @@ def cron_routines(now=None):
         log = _log_for(rid, cmd, status)
         marks = [status.get("at") if status else None, _mtime(log) if log else None,
                  _mtime(LOGS / f"{rid}.tick.json")]
-        last = max((m for m in marks if m), default=None)
-        result = "running" if _running(script, procs) else (
-            ("ok" if status.get("exit") == 0 else "failed") if status else "")
+        run = ledger.get(e["wrapped"])
+        last = run["at"] if run else max((m for m in marks if m), default=None)
+        went = run["outcome"] if run else ("ok" if status.get("exit") == 0 else "failed") if status else ""
+        result = "running" if _running(e["wrapped"], script, procs) else went
+        summary = (run["reason"] if run and went != "ok" else "") or (status or {}).get("summary") or ""
         rows.append({
             "id": f"core:{key}", "name": name, "about": about[:900],
             "schedule": say_schedule(fields), "cron": " ".join(fields),
-            "next": next_run(fields, now), "last": last, "result": result,
-            "summary": (status or {}).get("summary", "")[:400], "kind": "cron", "on": "core",
+            "next": next_run(fields, now), "last": last, "result": result, "went": went,
+            "summary": summary[:400], "kind": "cron", "on": "core",
             "enabled": True,
         })
     return rows
@@ -480,8 +510,10 @@ def brief(rows):
     out = []
     for r in rows:
         last = time.strftime("%a %b %-d, %-I:%M %p", time.localtime(r["last"])) if r.get("last") else "never, or not on record"
-        line = f'{r["name"]} | {r["schedule"] or "no schedule on record"} | last ran: {last} | result: {r["result"] or "none on record"}'
-        out.append(line + (f' | {" ".join(r["summary"].split())[:160]}' if r.get("summary") else ""))
+        went = r.get("went", "" if r["result"] == "running" else r["result"]) or "none on record"
+        line = f'{r["name"]} | {r["schedule"] or "no schedule on record"} | last ran: {last} | result: {went}'
+        out.append(line + (" | running now" if r["result"] == "running" else "")
+                   + (f' | {" ".join(r["summary"].split())[:160]}' if r.get("summary") else ""))
     return "\n".join(out) or "No routines could be read."
 
 
