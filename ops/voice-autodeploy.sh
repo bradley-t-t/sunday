@@ -221,6 +221,11 @@ if [ "$(cat "$DEVICES_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sun
    && [ -f "$SRC/Sunday/deploy/deploy-devices.sh" ]; then
   (cd "$SRC/Sunday" && sh deploy/deploy-devices.sh) && echo "$WANT" > "$DEVICES_STATE" || WHY="${WHY:-deploy-devices.sh failed for $WANT}"
 fi
+SITE_STATE=$HOME/voice-assistant/data/site-deployed.sha
+if [ "$(cat "$SITE_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
+   && [ -f "$SRC/Sunday/deploy/deploy-site.sh" ]; then
+  (cd "$SRC/Sunday" && sh deploy/deploy-site.sh) && echo "$WANT" > "$SITE_STATE" || WHY="${WHY:-deploy-site.sh failed for $WANT}"
+fi
 if [ "$WANT" = "$(cat "$STATE" 2>/dev/null)" ] && [ "${1:-}" != "--force" ]; then
   # STATE moves on even after a failed deploy, so only ISTATE says whether the running server is
   # main's; until it is, every run repeats the failed run's words.
@@ -412,10 +417,14 @@ fi
 if [ -f deploy/deploy-devices.sh ]; then
   sh deploy/deploy-devices.sh && echo "$WANT" > "$HOME/voice-assistant/data/devices-deployed.sha" || WHY="${WHY:-deploy-devices.sh failed for $WANT}"
 fi
+if [ -f deploy/deploy-site.sh ]; then
+  sh deploy/deploy-site.sh && echo "$WANT" > "$HOME/voice-assistant/data/site-deployed.sha" || WHY="${WHY:-deploy-site.sh failed for $WANT}"
+fi
 # The ~/bin jobs call server/ code by path, so update them only when this release's server/ was
 # installed. Copies are moved in by rename, so this running script finishes on the old file.
 if [ -n "$installed" ]; then
-  for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh design-upkeep-run.sh; do
+  for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh design-upkeep-run.sh \
+           claude-update-tick.sh supabase-mcp-refresh.py; do
     [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
     cmp -s "ops/$f" "$HOME/bin/$f" && continue
     case $f in *.sh) bash -n "ops/$f" 2>/dev/null || { echo "$(date -Is) ops/$f does not parse; ~/bin keeps the old copy"

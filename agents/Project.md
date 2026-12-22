@@ -67,8 +67,9 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   truck routine). Runs on the Pi in `~/sunday-car`.
 - `devices/`: the device manager, the house's TVs and computers as MCP tools and a command line.
   Runs on the Pi in `~/sunday-devices`.
+- `site/`: the assistant behind the chat widget and writing help on taylorurl.com. Runs on the Pi in `~/live-agent`.
 - `ops/`: the cron jobs that keep Sunday deployed and healthy. Run on the Pi from copies in `~/bin`.
-- `deploy/`: deploy scripts, systemd units and the voice settings. Run from a checkout.
+- `deploy/`: deploy scripts, systemd units, the voice settings and the Pi's own setup (`deploy/pi/`). Run from a checkout.
 - `tools/`: the iPhone shortcut builder and a stand-in cube for testing. Run on the Mac.
 
 ## How the parts talk
@@ -125,6 +126,7 @@ gating ones on the Pi (Deploy.md).
 
 - `agents/Server.md`: read before changing the voice server, its configuration or its voices.
 - `agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
+- `agents/Pi.md`: read before changing `site/` or `deploy/pi/`, or rebuilding the Pi or the cube.
 - `agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
 - `agents/IOS.md`: read before changing `clients/ios/`.
 - `agents/Devices.md`: read before changing `devices/` or adding a device.

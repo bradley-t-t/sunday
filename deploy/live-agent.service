@@ -1,0 +1,26 @@
+[Unit]
+Description=taylorurl.com live chat assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@HOME@/live-agent
+EnvironmentFile=@HOME@/.claude/machine.env
+EnvironmentFile=@HOME@/live-agent/live-agent.env
+ExecStart=/usr/bin/python3 @HOME@/live-agent/LiveChatServer.py
+Restart=always
+RestartSec=5
+StandardOutput=append:@HOME@/live-agent/live-agent.log
+StandardError=append:@HOME@/live-agent/live-agent.log
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
