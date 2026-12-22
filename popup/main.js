@@ -16,8 +16,8 @@ const DEV = process.env.SUNDAY_EVENTS || "";
 // `npm run host` writes beside this file for a copy built elsewhere.
 function hostSettings() {
   const home = os.homedir();
-  const files = process.env.MTOA_CONFIG ? [process.env.MTOA_CONFIG]
-    : [path.join(home, ".claude", "profile", "mtoa.json"), path.join(home, ".config", "mtoa", "mtoa.json"),
+  const files = process.env.OWNER_CONFIG ? [process.env.OWNER_CONFIG]
+    : [path.join(home, ".config", "owner", "owner.json"),
        path.join(__dirname, "host.json")];
   for (const file of files) {
     try {

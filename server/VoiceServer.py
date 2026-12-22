@@ -44,7 +44,7 @@ from services.utterances import NonspeechService as nonspeech
 from services.outputs import OutboxService as outbox
 from services.pronunciations import PronunciationService as pronounce
 from services.repeats import RepeatGuardService as repeats
-from constants.profiles import MTOAConfig as mtoa_config
+from constants.profiles import OwnerConfig as owner_config
 from services.speakers import SpeakerIDService as speaker_id
 from services.speech_gates import SpeechGateService as speech_gate
 from utils.spoken_forms import SpokenFormUtility as spoken
@@ -79,7 +79,7 @@ def _optional(name: str):
 instant, live, jobs, turn_end, split, followups, chats, routines = map(
     _optional, ("instant", "live", "jobs", "turn_end", "split", "followups", "chats", "routines"))
 
-_render = mtoa_config.render
+_render = owner_config.render
 
 from constants.voices.VoiceConfig import (
     ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
@@ -5074,7 +5074,7 @@ def start_chats():
     """Every Claude chat on the Pi, the Mac and the PC, kept fresh and sent to the popups."""
     global chat_list
     try:
-        chat_list = chats.Chats(chats.hosts_from_config(mtoa_config),
+        chat_list = chats.Chats(chats.hosts_from_config(owner_config),
                                 jobs=lambda: job_runner.status() if job_runner else [],
                                 on_change=chats_changed, log=log)
     except Exception:

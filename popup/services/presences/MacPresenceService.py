@@ -13,12 +13,12 @@ IPCONFIG, ARP = "/usr/sbin/ipconfig", "/usr/sbin/arp"   # the app's PATH may not
 
 
 def _profile() -> dict:
-    """The owner's profile (server/constants/profiles/MTOAConfig.py's file), read directly: neither user ships
+    """The owner's profile (server/constants/profiles/OwnerConfig.py's file), read directly: neither user ships
     with that reader."""
     home = Path.home()
-    explicit = os.environ.get("MTOA_CONFIG")
+    explicit = os.environ.get("OWNER_CONFIG")
     for p in ([Path(explicit)] if explicit else
-              [home / ".claude" / "profile" / "mtoa.json", home / ".config" / "mtoa" / "mtoa.json"]):
+              [home / ".config" / "owner" / "owner.json"]):
         try:
             data = json.loads(p.read_text())
         except (OSError, ValueError):

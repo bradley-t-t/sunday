@@ -5,8 +5,8 @@ const os = require("os");
 const path = require("path");
 
 const home = os.homedir();
-const files = process.env.MTOA_CONFIG ? [process.env.MTOA_CONFIG]
-  : [path.join(home, ".claude", "profile", "mtoa.json"), path.join(home, ".config", "mtoa", "mtoa.json")];
+const files = process.env.OWNER_CONFIG ? [process.env.OWNER_CONFIG]
+  : [path.join(home, ".config", "owner", "owner.json")];
 let host = {};
 for (const file of files) {
   try { host = JSON.parse(fs.readFileSync(file, "utf8")).host || {}; break; } catch (e) {     // not there or not readable: the next one
