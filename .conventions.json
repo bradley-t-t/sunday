@@ -1,6 +1,6 @@
 {
-  "src": ["server", "popup", "clients/ios/app", "clients/ios/app-group", "clients/ios/widgets", "clients/desktop", "car", "cube", "tools", "devices"],
-  "entry": ["server/VoiceServer.py", "popup/main.js", "clients/ios/app/SundayApp.swift", "clients/ios/app/AppDelegate.swift", "clients/ios/widgets/SundayWidgets.swift", "car/CarGateway.py", "car/CarRoutine.py", "cube/SundayCube.py", "tools/Ask.sh", "devices/DeviceMCPServer.py", "devices/services/devices/DeviceService.py"],
+  "src": ["server", "popup", "clients/ios/app", "clients/ios/app-group", "clients/ios/widgets", "clients/desktop", "car", "cube", "tools", "devices", "site"],
+  "entry": ["server/VoiceServer.py", "popup/main.js", "clients/ios/app/SundayApp.swift", "clients/ios/app/AppDelegate.swift", "clients/ios/widgets/SundayWidgets.swift", "car/CarGateway.py", "car/CarRoutine.py", "cube/SundayCube.py", "tools/Ask.sh", "devices/DeviceMCPServer.py", "devices/services/devices/DeviceService.py", "site/LiveChatServer.py"],
   "acronyms": ["CLI", "TTS", "ID", "IOS", "MCP"],
   "names": ["Trent", "Trenton", "Alex"],
   "keep": [

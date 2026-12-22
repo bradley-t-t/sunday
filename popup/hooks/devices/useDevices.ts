@@ -161,5 +161,3 @@ export function useDevices() {
     said, failed, isSending: sending > 0, isLoading, isOffline, reload: load,
   };
 }
-
-export type DevicesState = ReturnType<typeof useDevices>;

@@ -9,6 +9,11 @@ for p in sendspin-client pulseaudio inetd avahi-daemon dnsmasq bluetoothd; do ki
 for p in $(ps w | awk '/linux_voice_assistant|netmonitor/ && !/awk/ {print $1}'); do kill $p 2>/dev/null; done
 sed -i "/S99ha-speaker/d" /etc/init.d/ntpdate.sh
 SP=/usr/lib/python3.11/site-packages
+# The wake word library is a link into pyopen_wakeword, which goes below, so it becomes a real file first.
+TFL=$SP/pymicro_wakeword/lib/libtensorflowlite_c.so
+if [ -L $TFL ]; then
+    cp -L $TFL $TFL.new && mv -f $TFL.new $TFL || { echo "could not keep the wake word library" >&2; exit 1; }
+fi
 rm -rf $SP/linux_voice_assistant* $SP/thirdreality $SP/aioesphomeapi* $SP/zeroconf* $SP/mpv* $SP/soundcard $SP/SoundCard* \
        $SP/pyopen_wakeword* $SP/sounds $SP/examples \
        /usr/bin/sendspin-client /etc/default/sendspin-client \
