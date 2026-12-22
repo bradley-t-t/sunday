@@ -19,7 +19,7 @@ from utils.cars.CarUtility import BRIEFING_FILE, HOME, ask_truck, log, read_json
 
 DEBOUNCE_FILE = BRIEFING_FILE
 LEADS = HOME / "pipeline" / "leads.json"
-MAC = "trenton-mac"
+MAC = "trenton-mini"
 
 DEBOUNCE_S = 30 * 60
 ARM_WINDOW_S = 20 * 60
