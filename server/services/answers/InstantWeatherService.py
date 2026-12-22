@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from utils.answers.InstantAnswerUtility import HOME, _clock, _data_dir, _whole, _whole_said, spoken
 
 # What the owner calls home, beside the town live.json reads the weather for: the
-# forecast is the Springfield one, and the speaker asks for "the weather in Houston".
+# forecast is the home town's, and the speaker asks for "the weather in Houston".
 HOME_PLACES = ("houston",)
 # A weather reading older than this may no longer be what it is like outside.
 FRESH_S = 20 * 60

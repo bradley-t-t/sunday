@@ -111,6 +111,11 @@ def path():
     return None
 
 
+def beside(name):
+    """The path of a private file or folder kept beside the settings file, whether or not it exists."""
+    return candidates()[0].parent / name
+
+
 def _merge(base, over):
     for key, value in over.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):

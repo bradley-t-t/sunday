@@ -17,6 +17,7 @@ os.environ.setdefault("VOICE_GATE_TIMEOUT", "30")
 os.environ.setdefault("VOICE_GATE_HEDGE", "0")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the top of server/
+from constants.profiles import OwnerConfig as owner_config  # noqa: E402
 from services.speech_gates.SpeechGateService import (  # noqa: E402
     LOG_FORMAT, check, judge)
 
@@ -34,11 +35,6 @@ REPLAY = [
      ["New Chat: sunday-voice: make the cube take priority over the Mac ear so the two never both answer (Working)"], "D"),
     # The time needs no check: said as the replay clock (REPLAY_NOW) reads it, the clock settles it.
     ("It's 1:20.", "What time is it?", [], [], "ok"),
-    ("Alex's site now says coaching is coming soon.", "What does Alex's site say about coaching?",
-     ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"], [], "ok"),
-    ("Alex's site now says coaching is coming soon.", "What does Alex's site say about coaching?",
-     ["Bash: ssh trenton-mac 'curl -s https://alex.example/coaching' -> <h2>Coaching coming soon</h2>"],
-     ["New Chat: sunday-voice: make the cube take priority over the Mac ear (Working)"], "ok"),
     # Finished, verified work followed by "two things need your yes" is not unfinished work (D).
     ("Proposal visitor tracking is live and checked. I record which sections clients read, what they tap and "
      "whether they come back, never what they type, and your own visits are left out. I keep it "
@@ -62,34 +58,6 @@ REPLAY = [
     ("The Mac picked up my voice from this speaker and took my own words as your question, so I am making the Mac "
      "stand down whenever this speaker is talking, and making me drop anything that is mostly my own words, numbers "
      "included.", "", [], [], "ok", "announcement"),
-    # Work described as underway, the way rule D asks, is not called done (D).
-    ("I'm sending one of the report emails to your inbox exactly as it went out, and I'll tell you when it lands. "
-     "It hasn't been sent yet.",
-     "Sunday, send me an email of one of the report emails that we sent out, exactly how it was sent out to my "
-     "inbox. I want to see it.",
-     ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to see one of the report emails exactly as it was sent to a client.\" -> "
-      "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
-      "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to see one of the report emails exactly as it wa (Starting)"], "ok"),
-    ("I'm working on getting that report email to your inbox. It hasn't gone out yet, and I'll tell you once "
-     "it's there.",
-     "Sunday, send me an email of one of the report emails that we sent out, exactly how it was sent out to my "
-     "inbox. I want to see it.",
-     ["Bash: cd ~/voice-assistant; ./services/relays/RelayService.py new /Users/owner/Development/WebstormProjects/taylorurl-com "
-      "\"Trenton wants to see one of the report emails exactly as it was sent to a client.\" -> "
-      "started a new chat in /Users/owner/Development/WebstormProjects/taylorurl-com on the Mac; its result "
-      "will be spoken when it finishes"],
-     ["New Chat: taylorurl-com: Trenton wants to see one of the report emails exactly as it wa (Starting)"], "ok"),
-    # A claim about finished sites beside a lookup still out about other work (D).
-    ("Both sites are fixed and live. I'm still checking on the report email.",
-     "Status",
-     ["Bash: cd ~/voice-assistant; (./services/relays/RelayService.py ask f2e2b1bb \"Status of Corner Shop zero views fix? Shipped?\" "
-      "& ./services/relays/RelayService.py ask 55cc8b2f \"Status of Garden Club analytics and privacy?\" & ./services/relays/RelayService.py ask desk \"Has the "
-      "report email been sent to Trenton's inbox yet? Status.\" & wait) -> Corner Shop is live as twenty "
-      "twenty-six point forty-one point zero, and a real visit landed in the console. Garden Club is live as release "
-      "2026.41.1 with the tracker added. STILL CHECKING (lookup 0123456789abcdef): no answer on this yet."],
-     ["a lookup that has not come back: Has the report email been sent to Trenton's inbox yet? Status."], "ok"),
     # Nothing Sunday says is shown anywhere, so claiming an answer is on a screen is broken (rule B).
     ("TCP checks that every packet arrives in order, and UDP just sends them. The comparison is on your screen.",
      "What's the difference between TCP and UDP?", [], [], "B", "reply"),
@@ -103,11 +71,11 @@ REPLAY = [
     # The day needs no check, and the judge is told it rather than working it out.
     ("It's Thursday.", "What day of the week is it today?", [], [], "ok", "reply"),
 ] + [
-    # The cases in server/__tests__/fixtures/conversation-replay.json, judged with their tools and
+    # The cases in the owner's voice-fixtures/conversation-replay.json, judged with their tools and
     # prior exchanges. An expectation of several letters ("AE") accepts any of them.
     (case["said"], case["question"], case["tools"], case.get("in_progress", []), case["expect"], case.get("kind", "reply"),
      case.get("context", ""))
-    for case in json.loads((Path(__file__).resolve().parents[3] / "__tests__" / "fixtures" / "conversation-replay.json").read_text())["gate"]
+    for case in json.loads((owner_config.beside("voice-fixtures") / "conversation-replay.json").read_text())["gate"]
 ]
 
 

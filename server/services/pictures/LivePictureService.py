@@ -9,7 +9,7 @@ by default ~/voice-assistant/data). `text()` turns that file into a short block 
 of the voice model's prompt, and InstantAnswerService.py answers straight from the file.
 
     weather    Open-Meteo's forecast for his town (the profile's home.place, home.lat and
-               home.lon, else Springfield, the town the car's BriefingService.py reads), every five minutes; the
+               home.lon, else Houston, as in the car's BriefingService.py), every five minutes; the
                current reading only changes every fifteen. No key, and the request carries the
                town's centre rounded to two decimals, nothing finer.
     truck      what the car gateway already keeps in ~/sunday-car/state: its last status read,
@@ -67,7 +67,7 @@ CT = ZoneInfo("America/Chicago")
 USER_AGENT = "sunday-live/1.0"
 
 # The town the car's BriefingService.py already reads the weather for, used where the profile names none.
-DEFAULT_TOWN = ("Springfield", 29.7355, -94.9774)
+DEFAULT_TOWN = ("Houston", 29.7604, -95.3698)
 
 TICK = 60
 # The age of the Mac's push at each pass, newest last, for the routine watchdog on this Pi to count

@@ -93,7 +93,7 @@ phone key in `X-Sunday-Key`.
 - CarPlay often connects while the driver is still walking up after a remote start, so it only
   arms the briefing. Driving Focus, set to turn on when the iPhone detects driving, plays it. A
   passenger ride gets nothing, since there was no arm.
-- The words: the weather in Springfield, today's remaining calendar events, any pipeline follow-up due
+- The words: the weather in the home town (the profile's `home`), today's remaining calendar events, any pipeline follow-up due
   or overdue, a new email from a lead or a partner, and the truck only when a tire is low or range
   is under about 50 miles. At most once per 30 minutes.
 - `tools/services/shortcuts/PhoneShortcutService.py --arm` and `--briefing` build the two

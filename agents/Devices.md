@@ -4,7 +4,8 @@
 kind, served as MCP tools and as a command line. It runs on the Pi in `~/sunday-devices`, which is on
 the house LAN.
 
-- `devices/constants/devices/DeviceRegistry.json`: the devices. Each has an `id`, a `name`, a `kind`
+- `~/.config/owner/devices.json` on the Pi, `{"devices": [...]}`: the devices, never in the repo
+  (`SUNDAY_DEVICES_REGISTRY` names another file). Each has an `id`, a `name`, a `kind`
   (its driver), a `room`, `aliases` (what people call it), its hardware addresses in `mac` and either
   its last known `ip` or the `ssh` host the Pi reaches it by. A new device is a new entry, and a new
   kind is a new driver in `DRIVERS` (`DeviceService.py`).

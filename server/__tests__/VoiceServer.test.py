@@ -43,7 +43,7 @@ def _replay_load():
     from services.utterances import NonspeechService as nonspeech
     from utils.spoken_forms import SpokenFormUtility as spoken
     from constants.servers.ServerConstants import VOICE_PORT_DEFAULT
-    DAY = json.loads((TESTS / "fixtures" / "conversation-replay.json").read_text())
+    DAY = json.loads((owner_config.beside("voice-fixtures") / "conversation-replay.json").read_text())
 
 
 def check(name: str, ok: bool, detail: str = ""):
@@ -224,15 +224,7 @@ def mac_wake_main():
     import MacWakeReplay as fakes
 
     # (clip, the wake word's probability and level as the Mac reported them, answered?)
-    CASES = [
-        ("sit-good-girl.wav", 0.681, -21.6, False),          # the dog told to sit
-        ("huh-nice-booty.wav", 0.72, -18.8, False),
-        ("huh-no-i-didnt.wav", 0.723, -13.9, False),
-        ("hello.wav", 0.625, -17.0, False),
-        ("sunday-what-time.wav", 0.69, -16.4, True),         # its name in the wake word
-        ("sunday-square-root.wav", 0.605, -15.8, True),
-        ("yeah-sunday-what-time.wav", 0.641, -33.4, True),   # the wake word read as "Yeah."
-    ]
+    CASES = json.loads((fakes.CLIPS / "cases.json").read_text())
 
     answered: list = []
 

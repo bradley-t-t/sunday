@@ -3,15 +3,15 @@ connection, and the replay itself. Not a test: importing it runs and replaces no
 import asyncio
 import base64
 import json
-import pathlib
 import time
 
 import numpy as np
 
 import VoiceServer as V
+from constants.profiles import OwnerConfig as owner_config
 from services.modes.TalkModeService import pcm16 as pcm
 
-CLIPS = pathlib.Path(__file__).resolve().parent / "fixtures" / "mac_wakes"
+CLIPS = owner_config.beside("voice-fixtures") / "mac_wakes"     # recordings of a real voice, never in the repo
 WAKE_WORD_S = 1.5        # each clip: the wake word as the Mac sends it, then what the brain kept after the mic opened
 LEAD_S = 0.8             # the Mac sends this much from before the wake fired at the head of the stream
 

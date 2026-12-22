@@ -106,6 +106,10 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
   `python3 server/constants/profiles/OwnerConfig.py get <key>`. It sets `host.ssh`, `host.user`,
   `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh` (the Mac mini), `macbook.ssh`, `pc.ssh`, `voice.home_ssid`,
   `voice.home_gateways` and the rest.
+- **Beside the profile**, never in the repo: `devices.json` (Devices.md), `prompts/<name>` (added to the chat prompt
+  of the same name in `popup/constants/prompts/`), and `voice-fixtures/` (the recordings and conversations the replay
+  runs on; without them it fails). The profile's `home` is the town for the weather, `calendars` and `partners` feed
+  the truck briefing, and `cube.lan_ip` is where the device check looks for the cube.
 - **Secrets** stay in the credential store and reach one process's environment through
   `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the routine mail key. Claude
   Code runs on the Pi's own login (`~/.claude/machine.env`, the service's environment file).
