@@ -359,7 +359,7 @@ def failed(output: str) -> bool:
 ROUTES = _render_all({
     "A": ("Solve it another way before answering: `~/voice-assistant/services/facts/FactService.py` for what it lists, "
           "`~/voice-assistant/services/relays/RelayService.py ask desk \"<{his} question>\"` for anything on {his} accounts (mail, calendar, "
-          "Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for {his} Mac, the web, or another tool. Only if "
+          "Teams, GitHub, Figma, Vercel, Stripe), `ssh {desk_ssh}` for the Mac mini, `ssh {macbook_ssh}` for {his} MacBook, the web, or another tool. Only if "
           "every route truly fails, say in one sentence what you tried and what you are doing next, and start doing it. "
           "If {he} asked how or why something went wrong, tell {him} plainly what went wrong and why."),
     "B": ("{He} answers by voice only. Do that step yourself, or ask {him} for a spoken answer. Never ask {him} to type, "
@@ -372,7 +372,7 @@ ROUTES = _render_all({
           "it\"), never done, live or settled."),
     "E": ("Check it now, at its source, before you say it. `~/voice-assistant/services/facts/FactService.py` lists where each kind of "
           "information lives and reads it live; otherwise go to the system that holds it: the database, the site "
-          "itself, the repo, this Pi, {his} Mac over `ssh {desk_ssh}`, `RelayService.py ask desk` for {his} accounts, or the "
+          "itself, the repo, this Pi, the Mac mini over `ssh {desk_ssh}`, `RelayService.py ask desk` for {his} accounts, or the "
           "web. A transcript, a memory note or an earlier answer is never the source. If no check works, say only "
           "that you couldn't check it."),
     "F": ("Say what happened in plain words, the way a person would, with no error text, codes, paths or "

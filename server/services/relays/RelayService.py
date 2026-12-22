@@ -65,6 +65,7 @@ HERE = Path(__file__).resolve().parents[2]  # the top of server/
 DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
 MAC = owner_config.get("desk.ssh", "")
+MACS = dict(transcripts.MACS)     # the ssh name of each Mac a chat can live on
 HOST = owner_config.get("host.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server this runs beside (a test copy has its own)
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
@@ -120,10 +121,10 @@ def desk_title() -> str:
 def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
     """Run a shell script on the chat's machine. Claude Code on the Mac can't reach its keychain over
     SSH, so the Pi's token goes over stdin (never the command line) for that one command."""
-    if machine == "mac":
+    if machine in MACS:
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
-        cmd = ssh_argv(MAC, remote)
+        cmd = ssh_argv(MACS[machine], remote)
         # A Claude Code Bash tool may not pass its own login through: then it is the Pi's env file's.
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
         return subprocess.run(cmd, input=token + "\n", capture_output=True, text=True, timeout=timeout)
@@ -226,7 +227,7 @@ def copy_to_desk(title: str, message: str):
     deliver_live(desk_title(), message + ADAPT, note)
 
 
-def deliver_live(title: str, message: str, back: str = SPEAK_BACK) -> bool:
+def deliver_live(title: str, message: str, back: str = SPEAK_BACK, machine: str = "mac") -> bool:
     """Hand the message to the live desktop session with this title, if one is open."""
     if not title:
         return False
@@ -235,8 +236,8 @@ def deliver_live(title: str, message: str, back: str = SPEAK_BACK) -> bool:
         "to it with exactly the text between the markers, unchanged, and then print DELIVERED. If no such "
         "session is listed, print NOT_LIVE and do nothing else.\n<<<\n" + message + back + "\n>>>"
     )
-    p = on("mac", "cd ~ && claude -p --permission-mode bypassPermissions --output-format text "
-                  + shlex.quote(prompt) + " < /dev/null", 300)
+    p = on(machine, "cd ~ && claude -p --permission-mode bypassPermissions --output-format text "
+                   + shlex.quote(prompt) + " < /dev/null", 300)
     log("live delivery to", title, "->", p.stdout.strip()[-200:] or p.stderr.strip()[-200:])
     return "DELIVERED" in p.stdout
 
@@ -253,7 +254,7 @@ def run(sid: str, message: str):
 
 def _run(sid, machine, cwd, title, message):
     log("->", title, "|", message)
-    if machine == "mac" and deliver_live(title, message):
+    if machine in MACS and deliver_live(title, message, machine=machine):
         return ""   # the live chat speaks its own reply
     script = resume(cwd, sid, message + SUFFIX)
     try:
@@ -480,7 +481,7 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
             f"~/voice-assistant/data/replies/{rid}.txt\" <<'EOF'\n<your answer>\nEOF){VOICE}")
     log("ask ->", title, "|", question)
     answer = ""
-    if machine == "mac" and deliver_live(title, question + back):
+    if machine in MACS and deliver_live(title, question + back, machine=machine):
         deadline = asked + ASK_LATE_WAIT
         while time.time() < deadline and not (f.exists() and f.read_text().strip()):
             time.sleep(2)

@@ -100,9 +100,9 @@ Mac LaunchAgent (MacLive.py) ── SSH push ──> ~/voice-assistant/data/live
   `https://sunday.tail1f78d7.ts.net/car`, with the phone key in the `X-Sunday-Key` header. The
   gateway runs truck commands itself and passes everything else to the voice server's localhost
   routes (`/phone`, `/phone/text`, `/speak`, `/jobs`, `/routines`, ...).
-- **The Mac and the PC.** The server reaches them over SSH (`desk.ssh` and `pc.ssh` in the profile)
+- **The Macs and the PC.** The server reaches them over SSH (`desk.ssh`, `macbook.ssh` and `pc.ssh` in the profile)
   to list their Claude Code sessions (`ChatService.py`), hand work to the standing desk chat
-  (`RelayService.py`), and run jobs on the Mac.
+  (`RelayService.py`), and run jobs. The desk and the jobs are on the Mac mini, which is always on.
 
 ## Never
 

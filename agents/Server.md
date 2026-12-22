@@ -104,7 +104,7 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
 - **The profile** holds every machine name: `~/.config/owner/owner.json`, or the
   file `OWNER_CONFIG` names. Read a key with
   `python3 server/constants/profiles/OwnerConfig.py get <key>`. It sets `host.ssh`, `host.user`,
-  `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh`, `pc.ssh`, `voice.home_ssid`,
+  `host.home`, `host.lan_ip`, `host.voice_port`, `desk.ssh` (the Mac mini), `macbook.ssh`, `pc.ssh`, `voice.home_ssid`,
   `voice.home_gateways` and the rest.
 - **Secrets** stay in the credential store and reach one process's environment through
   `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the routine mail key. Claude

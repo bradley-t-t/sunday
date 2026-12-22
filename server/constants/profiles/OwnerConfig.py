@@ -70,9 +70,12 @@ DEFAULTS = {
         # What the public status page calls everything behind the sites.
         "status_name": "Cloud Services",
     },
-    # The owner's computer as the host reaches it (ssh alias, home), and the session id of
-    # the chat there that takes voice work, found by id whatever its title.
+    # The Mac that is always on, where voice work runs, as the host reaches it (ssh alias, home),
+    # and the session id of the chat there that takes that work, found by id whatever its title.
     "desk": {"ssh": "", "home": "", "session": ""},
+    # The owner's own laptop when it is another Mac: its chats are read, its screen is the owner's,
+    # and nothing waits for it.
+    "macbook": {"ssh": "", "home": ""},
     # The owner's other computer, when there is one (an ssh alias and the Python it
     # runs), whose Claude chats join the list the voice server keeps (ChatService.py).
     "pc": {"ssh": "", "python": "python"},
@@ -178,6 +181,7 @@ def render(text, extra=None):
         "host_url": get("host.url") or "",
         "host_home": get("host.home") or str(Path.home()),
         "desk_ssh": get("desk.ssh") or "",
+        "macbook_ssh": get("macbook.ssh") or get("desk.ssh") or "",
         "pc_ssh": get("pc.ssh") or "",
         "agency": get("agency.name") or "",
         "agency_domain": get("agency.domain") or "",

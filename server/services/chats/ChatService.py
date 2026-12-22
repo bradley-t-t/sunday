@@ -119,13 +119,10 @@ class Chats:
 
 
 def hosts_from_config(config) -> list:
-    """The Mac (desk.ssh) and the PC (pc.ssh), as the profile names them."""
-    out = []
-    if config.get("desk.ssh", ""):
-        out.append({"ssh": config.get("desk.ssh", ""), "python": config.get("desk.python", "") or "python3"})
-    if config.get("pc.ssh", ""):
-        out.append({"ssh": config.get("pc.ssh", ""), "python": config.get("pc.python", "") or "python"})
-    return out
+    """The Macs (desk.ssh, macbook.ssh) and the PC (pc.ssh), as the profile names them."""
+    return [{"ssh": config.get(name + ".ssh", ""), "python": config.get(name + ".python", "") or python}
+            for name, python in (("desk", "python3"), ("macbook", "python3"), ("pc", "python"))
+            if config.get(name + ".ssh", "")]
 
 
 if __name__ == "__main__":
