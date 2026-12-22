@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full-text index of what was said in every Claude Code chat here and on the Mac: a record of words,
+"""Full-text index of what was said in every Claude Code chat here and on the Macs: a record of words,
 never a source for what is true now. Usage: sync | search "q" | recent | read <session> | desk."""
 
 import argparse
@@ -22,7 +22,8 @@ from utils.commands.CommandUtility import ssh_argv  # noqa: E402
 from utils.environments.EnvironmentUtility import env_int  # noqa: E402
 
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] / "data" / "transcripts.sqlite3"))
-MAC = owner_config.get("desk.ssh", "")
+# "mac" is the always-on Mac, "macbook" the owner's laptop when that is another machine.
+MACS = [("mac", owner_config.get("desk.ssh", "")), ("macbook", owner_config.get("macbook.ssh", ""))]
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
 # Live Chat visitors' words are a stranger's, kept by Live Chat only 72 hours, so the index never
@@ -143,9 +144,8 @@ def sync(args):
     c = db()
     started = time.time()
     sources = [("sunday", [sys.executable, "-c", EXTRACT])]
-    if MAC:
-        # A Mac that sleeps mid-read drops the link without closing it; keepalives end ssh within a minute.
-        sources.append(("mac", ssh_argv(MAC, "python3", "-", alive=15)))
+    # A Mac that sleeps mid-read drops the link without closing it; keepalives end ssh within a minute.
+    sources += [(name, ssh_argv(host, "python3", "-", alive=15)) for name, host in MACS if host]
     read, missed = [], []
     visitors = visitor_dirs()
     skip = [d.replace("/", "-") for d in visitors]     # how Claude Code names a folder's project
@@ -269,9 +269,10 @@ RECORD = ("Records of what was said in chats, each with when it was written. A r
 
 
 def where(cwd: str) -> str:
-    desk, host = owner_config.get("desk.home", ""), owner_config.get("host.home", "")
-    if desk:
-        cwd = cwd.replace(desk.rstrip("/") + "/", "~/")
+    host = owner_config.get("host.home", "")
+    for home in (owner_config.get("desk.home", ""), owner_config.get("macbook.home", "")):
+        if home:
+            cwd = cwd.replace(home.rstrip("/") + "/", "~/")
     if host:
         cwd = cwd.replace(host.rstrip("/") + "/", "sunday:~/")
     return cwd
