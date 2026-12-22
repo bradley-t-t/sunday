@@ -35,8 +35,8 @@
 - **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
   install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
 - **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`
-  moves on `main`, the autodeploy copies both to `~/.sunday/live` on the Mac and runs `MacLive.py install`
-  there, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
+  moves on `main`, the autodeploy copies both to `~/.sunday/live` on the Mac mini (`trenton-mini`), where
+  the calendar and mail are read, and on the Mac, and runs `MacLive.py install` on the Mac, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
   asleep Mac is tried again every ten minutes; a Mac that refuses the copy puts the run on attention.
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
   connected, has the Mac build, sign and install its own app, and patches the Windows app's
