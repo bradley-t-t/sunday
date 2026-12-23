@@ -57,11 +57,14 @@ check runs its `tick` every 3 minutes.
   unknown: the state holds, and after an hour of that it is `here` and the check raises it. The owner's phone
   answering on the house Wi-Fi counts as home when `FindMy` can't place it.
 - **The setting** happens only when the state changes, and is tried again every tick until the thermostat shows
-  it. A temperature set by hand stands until the next change.
+  it. A temperature set by hand stands until the next change, or until the thermostat's time in `daily`, when it
+  is set again once if the house is `here` or `coming`.
 - **Settings** are in `~/.config/owner/presence.json` on the Pi, mode 600, never in the repo: `state` (for town
   names), `people` (`id`, `name`, `list` devices or people, `row` as `FindMy` names it, `mac` for the Wi-Fi) and
-  `thermostats`, each with `[heat to, cool to]` for `here`, `coming` and `gone`. Without the file nothing is set.
-- **What is kept**: `state/presence.json` has each phone's distances for the last half hour, no positions.
+  `thermostats`, each with `[heat to, cool to]` for `here`, `coming` and `gone`, and `daily`, a time like
+  `"18:00"` for each thermostat that is set again every day. Without the file nothing is set.
+- **What is kept**: `state/presence.json` has each phone's distances for the last half hour, no positions,
+  and `set_at`, when each thermostat was last set.
 
 `PresenceService.py where` reads now and says who is home, setting nothing; `tick --dry` says what a tick would do.
 
