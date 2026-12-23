@@ -554,12 +554,6 @@ git -C "$R" worktree add -q --detach "$W" origin/main
 cat > "$T/build.sh" <<'B'
 set -e
 W=$1; R=$2
-# Never ad hoc: an ad hoc signature is new on every build, and macOS asks for the microphone and
-# the system audio again after each one. No usable certificate, no update. A revoked or expired one
-# still shows in the "valid" listing with a CSSMERR_ note, and macOS kills an app signed with it and
-# moves it to the Trash, so those are skipped. Checked before the build, which takes minutes.
-ID=$(security find-identity -v -p codesigning | grep -v CSSMERR_ | awk -F'"' '/Apple Development/ {print $2; exit}')
-[ -n "$ID" ] || { echo "no usable Apple Development certificate in the keychain (revoked or expired ones are skipped)"; exit 1; }
 cd "$W/popup"
 # The checkout's modules only when they hold the build tool: an emptied folder still exists.
 if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -x "$R/popup/node_modules/.bin/electron-builder" ]; then
@@ -567,9 +561,10 @@ if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -x "$R/popup/node_
 else
   npm ci --no-audit --no-fund >/dev/null 2>&1
 fi
-npm run -s dist:mac >/dev/null 2>&1
+# The build signs itself (popup/services/builds/MacSignService.js), on the Mac mini when this Mac has
+# no usable certificate.
+npm run -s dist:mac >"$W/../build.log" 2>&1 || { tail -5 "$W/../build.log"; exit 1; }
 APP=$(ls -d dist/mac*/Sunday.app | head -1)
-codesign --force --deep --sign "$ID" "$APP"
 codesign --verify --deep --strict "$APP" || { echo "the build's signature does not verify"; exit 1; }
 codesign -d -r- "$APP" 2>&1 | grep -q 'certificate leaf' || { echo "the build's signature isn't the certificate's"; exit 1; }
 osascript -e 'quit app "Sunday"' >/dev/null 2>&1 || true
