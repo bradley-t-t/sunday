@@ -70,7 +70,7 @@ strikes: dict = {}
 NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 NO_TRUCK = "I couldn't reach the truck."
 
-# The shortcut can pick up his side of a phone call. Such a line is answered here at once, without
+# The shortcut can pick up the speaker's side of a phone call. Such a line is answered here at once, without
 # the voice server, and its timed line is marked " (overheard)" so the answer-speed measure skips it.
 OVERHEARD = "You're on a call, so I'll stay out of it."
 CALL_GREETING = re.compile(r"\bhow (?:can|may) (?:i|we) help(?: you)?\b|\bthank you for calling\b|\byou'?ve reached\b",
