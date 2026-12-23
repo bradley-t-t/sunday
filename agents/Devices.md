@@ -32,13 +32,38 @@ the house LAN.
 | `webos` | `services/televisions/WebOSService.py` | LG's local websocket API through `aiowebostv`. The first call shows an Allow prompt on the TV and the key it gives is kept in `state/webos-<id>.json`. Turning on is Wake-on-LAN, which needs Turn on via Wi-Fi on the TV. |
 | `mac` | `services/computers/MacService.py` | SSH as the signed-in user: `pmset`, `osascript`, `open`. A sleeping Mac answers nothing. |
 | `windows` | `services/computers/WindowsService.py` | SSH and PowerShell. What the person at the screen should see or hear runs through the scheduled task `SundayDevice` in the signed-in desktop, so it needs someone signed in. Waking is Wake-on-LAN. |
-| `sensi` | `services/thermostats/SensiService.py` | Sensi's cloud, over socket.io as its own app does. Each command connects, reads the state the thermostat pushes, and calls a change done only when the thermostat shows it. On auto a temperature goes to the heating or cooling set point that brings the room to it, and the other moves only to keep the deadband. Temperatures outside 55 to 85 are refused. |
+| `sensi` | `services/thermostats/SensiService.py` | Sensi's cloud, over socket.io as its own app does. Each command connects, reads the state the thermostat pushes, and calls a change done only when the thermostat shows it. `hold` sets auto between two set points and turns the thermostat's own schedule off. On auto a temperature goes to the heating or cooling set point that brings the room to it, and the other moves only to keep the deadband. Temperatures outside 55 to 85 are refused. |
 
 Sensi's sign-in is `~/.config/owner/sensi.json` on the Pi, mode 600, never in the repo: `client_id`,
 `client_secret` and `refresh_token`, with the `access_token` it last gave. Every renewal replaces the
 refresh token, so nothing else may use it. `signins` renews it when it is due, the device check runs
 that every 3 minutes, and a refused sign-in puts the check in attention. A new one is the
 `refresh_token` in the answer to `token?device=` when signing in at manager.sensicomfort.com.
+
+## Who is home
+
+`devices/services/presences/PresenceService.py` sets the thermostats by where the household's phones are. The device
+check runs its `tick` every 3 minutes.
+
+- **The reading.** `FindMy` on the Mac mini lists the owner's iPhone under Devices and the phones shared with
+  the owner under People. `FindMyReaderService.swift`, sent over SSH and compiled there once per version into
+  `~/Library/Caches/sunday/`, opens `FindMy`, pictures its window, reads the picture and closes it. The Mac
+  mini stays locked: a locked Mac draws its windows but gives nothing else their contents. A Mac mini someone is
+  using is left alone. `FindMy` left open says "Paused", so it is opened for each reading.
+- **The distance.** A row gives a town and an age. Miles from home come from the pin, on a map whose scale and
+  offset are fitted to the towns named on it; Apple's geocoder places each town once (`state/towns.json`).
+- **The house** is `here` when anyone is home, `coming` when nobody is and someone got at least a mile closer in
+  the last half hour, and `gone` after 10 minutes with everyone away. A phone placed more than 25 minutes ago is
+  unknown: the state holds, and after an hour of that it is `here` and the check raises it. The owner's phone
+  answering on the house Wi-Fi counts as home when `FindMy` can't place it.
+- **The setting** happens only when the state changes, and is tried again every tick until the thermostat shows
+  it. A temperature set by hand stands until the next change.
+- **Settings** are in `~/.config/owner/presence.json` on the Pi, mode 600, never in the repo: `state` (for town
+  names), `people` (`id`, `name`, `list` devices or people, `row` as `FindMy` names it, `mac` for the Wi-Fi) and
+  `thermostats`, each with `[heat to, cool to]` for `here`, `coming` and `gone`. Without the file nothing is set.
+- **What is kept**: `state/presence.json` has each phone's distances for the last half hour, no positions.
+
+`PresenceService.py where` reads now and says who is home, setting nothing; `tick --dry` says what a tick would do.
 
 ## Commands
 
