@@ -18,6 +18,8 @@ of the voice model's prompt, and InstantAnswerService.py answers straight from t
     sites      open browser-error tickets (label auto-report, the ones the error reporter files
                and the public status page counts) in the errors repository, from GitHub every
                five minutes.
+    watch      his Garmin watch's figures for today and last night's sleep, from Garmin every ten
+               minutes (GarminService.py).
     uptime     which sites the uptime monitor has down, from the state file it writes every
                minute.
     calendar   the Mac's push, DATA/live-mac.json, written every minute by clients/MacLive.py:
@@ -55,6 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of serve
 from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
 from utils.files.FileUtility import read_json, write_json
 from utils.environments.EnvironmentUtility import machine_env
+from services.watches import GarminService as garmin
 
 log = logging.getLogger("voice")
 
@@ -74,11 +77,12 @@ TICK = 60
 # how often it was over a minute old (intelligence: RoutineWatchdogService.py). Two hours of passes.
 AGES_FILE, AGES_KEEP = "live-mac-ages.json", 120
 # How often each source is read once it has succeeded; one that failed is tried every tick.
-EVERY = {"weather": 300, "sites": 300, "uptime": 60, "truck": 60}
+EVERY = {"weather": 300, "sites": 300, "uptime": 60, "truck": 60, "watch": 600}
 # How long each blocking read may take before this minute gives up on it.
-TIMEOUT = {"weather": 15, "sites": 20, "uptime": 5, "truck": 5}
+TIMEOUT = {"weather": 15, "sites": 20, "uptime": 5, "truck": 5, "watch": 45}
 # Past this a section is not said as current. The truck has no limit: it is always said with
-# the time it last reported, because "it last reported at six" is still worth saying.
+# the time it last reported, because "it last reported at six" is still worth saying. The watch is
+# said the same way, with the time it last synced.
 STALE = {"weather": 20 * 60, "calendar": 10 * 60, "mail": 10 * 60, "presence": 5 * 60,
          "sites": 15 * 60, "uptime": 5 * 60}
 LIMIT = 1200
@@ -467,7 +471,8 @@ def build_presence(told, mac, now) -> dict:
     return p
 
 
-SOURCES = {"weather": fetch_weather, "truck": fetch_truck, "sites": fetch_sites, "uptime": fetch_uptime}
+SOURCES = {"weather": fetch_weather, "truck": fetch_truck, "sites": fetch_sites, "uptime": fetch_uptime,
+           "watch": garmin.section}
 
 
 def summary(name, sec, now) -> str:
@@ -486,6 +491,8 @@ def summary(name, sec, now) -> str:
         return "%d open site errors" % sec.get("open_errors", 0)
     if name == "uptime":
         return "%d checked, %d down" % (sec.get("checked", 0), len(sec.get("down") or []))
+    if name == "watch":
+        return "last synced %s" % _when(sec["at"], now) if sec.get("at") else "nothing from the watch"
     if name == "mac":
         return sec.get("summary", "")
     if name == "presence":
@@ -824,6 +831,23 @@ def _truck_line(t, now) -> str:
     return head + "; " + "; ".join(bits) + "."
 
 
+def _watch_line(w, now) -> str:
+    at = _num(w.get("at"))
+    if at is None:
+        return "Watch: nothing synced in the last week."
+    today = _local(now).date().isoformat()
+    bits = [garmin.figures(w)]
+    if w.get("heart_rate") and _num(w.get("heart_rate_at")):
+        bits.append("heart rate %d at %s" % (w["heart_rate"], _when(w["heart_rate_at"], now)))
+    night = w.get("sleep")
+    if isinstance(night, dict) and night.get("date") == today:
+        bits.append("last night %s" % garmin.night_line(night))
+    elif w.get("date") == today:
+        bits.append("no sleep recorded last night")
+    day = "today" if w.get("date") == today else "on %s" % w.get("date")
+    return "Watch, last synced %s; %s: %s." % (_when(at, now), day, "; ".join(b for b in bits if b))
+
+
 def _sites_line(sites, up, now, caps) -> str:
     parts = []
     if sites is not None:
@@ -882,6 +906,8 @@ def _render(doc, now, caps) -> str:
     t = doc.get("truck")
     if isinstance(t, dict) and (t.get("at") or t.get("last_command")):
         lines.append(_truck_line(t, now))
+    if isinstance(doc.get("watch"), dict):
+        lines.append(_watch_line(doc["watch"], now))
     s = _sites_line(doc["sites"] if _fresh(doc.get("sites"), "sites", now) else None,
                     doc["uptime"] if _fresh(doc.get("uptime"), "uptime", now) else None, now, caps)
     if s:
@@ -920,7 +946,7 @@ def main(argv) -> int:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         live = Live(DATA)
         report = asyncio.run(live.refresh(force=True))
-        for name in ("weather", "truck", "sites", "uptime", "mac", "presence"):
+        for name in ("weather", "truck", "sites", "uptime", "watch", "mac", "presence"):
             r = report.get(name)
             if r:
                 print("%-9s %-6s %5.2f s  %s" % (name, "ok" if r["ok"] else "FAILED", r["took"], r.get("summary") or r.get("error")))
