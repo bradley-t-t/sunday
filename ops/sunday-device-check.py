@@ -208,6 +208,13 @@ def check_pi():
     else:
         for f in found.get("unknown") or []:
             out["problems"].append(f"{f['say']} is in the house with no entry in ~/.config/owner/devices.json")
+    # A service that no longer accepts the sign-in kept for it takes its devices away until it has a new one.
+    rc, st = run([str(DEVICES / "venv" / "bin" / "python"), str(DEVICES / "services" / "devices" / "DeviceService.py"), "signins"], 90)
+    kept = last_json(st)
+    if rc != 0 or kept is None:
+        out["problems"].append(f"the sign-in check (DeviceService.py signins) failed: {st.strip()[-300:]}")
+    else:
+        out["problems"] += [r["say"] for r in kept.get("refused") or []]
     device_tools(out, "pi", lambda: last_json(run([sys.executable, "-c", READ_TOOLS])[1]),
                  lambda args: run([str(HOME / ".local" / "bin" / "claude"), *args], 60))
     try:

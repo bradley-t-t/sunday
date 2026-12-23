@@ -65,7 +65,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
 - `car/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
   truck routine). Runs on the Pi in `~/sunday-car`.
-- `devices/`: the device manager, the house's TVs and computers as MCP tools and a command line.
+- `devices/`: the device manager, the house's TVs, computers and thermostats as MCP tools and a command line.
   Runs on the Pi in `~/sunday-devices`.
 - `site/`: the assistant behind the chat widget and writing help on taylorurl.com. Runs on the Pi in `~/live-agent`.
 - `ops/`: the cron jobs that keep Sunday deployed and healthy. Run on the Pi from copies in `~/bin`.

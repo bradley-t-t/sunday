@@ -18,6 +18,10 @@ TOOLS = {
 }
 
 
+# The types the apps have a remote for. The rest answer to the voice and the chats.
+TYPES = ("tv", "computer")
+
+
 class Refused(ValueError):
     """A call a remote may not make."""
 
@@ -40,4 +44,6 @@ def call(tool, arguments=None, timeout=60):
     result = reply["result"]
     out = json.loads(result["content"][0]["text"])
     out.setdefault("ok", not result.get("isError"))
+    if tool == "list_devices" and "devices" in out:
+        out["devices"] = [d for d in out["devices"] if d.get("type") in TYPES]
     return out
