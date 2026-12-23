@@ -115,7 +115,7 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
   the truck briefing, and `cube.lan_ip` is where the device check looks for the cube.
 - **Secrets** stay in the credential store and reach one process's environment through
   `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the Garmin key, the routine mail key. Claude
-  Code runs on the Pi's own login (`~/.claude/machine.env`, the service's environment file).
+  Code runs on the Pi's own login (`~/.claude/config/machine.env`, the service's environment file).
 - **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
   the car gateway and the popups all use it.
 - **Voice settings** are environment variables in `deploy/voice.conf`. The rest of the server's

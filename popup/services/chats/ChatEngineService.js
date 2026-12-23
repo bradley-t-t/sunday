@@ -5,7 +5,7 @@
 // The local model is served by llama.cpp on the PC (127.0.0.1:10100). Windows on the PC reaches it
 // directly; anything else reaches it through an SSH tunnel to the PC. When nothing answers, the
 // engine runs `serve-model.cmd` there itself. Claude needs nothing of the PC's: it answers through the
-// owner's long-lived sign-in in ~/.claude/machine.env, which each computer has.
+// owner's long-lived sign-in in ~/.claude/config/machine.env, which each computer has.
 
 const { spawn, execFile } = require("child_process");
 const fs = require("fs");

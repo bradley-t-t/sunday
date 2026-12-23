@@ -1,4 +1,4 @@
-"""Settings from the environment and from ~/.claude/machine.env."""
+"""Settings from the environment and from ~/.claude/config/machine.env."""
 
 import os
 from pathlib import Path
@@ -21,9 +21,9 @@ def env_flag(name: str, default: bool = False) -> bool:
 
 
 def machine_env(name: str) -> str:
-    """One value from ~/.claude/machine.env (KEY=value lines, as the routines source it), or ""."""
+    """One value from ~/.claude/config/machine.env (KEY=value lines, as the routines source it), or ""."""
     try:
-        lines = (Path.home() / ".claude" / "machine.env").read_text().splitlines()
+        lines = (Path.home() / ".claude" / "config" / "machine.env").read_text().splitlines()
     except OSError:
         return ""
     for line in lines:
