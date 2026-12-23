@@ -142,7 +142,7 @@ scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the key
 - The Xcode project lists files by name and is generated from `clients/ios/project.yml` by
   XcodeGen. It takes whole folders, so a new, moved or deleted file needs only `xcodegen generate`; commit
   the project with it.
-- `clients/ios/scripts/mac-install-main.sh` is what the autodeploy runs on the Mac to build `main`
+- `clients/ios/scripts/mac-install-main.sh` is what the autodeploy runs on the Mac mini to build `main`
   and install it on the phone.
 - Debug builds take `-demo <state>` in the simulator: any state in `ReactorState.swift` (`ready`,
   `you`, `needs-you`, ...), or `widgets`. There is no mic and nothing is sent.

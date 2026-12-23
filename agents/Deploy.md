@@ -34,8 +34,8 @@
   `sunday-devices` service. The autodeploy runs it beside the car's.
 - **`deploy/deploy-site.sh`** copies `site/` into `~/live-agent`, installs the `live-agent` service and
   restarts it when either changed. When the new copy doesn't answer, it puts the last one back.
-- **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac build `main` and
-  install it on the phone (`clients/ios/scripts/mac-install-main.sh`).
+- **The iPhone.** When `clients/ios` or the Reactor it bundles moves on `main`, the autodeploy has the Mac mini build `main` and
+  install it on the phone (`clients/ios/scripts/mac-install-main.sh`), or the MacBook when the Mac mini finds no phone.
 - **The Mac's live push.** When `clients/MacLive.py` or `popup/services/presences/MacPresenceService.py`
   moves on `main`, the autodeploy copies both to `~/.sunday/live` on the Mac mini (`trenton-mini`), where
   the calendar and mail are read, and on the Mac, and runs `MacLive.py install` on the Mac, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
