@@ -24,6 +24,8 @@ from utils.environments.EnvironmentUtility import env_int  # noqa: E402
 DB = Path(os.environ.get("TRANSCRIPTS_DB", Path(__file__).resolve().parents[2] / "data" / "transcripts.sqlite3"))
 # "mac" is the always-on Mac, "macbook" the owner's laptop when that is another machine.
 MACS = [("mac", owner_config.get("desk.ssh", "")), ("macbook", owner_config.get("macbook.ssh", ""))]
+# The always-on Mac unread this long is raised, not taken for sleep; a shorter gap is a passing blip.
+DESK_SILENCE = env_int("TRANSCRIPTS_DESK_SILENCE", 30 * 60)
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server that tells the popups of the work
 
 # Live Chat visitors' words are a stranger's, kept by Live Chat only 72 hours, so the index never
@@ -174,9 +176,18 @@ def sync(args):
     if dropped:
         read.append(f"{dropped} visitor chats dropped from the index")
     # routine-deliver.py closes the routine's ticket only on a log it reads as ok, from this line.
-    # A sleeping Mac stays ok by design; this machine's own transcripts failing to read is not.
+    # The laptop asleep stays ok by design. This machine's own transcripts failing to read is not,
+    # and neither is the always-on Mac going unread past DESK_SILENCE: it never sleeps, so its
+    # silence means its chats have stopped reaching the index.
+    desk_quiet = 0
+    if "mac" in missed:
+        row = c.execute("select since from sync_state where machine = 'mac'").fetchone()
+        desk_quiet = int((started - ((row[0] + 120) if row else 0)) // 60)
     if "sunday" in missed:
         print("ROUTINE-STATUS: attention this machine's own transcripts could not be read")
+    elif desk_quiet * 60 > DESK_SILENCE:
+        print(f"ROUTINE-STATUS: attention the always-on Mac has not answered for {desk_quiet} minutes, "
+              "so its chats are not reaching the index")
     else:
         print("ROUTINE-STATUS: ok " + "; ".join(read)
               + (f"; {', '.join(missed)} not reachable, so asleep" if missed else ""))
