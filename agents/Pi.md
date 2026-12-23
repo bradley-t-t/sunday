@@ -27,7 +27,7 @@ The private originals of all of these are in the archived private repos `sunday-
 1. Raspberry Pi OS 64-bit (Debian 12) with the user `sunday`, then add the NodeSource, Docker and
    Tailscale package sources and join the tailnet.
 2. Clone this repo and run `deploy/deploy-pi.sh`.
-3. Put back `~/.config/owner/owner.json`, `~/.claude/machine.env` and the private files in `~/live-agent`.
+3. Put back `~/.config/owner/owner.json`, `~/.claude/config/machine.env` and the private files in `~/live-agent`.
 4. Copy the jobs in `ops/` to `~/bin`: the autodeploy only refreshes copies already there.
 5. Run `deploy/deploy-server.sh`, then `~/bin/voice-autodeploy.sh --force` for the rest.
 

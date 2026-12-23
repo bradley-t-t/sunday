@@ -350,7 +350,7 @@ def fetch_truck(now, old=None) -> dict:
 
 
 def github_token(reporter=None) -> str:
-    """The token the routines use: the environment, ~/.claude/machine.env, then the error
+    """The token the routines use: the environment, ~/.claude/config/machine.env, then the error
     reporter's own, then gh's. It goes in one request header to GitHub and nowhere else."""
     for name in ("GITHUB_PERSONAL_ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         if os.environ.get(name):
