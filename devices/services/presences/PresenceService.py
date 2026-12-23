@@ -11,7 +11,8 @@ phone is comes from its pin, on a map measured from the towns named on it.
 
 The house is `here` when anyone is home, `coming` when nobody is but someone is getting closer, and
 `gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
-alone, so a temperature someone sets by hand stands until the next change. A phone that can't be placed
+alone, so a temperature someone sets by hand stands until the next change, or until the thermostat's time
+in `daily`, when it is set again if anyone is home or on the way. A phone that can't be placed
 changes nothing, and after LOST_AFTER of that the house is taken as `here`.
 
 Who and what is in ~/.config/owner/presence.json on the Pi (agents/Devices.md). Positions are used and
@@ -296,16 +297,27 @@ def look(settings: dict, kept: dict, now: float) -> None:
     kept["read"] = now
 
 
-def apply(settings: dict, house: str, dry: bool = False) -> list[str]:
-    """Sets each thermostat to what the house's state calls for. Returns what went wrong."""
+def due_today(settings: dict, kept: dict, now: float) -> list[str]:
+    """The thermostats whose time in `daily` has come since they were last set, unless the house is empty."""
+    if kept["house"] == "gone":
+        return []
+    today = time.strftime("%Y-%m-%d ", time.localtime(now))
+    times = {n: time.mktime(time.strptime(today + at, "%Y-%m-%d %H:%M")) for n, at in settings.get("daily", {}).items()}
+    return [n for n, at in times.items() if kept.get("set_at", {}).get(n, 0) < at <= now]
+
+
+def apply(settings: dict, kept: dict, names: list[str], now: float, dry: bool = False) -> list[str]:
+    """Sets the named thermostats to what the house's state calls for. Returns what went wrong."""
+    house = kept["house"]
     devices = {d["id"]: d for d in (read_json(REGISTRY, {}) or {}).get("devices", [])}
     wrong = []
-    for name, wanted in settings["thermostats"].items():
-        heat, cool = wanted[house]
+    for name in names:
+        heat, cool = settings["thermostats"][name][house]
         if dry:
             continue
         try:
             out = SensiService(devices[name]).hold(heat, cool)
+            kept.setdefault("set_at", {})[name] = now
             log(f"{name} set for {house}: {out['say']}")
         except (DeviceError, KeyError) as e:
             wrong.append(f"{name} could not be set for {house}: {e}")
@@ -329,10 +341,12 @@ def tick(dry: bool = False, force: bool = False) -> dict:
             kept.update(house=house, since=now)
             kept.pop("set", None)
     if kept.get("set") != kept["house"]:
-        wrong = apply(settings, kept["house"], dry)
+        wrong = apply(settings, kept, list(settings["thermostats"]), now, dry)
         if not wrong:
             kept["set"] = kept["house"]
         problems += wrong
+    else:
+        problems += apply(settings, kept, due_today(settings, kept, now), now, dry)
     if kept.get("lost") and now - kept["lost"] >= LOST_AFTER:
         why = "; ".join(p["why"] for p in kept["people"].values() if p.get("why"))
         problems.append(f"who is home can't be told, so the thermostats are set as if someone is: {why}")
