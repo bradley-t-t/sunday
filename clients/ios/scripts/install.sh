@@ -17,9 +17,13 @@ if [ -z "$DEVICE" ]; then
   [ -n "$DEVICE" ] && VIA=$PHONE_MAC
 fi
 [ -n "$DEVICE" ] || { echo "no iPhone found"; exit 1; }
-xcodebuild -project Sunday.xcodeproj -scheme Sunday -configuration Debug \
-  -destination "generic/platform=iOS" -derivedDataPath build \
-  -allowProvisioningUpdates -allowProvisioningDeviceRegistration build | tail -25
+build_app() {
+  xcodebuild -project Sunday.xcodeproj -scheme Sunday -configuration Debug \
+    -destination "generic/platform=iOS" -derivedDataPath build "$@" build | tail -25
+}
+# The saved profiles sign the app with no Apple account in Xcode. Asking Apple for new ones needs that
+# account, so it is only for when the saved ones no longer work.
+build_app || build_app -allowProvisioningUpdates -allowProvisioningDeviceRegistration
 APP=build/Build/Products/Debug-iphoneos/Sunday.app
 if [ -z "$VIA" ]; then
   xcrun devicectl device install app --device "$DEVICE" "$APP"
