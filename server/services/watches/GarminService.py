@@ -227,12 +227,21 @@ def _clock(t) -> str:
     return datetime.fromtimestamp(t, CT).strftime("%-I:%M %p") if t else "an unknown time"
 
 
+def _day(iso, back=0) -> datetime:
+    return datetime.strptime(iso, "%Y-%m-%d") - timedelta(days=back)
+
+
+def _night_name(iso) -> str:
+    """A night by both its days. Garmin files it under the morning, and people name it by the evening."""
+    return "%s night into %s" % (_day(iso, 1).strftime("%A"), _day(iso).strftime("%A %B %-d"))
+
+
 def _print_now(now):
     s = section(now)
     if not s["date"]:
         print("The watch has sent Garmin nothing in the last %d days." % LOOK_BACK)
         return
-    print("%s, watch last synced %s: %s" % (s["date"], _clock(s["at"]), figures(s)))
+    print("%s, watch last synced %s: %s" % (_day(s["date"]).strftime("%A %B %-d"), _clock(s["at"]), figures(s)))
     if s["heart_rate"]:
         print("Heart rate %d at %s; low %s, high %s that day" % (
             s["heart_rate"], _clock(s["heart_rate_at"]), s["low_hr"], s["high_hr"]))
@@ -242,7 +251,7 @@ def _print_now(now):
 def _print_days(now, n):
     found = days(now, n)
     for d in found:
-        print("%s: %s" % (d["date"], ", ".join(x for x in (figures(d), _join(
+        print("%s: %s" % (_day(d["date"]).strftime("%A %B %-d"), ", ".join(x for x in (figures(d), _join(
             ("low heart rate %d", d["low_hr"]), ("high %d", d["high_hr"]), ("%d floors", d["floors"]),
             ("%d calories", d["calories"]))) if x)))
     if not found:
@@ -252,11 +261,10 @@ def _print_days(now, n):
 def _print_nights(now, n):
     found = nights(now, n)
     for x in found:
-        print("night ending %s: %s; deep %s, REM %s, light %s, awake %s; woke %s" % (
-            x["date"], night_line(x), _length(x["deep_s"]), _length(x["rem_s"]), _length(x["light_s"]),
+        print("%s: %s; deep %s, REM %s, light %s, awake %s; woke %s" % (
+            _night_name(x["date"]), night_line(x), _length(x["deep_s"]), _length(x["rem_s"]), _length(x["light_s"]),
             _length(x["awake_s"]), _clock(x["ended"])))
-    if not found:
-        print("No sleep recorded in the last %d nights." % n)
+    print("Any other night of the last %d has no sleep recorded." % n)
 
 
 def _print_workouts(n):
