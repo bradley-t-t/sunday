@@ -10,8 +10,8 @@ from services.conversations import HistoryService as history
 from services.modes import TalkModeService as talk
 from utils.files.FileUtility import prompt_text
 from constants.voices.VoiceConfig import (
-    AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
-    SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
+    ACKS, AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
+    ROOM_TALK_GAP, ROOM_TALK_LINES, ROOM_TALK_WITHIN, SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
 from services.voices.VoiceModelService import HEAVY, notes, voiceprint
 from services.devices.CubeRegistryService import at_it_now, cubes
 
@@ -87,6 +87,9 @@ async def not_for_sunday(heard: str, followup: bool, playing: bool) -> str:
     words = re.findall(r"[a-z0-9']+", heard.lower())
     if followup and words and all(w in FILLER for w in words):
         return "filler in the follow-up window"
+    if followup and words and len(words) <= 3 and all(w in FILLER or w in ACKS for w in words) \
+            and not last_said().rstrip().endswith("?"):
+        return "an acknowledgement with nothing asked"
     if not (AUDIO_GATE and playing):
         return ""
     if "sunday" in words:
@@ -197,6 +200,13 @@ def speaker_log(kind: str, device: str, qid, spk: dict, action: str, why: str, d
 
 
 directed_asked: dict = {}     # the words lately put to the judge: when, and its verdict on them
+room_talk_at: list = []       # always listening: when lines were read as said to someone else
+
+
+def room_talk(now: float) -> bool:
+    """He is talking to someone else (a call, the room): enough overheard lines lately, the last one recent."""
+    room_talk_at[:] = [t for t in room_talk_at if now - t <= ROOM_TALK_WITHIN]
+    return len(room_talk_at) >= ROOM_TALK_LINES and now - room_talk_at[-1] <= ROOM_TALK_GAP
 
 
 async def directed(heard: str, idle: bool = False) -> bool | None:
@@ -204,7 +214,11 @@ async def directed(heard: str, idle: bool = False) -> bool | None:
     idle: heard with no wake word and no window open."""
     async def ask():
         try:
-            return await asyncio.wait_for(gatekeeper.directed(heard, last_said(), idle, last_asked() if idle else ""), 6)
+            verdict = await asyncio.wait_for(
+                gatekeeper.directed(heard, last_said(), idle, last_asked() if idle else ""), 6)
+            if idle and verdict is False:
+                room_talk_at.append(time.monotonic())
+            return verdict
         except (asyncio.TimeoutError, RuntimeError, OSError) as e:
             log.info("directed check failed (%s)", e)
             return None
@@ -212,6 +226,13 @@ async def directed(heard: str, idle: bool = False) -> bool | None:
             log.warning("directed check failed (%s)", e, exc_info=True)
             return None
     now, key = time.monotonic(), ("idle " if idle else "") + " ".join(heard.lower().split())
+    if idle and "sunday" not in re.findall(r"[a-z0-9']+", heard.lower()) and room_talk(now):
+        # Mid-call a line about a truck or a plant reads like a question for Sunday; without its name
+        # it belongs to the talk around it.
+        room_talk_at.append(now)
+        log.info("audio gate: part of his talk with someone else (%d overheard lines lately): %s",
+                 len(room_talk_at) - 1, heard[:80])
+        return False
     for k in [k for k, (at, _) in directed_asked.items() if now - at > 30]:
         del directed_asked[k]
     if key not in directed_asked:
