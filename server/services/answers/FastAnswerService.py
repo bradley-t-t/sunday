@@ -244,7 +244,7 @@ def waiting_line(entry: str) -> str | None:
     if re.search(r"\bcurl\b|\bwget\b", low) and (d := _domain(what)):
         return f"Checking {d}."
     # ssh with options in front of the host ("ssh -o ConnectTimeout=8 trenton-mac ...") too.
-    if re.search(r"\bssh\b(?:\s+-\w+(?:\s+[^\s-]\S*)?)*\s+(?:trenton-mac|[\w.-]*mac)\b", low):
+    if re.search(r"\bssh\b(?:\s+-\w+(?:\s+[^\s-]\S*)?)*\s+(?:trenton-mini|[\w.-]*mac)\b", low):
         if re.search(r"osascript.*volume|output volume", low):
             return "Checking your Mac's volume."
         return "Checking your Mac."

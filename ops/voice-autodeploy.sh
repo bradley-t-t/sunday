@@ -20,7 +20,7 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # A failed step prints "ROUTINE-STATUS: attention <why>", a clean run "ROUTINE-STATUS: ok <what>".
 # The iPhone install runs in the background, so its failure stays in IOS_FAIL until one succeeds.
 IOS_FAIL=$HOME/routine-logs/ios-install.failed
-# An install that can't reach the phone (Mac asleep, phone locked or off the network) is a wait:
+# An install that can't reach the phone (Mac mini off, phone locked or off the network) is a wait:
 # it raises nothing and is retried less often, since each retry is a full Xcode build on the Mac.
 IOS_WAIT=$HOME/routine-logs/ios-install.waiting
 IOS_WAIT_GRACE=480    # minutes away or locked before it is raised: longer than a night
@@ -123,16 +123,31 @@ if [ "$IOS_HAD" != "$IOS_NEW" ] && { [ -z "$IOS_HAD" ] || ! git -C "$SRC/Sunday"
     git -C "$SRC/Sunday" show "$IOS_NEW:clients/ios/scripts/mac-install-main.sh" > "$HOME/routine-logs/ios-install.sh"
     [ -s "$HOME/routine-logs/ios-install.sh" ] || { echo "$(date -Is) iPhone app: no mac-install-main.sh at $IOS_NEW"
       echo "iPhone app not installed: main has no mac-install-main.sh" > "$IOS_FAIL"; exit 0; }
-    if ssh -o ConnectTimeout=15 -o BatchMode=yes trenton-mac 'zsh -s' < "$HOME/routine-logs/ios-install.sh" \
-         > "$HOME/routine-logs/ios-install.log" 2>&1; then
+    ios_try() {
+      ssh -o ConnectTimeout=15 -o BatchMode=yes "$1" 'zsh -s' < "$HOME/routine-logs/ios-install.sh" > "$2" 2>&1
+    }
+    IOS_OUT=$HOME/routine-logs/ios-install.log
+    ios_try trenton-mini "$IOS_OUT"
+    IOS_RC=$?
+    # The always-on Mac mini installs it. One that finds no phone passes it to the MacBook, whose
+    # answer counts only when it found the phone.
+    if [ "$IOS_RC" = 255 ] || { [ "$IOS_RC" != 0 ] && grep -q '^no iPhone found$' "$IOS_OUT"; }; then
+      ios_try trenton-mac "$IOS_OUT.macbook"
+      IOS_RC2=$?
+      if [ "$IOS_RC2" != 255 ] && ! grep -q '^no iPhone found$' "$IOS_OUT.macbook"; then
+        IOS_RC=$IOS_RC2
+        cp -f "$IOS_OUT.macbook" "$IOS_OUT"
+      fi
+      rm -f "$IOS_OUT.macbook"
+    fi
+    if [ "$IOS_RC" = 0 ]; then
       echo "$IOS_NEW" > "$IOS_STATE"
       rm -f "$IOS_FAIL" "$IOS_WAIT" "$IOS_UNSURE"
       echo "$(date -Is) iPhone app: main $(echo "$IOS_NEW" | cut -c1-7) installed on his phone"
     else
-      # ssh answers 255 when it cannot reach the Mac at all, which is what a sleeping Mac looks
-      # like; the phone's own two excuses are in the install's output. Those three are waits.
-      IOS_RC=$?
-      if [ "$IOS_RC" = 255 ]; then WAIT_WHY="the Mac did not answer"
+      # ssh answers 255 when it cannot reach the Mac mini at all; the phone's own two excuses are
+      # in the install's output. Those three are waits.
+      if [ "$IOS_RC" = 255 ]; then WAIT_WHY="the Mac mini did not answer"
       elif grep -q 'kAMDMobileImageMounterDeviceLocked\|The device is locked' "$HOME/routine-logs/ios-install.log"; then
         WAIT_WHY="his phone was locked"
       elif grep -q '^no iPhone found$' "$HOME/routine-logs/ios-install.log"; then
