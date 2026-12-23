@@ -62,7 +62,7 @@ phone key in `X-Sunday-Key`.
 
 ## Devices
 
-- `GET /car/devices?status=0` lists every TV and computer (without `status=0` each says how it is), and `POST
+- `GET /car/devices?status=0` lists every TV and computer, not the thermostats (without `status=0` each says how it is), and `POST
   /car/devices/do {tool, arguments}` runs one device tool (Devices.md). `services/devices/DeviceLinkService.py`
   passes only those tools and their arguments (else 400; 502 when :8796 is silent) and logs the tool name alone.
 
