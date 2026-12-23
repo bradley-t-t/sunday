@@ -451,12 +451,22 @@ def check_mac(state, tree, app, files):
     device_tools(out, "mac", lambda: last_json(run(SSH + [MAC, f"python3 -c \"{READ_TOOLS}\""], 30)[1]),
                  lambda args: run(SSH + [MAC, "~/.local/bin/claude " + " ".join(args)], 60))
     if not p.get("running"):
-        run(SSH + [MAC, "open -a /Applications/Sunday.app; sleep 10"], 60)
-        p = mac_probe() or {}
-        if p.get("running"):
-            out["fixed"].append("Sunday wasn't running; opened it")
+        # Opening an app that is gone can't work, and the code check below can't read it either, so a
+        # missing app is installed from main here.
+        if "app=0" in run(SSH + [MAC, "test -d /Applications/Sunday.app && echo app=1 || echo app=0"], 30)[1]:
+            ok, msg = deploy_mac()
+            p = mac_probe() or {}
+            if ok and p.get("running"):
+                out["fixed"].append("Sunday was missing from Applications; installed main's app")
+            else:
+                out["problems"].append("Sunday is missing from Applications and could not be reinstalled: " + msg)
         else:
-            out["problems"].append("Sunday isn't running and would not open")
+            run(SSH + [MAC, "open -a /Applications/Sunday.app; sleep 10"], 60)
+            p = mac_probe() or {}
+            if p.get("running"):
+                out["fixed"].append("Sunday wasn't running; opened it")
+            else:
+                out["problems"].append("Sunday isn't running and would not open")
     elif not p.get("tunnel"):
         if state.get("mac_tunnel_down"):
             run(SSH + [MAC, "osascript -e 'quit app \"Sunday\"'; sleep 3; pkill -x Sunday; sleep 1; open -a /Applications/Sunday.app; sleep 15"], 60)
@@ -544,6 +554,12 @@ git -C "$R" worktree add -q --detach "$W" origin/main
 cat > "$T/build.sh" <<'B'
 set -e
 W=$1; R=$2
+# Never ad hoc: an ad hoc signature is new on every build, and macOS asks for the microphone and
+# the system audio again after each one. No usable certificate, no update. A revoked or expired one
+# still shows in the "valid" listing with a CSSMERR_ note, and macOS kills an app signed with it and
+# moves it to the Trash, so those are skipped. Checked before the build, which takes minutes.
+ID=$(security find-identity -v -p codesigning | grep -v CSSMERR_ | awk -F'"' '/Apple Development/ {print $2; exit}')
+[ -n "$ID" ] || { echo "no usable Apple Development certificate in the keychain (revoked or expired ones are skipped)"; exit 1; }
 cd "$W/popup"
 # The checkout's modules only when they hold the build tool: an emptied folder still exists.
 if cmp -s package-lock.json "$R/popup/package-lock.json" && [ -x "$R/popup/node_modules/.bin/electron-builder" ]; then
@@ -553,23 +569,23 @@ else
 fi
 npm run -s dist:mac >/dev/null 2>&1
 APP=$(ls -d dist/mac*/Sunday.app | head -1)
-# Never ad hoc: an ad hoc signature is new on every build, and macOS asks for the microphone and
-# the system audio again after each one. No certificate, no update.
-ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
-[ -n "$ID" ] || { echo "no Apple Development certificate in the keychain"; exit 1; }
 codesign --force --deep --sign "$ID" "$APP"
+codesign --verify --deep --strict "$APP" || { echo "the build's signature does not verify"; exit 1; }
 codesign -d -r- "$APP" 2>&1 | grep -q 'certificate leaf' || { echo "the build's signature isn't the certificate's"; exit 1; }
 osascript -e 'quit app "Sunday"' >/dev/null 2>&1 || true
 sleep 3; pkill -x Sunday || true; sleep 1
 rm -rf /Applications/Sunday.app.previous
-mv /Applications/Sunday.app /Applications/Sunday.app.previous
+[ ! -e /Applications/Sunday.app ] || mv /Applications/Sunday.app /Applications/Sunday.app.previous
 ditto "$APP" /Applications/Sunday.app
 open -a /Applications/Sunday.app; sleep 10
-if pgrep -qx Sunday; then
+if pgrep -qx Sunday && [ -d /Applications/Sunday.app ]; then
   rm -rf /Applications/Sunday.app.previous; echo deployed=1
 else
-  rm -rf /Applications/Sunday.app; mv /Applications/Sunday.app.previous /Applications/Sunday.app
-  open -a /Applications/Sunday.app; echo deployed=0; exit 1
+  rm -rf /Applications/Sunday.app
+  if [ -e /Applications/Sunday.app.previous ]; then
+    mv /Applications/Sunday.app.previous /Applications/Sunday.app; open -a /Applications/Sunday.app
+  fi
+  echo deployed=0; exit 1
 fi
 B
 cd "$W/clients/ios" && scripts/gui-run.sh zsh "$T/build.sh" "$W" "$R"
