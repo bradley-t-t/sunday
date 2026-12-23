@@ -70,6 +70,17 @@ strikes: dict = {}
 NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 NO_TRUCK = "I couldn't reach the truck."
 
+# The shortcut can pick up his side of a phone call. Such a line is answered here at once, without
+# the voice server, and its timed line is marked " (overheard)" so the answer-speed measure skips it.
+OVERHEARD = "You're on a call, so I'll stay out of it."
+CALL_GREETING = re.compile(r"\bhow (?:can|may) (?:i|we) help(?: you)?\b|\bthank you for calling\b|\byou'?ve reached\b",
+                           re.I)
+SAID_TO_OTHERS = {"sir", "ma'am", "maam"}
+ACKS = {"okay", "ok", "k", "alright", "right", "cool", "thanks", "thank", "you", "got", "it", "sure", "yeah",
+        "yep", "yes", "no", "nope", "nah", "fine", "good", "great", "perfect", "awesome", "nice", "uh", "um", "huh",
+        "mm", "mhm", "hmm", "oh", "so", "well", "and"}
+ASKED_WITHIN_S = 120    # a bare "yes" this soon after Sunday asked something answers her
+
 
 def phone_key():
     try:
@@ -115,6 +126,23 @@ def cached_status():
         "briefing": {"said": brief.get("said") or "", "at": brief.get("last") or 0} if brief else None,
         "last_answer": read_json(STATE / "last-answer.json") or None,
     }
+
+
+def overheard(heard):
+    """Why `heard` is his talk with someone else rather than a question for Sunday, or ''."""
+    words = re.findall(r"[a-z0-9']+", heard.lower())
+    if not words or "sunday" in words:
+        return ""
+    if CALL_GREETING.search(heard):
+        return "a call greeting"
+    if SAID_TO_OTHERS & set(words):
+        return "said to someone else"
+    if len(words) <= 3 and all(w in ACKS for w in words):
+        last = read_json(STATE / "last-answer.json") or {}
+        asked = (last.get("said") or "").rstrip().endswith("?") and time.time() - float(last.get("at") or 0) <= ASKED_WITHIN_S
+        if not asked:
+            return "an acknowledgement with nothing asked"
+    return ""
 
 
 def truck_intent(heard):
@@ -168,6 +196,10 @@ def answer(heard):
     action = truck_intent(heard)
     if action:
         return "truck:" + action, speak(noted(heard, run_truck(action)))
+    why = overheard(heard)
+    if why:
+        log("phone %r is %s: not asked of Sunday" % (heard[:80], why))
+        return "overheard", speak(OVERHEARD)
     try:
         return "claude", voice_phone(heard)
     except OSError as e:
@@ -182,6 +214,10 @@ def answer_text(heard):
     action = truck_intent(heard)
     if action:
         return "truck:" + action, noted(heard, run_truck(action))
+    why = overheard(heard)
+    if why:
+        log("phone %r is %s: not asked of Sunday" % (heard[:80], why))
+        return "overheard", OVERHEARD
     try:
         return "claude", voice_text(heard) or NO_ANSWER
     except (OSError, ValueError) as e:
@@ -247,7 +283,7 @@ def stream_start(sid, heard, mark=""):
         except Exception as e:
             log("stream failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
             how, said = "failed", NO_ANSWER
-        job["said"] = said
+        job["said"], job["how"] = said, how
         remember_answer(heard, said, how)
         parts = pieces(said)
         with job["cond"]:
@@ -534,7 +570,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
             return self.send(502, b"sunday failed\n")
-        log("phone %r -> %s%s in %.1fs" % (heard[:80], how, self.asked_mark(), time.time() - started))
+        mark = self.asked_mark() + (" (overheard)" if how == "overheard" else "")
+        log("phone %r -> %s%s in %.1fs" % (heard[:80], how, mark, time.time() - started))
         self.send(200, wav, "audio/wav")
 
     def home(self):
@@ -657,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
             mark = self.asked_mark()
             job = stream_start(sid, arg(q, "text"), mark)
             wav = stream_piece(job, STREAM_WAIT_S + 20)
+            if job.get("how") == "overheard":
+                mark += " (overheard)"
             log("stream first piece%s in %.1fs" % (mark, time.time() - started))
             said = {"X-Sunday-Said": urllib.parse.quote(job.get("said") or "")}
             if not wav:
