@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The house's devices as an MCP server: the TVs and the computers, by name. Runs on the Pi
+"""The house's devices as an MCP server: the TVs, the computers and the thermostats, by name. Runs on the Pi
 (~/sunday-devices), which is on the house LAN. With no arguments it speaks MCP over stdio, as the
 Pi's own Claude Code starts it. With --http PORT it serves MCP over HTTP at /mcp for the Mac and the
 PC (the sunday-devices service), and answers only the loopback and tailnet addresses."""
@@ -17,7 +17,7 @@ from services.devices.DeviceService import act, listing, registry  # noqa: E402
 from utils.devices.DeviceUtility import DeviceError, log  # noqa: E402
 
 DEVICE = {"type": "string", "description": "The device's id, name, room or a common name for it, e.g. "
-                                           "\"bedroom tv\", \"living room\", \"lg\", \"mac\", \"pc\"."}
+                                           "\"bedroom tv\", \"living room\", \"lg\", \"mac\", \"pc\", \"upstairs thermostat\"."}
 
 
 def _names() -> str:
@@ -30,7 +30,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "status": {"type": "boolean", "description": "false lists the devices at once, without asking each how it is."}}}},
     {"name": "device_status",
-     "description": "One device's state: power, the app or input on a TV, volume; battery, lock and front app on a computer.",
+     "description": "One device's state: power, the app or input on a TV, volume; battery, lock and front app on a computer; "
+                    "temperature, humidity, mode and set points on a thermostat.",
      "inputSchema": {"type": "object", "properties": {"device": DEVICE}, "required": ["device"]}},
     {"name": "set_power",
      "description": "Turn a device on or off. TVs: on, off, screen_off, screen_on (LG). Computers: wake, sleep, lock, "
@@ -68,6 +69,17 @@ TOOLS = [
      "description": "Put a short message on a device's screen (LG TV, Mac, PC; Roku TVs can't).",
      "inputSchema": {"type": "object", "properties": {"device": DEVICE, "message": {"type": "string"}},
                      "required": ["device", "message"]}},
+    {"name": "set_thermostat",
+     "description": "Set a thermostat: the temperature in degrees Fahrenheit, the mode, the fan, or any of them together. "
+                    "On auto the thermostat has a heating and a cooling set point, and temperature moves the one that "
+                    "brings the room to it. For a relative change (warmer, 2 degrees cooler) read device_status first. "
+                    "For the whole house, set each thermostat. off stops the heating and cooling.",
+     "inputSchema": {"type": "object", "properties": {
+         "device": DEVICE,
+         "temperature": {"type": "integer"},
+         "mode": {"type": "string", "enum": ["heat", "cool", "auto", "off"]},
+         "fan": {"type": "string", "enum": ["auto", "on"]}},
+         "required": ["device"]}},
     {"name": "list_apps",
      "description": "The apps and inputs a TV has, or the apps on a computer.",
      "inputSchema": {"type": "object", "properties": {"device": DEVICE}, "required": ["device"]}},
@@ -95,6 +107,8 @@ def call(name: str, a: dict) -> dict:
         return act("type", a["device"], a["text"])
     if name == "show_message":
         return act("notify", a["device"], a["message"])
+    if name == "set_thermostat":
+        return act("thermostat", a["device"], {k: a[k] for k in ("temperature", "mode", "fan") if a.get(k) is not None})
     if name == "list_apps":
         return act("apps", a["device"])
     raise DeviceError(f"There's no tool called {name}.")
@@ -118,7 +132,7 @@ def handle(msg: dict) -> dict | None:
         return answer(rid, {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                             "capabilities": {"tools": {}},
                             "serverInfo": {"name": "sunday-devices", "version": "1.0.0"},
-                            "instructions": "The TVs and computers in the house. Name a device the way a person "
+                            "instructions": "The TVs, computers and thermostats in the house. Name a device the way a person "
                                             "would; each result's `say` is the sentence to tell them."})
     if method == "tools/list":
         return answer(rid, {"tools": TOOLS})

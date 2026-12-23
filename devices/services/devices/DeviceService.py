@@ -11,11 +11,14 @@ call shape for every kind. Also the command line:
     DeviceService.py type <device> <text>
     DeviceService.py notify <device> <message>
     DeviceService.py apps <device>
+    DeviceService.py thermostat <device> [degrees] [heat|cool|auto|off] [fan_auto|fan_on]
     DeviceService.py pair <device>
     DeviceService.py unknown
+    DeviceService.py signins
 
 `unknown` lists the TVs and computers in the house that the device manager could drive but has no
-entry for. Each prints one JSON line; `say` is the sentence to tell the owner.
+entry for. `signins` lists the services that no longer accept Sunday's sign-in. Each prints one JSON
+line; `say` is the sentence to tell the owner.
 """
 
 import json
@@ -31,10 +34,14 @@ from services.computers.WindowsService import WindowsService  # noqa: E402
 from services.discoveries.DiscoveryService import strangers  # noqa: E402
 from services.rokus.RokuService import RokuService  # noqa: E402
 from services.televisions.WebOSService import WebOSService  # noqa: E402
+from services.thermostats.SensiService import SensiService, SignedOut, access_token  # noqa: E402
 from utils.devices.DeviceUtility import REGISTRY, DeviceError, log, read_json  # noqa: E402
 
-DRIVERS = {"roku": RokuService, "webos": WebOSService, "mac": MacService, "windows": WindowsService}
-KINDS = {"roku": "tv", "webos": "tv", "mac": "computer", "windows": "computer"}
+DRIVERS = {"roku": RokuService, "webos": WebOSService, "mac": MacService, "windows": WindowsService,
+           "sensi": SensiService}
+KINDS = {"roku": "tv", "webos": "tv", "mac": "computer", "windows": "computer", "sensi": "thermostat"}
+# The driver method behind each command.
+METHODS = {"type": "type_text"}
 
 
 def registry() -> list[dict]:
@@ -49,13 +56,13 @@ def _norm(text: str) -> str:
     return " ".join(w for w in words if w not in FILLER)
 
 
-def find(name: str) -> dict:
-    """The one device a name means: its id, its name, an alias or its room."""
+def find(name: str, command: str = "status") -> dict:
+    """The one device a name means, of those that take the command: its id, its name, an alias or its room."""
     want = _norm(name)
-    devices = registry()
+    devices = [d for d in registry() if hasattr(DRIVERS[d["kind"]], METHODS.get(command, command))]
     if not want:
-        tvs = [d["name"] for d in devices if KINDS[d["kind"]] == "tv"]
-        raise DeviceError(f"Which one: {', '.join(tvs)}?")
+        named = [d["name"] for d in devices if KINDS[d["kind"]] == "tv"] or [d["name"] for d in devices]
+        raise DeviceError(f"Which one: {', '.join(named)}?")
     for field in ("id", "name", "aliases", "room"):
         hits = []
         for d in devices:
@@ -74,11 +81,13 @@ def find(name: str) -> dict:
     names = ", ".join(d["name"] for d in (loose or devices))
     if loose:
         raise DeviceError(f"{name} could be {names}. Which one?")
+    if command != "status":
+        raise DeviceError(f"{find(name)['name']} can't do that. The devices that can: {names}.")
     raise DeviceError(f"There's no device called {name}. The devices are: {names}.")
 
 
-def driver(name: str):
-    device = find(name)
+def driver(name: str, command: str = "status"):
+    device = find(name, command)
     return DRIVERS[device["kind"]](device)
 
 
@@ -108,9 +117,35 @@ def unknown() -> dict:
     return {"unknown": found, "say": say}
 
 
+def signins() -> dict:
+    """The services a device is reached through that no longer accept the sign-in kept for them."""
+    refused = []
+    if any(d["kind"] == "sensi" for d in registry()):
+        try:
+            access_token()
+        except SignedOut as e:
+            refused.append({"service": "sensi", "say": str(e)})
+        except DeviceError:
+            pass  # Sensi being down says nothing about the sign-in
+    return {"refused": refused, "say": " ".join(r["say"] for r in refused) or "Every sign-in is accepted."}
+
+
+def thermostat_words(words: tuple) -> dict:
+    """The command line's words for a thermostat, as the driver's arguments."""
+    out = {}
+    for word in words:
+        if word.lstrip("-").isdigit():
+            out["temperature"] = int(word)
+        elif word.startswith("fan_"):
+            out["fan"] = word[4:]
+        else:
+            out["mode"] = word
+    return out
+
+
 def act(command: str, device: str, *args) -> dict:
     """One command on one device, as the command line and the MCP server both call it."""
-    d = driver(device)
+    d = driver(device, command)
     if command == "status":
         out = d.status()
     elif command == "power":
@@ -128,9 +163,9 @@ def act(command: str, device: str, *args) -> dict:
     elif command == "apps":
         apps = d.apps()
         out = {"apps": apps, "say": f"{d.name} has {len(apps)}: {', '.join(a['name'] for a in apps if a['name'])}."}
+    elif command == "thermostat":
+        out = d.thermostat(**(args[0] if args and isinstance(args[0], dict) else thermostat_words(args)))
     elif command == "pair":
-        if not hasattr(d, "pair"):
-            raise DeviceError(f"{d.name} needs no pairing.")
         out = d.pair()
     else:
         raise DeviceError(f"There's no {command} command.")
@@ -144,7 +179,7 @@ def main(argv: list[str]) -> int:
         print(__doc__.strip())
         return 0
     try:
-        out = listing() if argv[0] == "list" else unknown() if argv[0] == "unknown" else act(argv[0], argv[1], *argv[2:]) if len(argv) > 1 else None
+        out = listing() if argv[0] == "list" else unknown() if argv[0] == "unknown" else signins() if argv[0] == "signins" else act(argv[0], argv[1], *argv[2:]) if len(argv) > 1 else None
         if out is None:
             raise DeviceError(f"{argv[0]} needs a device.")
     except DeviceError as e:

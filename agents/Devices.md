@@ -1,13 +1,13 @@
 # The devices
 
-`devices/` is the house's device manager: every TV and computer by name, one call shape for every
+`devices/` is the house's device manager: every TV, computer and thermostat by name, one call shape for every
 kind, served as MCP tools and as a command line. It runs on the Pi in `~/sunday-devices`, which is on
 the house LAN.
 
 - `~/.config/owner/devices.json` on the Pi, `{"devices": [...]}`: the devices, never in the repo
   (`SUNDAY_DEVICES_REGISTRY` names another file). Each has an `id`, a `name`, a `kind`
   (its driver), a `room`, `aliases` (what people call it), its hardware addresses in `mac` and either
-  its last known `ip` or the `ssh` host the Pi reaches it by. A new device is a new entry, and a new
+  its last known `ip`, the `ssh` host the Pi reaches it by or, for a thermostat, its id in `sensi`. A new device is a new entry, and a new
   kind is a new driver in `DRIVERS` (`DeviceService.py`).
 - `devices/services/devices/DeviceService.py`: finds a device from how a person names it (id, name,
   alias, then room), and runs one command on it. Its command line prints one JSON line whose `say`
@@ -32,6 +32,13 @@ the house LAN.
 | `webos` | `services/televisions/WebOSService.py` | LG's local websocket API through `aiowebostv`. The first call shows an Allow prompt on the TV and the key it gives is kept in `state/webos-<id>.json`. Turning on is Wake-on-LAN, which needs Turn on via Wi-Fi on the TV. |
 | `mac` | `services/computers/MacService.py` | SSH as the signed-in user: `pmset`, `osascript`, `open`. A sleeping Mac answers nothing. |
 | `windows` | `services/computers/WindowsService.py` | SSH and PowerShell. What the person at the screen should see or hear runs through the scheduled task `SundayDevice` in the signed-in desktop, so it needs someone signed in. Waking is Wake-on-LAN. |
+| `sensi` | `services/thermostats/SensiService.py` | Sensi's cloud, over socket.io as its own app does. Each command connects, reads the state the thermostat pushes, and calls a change done only when the thermostat shows it. On auto a temperature goes to the heating or cooling set point that brings the room to it, and the other moves only to keep the deadband. Temperatures outside 55 to 85 are refused. |
+
+Sensi's sign-in is `~/.config/owner/sensi.json` on the Pi, mode 600, never in the repo: `client_id`,
+`client_secret` and `refresh_token`, with the `access_token` it last gave. Every renewal replaces the
+refresh token, so nothing else may use it. `signins` renews it when it is due, the device check runs
+that every 3 minutes, and a refused sign-in puts the check in attention. A new one is the
+`refresh_token` in the answer to `token?device=` when signing in at manager.sensicomfort.com.
 
 ## Commands
 
@@ -44,8 +51,10 @@ the house LAN.
     DeviceService.py type <device> <text>
     DeviceService.py notify <device> <message>
     DeviceService.py apps <device>
+    DeviceService.py thermostat <device> [degrees] [heat|cool|auto|off] [fan_auto|fan_on]
     DeviceService.py pair <device>
     DeviceService.py unknown
+    DeviceService.py signins
 
 Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/devices/DeviceService.py`.
 
