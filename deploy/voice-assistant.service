@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=@USER@
 WorkingDirectory=@HOME@/voice-assistant
-EnvironmentFile=@HOME@/.claude/machine.env
+EnvironmentFile=@HOME@/.claude/config/machine.env
 Environment=HOME=@HOME@
 ExecStart=@HOME@/voice-assistant/voice-start.sh
 Restart=always

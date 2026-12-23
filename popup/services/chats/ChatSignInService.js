@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 
 const HOME = os.homedir();
-const SIGN_IN = path.join(HOME, ".claude", "machine.env");
+const SIGN_IN = path.join(HOME, ".claude", "config", "machine.env");
 const CLAUDE = (process.platform === "win32"
   ? [path.join(HOME, ".local", "bin", "claude.exe")]
   : [path.join(HOME, ".local", "bin", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]).find((p) => fs.existsSync(p)) || "claude";

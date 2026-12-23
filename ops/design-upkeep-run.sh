@@ -34,7 +34,7 @@ OWNED="popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview/preview.html
 
 mkdir -p "$LOGS"
 set -a
-[ -r /home/sunday/.claude/machine.env ] && . /home/sunday/.claude/machine.env
+[ -r /home/sunday/.claude/config/machine.env ] && . /home/sunday/.claude/config/machine.env
 set +a
 
 write_status() {
