@@ -215,6 +215,14 @@ def check_pi():
         out["problems"].append(f"the sign-in check (DeviceService.py signins) failed: {st.strip()[-300:]}")
     else:
         out["problems"] += [r["say"] for r in kept.get("refused") or []]
+    # Who is home, and the thermostats set by it. A reading takes about 20 seconds when one is due, and
+    # the first after the reader changes compiles it on the Mac mini.
+    rc, st = run([str(DEVICES / "venv" / "bin" / "python"), str(DEVICES / "services" / "presences" / "PresenceService.py"), "tick"], 400)
+    house = last_json(st)
+    if rc != 0 or house is None:
+        out["problems"].append(f"setting the thermostats by who is home (PresenceService.py tick) failed: {st.strip()[-300:]}")
+    else:
+        out["problems"] += house.get("problems") or []
     device_tools(out, "pi", lambda: last_json(run([sys.executable, "-c", READ_TOOLS])[1]),
                  lambda args: run([str(HOME / ".local" / "bin" / "claude"), *args], 60))
     try:

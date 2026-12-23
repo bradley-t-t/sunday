@@ -185,6 +185,28 @@ class SensiService:
             return {"ok": True, **self._answer()}
         return self._run(work)
 
+    def hold(self, heat: int, cool: int) -> dict:
+        """Auto between two set points, with the thermostat's own schedule off so nothing moves them later."""
+        if not COLDEST <= heat <= cool - 2 <= HOTTEST - 2:
+            raise DeviceError(f"{self.name} can't hold {heat} to {cool} degrees.")
+
+        async def work(client):
+            if self.state.get("status") != "online":
+                raise DeviceError(self._reading())
+            await self._send(client, "set_control", {"icd_id": [self.icd], "mode": "off"},
+                             lambda s: s.get("scheduling") == "off")
+            await self._send(client, "set_operating_mode", {"value": "auto"}, lambda s: s.get("operating_mode") == "auto")
+            # The one that moves away from the other goes first, so the two never cross.
+            points = [("cool", cool), ("heat", heat)]
+            if cool < self.state["current_heat_temp"] + (self.state.get("deadband") or 2):
+                points.reverse()
+            for side, target in points:
+                await self._send(client, "set_temperature",
+                                 {"scale": self.state.get("display_scale", "f"), "mode": side, "target_temp": target},
+                                 lambda s, side=side, target=target: s.get(f"current_{side}_temp") == target)
+            return {"ok": True, **self._answer()}
+        return self._run(work)
+
     def _targets(self, wanted: int) -> list[tuple[str, int]]:
         """The set points to send, in order. On auto there are two, held apart by the deadband: the one
         that brings the room to the wanted temperature gets it, and the other is moved only when it is
