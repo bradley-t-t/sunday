@@ -52,11 +52,13 @@ def blob(path: Path) -> str:
 
 def voice():
     """Whether voice server work is finished and live: uncommitted Mac changes are open work, and a file
-    here that differs from the latest commit is not yet deployed."""
+    here that differs from the latest commit on main is not yet deployed. Work lands on main by pull
+    request, so the Mac checkout's own HEAD falls behind it; the comparison is with origin/main, fetched first."""
     repo = owner_config.get("desk.home", "").rstrip("/") + "/Development/GitHub/AI/sunday"
     p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", owner_config.get("desk.ssh", ""),
-                        f"cd {repo} && git log -1 --format=%ct%x09%s && git ls-tree -r HEAD server/ && echo -- "
-                        f"&& git status --short"], capture_output=True, text=True, timeout=40)
+                        f"cd {repo} && git fetch -q origin main && git log -1 --format=%ct%x09%s origin/main "
+                        f"&& git ls-tree -r origin/main server/ && echo -- && git status --short"],
+                       capture_output=True, text=True, timeout=40)
     if p.returncode or "--" not in p.stdout.split("\n"):
         sys.exit("couldn't read the voice server's checkout on the Mac: " + (p.stderr.strip() or "no answer"))
     head, rest = p.stdout.split("\n--\n", 1) if "\n--\n" in p.stdout else (p.stdout, "")
