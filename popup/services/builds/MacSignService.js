@@ -18,24 +18,23 @@ ID=$(${PICK})
 codesign --force --deep --sign "$ID" "$1"
 `;
 
+// The app is about 300 MB and the link can be slow, so the Mac mini keeps the last build it signed
+// and rsync sends only what differs, both ways.
+const CACHE = "Library/Caches/sunday-sign";
+
 function signOnMini(app) {
   const name = path.basename(app);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "sunday-sign-"));
-  const env = { ...process.env, COPYFILE_DISABLE: "1" };
-  const remote = execFileSync("ssh", [...SSH, "mktemp -d /tmp/sunday-sign.XXXXXX"]).toString().trim();
-  if (!/^\/tmp\/sunday-sign\.\w+$/.test(remote)) throw new Error(`${SIGN_MAC} gave no folder to sign in`);
+  const copy = (...args) => execFileSync("rsync", ["-ac", "--delete", "-e", `ssh ${SSH.slice(0, -1).join(" ")}`, ...args], { stdio: "inherit" });
   try {
     fs.writeFileSync(path.join(stage, "sign.sh"), SIGN);
     fs.copyFileSync(GUI_RUN, path.join(stage, "gui-run.sh"));
-    const pipe = (command) => execFileSync("/bin/bash", ["-c", `set -euo pipefail; ${command}`, "sign", ...SSH], { env, stdio: "inherit" });
-    const quote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
-    pipe(`tar -czf - -C ${quote(stage)} sign.sh gui-run.sh -C ${quote(path.dirname(app))} ${quote(name)} | ssh "$@" "tar -xzf - -C ${remote}"`);
-    execFileSync("ssh", [...SSH, `cd ${remote} && zsh gui-run.sh zsh sign.sh ${name}`], { stdio: "inherit" });
-    pipe(`ssh "$@" "COPYFILE_DISABLE=1 tar -czf - -C ${remote} ${name}" | tar -xzf - -C ${quote(stage)}`);
-    fs.rmSync(app, { recursive: true });
-    execFileSync("ditto", [path.join(stage, name), app]);
+    execFileSync("ssh", [...SSH, `mkdir -p ${CACHE}`]);
+    copy(path.join(stage, "sign.sh"), path.join(stage, "gui-run.sh"), `${SIGN_MAC}:${CACHE}/`);
+    copy(`${app}/`, `${SIGN_MAC}:${CACHE}/${name}/`);
+    execFileSync("ssh", [...SSH, `cd ${CACHE} && zsh gui-run.sh zsh sign.sh ${name}`], { stdio: "inherit" });
+    copy(`${SIGN_MAC}:${CACHE}/${name}/`, `${app}/`);
   } finally {
-    execFileSync("ssh", [...SSH, `rm -rf ${remote}`]);
     fs.rmSync(stage, { recursive: true, force: true });
   }
 }
