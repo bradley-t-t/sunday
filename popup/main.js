@@ -263,7 +263,8 @@ function startEar() {
   earPython((py) => {
     if (ear || app.isQuitting || !settings.ear) return;
     const started = Date.now();
-    ear = spawn(py, ["-u", script, helper, wakeDir],
+    // -B: bytecode written beside the scripts would break the app's signature.
+    ear = spawn(py, ["-u", "-B", script, helper, wakeDir],
       { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, SUNDAY_EAR_SERVER: `ws://127.0.0.1:${TUNNEL_PORT}` } });
     ear.stdin.on("error", () => {});
     ear.stdout.pipe(earLogStream(), { end: false });
