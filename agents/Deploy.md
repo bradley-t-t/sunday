@@ -41,7 +41,8 @@
   the calendar and mail are read, and on the Mac, and runs `MacLive.py install` on the Mac, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
   asleep Mac is tried again every ten minutes; a Mac that refuses the copy puts the run on attention.
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
-  connected, has the Mac build, sign and install its own app, and patches the Windows app's
+  connected, has the Mac build and install its own app (signed on the Mac mini when the Mac has no usable
+  certificate, since Apple revokes one Mac's when another asks for its own), and patches the Windows app's
   `app.asar` with the changed files and `Sunday.exe` with a changed icon. Neither builds the chat
   window; they ship its committed files.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library, its wake
