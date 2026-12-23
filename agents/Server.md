@@ -10,8 +10,8 @@
   against the owner's TitaNet-small voiceprint. `NonspeechService.py` drops coughs and clicks.
 - **Answering.** `InstantAnswerService.py` answers from code what has one right answer (the time, a
   sum, a unit, the weather at home, a timer). `LivePictureService.py` keeps what's true now in
-  `data/live.json` (weather, the truck's last status from the gateway's files, sites down, the
-  Mac's push), so most "what's" questions need no lookup. `ClaudeCLIService.py` starts model
+  `data/live.json` (weather, the truck's last status from the gateway's files, the Garmin
+  watch, sites down, the Mac's push), so most "what's" questions need no lookup. `ClaudeCLIService.py` starts model
   processes ahead of time. `FastAnswerService.py`'s quick voice answers settled knowledge while the
   full agent starts. `SplitService.py` answers a request that is really several separate things as
   parts side by side. Claude Code on the Pi answers the rest, with the recent conversation from
@@ -71,6 +71,9 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
 - `ChatService.py`: every Claude Code session on the Pi, the Mac and the PC.
 - `RoutineService.py`: every routine on the Pi.
 - `TranscriptService.py`: indexes Claude Code transcripts (`transcripts-sync.timer`, every five minutes).
+- `GarminService.py`: the owner's Garmin watch, read through Garmin's Personal API. The live picture takes
+  today's figures from it every ten minutes; its `days`, `sleep` and `workouts` answer for past ones. The key is
+  `garmin-gcdc-api-key` in the credential store. It lasts a year at most, and Garmin emails a week before it ends.
 - `FactService.py`: maps each kind of information to where it lives.
 - `WaitLineService.py`: what Sunday says while something takes longer. The phone's wait line is written for the
   moment by the quick model (the question's tone, the device, the hour, how long it has been), checked so it
@@ -111,7 +114,7 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
   runs on; without them it fails). The profile's `home` is the town for the weather, `calendars` and `partners` feed
   the truck briefing, and `cube.lan_ip` is where the device check looks for the cube.
 - **Secrets** stay in the credential store and reach one process's environment through
-  `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the routine mail key. Claude
+  `~/bin/with-credential.py`: the ElevenLabs key, the Uconnect login, the Garmin key, the routine mail key. Claude
   Code runs on the Pi's own login (`~/.claude/machine.env`, the service's environment file).
 - **The phone key** is made by the voice server on its first start (`data/phone_key`). `/phone`,
   the car gateway and the popups all use it.

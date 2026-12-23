@@ -196,7 +196,8 @@ def _check_loop(module, check, now, tmp, w, car, issues, mon) -> tuple:
     saved = dict(module.SOURCES)
     module.SOURCES.update(weather=broken, truck=lambda n, o=None: module.truck_section(n, car),
                    sites=lambda n, o=None: module.parse_issues(issues, {"Corner Shop"}, "Cloud Services", n),
-                   uptime=lambda n, o=None: module.uptime_section(n, mon))
+                   uptime=lambda n, o=None: module.uptime_section(n, mon),
+                   watch=lambda n, o=None: {"at": None, "read_at": n, "date": None})
     real_time = time.time
     try:
         time.time = lambda: now
