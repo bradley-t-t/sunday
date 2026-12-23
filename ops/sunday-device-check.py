@@ -33,6 +33,7 @@ CODE_EXT = (".js", ".html", ".css", ".woff2")
 SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
 WIN = "trentons-desktop"
 MAC = "trenton-mac"
+MINI = "trenton-mini"
 try:
     CUBE_IP = json.loads((HOME / ".config" / "owner" / "owner.json").read_text())["cube"]["lan_ip"]
 except (OSError, ValueError, KeyError):
@@ -584,10 +585,10 @@ def cube_answers():
 
 def restart_cube():
     """(ok, what happened): the cube's agent restarted and back on the voice server.
-    The cube takes the key the Mac deploys it with (`ssh cube`, deploy/deploy-cube.sh), so the
-    restart goes through the Mac; the Pi has no login of its own and can't be given one while the
+    The cube takes the key the Mac mini deploys it with (`ssh cube`, deploy/deploy-cube.sh), so the
+    restart goes through the Mac mini; the Pi has no login of its own and can't be given one while the
     cube is down."""
-    rc, txt = run(SSH + [MAC, "ssh -o ConnectTimeout=10 -o BatchMode=yes cube '/etc/init.d/S99sunday restart'"], 120)
+    rc, txt = run(SSH + [MINI, "ssh -o ConnectTimeout=10 -o BatchMode=yes cube '/etc/init.d/S99sunday restart'"], 120)
     if rc != 0:
         return False, (" ".join(txt.split())[-200:] or f"exit {rc}")
     # It reconnects as soon as its agent is up, so wait on the connection appearing, not on a clock.

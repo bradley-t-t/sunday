@@ -137,8 +137,8 @@ const CHANGES = ["--permission-mode", "bypassPermissions", "--disallowedTools", 
 const READS = ["--permission-mode", "default", "--add-dir", os.homedir(),
   "--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "mcp__web__search", "mcp__devices", "Bash(ping:*)",
   `Bash(${ROUTINES})`, `PowerShell(${ROUTINES})`,
-  // The Mac's texts and contacts, read with sqlite3 in its read-only, no-shell mode.
-  ...["Bash", "PowerShell"].flatMap((t) => [`${t}(${READ_DB}:*)`, `${t}(ssh trenton-mac ${READ_DB}:*)`]),
+  // The Mac mini's texts and contacts, read with sqlite3 in its read-only, no-shell mode.
+  ...["Bash", "PowerShell"].flatMap((t) => [`${t}(${READ_DB}:*)`, `${t}(ssh trenton-mini ${READ_DB}:*)`]),
   "--disallowedTools", "Skill", "Write", "Edit", "NotebookEdit", "Workflow", "Agent", "Task", "EnterWorktree", "CronCreate"];
 // The tools a reply gets beside Claude Code's own: the house's devices for every model (ChatDeviceService.js),
 // and for the local model a web search in place of Claude Code's (ChatSearchService.js). In a private chat the
