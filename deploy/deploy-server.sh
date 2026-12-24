@@ -99,7 +99,7 @@ host_selftest phone "the phone check failed on the host, so the server was not r
 # The fast path's own tests: fast answers, splits, instant answers, live pictures, jobs, then turn ends.
 # Failing lines print under the test's name; $t is unquoted on purpose: the turn-end entry has an argument.
 ssh "$HOST" 'cd ~/voice-assistant && d=$(mktemp -d) && o=$(mktemp) && export VOICE_DATA=$d && r=0
-for t in services/answers/__tests__/FastAnswerService.test.py services/splits/__tests__/SplitService.test.py services/answers/__tests__/InstantAnswerService.test.py services/pictures/__tests__/LivePictureService.test.py services/jobs/__tests__/JobService.test.py "services/utterances/__tests__/TurnEndService.test.py models"; do
+for t in services/answers/__tests__/FastAnswerService.test.py services/splits/__tests__/SplitService.test.py services/answers/__tests__/InstantAnswerService.test.py services/pictures/__tests__/LivePictureService.test.py services/jobs/__tests__/JobHookService.test.py services/jobs/__tests__/JobService.test.py "services/utterances/__tests__/TurnEndService.test.py models"; do
   venv/bin/python $t >"$o" 2>&1 && continue
   echo "$t failed" >&2
   { grep -e "^FAIL" -e "^Traceback" -e Error "$o" || tail -20 "$o"; } | tail -20 >&2
