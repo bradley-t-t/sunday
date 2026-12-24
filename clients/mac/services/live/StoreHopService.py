@@ -15,7 +15,7 @@ STORES = HOME / "Library" / "Caches" / (LABEL + ".stores.json")
 # either section as current at ten minutes (its STALE), so a reading past that buys the reader
 # nothing, and the failure becomes the honest thing to send.
 CARRY = 10 * 60
-# The Mac whose calendar and mail are read, and where the autodeploy keeps this file on it.
+# The Mac whose calendar and mail are read, and where the autodeploy keeps MacLive.py on it.
 SOURCE = os.environ.get("SUNDAY_LIVE_SOURCE") or "trenton-mini"
 SOURCE_COPY = ".sunday/live/clients/MacLive.py"
 

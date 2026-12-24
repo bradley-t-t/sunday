@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The repeat guard: Sunday never says aloud again what he has already heard since he last
 asked for it. It is enforced here, in code, at the one place every line goes to a speaker
-(CubeSession.speak in VoiceServer.py), whatever produced the line: an answer, a follow-up,
+(CubeSpeaker.speak in CubeSpeakerService.py), whatever produced the line: an answer, a follow-up,
 the filler said while an answer is worked out, a /say announcement or relayed reply, a /late
 answer. Nothing about it rests on the prompt.
 

@@ -12,7 +12,7 @@ _VERB = (r"(?:switch(?:ed)?(?: over| back)? to|change(?:d)?(?: back)? to|go(?: b
 _GROK = r"(?:grok|groc|grock|grog|groq)"
 _EL = r"(?:eleven|11)[ -]?labs?"
 # What makes it the talk mode and not the voice: "the ElevenLabs voice" is the voice
-# (VoiceServer's ELEVEN_ON_SAID); "the ElevenLabs agent" is who answers.
+# (SpokenCommandConstants.ELEVEN_ON_SAID); "the ElevenLabs agent" is who answers.
 _KIND = r" (?:brain|agent|talk mode|talking mode|conversation mode|conversation|realtime|real time|real-time)"
 MODE_SAID = {
     "grok": re.compile(_PRE + r"(?:" + _VERB + r" (?:the )?" + _GROK + r"(?:" + _KIND + r"| mode)?"

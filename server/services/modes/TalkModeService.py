@@ -14,7 +14,7 @@ data/talk_mode.json, local to begin with:
 The voice server's checks (the wake word, which device answers, whose voice it is, the stop and
 mute words, whether he was talking to Sunday) run first in every mode; only words that pass reach
 the talk brain. The talk brain has two tools: `sunday`, which hands a request to Claude through
-the same answer path a spoken question takes (VoiceServer's ask_text), and says what comes back
+the same answer path a spoken question takes (AskService.ask_text), and says what comes back
 in its own words, and `end_conversation`, which it calls when he is done talking. A talk brain that
 can't be had (no key, no credit, no answer in time) leaves the turn to Sunday's own answer path,
 and the log says why.

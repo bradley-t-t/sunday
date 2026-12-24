@@ -10,7 +10,7 @@ speak, or None, which leaves the question to the model.
 
 It is conservative on purpose. A wrong instant answer is worse than a slow right one, so
 the whole utterance has to be one of these questions, said one of the ways listed here and in
-the instant_* files, with nothing left over: "what time is the meeting", "what's the weather in
+the other Instant* files, with nothing left over: "what time is the meeting", "what's the weather in
 Paris" and "add two plus two to my notes" all come back None. The weather is answered only for home,
 and only from a reading taken in the last twenty minutes.
 
