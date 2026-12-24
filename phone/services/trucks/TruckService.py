@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from services.trucks.TruckEventService import (load_briefing_times, load_local_events, merge_events,
                                                parse_notifications, record_event, remember_status)
-from utils.cars.CarUtility import HERE, HOME
+from constants.cars.CarConfig import HERE, HOME
 from utils.trucks.TruckStatusUtility import infer_state, status_fields, status_line
 
 VENV_PYTHON = HERE / "venv" / "bin" / "python"

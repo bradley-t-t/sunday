@@ -1,7 +1,8 @@
 """What Uconnect's report and the recent commands say of the truck now, in fields and in words."""
 import datetime
 
-from utils.cars.CarUtility import CT, DRIVE_RECENT_S, REMOTE_START_S, clock
+from constants.cars.CarConfig import CT, DRIVE_RECENT_S, REMOTE_START_S
+from utils.clocks.ClockUtility import clock
 
 FRESH_HOURS = 2             # a Uconnect reading older than this is not spoken as current
 COMMAND_FRESH_S = 15 * 60   # a confirmed lock, unlock or stop stays current this long, unless the owner got in since

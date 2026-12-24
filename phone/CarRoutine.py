@@ -13,7 +13,11 @@ import time
 import traceback
 import uuid
 
-from utils.cars.CarUtility import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
+from constants.cars.CarConfig import CT, STATE
+from services.files.CarFileService import log as _log, read_json, write_json
+from services.trucks.TruckCommandService import ask_truck
+from services.voices.PhoneVoiceService import voice_request
+from utils.clocks.ClockUtility import clock
 
 USAGE = """    CarRoutine.py run morning|evening                     a run on the Pi's clock
     CarRoutine.py status                                  what the app's Truck screen is shown

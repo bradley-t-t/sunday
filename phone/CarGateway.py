@@ -24,7 +24,9 @@ from services.feeds import HomeFeedService as home_feed
 from services.follow_ups.PhoneFollowUpService import followup_text, followups_after
 from services.voices.PhoneVoiceService import phone_key, speak
 from services.widgets.WidgetStatusService import cached_status
-from utils.cars.CarUtility import STATE, log, voice_json
+from constants.cars.CarConfig import STATE
+from services.files.CarFileService import log
+from services.voices.PhoneVoiceService import voice_json
 from utils.trucks.TruckIntentUtility import truck_intent    # TruckAnswerService.py calls it here
 
 PORT = 8795

@@ -9,7 +9,8 @@ import time
 import uuid
 from pathlib import Path
 
-from utils.cars.CarUtility import HERE, HOME, STATE, log
+from constants.cars.CarConfig import HERE, HOME, STATE
+from services.files.CarFileService import log
 
 ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-phone.sh puts popup/'s part inside ~/sunday-phone
 DATA = STATE / "chat"

@@ -12,7 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from services.briefings.BriefingSourceService import gather
 from utils.briefings.BriefingTextUtility import compose
-from utils.cars.CarUtility import BRIEFING_FILE, log, read_json, write_json
+from constants.cars.CarConfig import BRIEFING_FILE
+from services.files.CarFileService import log, read_json, write_json
 
 DEBOUNCE_FILE = BRIEFING_FILE
 

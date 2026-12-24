@@ -2,7 +2,8 @@
 import fcntl
 import time
 
-from utils.cars.CarUtility import BRIEFING_FILE, TRUCK_EVENTS, TRUCK_STATUS, read_json, write_json
+from constants.cars.CarConfig import BRIEFING_FILE, TRUCK_EVENTS, TRUCK_STATUS
+from services.files.CarFileService import read_json, write_json
 from utils.trucks.TruckStatusUtility import aware
 
 NOTIF_ACTION = {"REON": "start", "REOFF": "stop", "RDL": "lock", "RDU": "unlock"}

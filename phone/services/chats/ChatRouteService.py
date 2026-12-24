@@ -4,7 +4,8 @@ import subprocess
 
 from services.chats import LocalChatService as chats
 from services.voices.PhoneVoiceService import phone_key
-from utils.cars.CarUtility import log, voice_json, voice_words
+from services.files.CarFileService import log
+from services.voices.PhoneVoiceService import voice_json, voice_words
 from utils.clips.DictationClipUtility import CLIP_RATE, clip_pcm
 
 CLIP_MAX = 600_000      # bytes in one dictated clip ...

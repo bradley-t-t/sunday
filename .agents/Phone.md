@@ -11,7 +11,7 @@ phone key in `X-Sunday-Key`.
   (py-uconnect); prints one JSON line. `phone/utils/trucks/TruckStatusUtility.py` words a status read.
 - `phone/services/briefings/`: the spoken drive briefing, built with no model.
 - `phone/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
-- `phone/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
+- `phone/constants/cars/CarConfig.py`: shared paths and times. `phone/services/files/CarFileService.py`: JSON files and the log.
 
 ## Questions
 
