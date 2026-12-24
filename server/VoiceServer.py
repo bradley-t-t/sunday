@@ -39,8 +39,8 @@ from constants.voices.VoiceConfig import (
     NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD,
     OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL,
     OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, QUICK_MODEL, RATE,
-    RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, THREADS,
-    TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+    RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK,
+    UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, turn_who, whose_voice, write_turn
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -48,6 +48,7 @@ from services.answers.CodeAnswerService import by_code
 from services.answers.QuickVoiceService import may_race, quick_check, quick_checked, responder
 from services.barge_ins import BargeInService as bargein
 from services.claude_sessions import ClaudeCLIService as claude_cli
+from services.claude_sessions.AskSessionService import ask_session, ask_sessions, asking, his_sessions
 from services.claude_sessions.VoiceSessionService import Claude, free_thread, inflight, pool, shared_context
 from services.conversations import HistoryService as history
 from services.devices import MuteService as mute
@@ -168,28 +169,6 @@ PART_HOLD = 1.5      # how long an answer that is back waits for the parts asked
 
 def job_started(tools: list) -> bool:
     return any(re.search(r"\bJobService\.py\s+start\b", e) and " -> ERROR" not in e for e in tools)
-
-
-async def his_sessions(n: int) -> list:
-    """(session, from /ask's pool) for each part: free voice sessions, then idle /ask ones, then busy
-    voice ones, since waiting a turn beats a cold start."""
-    free = [c for c in pool if not c.lock.locked()]
-    warm = [s for s in ask_pool if s not in asking and s.proc is not None and s.proc.returncode is None]
-    busy = [c for c in pool if c.lock.locked()]
-    out = [(c, False) for c in free[:n]]
-    for s in warm[:n - len(out)]:
-        asking.add(s)
-        s.ask_uses += 1
-        out.append((s, True))
-    while len(out) < n:
-        out.append(((busy or pool)[len(out) % len(busy or pool)], False))
-    return out
-
-
-async def ask_sessions(n: int) -> list:
-    """Sessions for the parts of a typed request: /ask's own, as a timed question gets."""
-    got = await asyncio.gather(*(ask_session() for _ in range(n)))
-    return [(s, True) for s in got]
 
 
 async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list:
@@ -410,47 +389,6 @@ def ask_out(ask: Ask, answer: str, timing: bool) -> dict:
         out["timing"] = {"first_line_s": round(first_s, 2), "answer_s": round(answer_s, 2), "first_line": first,
                          "by": ask.marks.get("by"), "steps": {k: round(v, 2) for k, v in ask.marks.items() if k != "by"}}
     return out
-
-
-ask_pool: list = []      # /ask's own warm sessions, out of the voice pool: their conversations are never the speaker's
-asking: set = set()      # the ones answering an /ask now
-ASK_POOL = env_int("VOICE_ASK_POOL", THREADS)   # as many as questions that can be worked on at once
-ASK_USES = 6             # a session is swapped for a fresh one after this many questions
-
-
-async def new_ask_session() -> "Claude":
-    s = Claude()
-    s.folds, s.ask_uses = False, 0
-    await s.start()
-    ask_pool.append(s)
-    return s
-
-
-async def ask_session() -> "Claude":
-    """A warm session for /ask, so timing excludes a cold start. The caller removes it from `asking`
-    when done; after ASK_USES questions it is replaced by one started ahead."""
-    for s in [s for s in ask_pool if s not in asking and
-              (s.ask_uses >= ASK_USES or (s.proc is not None and s.proc.returncode is not None))]:
-        ask_pool.remove(s)
-        if s.proc and s.proc.returncode is None:
-            s.proc.kill()
-    idle = [s for s in ask_pool if s not in asking]
-    if idle:
-        s = idle[0]
-    elif len(ask_pool) < ASK_POOL + 1:
-        s = await new_ask_session()
-    else:
-        s = min(ask_pool, key=lambda x: x.ask_uses)
-    asking.add(s)
-    s.ask_uses += 1
-    if s.ask_uses == ASK_USES - 1 and len(ask_pool) <= ASK_POOL:
-        spawn(new_ask_session())
-    try:
-        await s.ensure()
-    except BaseException:
-        asking.discard(s)
-        raise
-    return s
 
 
 # The phone's shortcut calls GET /phone?text=.. with this key in X-Sunday-Key and plays the WAV
