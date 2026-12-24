@@ -51,6 +51,7 @@ async def phone_answer(heard: str) -> str | None:
         return None
     notes.log("user", heard)
     inflight[heard] = asked = time.time()
+    began = time.monotonic()
     note_turn(qid, source="phone", heard=heard)
     phone_live.add(qid)
     broadcast(type="heard", id=qid, text=heard)
@@ -77,16 +78,19 @@ async def phone_answer(heard: str) -> str | None:
         log.info("phone: %r still being answered after %d s: said late (%r)", heard[:80], PHONE_ANSWER_S, line)
         phone_promise(qid, heard, asked)
         phone_shown(qid, line)
-        phone_recall.update(work=work, said="", job=None)
+        if began >= phone_recall["began"]:
+            phone_recall.update(work=work, said="", job=None, began=began)
         wait_given(qid, heard, line, work)
         later = spawn(phone_late(heard, work, asked, qid))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
         return line
     said = phone_said(heard, work)
-    if phone_unanswered(said) and phone_find(heard, qid):
+    latest = began >= phone_recall["began"]
+    if phone_unanswered(said) and phone_find(heard, qid, latest):
         line = wait_line_got(line_task, heard)
-        phone_recall.update(work=work, said="")
+        if latest:
+            phone_recall.update(work=work, said="", began=began)
         phone_shown(qid, line)
         wait_given(qid, heard, line, None)
         return line

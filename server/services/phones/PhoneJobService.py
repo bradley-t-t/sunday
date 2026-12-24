@@ -5,7 +5,8 @@ from services.jobs import VoiceJobService as voice_jobs
 from services.speech_gates import SpeechGateService as speech_gate
 from services.voices.VoiceModelService import voice_rules
 
-phone_recall: dict = {"work": None, "said": "", "job": None}
+# began: when the recalled question was asked, so an older one never takes its place.
+phone_recall: dict = {"work": None, "said": "", "job": None, "began": 0.0}
 # A phone question whose answer failed or broke the gate's rules goes to a job, whose report goes
 # to the phone as the follow-up.
 PHONE_JOB = ("A question asked on {his} phone, still waiting on its answer: \"%s\". The quick answer couldn't "
