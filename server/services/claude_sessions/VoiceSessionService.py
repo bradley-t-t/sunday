@@ -38,6 +38,7 @@ class Claude:
         self.lock = asyncio.Lock()
         self.last_used = 0.0
         self.owner = None
+        self.unread = 0    # messages written whose result line has not been read
         self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
@@ -67,6 +68,7 @@ class Claude:
             env={**os.environ, "SUNDAY_THREAD": self.name, "VOICE_DATA": str(DATA), "VOICE_PORT": str(PORT),
                  "MAX_THINKING_TOKENS": VOICE_THINKING},
         )
+        self.unread = 0
         self.last_used = time.monotonic()
         log.info("claude session started")
 
@@ -100,14 +102,15 @@ class Claude:
         """Yields ("text"|"tool"|"tool_use"|"tool_result"|"block_end"|"message_end", value). Abandoning it
         interrupts the rest safely; `owner` is the question whose work its tools report."""
         async with self.lock:
+            await self._read_unread()
             await self.ensure()
             self.owner = owner
             write_turn(self.name, owner)
             msg = {"type": "user", "message": {"role": "user", "content": stamped(text)}}
             self.proc.stdin.write((json.dumps(msg) + "\n").encode())
-            await self.proc.stdin.drain()
-            done = False
+            self.unread += 1
             try:
+                await self.proc.stdin.drain()
                 while True:
                     line = await self.proc.stdout.readline()
                     if not line:
@@ -133,27 +136,36 @@ class Claude:
                             if isinstance(block, dict) and block.get("type") == "tool_result":
                                 yield "tool_result", block
                     elif m.get("type") == "result":
-                        done = True
+                        self.unread -= 1
                         if m.get("is_error"):
                             raise RuntimeError(str(m.get("result"))[:300])
                         return
             finally:
                 self.owner = None
                 self.last_used = time.monotonic()
-                if not done and self.proc and self.proc.returncode is None:
+                if self.unread and self.proc and self.proc.returncode is None:
+                    self._interrupt()
                     spawn(self.drain())
 
+    def _interrupt(self):
+        req = {"type": "control_request", "request_id": f"int-{time.time_ns()}",
+               "request": {"subtype": "interrupt"}}
+        self.proc.stdin.write((json.dumps(req) + "\n").encode())
+
+    async def _read_unread(self):
+        """Read past the results of turns given up on. The caller holds the lock."""
+        while self.unread and self.proc and self.proc.returncode is None:
+            line = await self.proc.stdout.readline()
+            if not line:
+                await self.proc.wait()
+                return
+            if json.loads(line).get("type") == "result":
+                self.unread -= 1
+
     async def drain(self):
-        """Interrupt whatever the session is doing, then wait for its result line."""
-        if self.proc and self.proc.returncode is None:
-            req = {"type": "control_request", "request_id": f"int-{time.time_ns()}",
-                   "request": {"subtype": "interrupt"}}
-            self.proc.stdin.write((json.dumps(req) + "\n").encode())
+        """Wait for the result of an interrupted turn."""
         async with self.lock:
-            while self.proc and self.proc.returncode is None:
-                line = await self.proc.stdout.readline()
-                if not line or json.loads(line).get("type") == "result":
-                    return
+            await self._read_unread()
 
 
 # A small pool, so a new question never waits behind a lookup that is still running.
