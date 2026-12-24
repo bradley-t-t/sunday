@@ -46,6 +46,7 @@ class SpokenAnswer:
 
     async def run(self):
         self.hold = asyncio.create_task(self.filler())
+        self.hold.add_done_callback(self.hold_done)
         try:
             question = self.question()
             self.thread = free_thread()
@@ -212,8 +213,15 @@ class SpokenAnswer:
             await asyncio.sleep(left())
             text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None) \
                 or "Working on that."
-        # Not once the speaker has moved on to another question, or over another answer.
-        if text and not spoken and not utt.get("_answered") and self.cube.vad is None and not self.cube.voice.locked():
+        # Not once this answer has begun. An open mic or another answer still sounding only delays
+        # the line: the speaker waits for both, and drops it unsaid if the answer is ready first.
+        if spoken or utt.get("_answered"):
+            log.info("wait line on %s not said: the answer %s first", qid,
+                     "had begun" if spoken else "was ready")
+        elif text:
+            if self.cube.vad is not None or self.cube.voice.locked():
+                log.info("wait line on %s queued behind %s", qid,
+                         "an open mic" if self.cube.vad is not None else "another answer still sounding")
             # The true fact, with a lead-in that fits the question's tone and differs from the last one.
             text = wait_lines.vary(text, heard)
             wait_lines.said(text)
@@ -222,6 +230,11 @@ class SpokenAnswer:
             utt["filler"].append(text)
             await sentences.put(text)
             broadcast(type="status", id=qid, text=text, kind="filler")
+
+    def hold_done(self, task: asyncio.Task):
+        """Logs a wait line that died of an error, which nothing else awaits to see."""
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("wait line on %s failed: %r", self.qid, task.exception())
 
     async def release(self, text, briefed: bool = False):
         """Speak the final answer, sentence by sentence, exactly once. briefed: already cut to
