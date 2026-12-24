@@ -380,9 +380,6 @@ def machine(text: str) -> str:
     return m.group(0).strip() if m else ""
 
 
-# Each line, and whether it holds machine text.
-
-
 if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[1] == "brief":
         said, unsaid = brief(" ".join(sys.argv[3:]), sys.argv[2])
