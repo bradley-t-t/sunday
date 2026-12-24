@@ -63,7 +63,7 @@ def _keep(stores) -> None:
 
 def carry(stores, now) -> None:
     """Fill a section whose read failed with its last reading, named under "carried", while that is under CARRY old, so
-    a dropped hop doesn't look like both stores failing. An older one stays in "errors", which the Pi's watchdog reports."""
+    a dropped hop doesn't look like both stores failing. An older one stays in "errors" for the Pi's watchdog."""
     errors = stores.get("errors") if isinstance(stores.get("errors"), dict) else {}
     kept, carried = _kept(), {}
     for name in ("calendar", "mail"):
