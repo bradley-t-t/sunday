@@ -50,6 +50,8 @@ ssh "$HOST" 'mkdir -p ~/voice-assistant/data ~/voice-assistant/models'
 [ -z "${DEPLOY_COPIED:-}" ] || : > "$DEPLOY_COPIED"
 # No --delete: data/, models/, venv/ and voice.log live only on the host and must survive.
 rsync -a --exclude __pycache__ --exclude '*.pyc' deploy/voice-start.sh "$HOST":voice-assistant/
+# New files first: a hook or job command that starts mid-copy never loads a changed file before the new one it imports.
+rsync -a --ignore-existing --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant/
 rsync -a --exclude __pycache__ --exclude '*.pyc' server/ "$HOST":voice-assistant/
 # What this deploy copied, as paths under server/: FactService.py compares it with the latest commit,
 # the autodeploy checks it for drift, and the old-layout cleanup below keeps only these.
