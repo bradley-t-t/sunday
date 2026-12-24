@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import hmac
 import io
-import itertools
 import json
 import logging
 import os
@@ -41,14 +40,14 @@ from constants.voices.VoiceConfig import (
     MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER,
     OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD,
     OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT,
-    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, SESSION_IDLE, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S,
-    SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, VOICE_THINKING,
-    WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
-from services.actions.TurnFileService import gate_settings, note_turn, turn_who, whose_voice, write_turn
+    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS,
+    SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+from services.actions.TurnFileService import note_turn, turn_who, whose_voice, write_turn
 from services.answers import FastAnswerService as fast
 from services.barge_ins import BargeInService as bargein
 from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.claude_sessions.UsageLimitService import CLAUDE_LIMIT, claude_limited, limit_line, note_limit
+from services.claude_sessions.VoiceSessionService import Claude, free_thread, inflight, pool, shared_context
 from services.conversations import HistoryService as history
 from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
@@ -79,9 +78,9 @@ from services.startups.OptionalPartService import (
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
-    clauses, envelope, ENVELOPE_STEP, fold_notes, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE,
-    quiet_tail, sayable, speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed,
-    TTS_RATE, turn_ender, voice_rules, voiceprint)
+    clauses, envelope, ENVELOPE_STEP, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE, quiet_tail,
+    sayable, speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed, TTS_RATE,
+    turn_ender, voice_rules, voiceprint)
 from services.voices.VoiceStreamService import (
     drop_prefetch, eleven, ElevenFail, first_said, kokoro, prefetch_voice, prefetched, prefetched_stream, tts_stream)
 from services.waits import WaitLineService as waits
@@ -113,161 +112,6 @@ TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's a
 
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
-
-
-_thread_names = itertools.count()
-
-
-DEVICES = Path.home() / "sunday-devices"
-
-
-def device_tools() -> list:
-    """The house's TVs and computers as MCP tools (devices/DeviceMCPServer.py), once deployed."""
-    server = DEVICES / "DeviceMCPServer.py"
-    python = DEVICES / "venv" / "bin" / "python"
-    if not server.exists() or not python.exists():
-        return []
-    return ["--mcp-config", json.dumps({"mcpServers": {"devices": {"command": str(python), "args": [str(server)]}}})]
-
-
-class Claude:
-    """One long-lived Claude Code process in stream-json mode, with tools and the action gate.
-    Kept alive so the first token comes quickly; its own session is the short-term memory."""
-
-    folds = True     # this session's turns feed the long-term notes
-
-    def __init__(self):
-        self.proc = None
-        self.lock = asyncio.Lock()
-        self.last_used = 0.0
-        self.owner = None
-        self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
-
-    def system_prompt(self) -> str:
-        prompt = owner_config.render((HERE / "constants" / "prompts" / "system_prompt.md").read_text())
-        if HERE != Path.home() / "voice-assistant":
-            # A copy running from somewhere else (a test beside the live one) uses its own tools.
-            prompt = prompt.replace("~/voice-assistant/", f"{HERE}/")
-        remembered = notes.text()
-        if remembered:
-            prompt += ("\n\nWhat you remember from earlier conversations. History only: it says who and what "
-                       "matters to him, never what is true now; check any fact at its source before you say "
-                       f"it:\n{remembered}")
-        return prompt
-
-    async def start(self):
-        self.proc = await asyncio.create_subprocess_exec(
-            "claude", "-p",
-            "--input-format", "stream-json", "--output-format", "stream-json",
-            "--include-partial-messages", "--verbose",
-            "--model", MODEL, "--setting-sources", "",
-            "--permission-mode", "bypassPermissions",
-            "--settings", gate_settings(),
-            *device_tools(),
-            "--append-system-prompt", self.system_prompt(),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            cwd=Path.home(), limit=1 << 24,
-            env={**os.environ, "SUNDAY_THREAD": self.name, "VOICE_DATA": str(DATA), "VOICE_PORT": str(PORT),
-                 "MAX_THINKING_TOKENS": VOICE_THINKING},
-        )
-        self.last_used = time.monotonic()
-        log.info("claude session started")
-
-    async def ensure(self):
-        if not self.proc or self.proc.returncode is not None:
-            await self.start()
-
-    async def keep_warm(self):
-        """Retire an idle session in the background and start the next one at once,
-        so a question never waits on a cold start or on the memory fold."""
-        while True:
-            await asyncio.sleep(60)
-            if self.lock.locked():
-                continue
-            idle = time.monotonic() - self.last_used
-            dead = not self.proc or self.proc.returncode is not None
-            if dead or idle > SESSION_IDLE:
-                async with self.lock:
-                    old, self.proc = self.proc, None
-                    if old and old.returncode is None:
-                        old.stdin.close()
-                        try:
-                            await asyncio.wait_for(old.wait(), 10)
-                        except asyncio.TimeoutError:
-                            old.kill()
-                    if self.folds:
-                        await fold_notes()
-                    await self.start()
-
-    async def ask(self, text: str, owner: str | None = None):
-        """Yields ("text"|"tool"|"tool_use"|"tool_result"|"block_end"|"message_end", value). Abandoning it
-        interrupts the rest safely; `owner` is the question whose work its tools report."""
-        async with self.lock:
-            await self.ensure()
-            self.owner = owner
-            write_turn(self.name, owner)
-            msg = {"type": "user", "message": {"role": "user", "content": stamped(text)}}
-            self.proc.stdin.write((json.dumps(msg) + "\n").encode())
-            await self.proc.stdin.drain()
-            done = False
-            try:
-                while True:
-                    line = await self.proc.stdout.readline()
-                    if not line:
-                        raise RuntimeError("claude session ended")
-                    m = json.loads(line)
-                    if m.get("type") == "stream_event":
-                        ev = m["event"]
-                        if ev.get("type") == "content_block_delta" and ev["delta"].get("type") == "text_delta":
-                            yield "text", ev["delta"]["text"]
-                        elif ev.get("type") == "content_block_stop":
-                            yield "block_end", None
-                        elif ev.get("type") == "content_block_start" and ev["content_block"].get("type") == "tool_use":
-                            yield "tool", ev["content_block"].get("name", "")
-                        elif ev.get("type") == "message_delta" and ev.get("delta", {}).get("stop_reason"):
-                            yield "message_end", ev["delta"]["stop_reason"]
-                    elif m.get("type") == "assistant":
-                        # The whole message once written: what each tool was actually asked to do.
-                        for block in (m.get("message") or {}).get("content") or []:
-                            if isinstance(block, dict) and block.get("type") == "tool_use":
-                                yield "tool_use", block
-                    elif m.get("type") == "user":
-                        for block in (m.get("message") or {}).get("content") or []:
-                            if isinstance(block, dict) and block.get("type") == "tool_result":
-                                yield "tool_result", block
-                    elif m.get("type") == "result":
-                        done = True
-                        if m.get("is_error"):
-                            raise RuntimeError(str(m.get("result"))[:300])
-                        return
-            finally:
-                self.owner = None
-                self.last_used = time.monotonic()
-                if not done and self.proc and self.proc.returncode is None:
-                    spawn(self.drain())
-
-    async def drain(self):
-        """Interrupt whatever the session is doing, then wait for its result line."""
-        if self.proc and self.proc.returncode is None:
-            req = {"type": "control_request", "request_id": f"int-{time.time_ns()}",
-                   "request": {"subtype": "interrupt"}}
-            self.proc.stdin.write((json.dumps(req) + "\n").encode())
-        async with self.lock:
-            while self.proc and self.proc.returncode is None:
-                line = await self.proc.stdout.readline()
-                if not line or json.loads(line).get("type") == "result":
-                    return
-
-
-# A small pool, so a new question never waits behind a lookup that is still running.
-pool = [Claude() for _ in range(THREADS)]
-for extra in pool[1:]:
-    extra.folds = False
-inflight: dict = {}      # question -> when it was asked, while a thread is still on it
-
-
-def free_thread() -> Claude:
-    return next((c for c in pool if not c.lock.locked()), pool[0])
 
 
 # The truck (phone/ in this repo, run from ~/sunday-phone): its commands and its status.
@@ -1471,12 +1315,6 @@ def phone_rate(q: dict) -> int:
     except ValueError:
         return OUT_RATE
     return rate if rate in PHONE_RATES else OUT_RATE
-
-
-def shared_context(heard: str) -> str:
-    """The new question, after what the other threads have heard and said, so each one
-    follows the whole conversation (history.context)."""
-    return history.context(turns_since(history.WITHIN)[-24:], heard, list(inflight))
 
 
 LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole

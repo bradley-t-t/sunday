@@ -8,6 +8,7 @@ import wave
 
 import VoiceServer as V
 from constants.voices.VoiceConfig import OUT_RATE
+from services.claude_sessions import VoiceSessionService as voice_sessions
 from services.devices.CubeRegistryService import viewers
 
 
@@ -83,10 +84,10 @@ def phone_main():
         check("an answer after the phone stopped waiting: what the popups show", shown,
               [("heard", "What time is it?"), ("reply", said), ("done", None)])
         check("an answer after the phone stopped waiting: nothing said late yet", late, [])
-        check("an answer after the phone stopped waiting: still being worked on", "What time is it?" in V.inflight, True)
+        check("an answer after the phone stopped waiting: still being worked on", "What time is it?" in voice_sessions.inflight, True)
         await late_lands()
         check("once it is in: passed on to the phone as a late answer", late, [("What time is it?", "It's three o'clock.")])
-        check("once it is in: no longer being worked on", "What time is it?" in V.inflight, False)
+        check("once it is in: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
         check("once it is in: nothing left for the popups' sync", V.phone_live, set())
 
         late.clear()
@@ -100,7 +101,7 @@ def phone_main():
         check("a late answer that failed: the phone heard it was coming", V.phone_waiting(said), True)
         check("a late answer that failed, with no job to find it: the phone hears it's over", late,
               [("What time is it?", V.PHONE_GAVE_UP)])
-        check("a late answer that failed: no longer being worked on", "What time is it?" in V.inflight, False)
+        check("a late answer that failed: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
 
         # Set off by accident, the shortcut hears nothing and plays a moment of silence, no line.
         with wave.open(io.BytesIO(await V.phone_voice(""))) as w:
