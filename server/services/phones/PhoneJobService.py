@@ -3,7 +3,7 @@
 from constants.voices.VoiceConfig import log
 from services.jobs import VoiceJobService as voice_jobs
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import voice_rules
+from utils.replies.SpokenReplyUtility import voice_rules
 
 # began: when the recalled question was asked, so an older one never takes its place.
 phone_recall: dict = {"work": None, "said": "", "job": None, "began": 0.0}

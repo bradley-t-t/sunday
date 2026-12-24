@@ -11,7 +11,8 @@ from services.outputs.SpeechOutService import (
 from services.repeats import RepeatGuardService as repeats
 from services.speech_gates import SpeechGateService as speech_gate
 from services.startups.OptionalPartService import followups
-from services.voices.VoiceModelService import notes, voice_rules
+from services.memories.VoiceNotesService import notes
+from utils.replies.SpokenReplyUtility import voice_rules
 
 LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole
 

@@ -11,7 +11,7 @@ from services.outputs.SpeechOutService import (
     repeat_refused, SPEECH_LOG)
 from services.repeats import RepeatGuardService as repeats
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import speakable
+from utils.replies.SpokenReplyUtility import speakable
 from utils.spoken_forms import SpokenFormUtility as spoken
 from utils.texts.TextUtility import clock, sentences
 

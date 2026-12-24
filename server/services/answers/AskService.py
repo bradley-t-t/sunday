@@ -18,7 +18,7 @@ from services.speakers.WhoseVoiceService import stamped
 from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
 from services.startups.OptionalPartService import split
-from services.voices.VoiceModelService import voice_rules
+from utils.replies.SpokenReplyUtility import voice_rules
 from utils.spoken_forms.SpokenFormUtility import brief
 
 PART_HOLD = 1.5      # how long an answer that is back waits for the parts asked before it

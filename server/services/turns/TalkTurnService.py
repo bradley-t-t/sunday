@@ -17,7 +17,7 @@ from services.modes.TalkSwitchService import convo
 from services.outputs.SpeechOutService import broadcast, log_said, talk_brains, talk_mode
 from services.pictures.LiveNowService import live_now
 from services.speakers.WhoseVoiceService import turns_since
-from services.voices.VoiceModelService import notes
+from services.memories.VoiceNotesService import notes
 from utils.environments.EnvironmentUtility import env_float
 
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands

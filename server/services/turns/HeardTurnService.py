@@ -15,7 +15,9 @@ from services.outputs.SpeechOutService import broadcast
 from services.speakers.WhoseVoiceService import (
     directed, not_for_sunday, not_his_line, own_playback, speaker_action, speaker_log, speaker_score, words_decide)
 from services.utterances import NonspeechService as nonspeech
-from services.voices.VoiceModelService import go_on, notes, transcribe_scored, voiceprint
+from services.memories.VoiceNotesService import notes
+from services.voices.VoiceModelService import transcribe_scored, voiceprint
+from utils.barge_ins.BargeInPhraseUtility import go_on
 
 
 class HeardTurn:

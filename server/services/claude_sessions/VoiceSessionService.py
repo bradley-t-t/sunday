@@ -13,7 +13,7 @@ from constants.voices.VoiceConfig import DATA, HERE, log, MODEL, PORT, SESSION_I
 from services.actions.TurnFileService import gate_settings, write_turn
 from utils.conversations import HistoryUtility as history
 from services.speakers.WhoseVoiceService import stamped, turns_since
-from services.voices.VoiceModelService import fold_notes, notes
+from services.memories.VoiceNotesService import fold_notes, notes
 
 _thread_names = itertools.count()
 DEVICES = Path.home() / "sunday-devices"

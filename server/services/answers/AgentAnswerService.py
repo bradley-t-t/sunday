@@ -12,7 +12,7 @@ from services.answers.TruckAnswerService import run_truck, SUNDAY_CAR, truck_int
 from services.claude_sessions.UsageLimitService import CLAUDE_LIMIT, claude_limited, limit_line, note_limit
 from services.claude_sessions.VoiceSessionService import Claude
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import sayable
+from utils.replies.SpokenReplyUtility import sayable
 
 
 async def brain(thread: Claude, prompt: str, qid: str, tools: list, uses: dict, on=None) -> str:

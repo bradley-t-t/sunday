@@ -12,7 +12,8 @@ import soxr
 from constants.voices.VoiceConfig import log, OUT_RATE
 from services.modes import TalkModeService as talk
 from services.voices import ElevenTTSService as eleven_tts
-from services.voices.VoiceModelService import synthesize, voice_rules
+from services.voices.VoiceModelService import synthesize
+from utils.replies.SpokenReplyUtility import voice_rules
 from services.voices.VoiceStreamService import eleven, ElevenFail
 from services.waits import WaitLineService as waits
 from utils.pronunciations import PronunciationUtility as pronounce

@@ -15,7 +15,7 @@ from services.phones.PhoneJobService import phone_find, phone_jobs, phone_recall
 from services.phones.PhonePromiseService import phone_kept, phone_promise
 from services.phones.PhoneVoiceService import PHONE_NO_ANSWER
 from services.phones.TwinQuestionService import twin_logged, twin_note, twin_of
-from services.voices.VoiceModelService import notes
+from services.memories.VoiceNotesService import notes
 from services.waits.WaitGivenService import (
     wait_feedback, wait_given, wait_line_for, wait_line_got, wait_line_left, waits_given)
 from utils.replies import BrevityUtility as brevity

@@ -10,8 +10,8 @@ from constants.voices.VoiceConfig import BOOT, last_turn, log, OTHER_MIC_WAIT, O
 from services.devices.CubeRegistryService import others_listening, sounding, TRIGGER_SAID, viewers
 from services.modes import TalkModeService as talk
 from services.outputs.SpeechOutService import _seqs, broadcast, speech_log, talk_mode, utterance, vet_line
-from services.voices.VoiceModelService import (
-    clauses, envelope, ENVELOPE_STEP, pause_between, PAUSE_SENTENCE, quiet_tail, speakable)
+from utils.replies.SpokenReplyUtility import clauses, pause_between, PAUSE_SENTENCE, speakable
+from utils.voices.LoudnessUtility import envelope, ENVELOPE_STEP, quiet_tail
 from services.voices.VoiceStreamService import eleven, prefetched, prefetched_stream, tts_stream
 from utils.spoken_forms import SpokenFormUtility as spoken
 

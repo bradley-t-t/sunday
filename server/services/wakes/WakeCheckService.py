@@ -13,7 +13,9 @@ from services.devices.CubeRegistryService import said_lately, viewers, words_pas
 from services.outputs.SpeechOutService import broadcast
 from services.speakers.WhoseVoiceService import directed, not_his_line, own_playback, speaker_action, speaker_score
 from services.utterances import NonspeechService as nonspeech
-from services.voices.VoiceModelService import go_on, loudness, transcribe_scored
+from services.voices.VoiceModelService import transcribe_scored
+from utils.barge_ins.BargeInPhraseUtility import go_on
+from utils.voices.LoudnessUtility import loudness
 
 LEVEL_EVERY = 0.05           # the popups hear how loud the speaker is this often at most
 

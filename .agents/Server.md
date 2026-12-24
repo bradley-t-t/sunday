@@ -35,7 +35,7 @@ It starts everything and takes the connections; the work is in `server/services/
   English sentences. `RepeatGuardService.py` stops anything being said twice. `SpokenFormUtility.py`
   and `PronunciationUtility.py` rewrite a line the way a person says it. Nothing is ever shown: an
   answer too big for a voice is its gist and an offer to go on, and `sayable()`
-  (`VoiceModelService.py`) cuts any canvas block or fenced code a model still writes.
+  (`SpokenReplyUtility.py`) cuts any canvas block or fenced code a model still writes.
 - **Acting.** `ActionGateService.py` is a PreToolUse hook on Sunday's own sessions. A send, a
   payment or a deletion runs without a spoken yes only when the owner's words started it (the
   voiceprint's verdict, or a question from the owner's phone or keyboard) and a separate model,

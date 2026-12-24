@@ -12,7 +12,8 @@ from utils.files.FileUtility import prompt_text
 from constants.voices.VoiceConfig import (
     ACKS, AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
     ROOM_TALK_GAP, ROOM_TALK_LINES, ROOM_TALK_WITHIN, SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
-from services.voices.VoiceModelService import HEAVY, notes, voiceprint
+from services.memories.VoiceNotesService import notes
+from services.voices.VoiceModelService import HEAVY, voiceprint
 from services.devices.CubeRegistryService import at_it_now, cubes
 
 

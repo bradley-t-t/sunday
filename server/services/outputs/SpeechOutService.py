@@ -15,7 +15,8 @@ from utils.environments.EnvironmentUtility import env_float, env_int
 from constants.voices.VoiceConfig import (
     AT_COMPUTER, DATA, HERE, LATE_HERE, LATE_KEEP, LATE_LISTEN_GRACE, LATE_QUIET, LATE_TRIES, LATE_TURN_WAIT, log,
     spawn, started_at)
-from services.voices.VoiceModelService import notes, speakable
+from services.memories.VoiceNotesService import notes
+from utils.replies.SpokenReplyUtility import speakable
 from services.devices.CubeRegistryService import cubes, speakers, viewers
 
 # Who holds the conversation (TalkModeService.py): Sunday's own answer path ("local"), Grok, or an

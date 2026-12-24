@@ -9,7 +9,7 @@ from services.outputs.SpeechOutService import gate_log, in_progress, lookups_out
 from services.pictures.LiveNowService import LIVE_ENTRY
 from services.speakers.WhoseVoiceService import just_before, stamped
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import voice_rules
+from utils.replies.SpokenReplyUtility import voice_rules
 from services.voices.VoiceStreamService import drop_prefetch, first_said, prefetch_voice
 from utils.spoken_forms import SpokenFormUtility as spoken
 

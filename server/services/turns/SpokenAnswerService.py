@@ -21,7 +21,9 @@ from services.speakers.WhoseVoiceService import passive, stamped
 from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
 from services.turns.HeardTurnService import HeardTurn
-from services.voices.VoiceModelService import notes, take_speakable, voice_rules, voiceprint
+from services.memories.VoiceNotesService import notes
+from services.voices.VoiceModelService import voiceprint
+from utils.replies.SpokenReplyUtility import take_speakable, voice_rules
 from services.waits.WaitGivenService import wait_lines
 from utils.replies import BrevityUtility as brevity
 from utils.spoken_forms.SpokenFormUtility import brief

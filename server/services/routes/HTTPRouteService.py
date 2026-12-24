@@ -27,7 +27,8 @@ from services.phones.PhoneKeyService import phone_keyed
 from services.phones.PhoneVoiceService import PHONE_NO_ANSWER, phone_rate, phone_voice
 from services.speakers.WhoseVoiceService import speaker_last
 from services.startups.OptionalPartService import routines
-from services.voices.VoiceModelService import voice_rules, voiceprint
+from services.voices.VoiceModelService import voiceprint
+from utils.replies.SpokenReplyUtility import voice_rules
 from services.voices.VoiceStreamService import eleven
 from services.waits.WaitGivenService import wait_landed
 from utils.files.FileUtility import write_json
