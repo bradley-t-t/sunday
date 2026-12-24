@@ -47,7 +47,7 @@ def _offline_spoken():
     check("SpokenFormUtility.test.py: the yes-or-no cut, machine text and the spoken form", out.returncode == 0,
           out.stdout.strip()[-600:])
 
-    # 1:15: a follow-up that opens with its name, as the recognizer wrote it, is never put to the judge.
+    # A follow-up that opens with its name, as the recognizer wrote it, is never put to the judge.
     for case in DAY["followups"]:
         got = nonspeech.opens_with_name(case["heard"])
         check(f"opens with its name = {case['named']}: {case['heard'][:60]}", got == case["named"])
