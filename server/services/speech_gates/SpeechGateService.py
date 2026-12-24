@@ -193,9 +193,8 @@ def says_the_day(text: str, now: float) -> bool:
     return named
 
 
-# The judge calls "It's 7:20." unsourced on about one run in eight, though rule E exempts the time, so
-# the time is settled here from the clock as the day is: a reply that is only the time this clock says
-# (to within TIME_SLACK minutes either way, for the seconds between reading it and saying it) is ok.
+# The judge calls "It's 7:20." unsourced on about one run in eight, though rule E exempts the time, so the clock
+# settles it, as it does the day. Minutes either way, for the time between reading the clock and saying it.
 TIME_SLACK = 2
 _TIME_OPENER = re.compile(r"^(?:it(?:['’]?s| is)|the time(?:['’]s| is))(?:\s+(?:currently|now|right now))?\s+",
                           re.I)
