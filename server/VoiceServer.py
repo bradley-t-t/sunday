@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The voice server on the Pi: one websocket per cube or computer ear, popups on /events, HTTP routes
-in health(). Message types are handled in the device and popup handlers below."""
+"""The voice server on the Pi: one websocket per cube or computer ear (CubeSessionService.py), popups on
+/events (handler below), HTTP routes in HTTPRouteService.py."""
 
 import asyncio
 import json

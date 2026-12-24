@@ -88,7 +88,8 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
 
 ## Who uses it
 
-- The voice session gets the tools through `--mcp-config` (`device_tools()` in `server/VoiceServer.py`).
+- The voice session gets the tools through `--mcp-config` (`device_tools()` in
+  `server/services/claude_sessions/VoiceSessionService.py`).
 - Every chat reply, the local model's and Claude's, gets the same `devices` entry through `--mcp-config`
   (`popup/services/chats/ChatDeviceService.js`), picked by the computer answering.
 - The Devices window on the Mac and Windows (`popup/views/devices/`) and the Devices sheet on the iPhone
