@@ -22,13 +22,13 @@ REPORTER = Path(os.environ.get("SUNDAY_ERROR_REPORTER", HOME / "error-reporter" 
 
 USER_AGENT = "sunday-live/1.0"
 
-# The town the car's BriefingService.py already reads the weather for, used where the profile names none.
+# The town the car's BriefingConfig.py already names for the weather, used where the profile names none.
 DEFAULT_TOWN = ("Houston", 29.7604, -95.3698)
 
 # How long each blocking read may take before this minute gives up on it.
 TIMEOUT = {"weather": 15, "sites": 20, "uptime": 5, "truck": 5, "watch": 45}
 
-# The car gateway's own windows (TruckService.py), in seconds: a confirmed command, a remote-start
+# The car gateway's own windows (TruckStatusUtility.py and CarUtility.py), in seconds: a confirmed command, a remote-start
 # cycle, a briefing play meaning still driving, and a reading from the truck itself.
 COMMAND_FRESH = 15 * 60
 REMOTE_START = 15 * 60
@@ -140,7 +140,7 @@ def fetch_weather(now, old=None) -> dict:
 
 def truck_section(now, state_dir=None) -> dict:
     """The truck as the gateway last saw it, from truck-status.json, truck-events.json and briefing.json.
-    Locked and running only while current by TruckService.py's windows; "at" is the truck's newest report."""
+    Locked and running only while current by the gateway's own windows; "at" is the truck's newest report."""
     d = Path(state_dir or CAR_STATE)
     st = read_json(d / "truck-status.json")
     events = read_json(d / "truck-events.json").get("events") or []

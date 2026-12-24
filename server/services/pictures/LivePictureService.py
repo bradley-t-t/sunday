@@ -9,7 +9,7 @@ by default ~/voice-assistant/data). `text()` turns that file into a short block 
 of the voice model's prompt, and InstantAnswerService.py answers straight from the file.
 
     weather    Open-Meteo's forecast for his town (the profile's home.place, home.lat and
-               home.lon, else Houston, as in the car's BriefingService.py), every five minutes; the
+               home.lon, else Houston, as in the car's BriefingConfig.py), every five minutes; the
                current reading only changes every fifteen. No key, and the request carries the
                town's centre rounded to two decimals, nothing finer.
     truck      what the car gateway already keeps in ~/sunday-phone/state: its last status read,

@@ -1,5 +1,5 @@
-"""The cube's echo canceller, speaker, and a minimal websocket client, for SundayCube.py. Both
-files are copied to /data/sunday by deploy/deploy-cube.sh."""
+"""The cube's echo canceller, speaker, and a minimal websocket client, for SundayCube.py.
+Everything under cube/ is copied to /data/sunday by deploy/deploy-cube.sh."""
 
 import asyncio
 import base64
