@@ -12,7 +12,6 @@ import os
 import re
 import secrets
 import sqlite3
-import sys
 import time
 import wave
 from collections import OrderedDict, deque
@@ -44,6 +43,7 @@ from constants.voices.VoiceConfig import (
     SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, turn_who, whose_voice, write_turn
 from services.answers import FastAnswerService as fast
+from services.answers.TruckAnswerService import run_truck, SUNDAY_CAR, truck_intent
 from services.barge_ins import BargeInService as bargein
 from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.claude_sessions.UsageLimitService import CLAUDE_LIMIT, claude_limited, limit_line, note_limit
@@ -84,7 +84,7 @@ from services.voices.VoiceModelService import (
 from services.voices.VoiceStreamService import (
     drop_prefetch, eleven, ElevenFail, first_said, kokoro, prefetch_voice, prefetched, prefetched_stream, tts_stream)
 from services.waits import WaitLineService as waits
-from utils.environments.EnvironmentUtility import env_flag, env_float, env_int, env_str
+from utils.environments.EnvironmentUtility import env_flag, env_float, env_int
 from utils.files.FileUtility import read_json, write_json
 from utils.replies import BrevityUtility as brevity
 from utils.responses.HTTPResponseUtility import respond
@@ -114,60 +114,7 @@ ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the firs
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
 
 
-# The truck (phone/ in this repo, run from ~/sunday-phone): its commands and its status.
-SUNDAY_CAR = Path(env_str("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-phone")))
 by_code: set = set()     # questions answered without Claude (the truck, the limit line): the gate has no judge for them
-
-
-_car = None
-
-
-def truck_intent(heard: str) -> str:
-    """The truck command in what the speaker said ("start", "lock", "status" ...), or "": the
-    gateway's own reading (sunday-phone/CarGateway.py), so the phone and the house agree."""
-    global _car
-    if _car is None:
-        _car = False
-        try:
-            import importlib.util
-            # CarGateway.py imports its neighbours (briefing, truck) by name, so its folder
-            # has to be on the path or the import fails and every truck question goes to a model.
-            if str(SUNDAY_CAR) not in sys.path:
-                sys.path.append(str(SUNDAY_CAR))
-            gateway = SUNDAY_CAR / "CarGateway.py"
-            # Fallback for a Pi whose car folder hasn't been deployed yet; remove after the next release.
-            if not gateway.exists():
-                gateway = SUNDAY_CAR / "car_gateway.py"
-            spec = importlib.util.spec_from_file_location("CarGateway", gateway)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _car = mod
-        except (ImportError, OSError, SyntaxError) as e:
-            log.warning("truck: CarGateway.py could not be loaded, so truck questions go to a model: %s: %s",
-                        type(e).__name__, e)
-        except Exception:
-            log.exception("truck: CarGateway.py could not be loaded, so truck questions go to a model")
-    return _car.truck_intent(heard) if _car else ""
-
-
-async def run_truck(action: str) -> str:
-    """TruckService.py's sentence for one action. It signs in with the vault's login itself."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(SUNDAY_CAR / "services" / "trucks" / "TruckService.py"), action,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(proc.communicate(), 60)
-        if err.strip():
-            log.warning("truck: %s wrote to stderr: %s", action, err.decode(errors="replace").strip()[-2000:])
-        said = json.loads(out.decode().strip().splitlines()[-1]).get("say", "")
-    except (OSError, asyncio.TimeoutError, ValueError, IndexError) as e:
-        log.warning("truck: %s failed: %s", action, f"{type(e).__name__}: {e}"[:200])
-        said = ""
-    except Exception:
-        log.exception("truck: %s failed", action)
-        said = ""
-    log.info("truck: %s -> %r", action, said)
-    return said or "I couldn't reach the truck."
 
 
 timers: set = set()      # timers the speaker set, each a task that says its line when it rings
