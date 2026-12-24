@@ -64,9 +64,10 @@ from services.modes.AlwaysDeviceService import (
 from services.modes.TalkSwitchService import convo, switch_talk, talk_status, talk_upkeep
 from services.outputs import OutboxService as outbox
 from services.outputs.SpeechOutService import (
-    _seqs, active, broadcast, gate_log, guard, he_is_away, in_progress, late_add, late_busy, late_find, late_items,
-    late_join, late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, open_ears, precheck, queued,
-    repeat_refused, SPEECH_LOG, speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+    _seqs, active, broadcast, gate_log, guard, in_progress, late_add, late_busy, late_find, late_items, late_join,
+    late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, precheck, queued, repeat_refused, SPEECH_LOG,
+    speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+from services.pictures.LiveNowService import keep_live, LIVE_ENTRY, live_now, with_now
 from services.pronunciations import PronunciationService as pronounce
 from services.repeats import RepeatGuardService as repeats
 from services.speakers import SpeakerIDService as speaker_id
@@ -195,9 +196,6 @@ def _brain_event(kind, delta, message: str, final: str, answered: bool, tools: l
     return message, final, answered
 
 
-LIVE_ENTRY = "Bash: ~/voice-assistant/services/pictures/LivePictureService.py now"
-
-
 async def reply_check(answer: str, heard: str, tools: list, prog: list, context: str) -> dict:
     """The speech gate over a reply. With no lookups and only rule E in question, the quick judge goes
     first; anything it doubts goes to the full judge."""
@@ -276,55 +274,6 @@ quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else N
 # The split judge (SplitService.py): whether a request is several separate things, worked on side by side.
 SPLIT = env_flag("VOICE_SPLIT", True)
 splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
-
-
-def live_now() -> str:
-    """The live picture of now (LivePictureService.py), or "" when there is none."""
-    if live is None:
-        return ""
-    try:
-        return live.text(DATA)
-    except Exception:
-        log.exception("the live picture could not be read")
-        return ""
-
-
-def with_now(question: str) -> tuple:
-    """The question with the live picture in front, plus that picture as a lookup for the speech gate,
-    since each part was read at its source and says when."""
-    block = live_now()
-    if not block:
-        return question, ""
-    entry = (LIVE_ENTRY + " (each part read at its source in the last few minutes, "
-             "at the time it shows) -> " + " ".join(block.split())[:1500])
-    return f"{block}\n\n{question}", entry
-
-
-def presence_now() -> dict:
-    """What the server knows of where the speaker is, for the live picture: the computer last typed or
-    pointed at within AT_COMPUTER, whether an ear says the speaker is away, and which computers play."""
-    now = time.time()
-    near = max((c for c in open_ears() if now - c.used_at <= AT_COMPUTER), key=lambda c: c.used_at, default=None)
-    at = None
-    if near is not None:
-        name = near.device.lower()
-        at = "mac" if "mac" in name else "pc" if any(w in name for w in ("pc", "win", "desktop")) else near.device
-    out = {"at_computer": at, "playing": playing_machines()}
-    if he_is_away():
-        out["home"] = False
-    return out
-
-
-async def keep_live():
-    """LivePictureService.py's loop, started again if it ever ends on an error."""
-    while True:
-        try:
-            await live.run(DATA, presence_now)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("the live picture stopped; starting it again in a minute")
-        await asyncio.sleep(60)
 
 
 job_runner = None
