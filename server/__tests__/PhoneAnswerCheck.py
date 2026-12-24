@@ -6,10 +6,10 @@ import json
 import time
 import wave
 
-import VoiceServer as V
 from constants.voices.VoiceConfig import OUT_RATE
 from services.claude_sessions import VoiceSessionService as voice_sessions
 from services.devices.CubeRegistryService import viewers
+from services.phones import PhoneAnswerService as phone_answers
 from services.phones import PhoneVoiceService as phone_voices
 from services.waits import WaitGivenService as wait_given
 
@@ -54,19 +54,19 @@ def phone_main():
             # the next case's. A path that never sends still fails, on that check and on the limit.
             while not late and time.monotonic() - t0 < limit:
                 await asyncio.sleep(0.01)
-        V.tell_late = tell_late
-        V.free_thread = lambda: None
-        V.PHONE_ANSWER_S = 0.3
+        phone_answers.tell_late = tell_late
+        phone_answers.free_thread = lambda: None
+        phone_answers.PHONE_ANSWER_S = 0.3
 
         wait_given.wait_lines.ask = None             # the built-in wait lines, no quick model
-        V.WAIT_VOICED_S = 0.05              # no route makes the wait line's voice here
+        phone_answers.WAIT_VOICED_S = 0.05              # no route makes the wait line's voice here
 
         async def ask(delay, **kw):
             v = Viewer()
             viewers.clear()
             viewers.add(v)
-            V.ask_text = answers(delay, **kw)
-            said = await V.phone_answer("What time is it?")
+            phone_answers.ask_text = answers(delay, **kw)
+            said = await phone_answers.phone_answer("What time is it?")
             await asyncio.sleep(0.05)
             shown = [(e["type"], e.get("text")) for e in v.events if e["type"] in ("heard", "reply", "done")]
             return said, shown, v
@@ -79,7 +79,7 @@ def phone_main():
 
         task = asyncio.ensure_future(ask(0.8))
         await asyncio.sleep(0.15)
-        check("while the phone waits: the question is live for the popups' sync", len(V.phone_live), 1)
+        check("while the phone waits: the question is live for the popups' sync", len(phone_answers.phone_live), 1)
         said, shown, _ = await task
         check("an answer after the phone stopped waiting: the phone hears it's coming, without reading the question back",
               (wait_given.phone_waiting(said), "time" in said.lower()), (True, False))
@@ -90,7 +90,7 @@ def phone_main():
         await late_lands()
         check("once it is in: passed on to the phone as a late answer", late, [("What time is it?", "It's three o'clock.")])
         check("once it is in: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
-        check("once it is in: nothing left for the popups' sync", V.phone_live, set())
+        check("once it is in: nothing left for the popups' sync", phone_answers.phone_live, set())
 
         late.clear()
         said, shown, _ = await ask(0.05, fail=True)
@@ -102,7 +102,7 @@ def phone_main():
         await late_lands()
         check("a late answer that failed: the phone heard it was coming", wait_given.phone_waiting(said), True)
         check("a late answer that failed, with no job to find it: the phone hears it's over", late,
-              [("What time is it?", V.PHONE_GAVE_UP)])
+              [("What time is it?", phone_answers.PHONE_GAVE_UP)])
         check("a late answer that failed: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
 
         # Set off by accident, the shortcut hears nothing and plays a moment of silence, no line.
