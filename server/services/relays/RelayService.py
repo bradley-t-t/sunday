@@ -341,6 +341,8 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
     if no question took it within a moment, have it said on its own."""
     row = session(sid)
     _, machine, cwd, title = row
+    with asks_locked():
+        mine = state(key)
     asked = time.time()
     f = REPLIES / f"{rid}.txt"
     back = (_render("\n\n(Asked by voice through the {assistant} speaker, which") + f" is waiting on your answer.{LIVE} "
@@ -367,10 +369,14 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
         f.unlink()
     with asks_locked():
         st = state(key)
+        if st.get("answer"):
+            return    # another asking of the same question already has its answer
         if not answer:
             # Nothing came back: the next asking of it starts afresh rather than joining this one.
-            ask_file(key).unlink(missing_ok=True)
+            if st.get("rid") == rid:
+                ask_file(key).unlink(missing_ok=True)
             return
+        st = st or mine    # a later asking that found nothing took the record with it
         st.update(answer=answer, answered_at=time.time())
         save(key, st)
     time.sleep(LATE_GRACE)
