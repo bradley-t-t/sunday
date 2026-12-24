@@ -142,10 +142,8 @@ class Guard:
                 and (x.qid != line.qid or x.device == line.device)]
 
     def holding(self, line: Line) -> dict:
-        """The verdict on a line that only says the answer is not here yet. It answers nothing, so a
-        question asked again does not make it new: one already said in the last HOLD_WINDOW, with no
-        news said since, has told the listener this. The same words twice inside one reply are a
-        repeat whatever they say, so that is checked first."""
+        """The verdict on a line that only says the answer is not here yet: refused when this reply already said it,
+        or when one was said in the last HOLD_WINDOW with no news since, whatever was asked again."""
         held = [x for x in self.lines if x.at >= line.at - HOLD_WINDOW and x.kind == "holding"]
         for x in reversed(held):
             if x.qid == line.qid:
