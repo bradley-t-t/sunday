@@ -16,11 +16,8 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliv
 # connection that outlives the run. Its path is short to fit in sun_path, and TMPDIR on macOS is too long for it.
 MUX = "/tmp/.sunday-live-%d" % os.getuid()
 MUX_PERSIST = 10 * 60
-# ssh keeps the first value it is given for an option, so these stand in front of SSH's own and
-# replace its keepalives. Five seconds twice is right for an ask that must not hang; it is far too
-# short for a connection meant to outlive the run, because ten seconds of the proxy's ordinary
-# jitter then kills the master and the next run pays for a dial again. A run stays bounded by
-# PUSH_TIMEOUT whatever the master does, and hang_up() clears one that has stopped carrying.
+# ssh keeps an option's first value, so these go before SSH's, whose 5 s twice would drop the shared connection in the
+# proxy's ordinary jitter. PUSH_TIMEOUT still bounds a run, and hang_up() closes a connection that stopped carrying.
 TO_PI = ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
          "-o", "ControlMaster=auto", "-o", "ControlPath=" + MUX,
          "-o", "ControlPersist=%d" % MUX_PERSIST]
