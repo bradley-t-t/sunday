@@ -22,7 +22,7 @@ Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one t
     The open chat's state is `popup/hooks/chats/useChat.ts`, over `window.chat`
     (`ChatBridgeService.js`). Libraries go in `devDependencies`: nothing is installed beside the app.
   - The chats are kept in one place, the Pi (`~/sunday-phone/state/chat`), and every device fetches
-    them from the car gateway (Car.md). The desktop reaches it through an SSH tunnel of its own
+    them from the car gateway (Phone.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).
   - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
     sends it with the chats. A message that names no model, or one not listed, gets the local model.

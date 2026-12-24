@@ -52,7 +52,7 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 - The title opens the models the Pi lists. The choice is kept on the phone, and an open chat brings its own. Private
   Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model:
   a Claude model, or the local one, the only one that needs the PC on. Only the title names it. The Pi runs the
-  desktop's own chat engine for the phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the
+  desktop's own chat engine for the phone (`/car/chat/...`, Phone.md), so its tools work on the Pi. The chats are the
   same ones the Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
 - Once the Pi has the message the reply goes on without the phone. Opening the chat, or a broken stream, picks it up.
 - Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them is kept on the
@@ -104,7 +104,7 @@ sentence saying it will follow, then a follow-up in the app.
 
 ## Truck routine
 
-- The routine runs on the Pi's own clock (Car.md) and its result comes to the app as a follow-up.
+- The routine runs on the Pi's own clock (Phone.md) and its result comes to the app as a follow-up.
 - Run Truck Routine is a Shortcuts action for a run by hand. It hands the Pi where the phone is (in
   headers, never the URL) and the Pi decides the rest (`phone/CarRoutine.py`). The answer is a
   notification: "Starting your truck", replaced by how it ended. If iOS stops the action early,

@@ -47,7 +47,7 @@ It starts everything and takes the connections; the work is in `server/services/
 ## Dictation
 
 What someone dictates in a chat is written down here and is never a question. Both addresses answer
-this machine only, with the phone key; the car gateway is their caller (Car.md).
+this machine only, with the phone key; the car gateway is their caller (Phone.md).
 
 - `ws /dictate`: one binary message of 16 kHz mono s16le, at most 15 s, answered `{"text"}` or
   `{"error"}`. It is a websocket because `websockets` reads no request body. The same recognizer
