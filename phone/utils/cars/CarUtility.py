@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -48,10 +49,10 @@ def read_json(path, default=None):
 
 
 def write_json(path, data, indent=None):
-    """data written to path whole: into path.tmp, then moved over path. Raises OSError."""
+    """data written to path whole: into a temporary file beside it, then moved over path. Raises OSError."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name("%s.%d.%d.tmp" % (path.name, os.getpid(), threading.get_ident()))     # one per writer, or two mix in it
     tmp.write_text(json.dumps(data, indent=indent))
     tmp.replace(path)
 
