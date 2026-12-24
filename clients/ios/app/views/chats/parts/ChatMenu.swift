@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The chat screen's side menu: a new chat, the way back to the Reactor, and the chats:
 /// the private ones in Private Mode, and the saved ones out of it.
-struct ChatMenuView: View {
+struct ChatMenu: View {
     let chat: ChatContext
     /// A chat was picked, so the menu closes.
     let onPick: () -> Void
