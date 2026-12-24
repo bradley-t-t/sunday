@@ -395,13 +395,13 @@ def tick(dry: bool = False, force: bool = False) -> dict:
             log(f"house: {kept.get('house')} -> {house}")
             kept.update(house=house, since=now)
             kept.pop("set", None)
-    if kept.get("set") != kept["house"]:
-        wrong = apply(settings, kept, list(settings["thermostats"]), now, dry)
-        if not wrong:
-            kept["set"] = kept["house"]
-        problems += wrong
-    else:
-        problems += apply(settings, kept, due_today(settings, kept, now), now, dry)
+    owed = [] if kept.get("set") == kept["house"] else [
+        n for n in settings["thermostats"] if kept.get("set_at", {}).get(n, 0) < kept.get("since", now)]
+    names = owed + [n for n in due_today(settings, kept, now) if n not in owed]
+    wrong = apply(settings, kept, names, now, dry)
+    if not wrong:
+        kept["set"] = kept["house"]
+    problems += wrong
     if kept.get("lost") and now - kept["lost"] >= LOST_AFTER:
         why = "; ".join(p["why"] for p in kept["people"].values() if p.get("why"))
         problems.append(f"who is home can't be told, so the thermostats are set as if someone is: {why}")
