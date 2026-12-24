@@ -12,6 +12,9 @@ LOG=$HOME/routine-logs/voice-autodeploy.log
 # lines (from MARK on) into the latest log, the other place routine-run.py looks.
 LATEST=$HOME/routine-logs/voice-autodeploy-latest.log
 mkdir -p "$HOME/routine-logs"
+# Cron's own lock does not cover a run by hand (--force), and two runs would clear each other's marks.
+exec 8>"$HOME/routine-logs/voice-autodeploy-run.lock"
+flock -n 8 || { echo "another autodeploy run is going, so this one did nothing" >&2; exit 75; }
 MARK=0      # the redirect, not wc, is what complains on a machine whose log is not there yet
 [ -f "$LOG" ] && MARK=$(wc -c < "$LOG" | tr -d " ")
 [ -n "$MARK" ] || MARK=0
