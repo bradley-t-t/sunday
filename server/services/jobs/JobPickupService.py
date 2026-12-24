@@ -5,7 +5,8 @@ import signal
 import time
 from pathlib import Path
 
-from utils.jobs.JobUtility import LIMIT_HOURS, LIMIT_RETRY_S, LIMIT_WAITING, RECENT, RESUMES, _signal_group, log
+from constants.jobs.JobConfig import LIMIT_HOURS, LIMIT_RETRY_S, LIMIT_WAITING, RECENT, RESUMES, log
+from services.jobs.JobProcessService import _signal_group
 
 
 class JobPickup:

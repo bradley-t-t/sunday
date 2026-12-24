@@ -1,58 +1,10 @@
-"""What the job list is built on: its settings, how jobs are said aloud, and the small pieces
-the runner and its sessions share. JobService.py imports this; it imports nothing from JobService.py."""
+"""How jobs are said aloud: their labels, how long they have run, and the line for one that failed."""
 
-import asyncio
-import logging
-import os
 import re
-import signal
 import time
 
+from constants.jobs.JobConfig import FINAL, JOB_HOURS, LIMIT_WAITING, MAC_WAITING, MAC_WAIT_HOURS, log
 from utils.spoken_forms.SpokenFormUtility import ONES, TENS, cap
-from constants.servers.ServerConstants import HAIKU_DATED, SONNET, VOICE_PORT_DEFAULT
-from utils.files.FileUtility import prompt_text
-from utils.environments.EnvironmentUtility import env_float, env_int, env_str, machine_env
-
-log = logging.getLogger("jobs")
-PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)
-
-JOB_MODEL = env_str("VOICE_JOB_MODEL", SONNET)
-JOB_HOURS = env_float("VOICE_JOB_HOURS", 4)          # a Pi or headless job is stopped after this
-MAC_HOURS = env_float("VOICE_JOB_MAC_HOURS", 4)      # how long the desk's answer is waited on
-# A Mac job whose Mac doesn't answer (asleep, off the network) waits for it and starts the
-# moment it does, trying every MAC_RETRY_S for MAC_WAIT_HOURS.
-MAC_WAIT_HOURS = env_float("VOICE_JOB_MAC_WAIT_HOURS", 12)
-MAC_RETRY_S = env_float("VOICE_JOB_MAC_RETRY_S", 60)
-MAC_WAITING = "waiting for your Mac to answer"
-RECENT = 2 * 3600          # finished jobs status() and describe() still mention
-REUSE_AFTER = 24 * 3600    # a job's id is free to be used again this long after it ended
-TURN_REFRESH = 300         # how often a running job's turn file is made fresh again
-CHANGE_GRACE = 30.0        # after a result, how long a change not yet taken in is waited for
-# A job cut off partway (restart, dead session) resumes on its own session up to this many times
-# before it counts as failed.
-RESUMES = env_int("VOICE_JOB_RESUMES", 3)
-RESUME_DELAY = env_float("VOICE_JOB_RESUME_DELAY", 20)   # before a session that died is tried again
-LIMIT_RETRY_S = env_float("VOICE_JOB_LIMIT_RETRY_S", 1800)  # a job the usage limit stopped is tried again this often
-LIMIT_HOURS = env_float("VOICE_JOB_LIMIT_HOURS", 12)      # ... for this long after it was asked
-LIMIT_WAITING = "waiting for the usage limit to reset"
-ACTIVE = ("queued", "running")
-FINAL = ("done", "failed", "stopped")
-# Last words that end a turn on a wait of its own, such as waiting on a deploy. Nothing wakes an ended
-# session, so it is told to finish instead, up to NUDGES times.
-UNFINISHED = re.compile(r"\bI(?:'m| am) (?:still )?waiting (?:for|on|until)\b"
-                        r"|\bI'?ll (?:check|confirm|verify|report|let you know|tell you|follow up)\b[^.]{0,80}?"
-                        r"\b(?:once|when|after|as soon as)\b", re.I)
-NUDGES = 2
-# A quick model checks each job's report against the request before it is said; if part is undone,
-# the same session is told what is left, up to CHECKS times.
-JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", HAIKU_DATED)
-CHECKS = 2
-JUDGE_PROMPT = prompt_text("job_judge_prompt.txt")
-# Claude Code's answer to --resume of a session it has no record of.
-NO_SESSION = re.compile(r"no conversation found|session[^.]{0,60}not found|could not (?:find|load) (?:the )?session",
-                        re.I)
-CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
-                          r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
 
 
 def _config():
@@ -200,18 +152,6 @@ def describe_jobs(records: list, now: float | None = None) -> str:
     return " ".join(parts)
 
 
-def _error_code(text: str) -> str:
-    t = text or ""
-    if CLAUDE_LIMIT.search(t):
-        return "limit"
-    if re.search(r"not logged in|please log ?in|oauth|unauthori[sz]ed|\b401\b|invalid api key|authentication", t, re.I):
-        return "auth"
-    if re.search(r"could not resolve|connection (?:refused|timed out|closed)|connect to host|no route to host|"
-                 r"host is down|operation timed out", t, re.I):
-        return "unreachable"
-    return "error"
-
-
 def failure_line(label: str, error: str) -> str:
     """What is said for a job that didn't finish. The error itself stays in the job list."""
     lab = cap(label or "that job")
@@ -225,76 +165,3 @@ def failure_line(label: str, error: str) -> str:
         "unreachable": f"{lab} couldn't start: your Mac didn't answer for {words(round(MAC_WAIT_HOURS))} hours.",
         "no_word": f"{lab} on your Mac never reported back, so I've stopped waiting on it.",
     }.get(code, f"{lab} stopped before it finished.")
-
-
-def _token() -> str:
-    """The Claude login: this process's, else the Pi's own, for a session started from
-    somewhere it wasn't passed down to."""
-    return os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
-
-
-def _claude_env(**extra) -> dict:
-    """This process's environment and `extra`, with the Pi's own login when it has none."""
-    env = {**os.environ, **extra}
-    if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
-        token = machine_env("CLAUDE_CODE_OAUTH_TOKEN")
-        if token:
-            env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-    return env
-
-
-class NoJob(LookupError):
-    def __str__(self):
-        return self.args[0] if self.args else "no such job"
-
-
-class _Live:
-    """What only the running process knows about a job: its pipes and how far it has got."""
-
-    def __init__(self):
-        self.proc = None            # the Claude session (a Pi job, or a Mac job run headless)
-        self.helper = None          # a Mac job's start-up helper
-        self.sent = 0               # user messages written into the session
-        self.replayed = 0           # ... and taken in by it
-        self.stopping = False
-        self.closing = False
-        self.route = ""             # a Mac job: "desk" or "headless" once known
-        self.early = []             # changes for a Mac job that came before its route was known
-        self.folder_checked = False
-        self.mac_waiting = False    # a Mac job whose Mac isn't answering yet (MAC_WAIT_HOURS)
-        self.caller_waiting = False  # a start call is waiting on this job's first word
-        self.progress_at = 0.0
-        self.task = None            # the coroutine running it, so the pickup can tell a lost job
-        self.nudges = 0             # times its session was told it ended before the job was done
-        self.checks = 0             # times its end was checked against what the owner asked
-
-
-def _signal_group(pid: int, sig):
-    """Signal a process group, if it is still there to be signalled."""
-    try:
-        os.killpg(pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-async def _end_group(proc, first_wait: float):
-    """Give proc first_wait seconds to exit, then end its process group, for certain by the last try."""
-    for sig, wait in ((None, first_wait), (signal.SIGTERM, 5), (signal.SIGKILL, 5)):
-        if sig is not None:
-            _signal_group(proc.pid, sig)
-        try:
-            await asyncio.wait_for(proc.wait(), wait)
-            return
-        except asyncio.TimeoutError:
-            continue
-
-
-def _succeeded(m: dict) -> bool:
-    """Whether a session's result message says it ended well."""
-    return not m.get("is_error") and m.get("subtype", "success") == "success"
-
-
-async def _read_errs(proc, errs):
-    """Put each line proc writes to stderr into errs."""
-    async for line in proc.stderr:
-        errs.append(line.decode(errors="replace").rstrip())

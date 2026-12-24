@@ -5,7 +5,8 @@ import asyncio
 import json
 import time
 
-from utils.jobs.JobUtility import FINAL, failure_line, label_for, log
+from constants.jobs.JobConfig import FINAL, log
+from utils.jobs.JobPhraseUtility import failure_line, label_for
 
 FLUSH_WAIT = 10.0     # seconds flush() waits; an end not said by then is said after the next start
 
