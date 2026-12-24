@@ -49,9 +49,8 @@ def is_greeting(text: str) -> bool:
     return True
 
 
-# A holding line says only that the answer is not here yet: it answers nothing, so being asked
-# again does not make it new. Each shape is matched against a whole clause, in the compared form
-# ("I'm" is "i am", "one" is "1"), so a line that names anything of its own is never one of them.
+# Answers nothing, so being asked again does not make it new. Each shape must match a whole clause in the
+# compared form ("I'm" is "i am", "one" is "1"), so a line that names anything of its own is never one.
 _HOLD_LEAD = set("and so but okay ok well oh right alright now then also".split())
 _HOLDING_SHAPES = [
     # still at it
