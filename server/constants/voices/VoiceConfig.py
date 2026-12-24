@@ -80,9 +80,8 @@ GATE_CLASSIFY = env_flag("VOICE_GATE_CLASSIFY", True)
 # listen it is dropped unless Sunday's last words were a question.
 ACKS = set(env_str("VOICE_ACK_WORDS", "okay ok k alright right cool thanks thank you got it sure yeah yep yes "
                    "no nope nah fine good great perfect awesome nice").split())
-# Always listening: once the judge has read ROOM_TALK_LINES lines in ROOM_TALK_WITHIN seconds as said
-# to someone else, the newest of them under ROOM_TALK_GAP seconds ago, the speaker is on a call or talking to
-# someone in the room, and lines without its name are part of that talk.
+# Always listening: ROOM_TALK_LINES lines read as said to someone else within ROOM_TALK_WITHIN seconds, the newest
+# under ROOM_TALK_GAP seconds ago, mean a call or a talk in the room, and lines without its name are part of it.
 ROOM_TALK_LINES = env_int("VOICE_ROOM_TALK_LINES", 2)
 ROOM_TALK_WITHIN = env_float("VOICE_ROOM_TALK_WITHIN", 60)
 ROOM_TALK_GAP = env_float("VOICE_ROOM_TALK_GAP", 30)
