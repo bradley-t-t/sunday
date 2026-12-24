@@ -5,10 +5,11 @@ Tailscale Funnel carries `https://sunday.tail1f78d7.ts.net/car` to it on 127.0.0
 phone reaches it on cellular with no VPN. Every route but `/car/health` needs the voice server's
 phone key in `X-Sunday-Key`.
 
+- `server/VoiceServer.py` also loads `CarGateway.py`, for `truck_intent`, beside the server's own modules, so no
+  file under `phone/` may have the same path as one under `server/`.
 - `phone/services/trucks/TruckService.py`: one truck command or status read through Uconnect
-  (py-uconnect); prints one JSON line.
-- `phone/services/briefings/BriefingService.py`: the spoken drive briefing, built with no model.
-- `phone/CarRoutine.py`: the morning and evening truck routine, on the Pi's clock.
+  (py-uconnect); prints one JSON line. `phone/utils/trucks/TruckStatusUtility.py` words a status read.
+- `phone/services/briefings/`: the spoken drive briefing, built with no model.
 - `phone/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
 - `phone/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
 
@@ -104,7 +105,7 @@ phone key in `X-Sunday-Key`.
 
 ## Truck routine
 
-`CarRoutine.py` starts the truck, then unlocks it once the truck confirms it's running:
+`phone/CarRoutine.py` starts the truck, then unlocks it once the truck confirms it's running:
 
     25 6 * * 1-5   python3 ~/sunday-phone/CarRoutine.py run morning
     55 16 * * *    python3 ~/sunday-phone/CarRoutine.py run evening
@@ -141,10 +142,9 @@ phone key in `X-Sunday-Key`.
 ## On the Pi
 
     ~/sunday-phone/              phone/, plus venv/ (pip install -r requirements.txt) and state/
+    ~/sunday-phone/car-gateway.log   its log
     deploy/sunday-phone.service  runs CarGateway.py; deploy/deploy-phone.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
 
     ./services/trucks/TruckService.py status                    one live read of the truck
     python3 CarRoutine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
-
-Log: `~/sunday-phone/car-gateway.log`.

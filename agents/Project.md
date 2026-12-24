@@ -9,6 +9,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
 
 - `server/`: the voice server and everything an answer goes through. Runs on the Pi in `~/voice-assistant`.
 - `cube/`: the cube's agent (wake word, echo cancelling, audio in and out). Runs on the cube in `/data/sunday`.
+  Its modules all sit under `cube/services/`, the one package name known to be free in the factory's Python.
 - `popup/`: the desktop app, the Reactor in a popup from its live mark in the Mac's menu bar and
   the Windows notification area. `popup/services/ears/` is the Mac's wake word.
   Its menu also opens a chat window (`LocalChatService.js` in `popup/services/chats/`): Sunday
