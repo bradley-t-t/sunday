@@ -139,7 +139,7 @@ class WakeArbiter:
         # decides. Real words only: a cough turns nothing down.
         talking = [d for d in [self.cube] + [c for c in cubes if c is not self.cube] if d.is_talking()]
         self.cube.barge = self.cube.barges.barge_context(talking) if talking else None
-        self.cube.open_mic(followup=not word, sure=word and sure)
+        self.cube.mic.open_mic(followup=not word, sure=word and sure)
         self.cube.checks.duck_later = [d for d in talking if d is not self.cube]
         if self.cube.words_ok:
             await self.cube.checks.duck_others()

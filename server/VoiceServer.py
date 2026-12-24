@@ -28,10 +28,9 @@ from constants.commands.SpokenCommandConstants import (
 from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
-    ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, ECHO_LAG, END_SILENCE, ENROLL_ASK, FILLER_AFTER, FOLLOWUP,
-    FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT,
-    OUT_RATE, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT,
-    SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WRITE_LIMIT)
+    ASK_LIMIT, AT_COMPUTER, BOOT, DATA, ECHO_LAG, ENROLL_ASK, FILLER_AFTER, HOST, last_turn, log, MIC_SETTLE, MODEL,
+    OUT_RATE, OWN_TAIL, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_HIS,
+    SPOKEN_WORD_CAP, started_at, VOICE, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -56,9 +55,10 @@ from services.follow_ups.LateAnswerService import tell_late
 from services.jobs import VoiceJobService as voice_jobs
 from services.jobs.VoiceJobReportService import job_report
 from services.jobs.VoiceJobService import start_jobs
+from services.listens.MicService import Mic
 from services.listens.PauseService import PauseReader
 from services.modes import TalkModeService as talk
-from services.modes.AlwaysDeviceService import always_status, always_upkeep, last_spoke_to, listen_always, set_always
+from services.modes.AlwaysDeviceService import always_status, always_upkeep, listen_always, set_always
 from services.modes.TalkSwitchService import convo, switch_talk, talk_status, talk_upkeep
 from services.open_ears.OpenEarService import OpenEar
 from services.open_ears.OverheardService import OverheardJudge
@@ -88,8 +88,7 @@ from services.startups.OptionalPartService import _missing, chats, jobs, live, r
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
-    go_on, new_vad, notes, synthesize, take_speakable, transcribe, transcribe_scored, TTS_RATE, turn_ender,
-    voice_rules, voiceprint)
+    go_on, notes, synthesize, take_speakable, transcribe, transcribe_scored, TTS_RATE, voice_rules, voiceprint)
 from services.voices.VoiceStreamService import eleven
 from services.waits.WaitGivenService import wait_feedback, wait_landed, wait_lines
 from services.wakes.WakeArbiterService import WakeArbiter
@@ -436,7 +435,7 @@ class SpokenAnswer:
             passive["pending"] = {"answered_at": time.time(), "spk": spk,
                                   "meta": {"device": self.cube.device, "seconds": spk.get("speech_s"), "text": heard,
                                            "score": spk.get("score")}}
-        await self.cube.follow_up(me, reply)
+        await self.cube.mic.follow_up(me, reply)
 
     def cut_off(self):
         """The turn was cancelled: what was said of it is written down."""
@@ -473,7 +472,6 @@ class CubeSession:
         self.device = "cube"
         self.vad = None
         self.listen_started = 0.0
-        self.last_audio = 0.0
         self.heard_speech = False
         self.turns: set = set()        # questions being answered, possibly several at once
         self.voice = asyncio.Lock()    # one answer speaks at a time
@@ -506,7 +504,6 @@ class CubeSession:
         self.preroll = None            # the wake word itself, the 1.5 s before it fired
         self.hold = False              # this wake's chime, ring and overlay wait for the speaker check
         self.spk_early = None          # the last score taken while the speaker was still talking
-        self.spk_next = SPEAKER_EARLY_S   # seconds heard at which a held wake is scored next
         self.enroll_until = 0.0        # the next follow-up window here is the owner's enrollment, until then
         self.followup = False
         self.qid = None
@@ -523,6 +520,7 @@ class CubeSession:
         self.open_ear = OpenEar(self)
         self.quiet_ear = QuietEar(self)
         self.overheard = OverheardJudge(self)
+        self.mic = Mic(self)
         self.pauses = PauseReader(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
@@ -678,13 +676,13 @@ class CubeSession:
             async for msg in self.ws:
                 if isinstance(msg, bytes):
                     if self.vad is not None:
-                        await self.on_audio(msg)
+                        await self.mic.on_audio(msg)
                     elif self.over_vad is not None:
                         seed = self.open_ear.on_over_audio(msg)
                         if seed is not None and self.vad is not None:
                             # Always listening heard speech: what it held from just before it began
                             # goes into the listen first, then the live audio after it.
-                            await self.on_audio(seed)
+                            await self.mic.on_audio(seed)
                     continue
                 data = json.loads(msg)
                 kind = data.get("type")
@@ -838,239 +836,6 @@ class CubeSession:
         # started stays in the queue.
         qid = self.qid
         task.add_done_callback(lambda _t: end_owned(qid))
-
-    def open_mic(self, followup: bool = False, sure: bool = True, idle: bool = False):
-        self.followup = followup       # opened after a reply, without the wake word
-        self.idle = idle               # opened by always listening, for speech it heard
-        self.no_speech_timeout = convo.window(FOLLOWUP_WINDOW) if followup else NO_SPEECH_TIMEOUT
-        enrolling = followup and time.monotonic() < self.enroll_until
-        if enrolling:
-            # The answer to the voiceprint request: more time to start, and pauses between
-            # sentences don't end it.
-            self.no_speech_timeout = 12.0
-        # A normal listen is checked for its end after a short pause (end_check, TurnEndService.py), and
-        # ends for certain at END_SILENCE. Enrolling, and muted, keep the long wait.
-        self.short_vad = turn_ender is not None and not enrolling and not mute.muted and TURN_CHECK < END_SILENCE
-        self.vad = new_vad(3.0, 40.0) if enrolling else new_vad(TURN_CHECK) if self.short_vad else new_vad()
-        self.pauses.end_busy, self.pauses.end_until, self.pauses.end_spoke, self.pauses.end_why = False, 0.0, False, ""
-        self.partial_read, self.partial_len = None, 0
-        self.listen_started = time.monotonic()
-        self.last_audio = time.monotonic()
-        self.heard_speech = False
-        self.audio_bytes = 0
-        self.heard_audio = []
-        self.received = 0          # samples since the mic opened
-        self.last_partial = 0.0
-        self.partial_busy = False
-        self.qid = new_qid()           # this question's id, on every event about it
-        self.unmute_only = mute.muted       # muted: listen for "unmute" and nothing else
-        if followup:
-            self.preroll, self.wake_info = None, None
-        # Enforcing, a wake is quiet and unseen until the voice is the speaker's (verified()).
-        # A follow-up window has no chime to hold, but what shows of it waits the same way.
-        self.hold = SPEAKER and voiceprint.enforcing and not self.unmute_only \
-            and (self.wake_info or {}).get("by") != "button"
-        self.checks.spk_ok, self.checks.spk_busy, self.spk_early, self.spk_next = False, False, None, SPEAKER_EARLY_S
-        # Nothing chimes or shows until words are heard (word_check or words_in), which a cough
-        # never has. The button means someone is at the cube, so it needs no words.
-        button = (self.wake_info or {}).get("by") == "button"
-        self.by_word = not followup and not button
-        self.words_ok, self.checks.words_busy, self.checks.duck_later = button, False, []
-        self.checks.said_busy, self.checks.said_upto, self.checks.said_next = False, 0, None   # words_for_sunday: asking now, how much it asked about, what is next
-        self.checks.judged = False            # the judge read words of this listen as said to Sunday
-        self.checks.show_ok = False           # the judge said yes to words of this listen: the popups may be told them
-        self.named = False             # "Sunday" itself was heard in this listen
-        self.last_said = None          # the newest running transcript, (text, scored)
-        self.pauses.name_busy, self.pauses.name_wait_until = False, 0.0   # name_only: deciding, and open for the speaker's words until
-        self.checks.show_pending, self.checks.shown = True, False
-        if self.words_ok and not self.hold and not self.unmute_only:
-            self.checks.show_listening()
-            self.checks.show_pending = False
-        spawn(self.mic_watchdog(self.vad))
-        if followup and not idle:
-            spawn(self.checks.his_turn(self.vad))
-
-    async def mic_watchdog(self, vad):
-        """Close the mic even if the cube stops sending audio, so it never waits forever."""
-        await asyncio.sleep(self.no_speech_timeout + 1)
-        while self.vad is vad:
-            stalled = time.monotonic() - self.last_audio > 1.5
-            if self.heard_speech and (stalled or time.monotonic() - self.listen_started > MAX_UTTERANCE):
-                # Background sound can keep the detector from ever hearing the speaker stop, and
-                # the cube stops sending when muted. Answer what was heard rather than drop it.
-                log.info("ending the utterance (%s): %d bytes of audio", "audio stopped" if stalled else "time limit",
-                         self.audio_bytes)
-                segment = np.concatenate(self.heard_audio)[MIC_SETTLE:]
-                self.vad = None
-                self.t_end = time.monotonic()
-                await self.send(type="stop_listening")
-                self.start_turn(segment)
-                return
-            if not self.heard_speech:
-                log.info("closing the mic: %d bytes of audio arrived, speech %s", self.audio_bytes, self.heard_speech)
-                self.vad = None
-                if self.barge:
-                    await self.barges.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
-                await self.close_mic(self.qid)
-                return
-            await asyncio.sleep(1)
-
-    async def unnamed_check(self, qid, vad):
-        """After UNNAMED_CLOSE_S, read the wake word and everything since as one stretch (more reliable than
-        the wake's second alone). Its name clears the listen; otherwise the mic closes."""
-        parts = ([self.preroll] if self.preroll is not None else []) + [np.concatenate(self.heard_audio)[MIC_SETTLE:]]
-        try:
-            text, scored = await asyncio.get_running_loop().run_in_executor(
-                None, transcribe_scored, np.concatenate(parts), False)
-        except Exception:
-            log.exception("name check over the first seconds failed; leaving the mic open")
-            return
-        if self.qid != qid or self.vad is not vad or self.words_ok:
-            return
-        if self.named:
-            return      # its name turned up meanwhile (name_only): the mic is open for the speaker's words
-        if nonspeech.wake_word_heard(text, scored) and not nonspeech.wake_word_heard(said_lately(time.monotonic() - 3.0)):
-            self.named = True
-            if words_past_name(text, scored):
-                log.info("its name in the first seconds on %s: %s", self.device, text[:80])
-                self.checks.ask_if_his("its name, with what followed", text)
-            else:
-                log.info("its name in the first seconds on %s, and no words yet: the mic stays open for them",
-                         self.device)
-            return
-        log.info("closing the mic on %s: no name in its first %.0f s (%r), so not said to Sunday",
-                 self.device, UNNAMED_CLOSE_S, text[:80])
-        try:
-            # Kept for reading back what a closed Mac wake really held: the last 30 of them.
-            import soundfile
-            keep = DATA / "closed-wakes"
-            keep.mkdir(exist_ok=True)
-            soundfile.write(keep / f"{time.strftime('%Y%m%d-%H%M%S')}-{self.device}.wav", np.concatenate(parts), RATE)
-            for old in sorted(keep.glob("*.wav"))[:-30]:
-                old.unlink()
-        except (ImportError, OSError, RuntimeError) as e:
-            log.warning("a closed wake's audio could not be saved: %s: %s", type(e).__name__, e)
-        except Exception:
-            log.exception("a closed wake's audio could not be saved")
-        self.log_heard(qid, text, discarded="no words: no name in the first seconds")
-        self.vad = None
-        if self.barge:
-            await self.barges.release_barge(self.barge, go_on("no name heard"), "", qid)
-        await self.close_mic(qid)
-
-    async def end_utterance(self, heard: str | None = None, scored=None, spk_future=None):
-        """The utterance is everything since the mic opened: the detector notices speech too late to mark
-        its start, so it is trusted only for the end. Reuses what end_check already read."""
-        segment = np.concatenate(self.heard_audio)[MIC_SETTLE:]
-        self.vad = None
-        self.t_end = time.monotonic()
-        if not getattr(self, "t_last_word", 0) or self.t_last_word < self.listen_started:
-            self.t_last_word = self.t_end - (END_SILENCE if not self.short_vad else TURN_CHECK)
-        await self.send(type="stop_listening")
-        self.start_turn(segment, heard, scored, spk_future)
-
-    async def on_audio(self, pcm: bytes):
-        self.audio_bytes += len(pcm)
-        self.last_audio = time.monotonic()
-        samples = talk.pcm_float(pcm)
-        self.heard_audio.append(samples)
-        self.received += len(samples)
-        self.checks.show_level(samples)
-        self.vad.accept_waveform(samples)
-        if self.vad.is_speech_detected() and not self.heard_speech:
-            # The detector calls a cough speech too: what clears the wake is the words in the
-            # running transcripts (words_in), never this.
-            self.heard_speech = True
-        self.score_held()
-        self.read_so_far()
-        if (self.pauses.end_busy or self.pauses.name_busy) and self.vad.is_speech_detected():
-            self.pauses.end_spoke = True        # the speaker went on while the pause was being read: it wasn't the end
-        if await self.pauses.paused() or await self.pauses.pause_ended() or await self.pauses.name_wait_ended():
-            return
-        self.check_unnamed()
-        if not self.heard_speech and time.monotonic() - self.listen_started > self.no_speech_timeout:
-            await self.no_speech()
-
-    def score_held(self):
-        """Whose voice a held wake is, while the speaker is still talking."""
-        if self.hold and not self.checks.spk_ok and self.heard_speech and not self.checks.spk_busy \
-                and self.received - MIC_SETTLE >= self.spk_next * RATE:
-            # Held: score the wake word and what the speaker has said so far, again a little later if
-            # the first try was not plainly the owner.
-            self.spk_next += SPEAKER_EARLY_S
-            spawn(self.checks.early_check("so far"))
-
-    def read_so_far(self):
-        """The next running transcript, when one is due."""
-        if self.heard_speech and (viewers or self.barge or not self.words_ok) and not self.unmute_only \
-                and not self.partial_busy and not self.pauses.end_busy and not self.pauses.name_busy \
-                and time.monotonic() - self.last_partial > PARTIAL_EVERY:
-            self.partial_busy = True
-            self.last_partial = time.monotonic()
-            so_far = np.concatenate(self.heard_audio)[MIC_SETTLE:]
-            self.partial_len = len(so_far)
-            spawn(self.partial(so_far, self.qid))
-
-    def check_unnamed(self):
-        """A Mac listen its name has not cleared in time is read for it once (unnamed_check)."""
-        if self.ear and self.by_word and not self.words_ok and not self.named and not self.unmute_only \
-                and not getattr(self, "unnamed_qid", None) == self.qid \
-                and time.monotonic() - self.listen_started > UNNAMED_CLOSE_S:
-            self.unnamed_qid = self.qid
-            spawn(self.unnamed_check(self.qid, self.vad))
-
-    async def no_speech(self):
-        """The speaker said nothing before the window ran out: the mic closes."""
-        self.vad = None
-        await self.send(type="stop_listening")
-        audio = np.concatenate(self.heard_audio)[MIC_SETTLE:]
-        frames = audio[: len(audio) // 800 * 800].reshape(-1, 800) if len(audio) >= 800 else audio.reshape(1, -1)
-        peak = 20 * np.log10(max(float(np.sqrt((frames ** 2).mean(axis=1)).max()), 1e-9))
-        if peak > NO_SPEECH_RETRY_DB:
-            # The detector can miss the speaker right after a reply, while the echo canceller
-            # settles. If there was real sound, let speech recognition decide.
-            log.info("wake with no speech detected, peak %.0f dBFS: transcribing anyway", peak)
-            self.t_end = time.monotonic()
-            self.start_turn(audio)
-            return
-        if self.barge:
-            await self.barges.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
-        await self.send(type="idle")
-        broadcast(type="idle", id=self.qid)
-        log.info("wake with no speech, peak %.0f dBFS", peak)
-        if self.followup and not self.idle:
-            convo.end("a window passed with nothing said")
-        if self.followup and self.enroll_until:
-            self.enroll_until = 0.0
-            log.info("voiceprint: no answer to the request for his voice")
-
-    async def partial(self, audio: np.ndarray, qid: str):
-        """A running transcript while the speaker is still talking: what clears a wake that has not
-        been cleared yet (words_in), and what the popups are told."""
-        try:
-            text, scored = await asyncio.get_running_loop().run_in_executor(None, transcribe_scored, audio, False)
-            if self.qid == qid:
-                self.partial_read = (len(audio), text, scored)   # end_check takes it when it holds all the speaker said
-            if text and self.vad is not None and self.qid == qid:
-                self.last_said = (text, scored)
-                if not self.words_ok:
-                    await self.checks.words_in(text, scored)
-                if self.words_ok and not (self.hold and not self.checks.spk_ok) \
-                        and (self.checks.show_ok or self.named or not (self.followup or self.idle)):
-                    # Held: nothing shows until it is the speaker's. With no name and no wake (a follow-up
-                    # window, always listening), nothing shows until the judge says it was said to Sunday.
-                    broadcast(type="partial", id=qid, text=text)
-                barge = self.barge
-                if barge and self not in barge["devices"] and not barge["early"] and self.words_ok:
-                    await self.barges.barge_volume(barge, text)
-                if barge and not barge["early"] and bargein.EARLY_STOP.match(" ".join(text.split())):
-                    # "Stop", "hold on", "never mind" stay instant: cut now, while the speaker is still
-                    # talking, and let the whole transcript decide whether anything follows.
-                    barge["early"] = text
-                    log.info("barge-in: stopped at once on %r", text)
-                    await self.barges.silence(list(dict.fromkeys(barge["devices"] + [self])), "stop", barge["tasks"])
-        finally:
-            self.partial_busy = False
 
     async def enroll_capture(self, segment: np.ndarray, qid: str):
         """The answer to the one spoken request for voice samples: kept as samples, never
@@ -1521,16 +1286,6 @@ class CubeSession:
 
         await SpokenAnswer(self, said, me, barge, segment, playing, redirect_note).run()
 
-    async def follow_up(self, me, reply: str):
-        """Open a follow-up window after a reply: FOLLOWUP_WINDOW, or TALK_WINDOW mid-conversation; none
-        after a goodbye. An uncleared Mac listen defers it until that listen closes."""
-        if reply:
-            last_spoke_to.update(device=self.device, at=time.monotonic())   # always listening stays here
-        if FOLLOWUP and reply and not getattr(me, "goodbye", False) and not (AUDIO_GATE and computer_playing()) \
-                and not (self.turns - {me}) \
-                and (self.vad is None or (self.ear and self.barge is not None and not self.words_ok)):
-            await self.send(type="listen")   # the cube answers with "wake" once it has finished speaking
-
     async def talk_turn(self, heard: str, qid: str, me, followup: bool, spk: dict, action: str, spk_why: str,
                         segment, t_end0: float, end_why0: str, t_text: float) -> bool:
         """Answer through the talk brain (TalkModeService.py). False before any sound when it can't be had,
@@ -1602,7 +1357,7 @@ class CubeSession:
         task("end", "q-" + qid)
         notes.log("assistant", reply or "[said nothing]")
         last_turn["heard"] = heard
-        await self.follow_up(me, reply)
+        await self.mic.follow_up(me, reply)
         return True
 
     async def talk_event(self, ev: tuple, answer: "TalkAnswer"):

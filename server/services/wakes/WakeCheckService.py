@@ -213,7 +213,7 @@ class WakeCheck:
         """The popups hear that the mic is open for the speaker to go on, until the window closes or
         someone talks in it."""
         qid = self.cube.qid
-        broadcast(type="turn", on=True, id=qid, seconds=self.cube.no_speech_timeout)
+        broadcast(type="turn", on=True, id=qid, seconds=self.cube.mic.no_speech_timeout)
         while self.cube.vad is vad and not self.cube.heard_speech:
             await asyncio.sleep(0.05)
         broadcast(type="turn", on=False, id=qid)

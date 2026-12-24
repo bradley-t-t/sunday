@@ -89,7 +89,7 @@ class QuietEar:
         self.cube.over_vad = new_vad(OVER_END_SILENCE, OVER_MAX)
         self.cube.open_ear.over_base = self.cube.open_ear.over_n
         self.cube.wake_info, self.cube.preroll, self.cube.barge, self.cube.checks.duck_later = None, None, None, []
-        self.cube.open_mic(followup=True, idle=True)
+        self.cube.mic.open_mic(followup=True, idle=True)
         log.info("always listening on %s: speech %.1f s in, listening to it", self.cube.device, (self.cube.open_ear.over_n - start) / RATE)
         return talk.pcm16(clip)
 

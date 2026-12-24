@@ -27,16 +27,16 @@ class PauseReader:
         last_word = len(audio) - int(max(0.0, TURN_CHECK - 0.1) * RATE)
 
         def covering():
-            pr = self.cube.partial_read
+            pr = self.cube.mic.partial_read
             return (pr[1], pr[2]) if pr is not None and pr[0] >= last_word else None
         if (got := covering()) is not None:
             return got
-        if self.cube.partial_busy and self.cube.partial_len >= last_word:
+        if self.cube.mic.partial_busy and self.cube.mic.partial_len >= last_word:
             # Wait for its transcript only, not its directed-judge call, which can take a second.
             for _ in range(75):
                 if (got := covering()) is not None:
                     return got
-                if not self.cube.partial_busy:
+                if not self.cube.mic.partial_busy:
                     break
                 await asyncio.sleep(0.02)
         if (got := covering()) is not None:
@@ -82,7 +82,7 @@ class PauseReader:
             self.end_why = f"finished ({verdict.get('why', '')}), read in {took} ms (text at {text_ms} ms)"
             log.info("end of his turn on %s at a %.1f s pause: %s: %s", self.cube.device, TURN_CHECK, self.end_why,
                      (text or "")[:80])
-            await self.cube.end_utterance(text, scored, spk_task)
+            await self.cube.mic.end_utterance(text, scored, spk_task)
             return
         # The voice score is kept for the turn the wait may end in, so it isn't read twice.
         self.end_spk = spk_task
@@ -112,7 +112,7 @@ class PauseReader:
         snapped = time.monotonic()
         text, scored, name = "", [], False
         try:
-            text, scored = await self.read_all(audio) if self.cube.short_vad else \
+            text, scored = await self.read_all(audio) if self.cube.mic.short_vad else \
                 await loop.run_in_executor(None, transcribe_scored, audio, False)
             name = nonspeech.wake_word_heard(text, scored)
             if not name and not self.cube.named and self.cube.preroll is not None and not words_past_name(text, scored):
@@ -126,7 +126,7 @@ class PauseReader:
         if name and not nonspeech.wake_word_heard(said_lately(time.monotonic() - 3.0)):
             self.cube.named = True
         if self.cube.words_ok or not self.cube.named or words_past_name(text, scored):
-            if self.cube.short_vad and (self.cube.words_ok or words_past_name(text, scored)):
+            if self.cube.mic.short_vad and (self.cube.words_ok or words_past_name(text, scored)):
                 # Words after its name: the same finished-or-thinking check as any pause (end_check).
                 spoke = self.end_spoke
                 self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
@@ -135,7 +135,7 @@ class PauseReader:
                 else:
                     await self.end_check(qid, vad, (text, scored), (audio, snapped))
                 return
-            await self.cube.end_utterance()
+            await self.cube.mic.end_utterance()
             return
         self.name_wait_until = time.monotonic() + NAME_WAIT_S
         log.info("its name and nothing after it yet on %s (%r): the mic stays open %.0f s for what he wants, "
@@ -151,7 +151,7 @@ class PauseReader:
                 while not self.cube.vad.empty():
                     self.cube.vad.pop()
                 spawn(self.name_only(self.cube.qid, self.cube.vad))
-            elif self.cube.short_vad:
+            elif self.cube.mic.short_vad:
                 # A short pause: whether the speaker has finished is read from the words and how they were
                 # said (end_check), while the mic stays open.
                 while not self.cube.vad.empty():
@@ -159,7 +159,7 @@ class PauseReader:
                 self.end_busy, self.end_spoke, self.end_until = True, False, 0.0
                 spawn(self.end_check(self.cube.qid, self.cube.vad))
             else:
-                await self.cube.end_utterance()
+                await self.cube.mic.end_utterance()
                 return True
         return False
 
@@ -177,7 +177,7 @@ class PauseReader:
                 # and so is the voice scored then.
                 text, scored = getattr(self, "end_text", None) or (None, None)
                 spk, self.end_spk = getattr(self, "end_spk", None), None
-                await self.cube.end_utterance(text, scored, spk if text is not None else None)
+                await self.cube.mic.end_utterance(text, scored, spk if text is not None else None)
                 return True
         return False
 
@@ -186,6 +186,6 @@ class PauseReader:
         if self.name_wait_until and not self.name_busy and time.monotonic() > self.name_wait_until \
                 and not self.cube.vad.is_speech_detected():
             log.info("nothing after its name on %s in %.0f s: the mic closes", self.cube.device, NAME_WAIT_S)
-            await self.cube.end_utterance()
+            await self.cube.mic.end_utterance()
             return True
         return False
