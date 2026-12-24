@@ -23,8 +23,7 @@ import websockets.http11
 # A job's task arrives in its request line (/jobs/start), which websockets caps at 8 KB by default.
 websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 18)
 
-from constants.commands.SpokenCommandConstants import (
-    ELEVEN_OFF_SAID, ELEVEN_ON_SAID, MUTE_SAID, OVERLAY_OFF_SAID, OVERLAY_ON_SAID, STOP_SAID, UNMUTE_SAID)
+from constants.commands.SpokenCommandConstants import MUTE_SAID
 from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
@@ -39,8 +38,8 @@ from services.claude_sessions.VoiceSessionService import free_thread, inflight, 
 from services.conversations import HistoryService as history
 from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
-    computer_playing, computers, cubes, cubes_hearing, home_cubes, light_on, orphans, overlay_line, overlays,
-    playing_machines, said_lately, set_computer_audio, set_overlay_state, speakers, tell_computer_audio, viewers)
+    computer_playing, computers, cubes, cubes_hearing, home_cubes, light_on, orphans, overlays, playing_machines,
+    said_lately, set_computer_audio, set_overlay_state, speakers, tell_computer_audio, viewers)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
 from services.events.PopupSyncService import keep_in_sync, snapshot, start_chats
@@ -79,9 +78,10 @@ from services.splits.SplitTurnService import splitter
 from services.startups.OptionalPartService import _missing, chats, jobs, live, routines
 from services.turns.HeardTurnService import HeardTurn, TurnHearing
 from services.turns.SpokenAnswerService import SpokenAnswer
+from services.turns.SpokenCommandService import SpokenCommands
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
-from services.voices.VoiceModelService import go_on, notes, synthesize, transcribe, TTS_RATE, voice_rules, voiceprint
+from services.voices.VoiceModelService import go_on, notes, synthesize, TTS_RATE, voice_rules, voiceprint
 from services.voices.VoiceStreamService import eleven
 from services.waits.WaitGivenService import wait_feedback, wait_landed
 from services.wakes.WakeArbiterService import WakeArbiter
@@ -179,6 +179,7 @@ class CubeSession:
         self.pauses = PauseReader(self)
         self.enrollment = VoiceEnrollment(self)
         self.hearing = TurnHearing(self)
+        self.commands = SpokenCommands(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
 
@@ -468,7 +469,7 @@ class CubeSession:
     def start_turn(self, segment, heard: str | None = None, scored=None, spk_future=None):
         barge, self.barge = self.barge, None
         if self.unmute_only:
-            task = spawn(self.unmute_check(segment))
+            task = spawn(self.commands.unmute_check(segment))
             if barge:
                 spawn(self.barges.release_barge(barge, go_on("muted"), "", self.qid))
         elif self.followup and time.monotonic() < self.enroll_until:
@@ -493,15 +494,6 @@ class CubeSession:
         # started stays in the queue.
         qid = self.qid
         task.add_done_callback(lambda _t: end_owned(qid))
-
-    async def unmute_check(self, segment: np.ndarray):
-        """Muted: a wake is only for "unmute". Anything else is dropped, unheard by Claude."""
-        heard = await asyncio.get_running_loop().run_in_executor(None, transcribe, segment)
-        if heard and UNMUTE_SAID.search(heard):
-            set_muted(False, "voice")
-        else:
-            log.info("muted; dropped: %s", heard or "(nothing)")
-        await self.send(type="idle")
 
     def archive(self, audio, meta: dict):
         """Keep this wake's audio and what was decided, for setting the threshold from real wakes."""
@@ -571,87 +563,6 @@ class CubeSession:
                              + (f" and had got as far as: \"{barge['saying'][-300:]}\"" if barge["saying"] else "")
                              + ". Take what he says now as a correction of that, and answer what he actually means.)")
         return redirect_note
-
-    async def said_talk_mode(self, said: "HeardTurn") -> bool:
-        """Who holds the conversation. True when asked to switch it."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        talk_to = talk.asked_mode(heard)
-        if talk_to:
-            # Switching to a brain that can't be had yet still switches: until it connects, answers come
-            # the usual way, and the line says so.
-            self.log_heard(qid, heard, followup=followup, command="talk " + talk_to,
-                           speaker=spk_done("talk mode switched"))
-            got = await switch_talk(talk_to, "voice")
-            await self.confirm(qid, heard, talk.switch_line(talk_to, got["changed"], got["why_not"] or ""), followup)
-            return True
-        return False
-
-    async def said_always(self, said: "HeardTurn") -> bool:
-        """Listening all the time or only for its name. True when asked to switch it."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        always_to = talk.asked_always(heard)
-        if always_to is not None:
-            self.log_heard(qid, heard, followup=followup, command="always " + ("on" if always_to else "off"),
-                           speaker=spk_done("always listening switched"))
-            line = talk.always_line(always_to, set_always(always_to, "voice"))
-            await self.confirm(qid, heard, line, followup)
-            return True
-        return False
-
-    async def said_voice(self, said: "HeardTurn") -> bool:
-        """Which voice it speaks in. True when asked to switch it."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        voice = "elevenlabs" if ELEVEN_ON_SAID.match(heard.strip()) else \
-            "local" if ELEVEN_OFF_SAID.match(heard.strip()) else ""
-        if voice:
-            # Confirmed in the voice it switched to.
-            self.log_heard(qid, heard, followup=followup, command="voice " + voice,
-                           speaker=spk_done("voice switched"))
-            changed = eleven.set(voice == "elevenlabs", "voice")
-            if voice == "local":
-                line = "Okay, back to my normal voice." if changed else "I'm already using my normal voice."
-            elif not eleven_tts.KEY:
-                line = "I don't have an ElevenLabs key, so I'll keep my normal voice."
-            else:
-                await eleven.warm()
-                line = "Okay, this is my ElevenLabs voice." if changed else "I'm already using ElevenLabs."
-            await self.confirm(qid, heard, line, followup)
-            return True
-        return False
-
-    async def said_overlay(self, said: "HeardTurn") -> bool:
-        """The Windows overlay, on or off. True when asked to switch it."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        overlay = "on" if OVERLAY_ON_SAID.match(heard.strip()) else \
-            "off" if OVERLAY_OFF_SAID.match(heard.strip()) else ""
-        if overlay:
-            # Heard and answered the same either way; only that screen changes.
-            self.log_heard(qid, heard, followup=followup, command="overlay " + overlay,
-                           speaker=spk_done("overlay switched"))
-            line = overlay_line(overlay == "on")
-            log.info("overlay %s by voice", overlay)
-            broadcast(type="overlay", on=overlay == "on", by="voice")
-            await self.confirm(qid, heard, line, followup)
-            return True
-        return False
-
-    async def said_command(self, said: "HeardTurn") -> bool:
-        """Mute and stop. True when one was said."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        command = "mute" if MUTE_SAID.match(heard.strip()) else \
-            "stop" if STOP_SAID.match(heard.strip()) or bargein.STOP.match(" ".join(heard.split())) else ""
-        if command:
-            # Done without a word: "mute" turns the microphone off, "stop" silences Sunday.
-            self.log_heard(qid, heard, followup=followup, command=command,
-                           speaker=spk_done(f"{command}: acts whoever says it"))
-            if command == "mute":
-                set_muted(True, "voice")
-            # Either way every speaker goes quiet now, whichever one heard it.
-            await self.barges.stop_everything(command)
-            broadcast(type="done", id=qid, command=command)
-            await self.send(type="idle")
-            return True
-        return False
 
     async def take_turn(self, said: "HeardTurn", me, wake: dict | None, segment) -> bool:
         """These words are for Sunday: the newest question wins, and talk mode answers it when it is on.
@@ -735,8 +646,8 @@ class CubeSession:
         if not barge and not always and await self.hearing.not_his_voice(said):
             return
         log.info("heard (%d ms to text): %s", (t_text - self.t_end) * 1000, heard)
-        if await self.said_talk_mode(said) or await self.said_always(said) or await self.said_voice(said) \
-                or await self.said_overlay(said) or await self.said_command(said):
+        if await self.commands.said_talk_mode(said) or await self.commands.said_always(said) or await self.commands.said_voice(said) \
+                or await self.commands.said_overlay(said) or await self.commands.said_command(said):
             return
         if await self.hearing.not_said_to_it(said, wake, playing):
             return
