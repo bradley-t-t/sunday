@@ -7,7 +7,7 @@ three zero" and "00:00" as four zeros, and ElevenLabs Flash, a small model, does
 normalize numbers reliably either. So dates, times, money, units, symbols and the
 written shorthand are turned into words here, the way someone would say them across
 the room. This goes to the voice alone: the events, the logs and the speech gate see the
-line as written, and PronunciationService.py respells the result for each engine after this.
+line as written, and PronunciationUtility.py respells the result for each engine after this.
 
 It never adds a fact. A year is dropped only when it is this year, a time zone only
 when it follows a clock time, and a written aside in brackets becomes a spoken one

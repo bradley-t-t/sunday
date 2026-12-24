@@ -23,7 +23,7 @@ reading is right (npm, API, Vercel, Supabase, GitHub); those rows stay so the wo
 ElevenLabs flash v2.5 drops a word wrapped in an SSML phoneme tag rather than saying it, so
 respelling is the only lever there.
 
-    python3 PronunciationService.py say "The site is live now."
+    python3 PronunciationUtility.py say "The site is live now."
 """
 import logging
 import re
