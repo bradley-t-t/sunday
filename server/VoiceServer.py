@@ -5,7 +5,6 @@ in health(). Message types are handled in the device and popup handlers below.""
 import asyncio
 import contextlib
 import hmac
-import http
 import io
 import itertools
 import json
@@ -25,7 +24,6 @@ import numpy as np
 import soxr
 import websockets
 from websockets.asyncio.server import serve
-from websockets.datastructures import Headers
 from websockets.http11 import Response
 from websockets.protocol import State
 import websockets.http11
@@ -87,6 +85,7 @@ from services.waits import WaitLineService as waits
 from utils.environments.EnvironmentUtility import env_flag, env_float, env_int, env_str
 from utils.files.FileUtility import read_json, write_json
 from utils.replies import BrevityUtility as brevity
+from utils.responses.HTTPResponseUtility import respond
 from utils.spoken_forms import SpokenFormUtility as spoken
 from utils.spoken_forms.SpokenFormUtility import brief
 from utils.texts.TextUtility import clock, sentences
@@ -4894,13 +4893,6 @@ def desk_status() -> dict:
         log.exception("the desk chat could not be looked up")
         return {"found": False, "error": str(e)[:120]}
     return {"found": bool(row), "id": row[0] if row else None, "title": row[3] if row else None}
-
-
-def respond(status: int, body, ctype: str = "application/json", length: bool = False) -> Response:
-    """An HTTP response: body as JSON unless it is bytes already."""
-    data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
-    headers = {"Content-Type": ctype, **({"Content-Length": str(len(data))} if length else {})}
-    return Response(status, http.HTTPStatus(status).phrase, Headers(headers), data)
 
 
 def phone_keyed(request) -> bool:
