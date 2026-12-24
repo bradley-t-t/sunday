@@ -48,8 +48,6 @@
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library, its wake
   words and its init script, installs `config.json` only when missing (the volume buttons write to it), retires
   the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
-- **Design.** `ops/design-upkeep-run.sh` fixes at most one fault in the Reactor a day and lands it
-  on `main` through a pull request and its check.
 
 ## The Pi jobs
 
