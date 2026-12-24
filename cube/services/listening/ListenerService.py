@@ -116,11 +116,15 @@ class Listener:
         if self.link.held_since is None:
             return
         log(f"held wake released after {time.monotonic() - self.link.held_since:.1f}s")
-        audio, self.link.held_audio, self.link.held_since = self.link.held_audio, [], None
+        self.link.held_since, self.link.releasing = None, True
         self.listen_since = time.monotonic()
-        await self.link.ws.send_json(type="wake")
-        for data in audio:
-            await self.link.ws.send_bytes(data)
+        try:
+            await self.link.ws.send_json(type="wake")
+            while self.link.held_audio:
+                await self.link.ws.send_bytes(self.link.held_audio.pop(0))
+        finally:
+            self.link.releasing = False
+            self.link.held_audio = []
         spawn(self.listen_watchdog(self.listen_since))
 
     async def listen_watchdog(self, since):

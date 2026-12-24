@@ -20,13 +20,15 @@ class BrainLink:
         self.ws = None
         self.held_since = None        # a wake heard with no connection, waiting for one
         self.held_audio = []
+        self.releasing = False       # held audio is being sent: live audio waits behind it
         self.reconnect = None
 
     def forward(self, data: bytes, ear: bool = False):
-        if self.ws and (self.state.ear_on if ear else self.state.listening):
+        if not ear and (self.held_since is not None or self.releasing):
+            if self.state.listening:
+                self.held_audio.append(data)   # what the speaker says after a held wake, sent on reconnect
+        elif self.ws and (self.state.ear_on if ear else self.state.listening):
             asyncio.ensure_future(self.safe(self.ws.send_bytes(data)))
-        elif not ear and self.held_since is not None and self.state.listening:
-            self.held_audio.append(data)   # what the speaker says after a held wake, sent on reconnect
 
     def ear_state(self, on: bool):
         """The open ear starts or stops: the brain reads the audio between as heard over its speech."""
