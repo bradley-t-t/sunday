@@ -87,6 +87,17 @@ TURN_SLOTS = threading.BoundedSemaphore(CONFIG["max_concurrent_turns"])
 TURNS = {}
 TURNS_LOCK = threading.Lock()
 
+# The sessions with a turn running. Two at once each resume the same transcript, and the next turn
+# remembers only the one that ended last.
+RUNNING = set()
+RUNNING_CHANGED = threading.Condition()
+# The site gives up on a turn at 50 s and tells the visitor the assistant is offline, so a turn that
+# waited for the one before it is answered by QUEUED_TURN_S, counted from when it arrived.
+SESSION_WAIT_S = 20
+QUEUED_TURN_S = 47
+# Sent as an ordinary reply: the site takes any error for an outage and mails the owner about it.
+STILL_ANSWERING = "I'm still working on your last message. Give me a moment, then send this one again."
+
 
 def authorized(header):
     """Whether the Authorization header carries the shared secret, compared in constant time."""
@@ -322,17 +333,40 @@ class Handler(BaseHTTPRequestHandler):
         if not resuming:
             session = str(uuid.uuid4())
 
-        if not claim_turn(session):
-            self.answer(429, {"error": "session turn ceiling reached"})
+        # Waited for before a slot is taken, so a waiting turn holds none.
+        arrived = time.monotonic()
+        with RUNNING_CHANGED:
+            queued = session in RUNNING
+            free = RUNNING_CHANGED.wait_for(lambda: session not in RUNNING, timeout=SESSION_WAIT_S)
+            if free:
+                RUNNING.add(session)
+        if not free:
+            self.answer(200, {"reply": STILL_ANSWERING, "session": session, "cost": 0.0})
             return
 
-        if not TURN_SLOTS.acquire(timeout=20):
-            self.answer(503, {"error": "busy"})
-            return
         try:
-            reply, cost, fault = run_turn(session, message, resuming)
+            if not claim_turn(session):
+                self.answer(429, {"error": "session turn ceiling reached"})
+                return
+
+            if not TURN_SLOTS.acquire(timeout=20):
+                self.answer(503, {"error": "busy"})
+                return
+            try:
+                clock = CONFIG["turn_timeout_seconds"]
+                if queued:
+                    clock = min(clock, arrived + QUEUED_TURN_S - time.monotonic())
+                reply, cost, fault = run_turn(session, message, resuming, timeout=clock)
+            finally:
+                TURN_SLOTS.release()
         finally:
-            TURN_SLOTS.release()
+            with RUNNING_CHANGED:
+                RUNNING.discard(session)
+                RUNNING_CHANGED.notify_all()
+
+        if queued and fault == "timeout":
+            self.answer(200, {"reply": STILL_ANSWERING, "session": session, "cost": 0.0})
+            return
 
         if fault:
             self.answer(502, {"error": fault, "session": session})
