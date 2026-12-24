@@ -81,7 +81,7 @@ async def follow_up_on_phone(about: str, answer: str, source: str = ""):
 
 
 async def tell_late(about: str, answer: str, asked: float, source: str = ""):
-    """Say a late lookup like an announcement where he is. In the house it is skipped only if the same
+    """Say a late lookup like an announcement where the speaker is. In the house it is skipped only if the same
     answer already played (late_find); source="phone" sends it to the phone alone.
     Returns what to wait on until it is delivered: the phone's task, the LateItem, or None when nothing is
     left to say."""
