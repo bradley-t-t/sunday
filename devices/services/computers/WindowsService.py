@@ -5,7 +5,8 @@ SundayDevice, which runs as the signed-in user on the desktop."""
 import time
 import uuid
 
-from utils.devices.DeviceUtility import DeviceError, last_json, powershell, ssh, wake_on_lan
+from services.connections.ConnectionService import powershell, ssh, wake_on_lan
+from utils.devices.DeviceUtility import DeviceError, last_json
 
 STATUS = r"""
 $os = Get-CimInstance Win32_OperatingSystem

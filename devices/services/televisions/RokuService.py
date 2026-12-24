@@ -8,8 +8,9 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from services.connections.ConnectionService import wake_on_lan
 from services.discoveries.DiscoveryService import locate, remember, remembered
-from utils.devices.DeviceUtility import DeviceError, wake_on_lan
+from utils.devices.DeviceUtility import DeviceError
 
 LIMITED = ("{name} is set to Limited for mobile apps, so it only takes remote buttons. On the TV: Settings, "
            "System, Advanced system settings, Control by mobile apps, Network access: Permissive.")

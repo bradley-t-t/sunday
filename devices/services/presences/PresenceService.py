@@ -37,9 +37,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from services.connections.ConnectionService import ssh  # noqa: E402
 from services.discoveries.DiscoveryService import neighbours  # noqa: E402
 from services.thermostats.SensiService import SensiService  # noqa: E402
-from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, last_json, log, read_json, ssh, write_json  # noqa: E402
+from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, last_json, log, read_json, write_json  # noqa: E402
 
 READER = Path(__file__).with_name("FindMyReaderService.swift")
 SETTINGS = REGISTRY.with_name("presence.json")

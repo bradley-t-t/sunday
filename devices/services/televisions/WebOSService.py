@@ -8,8 +8,9 @@ import sys
 import time
 from pathlib import Path
 
+from services.connections.ConnectionService import wake_on_lan
 from services.discoveries.DiscoveryService import locate, remember, remembered
-from utils.devices.DeviceUtility import STATE, DeviceError, log, read_json, wake_on_lan, write_json
+from utils.devices.DeviceUtility import STATE, DeviceError, log, read_json, write_json
 
 KEYS = {
     "home": "HOME", "back": "BACK", "exit": "EXIT", "up": "UP", "down": "DOWN", "left": "LEFT",

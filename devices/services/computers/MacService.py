@@ -4,7 +4,8 @@ import json
 import shlex
 import time
 
-from utils.devices.DeviceUtility import DeviceError, last_json, ssh, wake_on_lan
+from services.connections.ConnectionService import ssh, wake_on_lan
+from utils.devices.DeviceUtility import DeviceError, last_json
 
 STATUS = r"""
 batt=$(pmset -g batt | grep -Eo '[0-9]+%;[^;]*' | head -1)
