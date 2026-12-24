@@ -49,7 +49,7 @@ async def route_dictating(q: dict) -> Response:
             qid = cube.qid
             cube.drop_idle("someone is dictating")
             if cube.vad is not None:
-                await cube.standdown("someone is dictating")     # a follow-up window nobody has spoken in
+                await cube.wakes.standdown("someone is dictating")     # a follow-up window nobody has spoken in
             broadcast(type="idle", id=qid)      # no listen follows to take its place on the popups
     return respond(200, {"ok": True})
 

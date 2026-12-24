@@ -41,7 +41,7 @@ def one_answer_main():
 
         async def went_ahead(word=True, sure=True):
             mac.vad = object()        # what on_wake would open, without the models
-        mac.on_wake = went_ahead
+        mac.wakes.on_wake = went_ahead
         return cube, mac
 
 
@@ -49,7 +49,7 @@ def one_answer_main():
         """What a Mac wake is told while the cube is as cube_setup leaves it: go or standdown."""
         cube, mac = fresh()
         cube_setup(cube)
-        await mac.ear_wake(True)
+        await mac.wakes.ear_wake(True)
         return next((m for m in mac.ws.msgs if m in ("go", "standdown")), "nothing")
 
 
@@ -58,7 +58,7 @@ def one_answer_main():
         mac_setup leaves it."""
         cube, mac = fresh()
         mac_setup(mac)
-        yields = await cube.cube_yields()
+        yields = await cube.wakes.cube_yields()
         return yields, "standdown" in mac.ws.msgs
 
 

@@ -28,13 +28,13 @@ from constants.commands.SpokenCommandConstants import (
 from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
-    ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
-    ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
-    NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB,
-    OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN,
-    OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT,
-    SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE,
-    WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+    ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, ECHO_LAG, END_SILENCE, ENROLL_ASK, FILLER_AFTER, FOLLOWUP,
+    FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB,
+    NO_SPEECH_TIMEOUT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP,
+    OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL,
+    PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S,
+    SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S,
+    WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -48,10 +48,9 @@ from services.claude_sessions.VoiceSessionService import free_thread, inflight, 
 from services.conversations import HistoryService as history
 from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
-    arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
-    light_on, orphans, others_saying_trigger, over_claim, over_live, over_woken, overlay_line, overlays,
-    playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state, speakers,
-    tell_computer_audio, viewers, words_past_name)
+    computer_playing, computers, cubes, cubes_hearing, home_cubes, keep_over, light_on, orphans, over_claim, over_live,
+    overlay_line, overlays, playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio,
+    set_overlay_state, speakers, tell_computer_audio, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
 from services.events.PopupSyncService import keep_in_sync, snapshot, start_chats
@@ -93,6 +92,7 @@ from services.voices.VoiceModelService import (
     TTS_RATE, turn_ender, voice_rules, voiceprint)
 from services.voices.VoiceStreamService import eleven, kokoro
 from services.waits.WaitGivenService import wait_feedback, wait_landed, wait_lines
+from services.wakes.WakeArbiterService import WakeArbiter
 from utils.environments.EnvironmentUtility import env_float, env_int
 from utils.files.FileUtility import write_json
 from utils.replies import BrevityUtility as brevity
@@ -545,6 +545,7 @@ class CubeSession:
         self.turned_down = 0.0         # when what it was saying was last turned down or stopped
         self.turned_down_why = ""
         self.listen_due = 0.0          # when a reply last asked it for a follow-up window
+        self.wakes = WakeArbiter(self)
         self.barges = CubeBarge(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
@@ -802,161 +803,26 @@ class CubeSession:
                  f", echo {'playing' if echo.get('playing') else 'quiet'} residual "
                  f"{echo.get('excess_db')} dB over its own" if echo else "")
         if dictating() and data.get("by") != "button":
-            await self.standdown("someone is dictating")
+            await self.wakes.standdown("someone is dictating")
             return
         if word:
             self.wake_info = {k: data.get(k) for k in ("prob", "level", "sure", "floor", "echo", "by", "lead")}
             self.preroll = decode_pcm(data.get("preroll"))
         if word and self.ear:
             # Never awaited here: audio held on the Mac only follows the verdict.
-            spawn(self.ear_wake(data.get("sure", True)))
+            spawn(self.wakes.ear_wake(data.get("sure", True)))
             return
         if self.ear and not self.away and (hearing := cubes_hearing()):
             # Its follow-up window would hear the cube's voice as the speaker's.
-            await self.standdown(f"follow-up window: {', '.join(c.device for c in hearing)} is talking "
+            await self.wakes.standdown(f"follow-up window: {', '.join(c.device for c in hearing)} is talking "
                                  "and hears him itself")
             return
-        if word and not self.ear and await self.cube_yields():
+        if word and not self.ear and await self.wakes.cube_yields():
             return
-        await self.on_wake(word, data.get("sure", word))
+        await self.wakes.on_wake(word, data.get("sure", word))
 
     _ON = {"hello": _on_hello, "presence": _on_presence, "hw_mute": _on_hw_mute, "unmute": _on_unmute, "light": _on_light,
            "playing": _on_playing, "ear": _on_ear, "stopped": _on_stopped, "preroll": _on_preroll, "wake": _on_wake}
-
-    async def standdown(self, why: str):
-        log.info("%s stands down: %s", self.device, why)
-        if self.vad is not None:
-            self.vad = None
-        if self.barge is not None:
-            await self.barges.release_barge(self.barge, go_on("stood down: " + why), "", getattr(self, "qid", None))
-        await self.send(type="standdown", why=why)
-        if any(c.barge and self in c.barge["devices"] for c in cubes if c is not self):
-            # The other device took this wake and the speaker is talking over this one: stay ducked.
-            await self.send(type="duck", on=True)
-
-    async def cube_yields(self) -> bool:
-        """A cube wake wins unless the Mac was already cleared for this word or is still listening, or
-        the wake is the Mac saying "Sunday" in a reply."""
-        now = time.monotonic()
-        arb.cube_woke_at = now
-        arb.cube_woke.set()
-        at_mac = [c for c in cubes if at_it_now(c)]
-        if at_mac and now - arb.ear_cleared_at >= EAR_LATE_CUBE:
-            # The speaker is at a computer: its ear hears from a foot away and answers there. Its
-            # report of this same word is waited for, as the Mac waits for the cube's otherwise.
-            log.info("%s waits up to %d ms for %s: he is at it", self.device, EAR_WAIT * 1000, at_mac[0].device)
-            arb.cube_waiting += 1
-            arb.ear_went.clear()
-            try:
-                await asyncio.wait_for(arb.ear_went.wait(), EAR_WAIT)
-            except asyncio.TimeoutError:
-                pass
-            finally:
-                arb.cube_waiting -= 1
-            now = time.monotonic()
-        mac = arb.ear_dev
-        # The listen the Mac went ahead with, still open: this is the speaker going on there.
-        mac_listening = mac is not None and mac.vad is not None and not mac.followup and mac.is_open()
-        if now - arb.ear_cleared_at < EAR_LATE_CUBE or mac_listening:
-            if mac is not None and mac.vad is not None and not mac.words_ok and not at_it_now(mac):
-                # The Mac went ahead on a sound or a far-off word and has heard nothing
-                # yet; the cube heard the name itself, so the speaker is by the cube: it answers.
-                await mac.standdown("the cube heard it, and the Mac had heard no words yet")
-            else:
-                await self.standdown("he is at the Mac, and it heard him" if mac is not None and at_it_now(mac)
-                                     else "the Mac already took this wake" if now - arb.ear_cleared_at < EAR_LATE_CUBE
-                                     else "the Mac is already listening to him")
-                return True
-        if others_saying_trigger(self):
-            await self.standdown("heard another device say its own trigger word")
-            return True
-        return False
-
-    async def ear_wake(self, sure: bool):
-        """A wake from the Mac: held until the cube has had its chance, unless the speaker is at this
-        computer now (at_it_now), when it answers where the speaker is."""
-        now = time.monotonic()
-        # The open ears' stretches are only taken over once the Mac goes ahead (on_wake): a
-        # wake that stands down here leaves them to finish what they heard.
-        if others_saying_trigger(self):
-            await self.standdown("another device is saying its own trigger word")
-            return
-        cubes_here = [c for c in speakers() if not c.ear and not c.hw_muted]
-        if self.away:
-            why = "away from home"
-        elif not cubes_here:
-            why = "no cube listening"
-        else:
-            if hearing := cubes_hearing(now):
-                await self.standdown(f"{', '.join(c.device for c in hearing)} could be heard when the word was said")
-                return
-            if listening := cubes_listening(now):
-                await self.standdown(f"{', '.join(c.device for c in listening)} is already listening to him")
-                return
-        if not self.away and cubes_here and at_it_now(self):
-            if now - arb.cube_woke_at < EAR_CUBE_BEFORE and not arb.cube_waiting:
-                await self.standdown("the cube heard it first and is answering")
-                return
-            why = f"he is at it (used {time.time() - self.used_at:.0f} s ago)"
-        elif not self.away and cubes_here:
-            if now - arb.cube_woke_at < EAR_CUBE_BEFORE:
-                await self.standdown("the cube heard it")
-                return
-            arb.cube_woke.clear()
-            try:
-                await asyncio.wait_for(arb.cube_woke.wait(), EAR_WAIT)
-                await self.standdown(f"the cube heard it {(arb.cube_woke_at - now) * 1000:.0f} ms later")
-                return
-            except asyncio.TimeoutError:
-                why = f"the cube did not hear it in {EAR_WAIT * 1000:.0f} ms"
-            if hearing := cubes_hearing():
-                await self.standdown(f"{', '.join(c.device for c in hearing)} started talking and hears him itself")
-                return
-        log.info("%s goes ahead: %s", self.device, why)
-        arb.ear_cleared_at = time.monotonic()
-        arb.ear_dev = self
-        arb.ear_went.set()
-        await self.on_wake(True, sure)
-        # hold: the ding waits for the brain's "speech", which it sends once the wake word is
-        # heard in what the Mac sends (and, enforcing, once the voice is the speaker's).
-        await self.send(type="go", hold=True)
-
-    async def on_wake(self, word: bool = True, sure: bool = True):
-        # Waking it while it talks cuts that answer, or an announcement, off. A question
-        # still being looked into carries on until the speaker asks a newer one.
-        if not word and self.vad is not None:
-            log.info("follow-up window already open; ignoring the second")
-            return
-        over_woken()
-        if word:
-            for c in list(cubes):
-                if c is not self:
-                    c.drop_idle(f"a wake on {self.device}")
-        if not word and mute.muted:
-            await self.send(type="stop_listening")
-            await self.send(type="idle")
-            return
-        if not word and AUDIO_GATE and computer_playing() and time.monotonic() >= self.enroll_until:
-            log.info("discarded follow-up window: computer audio playing on %s", ", ".join(playing_machines()))
-            await self.send(type="stop_listening")
-            await self.send(type="idle")
-            return
-        # A barge-in ducks every talking device rather than cutting it off, until BargeInService.py
-        # decides. Real words only: a cough turns nothing down.
-        talking = [d for d in [self] + [c for c in cubes if c is not self] if d.is_talking()]
-        self.barge = self.barges.barge_context(talking) if talking else None
-        self.open_mic(followup=not word, sure=word and sure)
-        self.duck_later = [d for d in talking if d is not self]
-        if self.words_ok:
-            await self.duck_others()
-        if self.barge:
-            log.info("barge-in on %s while %s talking: ducked once words are heard, not cut", self.device,
-                     ", ".join(d.device for d in talking))
-        if self.by_word and self.preroll is not None:
-            spawn(self.word_check())
-        if self.hold and self.preroll is not None:
-            # The wake word alone may already be plainly the owner's: then the chime comes at once.
-            spawn(self.early_check("wake word"))
 
     async def early_check(self, what: str):
         """While a held wake listens: score what there is so far, and clear it the moment it
