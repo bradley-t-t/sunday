@@ -1,10 +1,12 @@
 """What the background jobs came to, said where the question was asked."""
 
+import asyncio
 import time
 
 from constants.voices.VoiceConfig import log
 from services.actions.TurnFileService import turn_who
 from services.follow_ups.LateAnswerService import tell_late
+from services.outputs.SpeechOutService import late_targets, LateItem
 from services.phones.PhoneJobService import PHONE_FIND_LABEL, phone_jobs, phone_recall
 
 
@@ -36,6 +38,13 @@ async def job_report(items: list):
     phone = all(i in found or i.get("source") == "phone"
                 or (turn_who.get(str(i.get("qid") or "")) or {}).get("source") == "phone" for i in items)
     try:
-        await tell_late(about, answer, asked, source="phone" if phone else "")
+        got = await tell_late(about, answer, asked, source="phone" if phone else "")
+        if isinstance(got, LateItem):
+            await got.done.wait()
+        elif got is not None:
+            await asyncio.shield(got)
     except Exception:
         log.exception("a job's report could not be said: %s", answer[:200])
+        # Raised so the pickup says it again; otherwise the phone already has it.
+        if not phone and late_targets():
+            raise

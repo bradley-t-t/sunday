@@ -51,7 +51,8 @@ class JobReports:
         batch, self.pending, self._flusher = self.pending, [], None
         if not batch:
             return
-        sending = {n for n, _ in batch}
+        sending = {n for n, item in batch if item["kind"] in FINAL}
+        ends = {n: self.store.row(n)["ended"] for n in sending}
         self.sending |= sending
         try:
             await self.report([item for _, item in batch])
@@ -61,8 +62,10 @@ class JobReports:
         finally:
             self.sending -= sending
         for n, item in batch:
-            if item["kind"] in FINAL:
-                self.store.update(n, reported=1, updated=self.store.row(n)["updated"])
+            row = self.store.row(n)
+            # A job picked back up while its end waited to be said has another end to report.
+            if item["kind"] in FINAL and (row["status"], row["ended"]) == (item["kind"], ends[n]):
+                self.store.update(n, reported=1, updated=row["updated"])
 
     async def flush(self):
         """Send whatever is waiting now (for shutdown and tests)."""

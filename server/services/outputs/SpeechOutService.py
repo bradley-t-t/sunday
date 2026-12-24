@@ -259,6 +259,7 @@ class LateItem:
         self.tries = 0
         self.came = ["/late" if source == "late" else "/say"]
         self.done_at = 0.0
+        self.done = asyncio.Event()    # set once it is settled: heard, stopped or given up on
 
 
 late_items: list = []
@@ -401,6 +402,7 @@ async def late_play(item: LateItem, targets: list):
                  "once he is done", item.qid, "; ".join(f"{c.device}: {o}" for c, o in zip(targets, outs)))
     if item.state != "waiting":
         item.done_at = time.time()
+        item.done.set()
 
 
 async def late_worker():
@@ -418,6 +420,8 @@ async def late_worker():
             item.tries += item.state == "waiting"
             item.state = "unheard" if item.tries >= LATE_TRIES else "waiting"
             item.done_at = time.time()
+            if item.state != "waiting":
+                item.done.set()
             await asyncio.sleep(1)
 
 

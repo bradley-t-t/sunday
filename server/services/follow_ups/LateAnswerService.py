@@ -82,7 +82,10 @@ async def follow_up_on_phone(about: str, answer: str, source: str = ""):
 
 async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     """Say a late lookup like an announcement where he is. In the house it is skipped only if the same
-    answer already played (late_find); source="phone" sends it to the phone alone."""
+    answer already played (late_find); source="phone" sends it to the phone alone.
+    Returns what to wait on until it is delivered: the phone's task, the LateItem, or None when nothing is
+    left to say."""
+    out = None
     # A late reply goes back where the question came from: the phone for a phone question; for the house,
     # the phone only when no house speaker can take it (none connected, or the owner is away).
     if source == "phone" or not late_targets():
@@ -91,11 +94,11 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
         out.add_done_callback(follow_ups_out.discard)
     if source == "phone":
         notes.log("late", f"{about} -> (sent to the phone)")
-        return
+        return out
     qid = new_qid()
     if (item := late_find(answer)) is not None:
         late_join(item, "/late")
-        return
+        return out or item
     # Every sentence of the answer already said word for word since the question: nothing to say.
     kept, refused = await precheck(answer, asked, qid, "late", use_judge=False, quiet=True)
     if not kept:
@@ -103,11 +106,11 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
             repeat_refused(refused[0], repeats.Line(" ".join(answer.split()), 0, qid, "", "content", "late"),
                            {"question": about}, asked)
         notes.log("late", f"{about} -> (already said)")
-        return
+        return out
     line, _ = await precheck(late_words(answer), asked, qid, "late")
     if not line:
         notes.log("late", f"{about} -> (already said)")
-        return
+        return out
     prog = in_progress()
     verdict = await speech_gate.check(line, about, [], prog, "late answer")
     gate_log(verdict, line, qid, "late", 0, about, [], prog)
@@ -115,10 +118,12 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
         # Never worded again: a rewording can claim work that never happened. The phone
         # already has the answer itself.
         log.error("late answer not said in the house: refused by the speech gate: %s", line[:160])
-        return
+        return out
     # The chat may have read the same answer out through /say while this was being worded.
     if (item := late_find(answer, line)) is not None:
         late_join(item, "/late")
-        return
+        return out or item
     log.info("late answer: %s", line[:120])
-    late_add(LateItem(qid, line, answer, "late", asked, about, asked))
+    item = LateItem(qid, line, answer, "late", asked, about, asked)
+    late_add(item)
+    return out or item
