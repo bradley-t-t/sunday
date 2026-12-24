@@ -26,11 +26,13 @@
       "views/**/*.woff2",
       "components/drawings/ReactorParts.js",
       "utils/circumstances/CircumstanceUtility.js",
+      "utils/chats/*.js",
       "services/bridges/*.js",
       "services/menus/MenuBarService.js",
       "services/chats/*.js",
       "services/devices/*.js",
       "services/dictations/*.js",
+      "constants/chats/*.js",
       "constants/prompts/*.md"
     ],
     "mac": {

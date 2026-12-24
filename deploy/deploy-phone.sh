@@ -23,7 +23,7 @@ for f in $(git ls-files phone | sed 's|^phone/||'); do
 done
 # The chat engine the gateway runs, which the desktop app shares. It is started
 # fresh for each message, so a new copy needs no restart.
-for f in $(git ls-files popup/services/chats popup/constants/prompts); do
+for f in $(git ls-files popup/services/chats popup/constants/prompts popup/constants/chats 'popup/utils/chats/*.js'); do
   case $f in */LocalChatService.js|*/ChatHostService.js|*/ChatLinkService.js) continue ;; esac
   cmp -s "$f" "$DEST/$f" && continue
   mkdir -p "$DEST/$(dirname "$f")" && cp "$f" "$DEST/$f" \
