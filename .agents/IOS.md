@@ -85,10 +85,10 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 - An answer that takes longer than its question can wait (a lookup, a job, a phone question past
   15 seconds, `PHONE_ANSWER_S`) comes back as a follow-up. The app holds a request open on
   `/car/followups`.
-- It is said aloud, after the news waves, only while the app is in front, nothing else is being
-  said or heard, and it answers the last question asked on this phone in the last three minutes.
-  Otherwise it is a notification of at most two sentences (the Pi's `brief`), with the app in
-  front too. Tapping the notification says the whole answer.
+- It is said aloud, after the news waves, only while the app is in front, nothing else is being said or heard, and it
+  answers the last question asked on this phone in the last three minutes. Otherwise it is a notification of at most
+  two sentences (the Pi's `brief`), with the app in front too. Tapping it says the whole answer, over anything begun
+  before the tap and after anything begun since; Stop, or a tap that stops an answer, drops those tapped before it.
 - The app never starts talking on its own. An answer that came to nothing is never sent: the Pi
   starts a job that finds the real answer.
 - While the app is asleep a background refresh (`com.trentontaylor.sunday.followups`) checks now
