@@ -3,7 +3,8 @@ import asyncio
 import os
 import time
 
-from services.audio.CubeAudioService import WebSocket, log
+from services.audio.CubeAudioService import log
+from services.links.WebSocketService import WebSocket
 from services.rings.RingLightService import LIT
 from services.tasks.BackgroundTaskService import spawn
 
