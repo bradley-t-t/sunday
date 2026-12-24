@@ -5,6 +5,7 @@ import json
 
 import MacWakeReplay as fakes
 import VoiceServer as V
+from services.wakes import WakeCheckService as wake_check
 
 
 def mac_wake_main():
@@ -35,7 +36,8 @@ def mac_wake_main():
 
 
     V.followed_up = stop_at_answer
-    V.directed = said_to_sunday
+    for part in (V, wake_check):
+        part.directed = said_to_sunday
 
 
     async def replay(name: str, prob: float, level: float) -> tuple:

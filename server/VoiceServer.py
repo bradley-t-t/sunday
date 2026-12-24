@@ -33,8 +33,7 @@ from constants.voices.VoiceConfig import (
     NO_SPEECH_TIMEOUT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP,
     OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL,
     PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S,
-    SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S,
-    WRITE_LIMIT)
+    SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -88,11 +87,12 @@ from services.startups.OptionalPartService import _missing, chats, jobs, live, r
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
-    go_on, loudness, new_vad, notes, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed,
-    TTS_RATE, turn_ender, voice_rules, voiceprint)
+    go_on, new_vad, notes, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed, TTS_RATE,
+    turn_ender, voice_rules, voiceprint)
 from services.voices.VoiceStreamService import eleven, kokoro
 from services.waits.WaitGivenService import wait_feedback, wait_landed, wait_lines
 from services.wakes.WakeArbiterService import WakeArbiter
+from services.wakes.WakeCheckService import WakeCheck
 from utils.environments.EnvironmentUtility import env_float, env_int
 from utils.files.FileUtility import write_json
 from utils.replies import BrevityUtility as brevity
@@ -114,7 +114,6 @@ async def _below(program, *args, **kw):
 asyncio.create_subprocess_exec = _below
 
 
-LEVEL_EVERY = 0.05           # the popups hear how loud the speaker is this often at most
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands
 
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
@@ -527,25 +526,20 @@ class CubeSession:
         self.wake_info = None          # the last wake word's report: prob, level, the cube's echo figures
         self.preroll = None            # the wake word itself, the 1.5 s before it fired
         self.hold = False              # this wake's chime, ring and overlay wait for the speaker check
-        self.spk_ok = False            # the speaker check has cleared this wake
-        self.spk_busy = False
         self.spk_early = None          # the last score taken while the speaker was still talking
         self.spk_next = SPEAKER_EARLY_S   # seconds heard at which a held wake is scored next
         self.enroll_until = 0.0        # the next follow-up window here is the owner's enrollment, until then
         self.followup = False
         self.qid = None
-        self.shown = False             # the popups were told of this listen
-        self.level_at = 0.0            # when they last heard how loud the speaker is
         self.by_word = False           # this listen began with the wake word, which must be heard in it
         self.words_ok = False          # words have been heard: only then does it chime, light or show
-        self.words_busy = False
-        self.duck_later = []           # devices talking at the wake, turned down once words are heard
         self.sounding = None           # its speaker heard in the room, as it reports; None: it never has
         self.heard_until = -1e9        # when its speaker was last heard in the room, echo tail included
         self.turned_down = 0.0         # when what it was saying was last turned down or stopped
         self.turned_down_why = ""
         self.listen_due = 0.0          # when a reply last asked it for a follow-up window
         self.wakes = WakeArbiter(self)
+        self.checks = WakeCheck(self)
         self.barges = CubeBarge(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
@@ -787,10 +781,10 @@ class CubeSession:
     async def _on_preroll(self, data: dict):
         # The Mac's wake word itself, sent once the wake was cleared.
         self.preroll = decode_pcm(data.get("pcm"))
-        if self.hold and not self.spk_ok and self.vad is not None:
-            spawn(self.early_check("wake word"))
+        if self.hold and not self.checks.spk_ok and self.vad is not None:
+            spawn(self.checks.early_check("wake word"))
         if self.by_word and not self.words_ok and self.vad is not None:
-            spawn(self.word_check())
+            spawn(self.checks.word_check())
 
     async def _on_wake(self, data: dict):
         if self.ear and data.get("idle") is not None:
@@ -823,200 +817,6 @@ class CubeSession:
 
     _ON = {"hello": _on_hello, "presence": _on_presence, "hw_mute": _on_hw_mute, "unmute": _on_unmute, "light": _on_light,
            "playing": _on_playing, "ear": _on_ear, "stopped": _on_stopped, "preroll": _on_preroll, "wake": _on_wake}
-
-    async def early_check(self, what: str):
-        """While a held wake listens: score what there is so far, and clear it the moment it
-        is plainly the owner's voice. Anything less waits for the whole utterance, unseen and unheard."""
-        if self.spk_busy or self.spk_ok or not self.hold:
-            return
-        self.spk_busy = True
-        qid = self.qid
-        try:
-            audio = self.preroll if what == "wake word" else self.wake_audio()
-            spk = await speaker_score(audio)
-            self.spk_early = spk
-            if self.qid != qid or self.vad is None:
-                return
-            action, why = speaker_action(spk, barge=bool(self.barge), playback=own_playback(self.wake_info))
-            if spk.get("verdict") == "accept" and action == "pass":
-                log.info("speaker check (%s) on %s: %.3f, his voice: chime %.0f ms after the wake", what, self.device,
-                         spk["score"], (time.monotonic() - self.listen_started) * 1000)
-                await self.verified()
-            else:
-                log.info("speaker check (%s) on %s: %s %s, holding the chime (%s)", what, self.device,
-                         spk.get("score"), spk.get("verdict"), why)
-        finally:
-            self.spk_busy = False
-
-    async def verified(self):
-        """The voice is the speaker's: once words have been heard too, the device chimes and lights,
-        and the overlay shows."""
-        if self.spk_ok:
-            return
-        self.spk_ok = True
-        if self.words_ok:
-            await self.show()
-
-    async def word_check(self):
-        """Check that "Sunday" is in the second before the wake fired. Nothing chimes, lights or shows until
-        real words arrive (partial()), so coughs and TV never get that far."""
-        if self.words_ok or self.words_busy or self.preroll is None:
-            return
-        self.words_busy = True
-        qid, began = self.qid, time.monotonic()
-        try:
-            text, scored = await asyncio.get_running_loop().run_in_executor(
-                None, transcribe_scored, self.preroll[-int(WORD_CHECK_S * RATE):], False)
-        except Exception:
-            log.exception("wake word check failed")
-            return
-        finally:
-            self.words_busy = False
-        if self.qid != qid or self.vad is None or self.words_ok:
-            return
-        ms = (time.monotonic() - began) * 1000
-        named = nonspeech.wake_word_heard(text, scored)
-        if named and nonspeech.wake_word_heard(said_lately(began - 3.0)):
-            named = False      # a word like its name, in what a device was just saying itself
-        if named:
-            # Its name alone is not a request: nothing chimes until the speaker's words are in (words_in).
-            log.info("wake word heard on %s in %.0f ms: %s; nothing chimes until his words are in",
-                     self.device, ms, text)
-            self.named = True
-        elif self.ear and self.barge and self in self.barge["devices"]:
-            # A nameless wake while it talks is its own reply: close the mic now and leave the
-            # speaker's words to the open ear.
-            log.info("no wake word in the wake on %s over its own reply (%.0f ms, %r): the mic closes",
-                     self.device, ms, text)
-            self.log_heard(qid, text, discarded="no words: no name in a wake over its own reply")
-            self.vad = None
-            await self.barges.release_barge(self.barge, go_on("no name over its own reply"), "", qid)
-            await self.close_mic(qid)
-        else:
-            # Its name may still turn up in what the speaker goes on to say (words_in).
-            log.info("no wake word in the wake on %s (%.0f ms, %r): nothing chimes, lights or shows until "
-                     "words are heard", self.device, ms, text)
-
-    async def words_in(self, text: str, scored: list):
-        """A running transcript of an uncleared listen. A stop or mute clears it; otherwise it needs real
-        words and its name (a follow-up needs only words), then words_for_sunday."""
-        plain = " ".join(text.split())
-        if MUTE_SAID.match(plain) or STOP_SAID.match(plain) or bargein.STOP.match(plain):
-            await self.heard_words("a stop")
-            return
-        if not words_past_name(text, scored):
-            return
-        if self.named:
-            why = "words after its name"
-        elif nonspeech.wake_word_heard(text, scored):
-            self.named = True
-            why = "its name, as he goes on"
-        elif self.by_word:
-            return     # a wake no name has cleared: a cough, a television or the room, until its name turns up
-        else:
-            why = "words"
-        # Off the running transcripts, so a stop said meanwhile is still caught at once.
-        self.ask_if_his(why, text)
-
-    def ask_if_his(self, why: str, text: str):
-        """Put these words to words_for_sunday: now, or next if it is already asking."""
-        self.said_next = (why, text)
-        if not self.said_busy:
-            self.said_busy = True
-            spawn(self.words_for_sunday())
-
-    async def words_for_sunday(self):
-        """Check that the newest words are the owner's (voice score, else the directed judge; a late judge
-        lets them through). Nothing chimes or shows until then; nothing is dropped here."""
-        qid, vad = self.qid, self.vad
-        try:
-            while self.said_next and self.qid == qid and self.vad is vad and not self.words_ok:
-                (why, text), self.said_next = self.said_next, None
-                n = len(nonspeech.words(text))
-                if n <= self.said_upto:
-                    continue
-                self.said_upto = n
-                spk = await speaker_score(self.wake_audio())
-                score = spk.get("score")
-                verdict = None
-                if score is not None and score >= SPEAKER_HIS:
-                    # The owner's voice clears the chime and duck; without a name or wake, the words
-                    # still show only once the final judge accepts them.
-                    ok, by = True, f"his voice, {score:.2f}"
-                elif n < 2:
-                    continue        # one word is too little for the judge, which calls it overheard
-                elif self.idle and score is not None and score < not_his_line(self):
-                    continue        # always listening: plainly someone else's, dropped when it ends
-                else:
-                    verdict = await directed(text, self.idle)
-                    ok, by = verdict is not False, "said to Sunday" if verdict else "no verdict in time"
-                if self.qid != qid or self.vad is not vad or self.words_ok:
-                    return
-                if ok:
-                    self.judged = by == "said to Sunday"
-                    if verdict is True:
-                        self.show_ok = True     # no verdict in time clears the listen, but shows nothing
-                    await self.heard_words(f"{why}; {by}")
-                    return
-                log.info("words on %s read as overheard (voice %s): nothing shows yet: %s", self.device,
-                         "unscored" if score is None else f"{score:.2f}", text[:80])
-        finally:
-            if self.qid == qid and self.vad is vad:
-                self.said_busy = False      # otherwise the next listen has begun, and is its own
-
-    async def heard_words(self, why: str):
-        """Words, not a sound: whatever was talking turns down for the speaker now, and once the voice
-        is the speaker's too (when that is checked) the device chimes and lights and the overlay shows."""
-        if self.words_ok:
-            return
-        self.words_ok = True
-        log.info("words on %s (%s), %.0f ms after the mic opened", self.device, why,
-                 (time.monotonic() - self.listen_started) * 1000)
-        await self.duck_others()
-        if not self.hold or self.spk_ok:
-            await self.show()
-
-    async def duck_others(self):
-        devs, self.duck_later = self.duck_later, []
-        for dev in devs:
-            await dev.send(type="duck", on=True)
-
-    async def show(self):
-        await self.send(type="speech")
-        if self.show_pending and not self.unmute_only:
-            self.show_listening()
-        self.show_pending = False
-
-    def show_listening(self):
-        """The popups hear that this listen is open, whether its name opened it, and whether it cut in on
-        what was being said."""
-        self.shown = True
-        broadcast(type="listening", id=self.qid, device=self.device, ear=self.ear, followup=self.followup,
-                  named=self.named, cut=bool(self.barge))
-
-    def show_level(self, samples: np.ndarray):
-        """The popups hear how loud the speaker is, in a listen they were told of."""
-        now = time.monotonic()
-        if not viewers or not self.shown or now - self.level_at < LEVEL_EVERY or not len(samples):
-            return
-        self.level_at = now
-        with contextlib.suppress(Exception):     # never in the way of the audio itself
-            broadcast(type="level", who="you", id=self.qid, v=loudness(samples, -50, -12))
-
-    async def his_turn(self, vad):
-        """The popups hear that the mic is open for the speaker to go on, until the window closes or
-        someone talks in it."""
-        qid = self.qid
-        broadcast(type="turn", on=True, id=qid, seconds=self.no_speech_timeout)
-        while self.vad is vad and not self.heard_speech:
-            await asyncio.sleep(0.05)
-        broadcast(type="turn", on=False, id=qid)
-
-    def wake_audio(self) -> np.ndarray:
-        """The wake word, if the device sent it, and everything heard since."""
-        parts = ([self.preroll] if self.preroll is not None else []) + \
-            ([np.concatenate(self.heard_audio)[MIC_SETTLE:]] if self.heard_audio else [])
-        return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
     def saying_now(self) -> list:
         """The answers and announcements this device is saying or still has to finish."""
@@ -1170,7 +970,7 @@ class CubeSession:
         # The open ear's detector starts afresh after the listen, whatever happens then.
         self.over_vad = new_vad(OVER_END_SILENCE, OVER_MAX)
         self.over_base = self.over_n
-        self.wake_info, self.preroll, self.barge, self.duck_later = None, None, None, []
+        self.wake_info, self.preroll, self.barge, self.checks.duck_later = None, None, None, []
         self.open_mic(followup=True, idle=True)
         log.info("always listening on %s: speech %.1f s in, listening to it", self.device, (self.over_n - start) / RATE)
         return talk.pcm16(clip)
@@ -1501,9 +1301,9 @@ class CubeSession:
             # Woken while it was talking, its own voice can be in what it heard; woken quiet,
             # only the last moment of it; a follow-up window opens once its playback is over.
             own_after = None if barge else self.listen_started - (0.0 if self.followup else OWN_TAIL)
-            wake = {"preroll": self.preroll, "info": self.wake_info, "hold": self.hold, "cleared": self.spk_ok,
+            wake = {"preroll": self.preroll, "info": self.wake_info, "hold": self.hold, "cleared": self.checks.spk_ok,
                     "prob": (self.wake_info or {}).get("prob"), "words": self.words_ok, "by_word": self.by_word,
-                    "judged": getattr(self, "judged", False),
+                    "judged": getattr(self.checks, "judged", False),
                     "named": getattr(self, "named", False), "idle": self.idle}
             task = spawn(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
                                    heard=heard, began=began, own_after=own_after, wake=wake,
@@ -1547,25 +1347,25 @@ class CubeSession:
         # A follow-up window has no chime to hold, but what shows of it waits the same way.
         self.hold = SPEAKER and voiceprint.enforcing and not self.unmute_only \
             and (self.wake_info or {}).get("by") != "button"
-        self.spk_ok, self.spk_busy, self.spk_early, self.spk_next = False, False, None, SPEAKER_EARLY_S
+        self.checks.spk_ok, self.checks.spk_busy, self.spk_early, self.spk_next = False, False, None, SPEAKER_EARLY_S
         # Nothing chimes or shows until words are heard (word_check or words_in), which a cough
         # never has. The button means someone is at the cube, so it needs no words.
         button = (self.wake_info or {}).get("by") == "button"
         self.by_word = not followup and not button
-        self.words_ok, self.words_busy, self.duck_later = button, False, []
-        self.said_busy, self.said_upto, self.said_next = False, 0, None   # words_for_sunday: asking now, how much it asked about, what is next
-        self.judged = False            # the judge read words of this listen as said to Sunday
-        self.show_ok = False           # the judge said yes to words of this listen: the popups may be told them
+        self.words_ok, self.checks.words_busy, self.checks.duck_later = button, False, []
+        self.checks.said_busy, self.checks.said_upto, self.checks.said_next = False, 0, None   # words_for_sunday: asking now, how much it asked about, what is next
+        self.checks.judged = False            # the judge read words of this listen as said to Sunday
+        self.checks.show_ok = False           # the judge said yes to words of this listen: the popups may be told them
         self.named = False             # "Sunday" itself was heard in this listen
         self.last_said = None          # the newest running transcript, (text, scored)
         self.name_busy, self.name_wait_until = False, 0.0   # name_only: deciding, and open for the speaker's words until
-        self.show_pending, self.shown = True, False
+        self.checks.show_pending, self.checks.shown = True, False
         if self.words_ok and not self.hold and not self.unmute_only:
-            self.show_listening()
-            self.show_pending = False
+            self.checks.show_listening()
+            self.checks.show_pending = False
         spawn(self.mic_watchdog(self.vad))
         if followup and not idle:
-            spawn(self.his_turn(self.vad))
+            spawn(self.checks.his_turn(self.vad))
 
     async def mic_watchdog(self, vad):
         """Close the mic even if the cube stops sending audio, so it never waits forever."""
@@ -1610,7 +1410,7 @@ class CubeSession:
             self.named = True
             if words_past_name(text, scored):
                 log.info("its name in the first seconds on %s: %s", self.device, text[:80])
-                self.ask_if_his("its name, with what followed", text)
+                self.checks.ask_if_his("its name, with what followed", text)
             else:
                 log.info("its name in the first seconds on %s, and no words yet: the mic stays open for them",
                          self.device)
@@ -1772,7 +1572,7 @@ class CubeSession:
         samples = talk.pcm_float(pcm)
         self.heard_audio.append(samples)
         self.received += len(samples)
-        self.show_level(samples)
+        self.checks.show_level(samples)
         self.vad.accept_waveform(samples)
         if self.vad.is_speech_detected() and not self.heard_speech:
             # The detector calls a cough speech too: what clears the wake is the words in the
@@ -1790,12 +1590,12 @@ class CubeSession:
 
     def score_held(self):
         """Whose voice a held wake is, while the speaker is still talking."""
-        if self.hold and not self.spk_ok and self.heard_speech and not self.spk_busy \
+        if self.hold and not self.checks.spk_ok and self.heard_speech and not self.checks.spk_busy \
                 and self.received - MIC_SETTLE >= self.spk_next * RATE:
             # Held: score the wake word and what the speaker has said so far, again a little later if
             # the first try was not plainly the owner.
             self.spk_next += SPEAKER_EARLY_S
-            spawn(self.early_check("so far"))
+            spawn(self.checks.early_check("so far"))
 
     def read_so_far(self):
         """The next running transcript, when one is due."""
@@ -1900,9 +1700,9 @@ class CubeSession:
             if text and self.vad is not None and self.qid == qid:
                 self.last_said = (text, scored)
                 if not self.words_ok:
-                    await self.words_in(text, scored)
-                if self.words_ok and not (self.hold and not self.spk_ok) \
-                        and (self.show_ok or self.named or not (self.followup or self.idle)):
+                    await self.checks.words_in(text, scored)
+                if self.words_ok and not (self.hold and not self.checks.spk_ok) \
+                        and (self.checks.show_ok or self.named or not (self.followup or self.idle)):
                     # Held: nothing shows until it is the speaker's. With no name and no wake (a follow-up
                     # window, always listening), nothing shows until the judge says it was said to Sunday.
                     broadcast(type="partial", id=qid, text=text)

@@ -140,14 +140,14 @@ class WakeArbiter:
         talking = [d for d in [self.cube] + [c for c in cubes if c is not self.cube] if d.is_talking()]
         self.cube.barge = self.cube.barges.barge_context(talking) if talking else None
         self.cube.open_mic(followup=not word, sure=word and sure)
-        self.cube.duck_later = [d for d in talking if d is not self.cube]
+        self.cube.checks.duck_later = [d for d in talking if d is not self.cube]
         if self.cube.words_ok:
-            await self.cube.duck_others()
+            await self.cube.checks.duck_others()
         if self.cube.barge:
             log.info("barge-in on %s while %s talking: ducked once words are heard, not cut", self.cube.device,
                      ", ".join(d.device for d in talking))
         if self.cube.by_word and self.cube.preroll is not None:
-            spawn(self.cube.word_check())
+            spawn(self.cube.checks.word_check())
         if self.cube.hold and self.cube.preroll is not None:
             # The wake word alone may already be plainly the owner's: then the chime comes at once.
-            spawn(self.cube.early_check("wake word"))
+            spawn(self.cube.checks.early_check("wake word"))
