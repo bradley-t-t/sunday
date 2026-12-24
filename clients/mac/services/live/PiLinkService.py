@@ -12,13 +12,8 @@ DEFAULT_DEST = "voice-assistant/data/live-mac.json"
 PUSH_TRIES, PUSH_TIMEOUT = 2, 12
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5",
        "-o", "ServerAliveCountMax=2"]
-# Both asks to the Pi leave this Mac through tailscaled's SOCKS proxy, and the proxy, not the
-# route, is what loses them: its dial fails with "socks5: client connection failed: context
-# deadline exceeded" in bursts two and three minutes long, while the Pi's own ssh into this Mac
-# completes right through them. A dial costs five to twenty seconds when it works at all, and a
-# fresh one every minute is a fresh chance to be inside a burst, so the asks share one connection
-# that outlives the run: a reused one lands in well under a second. The path is short on purpose -
-# a control socket has to fit in sun_path, and TMPDIR on macOS leaves no room for one.
+# tailscaled's SOCKS proxy drops dials in bursts of 2 to 3 minutes and a dial takes 5 to 20 s, so the asks share one
+# connection that outlives the run. Its path is short to fit in sun_path, and TMPDIR on macOS is too long for it.
 MUX = "/tmp/.sunday-live-%d" % os.getuid()
 MUX_PERSIST = 10 * 60
 # ssh keeps the first value it is given for an option, so these stand in front of SSH's own and
