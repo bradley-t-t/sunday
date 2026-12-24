@@ -10,7 +10,7 @@ from pathlib import Path
 from constants.profiles import OwnerConfig as owner_config
 from constants.voices.VoiceConfig import DATA, HERE, log, MODEL, PORT, SESSION_IDLE, spawn, THREADS, VOICE_THINKING
 from services.actions.TurnFileService import gate_settings, write_turn
-from services.conversations import HistoryService as history
+from utils.conversations import HistoryUtility as history
 from services.speakers.WhoseVoiceService import stamped, turns_since
 from services.voices.VoiceModelService import fold_notes, notes
 

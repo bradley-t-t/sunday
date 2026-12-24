@@ -24,7 +24,7 @@ It starts everything and takes the connections; the work is in `server/services/
   processes ahead of time. `FastAnswerService.py`'s quick voice answers settled knowledge while the
   full agent starts. `SplitService.py` answers a request that is really several separate things as
   parts side by side. Claude Code on the Pi answers the rest, with the recent conversation from
-  `memory.sqlite3` (`HistoryService.py`).
+  `memory.sqlite3` (`HistoryUtility.py`).
 - **Jobs.** Real work (a fix, research, a change to a site) never runs inside a spoken turn.
   `JobService.py` starts a job, the turn says what started, and the job's result is said when it
   lands. Jobs run on the Pi or on the Mac, side by side, and are kept in `data/jobs.sqlite3`; work

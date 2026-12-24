@@ -6,7 +6,7 @@ import re
 import time
 import numpy as np
 from services.claude_sessions import ClaudeCLIService as claude_cli
-from services.conversations import HistoryService as history
+from utils.conversations import HistoryUtility as history
 from services.modes import TalkModeService as talk
 from utils.files.FileUtility import prompt_text
 from constants.voices.VoiceConfig import (

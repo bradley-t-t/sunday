@@ -21,7 +21,7 @@ failures = []
 
 def _replay_load():
     global history, owner_config, nonspeech, spoken, VOICE_PORT_DEFAULT, DAY
-    from services.conversations import HistoryService as history
+    from utils.conversations import HistoryUtility as history
     from constants.profiles import OwnerConfig as owner_config
     from services.utterances import NonspeechService as nonspeech
     from utils.spoken_forms import SpokenFormUtility as spoken

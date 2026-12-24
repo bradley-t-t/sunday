@@ -9,7 +9,7 @@ from constants.voices.VoiceConfig import last_turn, log, spawn
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers.AskService import ask_text
 from services.claude_sessions.VoiceSessionService import free_thread
-from services.conversations import HistoryService as history
+from utils.conversations import HistoryUtility as history
 from services.events.TaskService import task
 from services.follow_ups.LateAnswerService import tell_late
 from services.modes import TalkModeService as talk

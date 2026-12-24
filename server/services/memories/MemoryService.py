@@ -15,7 +15,7 @@ FOLD_PROMPT = prompt_text("memory_fold_prompt.txt")
 
 
 class Notes:
-    # A fold only marks how far it read: the turns stay this long, for HistoryService.py to carry.
+    # A fold only marks how far it read: the turns stay this long, for HistoryUtility.py to carry.
     TURNS_KEPT_S = 7 * 86400
 
     def __init__(self, path):
