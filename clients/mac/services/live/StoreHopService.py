@@ -62,20 +62,8 @@ def _keep(stores) -> None:
 
 
 def carry(stores, now) -> None:
-    """Fill a section whose read failed with the last reading of it, while that reading is still
-    worth saying, and say which sections those are under "carried" rather than leaving them named
-    as failed reads of stores that were never asked.
-
-    The hop reads through the Pi and back, and its first leg is the Tailscale SOCKS proxy on this
-    Mac, which drops a connection every few minutes while everything else here is fine. The push
-    goes over that same proxy, so most of those minutes don't push at all and leave the Pi the good
-    picture it already had. The minutes that cost something are the ones where the hop's connection
-    dropped and the push's didn't: without this they replace a whole picture with one that has no
-    calendar and no mail in it, which reads at the other end as both stores having failed.
-
-    A reading older than CARRY is not carried, so a store that is genuinely unreadable still ends up
-    in "errors" under its own name within ten minutes, and the watchdog on the Pi still reports it.
-    """
+    """Fill a section whose read failed with its last reading, named under "carried", while that is under CARRY old, so
+    a dropped hop doesn't look like both stores failing. An older one stays in "errors", which the Pi's watchdog reports."""
     errors = stores.get("errors") if isinstance(stores.get("errors"), dict) else {}
     kept, carried = _kept(), {}
     for name in ("calendar", "mail"):
