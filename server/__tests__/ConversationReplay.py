@@ -177,7 +177,7 @@ def judged(reps: int):
 def live():
     out = subprocess.run([sys.executable, str(HERE / "services" / "relays" / "RelayService.py"), "doctor"], capture_output=True, text=True)
     check("the desk is found on the host", out.returncode == 0, (out.stdout + out.stderr).strip())
-    # The 4:22 question, put so it stands alone: the facts map sends it to `FactService.py voice`.
+    # A question put so it stands alone: the facts map sends it to `FactService.py voice`.
     q = urllib.parse.urlencode({"text": "Sunday, are your own fixes finished and live?"})
     try:
         got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', VOICE_PORT_DEFAULT)}/ask?{q}", timeout=100).read())
