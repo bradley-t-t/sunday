@@ -28,7 +28,7 @@ BRAIN_RATE = 24000           # what the talk brains speak at
 BILLING = re.compile(r"credit|spending limit|past.?due|payment|quota|insufficient|subscription", re.I)
 BILLING_HOLD = 600.0
 
-INSTRUCTIONS = prompt_text("talk_prompt.md")
+INSTRUCTIONS = prompt_text("talk_prompt.txt")
 
 TOOLS = [
     {"name": "sunday",

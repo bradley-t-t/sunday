@@ -33,7 +33,7 @@
       "services/devices/*.js",
       "services/dictations/*.js",
       "constants/chats/*.js",
-      "constants/prompts/*.md"
+      "constants/prompts/*.txt"
     ],
     "mac": {
       "icon": "build/icon.icon",

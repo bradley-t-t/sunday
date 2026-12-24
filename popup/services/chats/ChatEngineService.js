@@ -67,7 +67,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
   // nothing did or the reply was stopped.
   function reply({ chat, text, model, save = () => {}, on = {} }) {
     const before = { session: chat.session, lines: [...chat.lines] };
-    // A message the roleplay gate reads as part of a roleplay, with the lines before it, gets RoleplayPrompt.md,
+    // A message the roleplay gate reads as part of a roleplay, with the lines before it, gets RoleplayPrompt.txt,
     // no tools, no change gate and no search.
     let play = false;
     let { id, local } = modelIn(chat, model);

@@ -43,7 +43,7 @@ def selftest() -> int:
         ('echo RelayService.py new ~/Development/x "fix it"', None),
         ('cd ~ && ~/voice-assistant/services/relays/RelayService.py new ~/Development/x "fix it"', "start work on his accounts or projects"),
         ("ssh trenton-mac 'cd ~/Development/x && gh pr merge 3 --squash'", "change something on his GitHub"),
-        ("grep -n 'RelayService.py send' ~/voice-assistant/constants/prompts/system_prompt.md", None),
+        ("grep -n 'RelayService.py send' ~/voice-assistant/constants/prompts/system_prompt.txt", None),
         ('~/voice-assistant/services/jobs/JobService.py start --where mac --folder ~/Development/x "fix the menu"', "start work on his accounts or projects"),
         ('python3 ~/voice-assistant/services/jobs/JobService.py start --where pi --folder ~/voice-assistant "fix it"', "start work on his accounts or projects"),
         ('~/voice-assistant/services/jobs/JobService.py change latest "make it blue"', "change the course of work already running"),

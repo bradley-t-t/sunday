@@ -47,7 +47,7 @@ NUDGES = 2
 # the same session is told what is left, up to CHECKS times.
 JUDGE_MODEL = env_str("VOICE_JOB_JUDGE_MODEL", HAIKU_DATED)
 CHECKS = 2
-JUDGE_PROMPT = prompt_text("job_judge_prompt.md")
+JUDGE_PROMPT = prompt_text("job_judge_prompt.txt")
 # Claude Code's answer to --resume of a session it has no record of.
 NO_SESSION = re.compile(r"no conversation found|session[^.]{0,60}not found|could not (?:find|load) (?:the )?session",
                         re.I)

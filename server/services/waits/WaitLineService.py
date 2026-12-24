@@ -23,7 +23,7 @@ MAX_WORDS = 10
 # SpeechAuditService._stale_waits both time it from this one number and must agree.
 WORDS_PER_S = 2.6
 
-PROMPT = prompt_text("wait_line_prompt.md")
+PROMPT = prompt_text("wait_line_prompt.txt")
 
 # A wait line may never sound like a result, a promise of timing, a question or another worker.
 CLAIM = re.compile(r"\b(?:done|finished|ready|all set|sorted|got it|here (?:it is|you go)|found|fixed|sent|"

@@ -57,9 +57,9 @@ log = logging.getLogger("voice")
 # Its name, which it cannot have said itself when it was not saying it: the speaker calling it.
 _NAME = re.compile(r"\bsunday\b", re.I)
 
-JUDGE_PROMPT = _render(prompt_text("barge_judge_prompt.md"))
+JUDGE_PROMPT = _render(prompt_text("barge_judge_prompt.txt"))
 
-UNADDRESSED = prompt_text("barge_unaddressed_prompt.md")
+UNADDRESSED = prompt_text("barge_unaddressed_prompt.txt")
 
 
 judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_BARGE_", JUDGE_PROMPT, timeout=4, spares=1)

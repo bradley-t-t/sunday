@@ -41,7 +41,7 @@ class Claude:
         self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
-        prompt = owner_config.render((HERE / "constants" / "prompts" / "system_prompt.md").read_text())
+        prompt = owner_config.render((HERE / "constants" / "prompts" / "system_prompt.txt").read_text())
         if HERE != Path.home() / "voice-assistant":
             # A copy running from somewhere else (a test beside the live one) uses its own tools.
             prompt = prompt.replace("~/voice-assistant/", f"{HERE}/")

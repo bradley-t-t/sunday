@@ -10,7 +10,7 @@ The judge comes in two steps, so a plain request costs nothing:
 
 - Code first (maybe_several): a short request with no joining word in it ("and", "also",
   "then", a second question) is one thing, judged in no time and never sent to a model.
-- Anything else goes to a small model on a warm spare (Splitter), with SPLIT_PROMPT (split_prompt.md). It answers
+- Anything else goes to a small model on a warm spare (Splitter), with SPLIT_PROMPT (split_prompt.txt). It answers
   ONE for one thing, seen on its first word, or the parts, one line each in his own words,
   carrying what it needs from the rest. Code checks what comes back (parse,
   grounded): two to four parts, each an "ask" (a question, a check, a quick action) or a
@@ -45,7 +45,7 @@ log = logging.getLogger("voice")
 MAX_PARTS = 4
 JUDGE_TIMEOUT = env_float("VOICE_SPLIT_TIMEOUT", 4)
 
-SPLIT_PROMPT = prompt_text("split_prompt.md")
+SPLIT_PROMPT = prompt_text("split_prompt.txt")
 
 # What runs a request past the model: a word that joins two requests, a second question, or
 # enough words to hold two. Without one of these it is one thing.

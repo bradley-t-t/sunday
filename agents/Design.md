@@ -10,7 +10,7 @@ the same one). Where this file and the code disagree, the code is usually right.
 - Look at it: `ops/popup-preview/shot.sh <name> light|dark` draws every circumstance with its mark.
 - Measure it: `ops/popup-preview/shot.sh jumps` fails when any circumstance cuts to another.
 - The design upkeep routine fixes faults in it each morning (prompt in
-  `tools/constants/designs/DesignUpkeepPrompt.md`). The owner chose the look; only the owner changes it.
+  `tools/constants/designs/DesignUpkeepPrompt.txt`). The owner chose the look; only the owner changes it.
 
 ## Rules
 
