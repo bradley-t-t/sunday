@@ -28,8 +28,8 @@ from constants.commands.SpokenCommandConstants import (
 from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
-    ASK_LIMIT, AT_COMPUTER, BOOT, DATA, ECHO_LAG, ENROLL_ASK, FILLER_AFTER, HOST, last_turn, log, MIC_SETTLE, MODEL,
-    OUT_RATE, OWN_TAIL, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_HIS,
+    ASK_LIMIT, AT_COMPUTER, BOOT, DATA, ECHO_LAG, FILLER_AFTER, HOST, last_turn, log, MIC_SETTLE, MODEL, OUT_RATE,
+    OWN_TAIL, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_HIS,
     SPOKEN_WORD_CAP, started_at, VOICE, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
@@ -68,8 +68,8 @@ from services.outputs.AnnouncementService import announce_news, seed_repeats
 from services.outputs.AnnouncerService import Announcer
 from services.outputs.CubeSpeakerService import CubeSpeaker
 from services.outputs.SpeechOutService import (
-    active, broadcast, late_items, late_targets, late_worker, LateItem, log_said, new_qid, speech_log, talk_brains,
-    talk_mode, TURNS_DOWN)
+    active, broadcast, late_items, late_targets, late_worker, LateItem, log_said, speech_log, talk_brains, talk_mode,
+    TURNS_DOWN)
 from services.phones.PhoneAnswerService import phone_answer, phone_noted
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_pickup
@@ -77,10 +77,10 @@ from services.phones.PhoneVoiceService import PHONE_NO_ANSWER, phone_rate, phone
 from services.phones.TwinQuestionService import twin_claim
 from services.pictures.LiveNowService import keep_live, live_now, with_now
 from services.repeats import RepeatGuardService as repeats
-from services.speakers import SpeakerIDService as speaker_id
+from services.speakers.VoiceEnrollmentService import VoiceEnrollment
 from services.speakers.WhoseVoiceService import (
-    decode_pcm, directed, followed_up, gatekeeper, mode_changed, not_for_sunday, not_his_line, own_playback, passive,
-    speaker_action, speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
+    decode_pcm, directed, followed_up, gatekeeper, not_for_sunday, not_his_line, own_playback, passive, speaker_action,
+    speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
 from services.speech_gates import SpeechGateService as speech_gate
 from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
@@ -522,6 +522,7 @@ class CubeSession:
         self.overheard = OverheardJudge(self)
         self.mic = Mic(self)
         self.pauses = PauseReader(self)
+        self.enrollment = VoiceEnrollment(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
 
@@ -816,7 +817,7 @@ class CubeSession:
                 spawn(self.barges.release_barge(barge, go_on("muted"), "", self.qid))
         elif self.followup and time.monotonic() < self.enroll_until:
             self.enroll_until = 0.0
-            task = asyncio.create_task(self.enroll_capture(segment, self.qid))
+            task = asyncio.create_task(self.enrollment.enroll_capture(segment, self.qid))
         else:
             began = self.t_end - len(segment) / RATE if segment is not None else None
             # Woken while it was talking, its own voice can be in what it heard; woken quiet,
@@ -836,49 +837,6 @@ class CubeSession:
         # started stays in the queue.
         qid = self.qid
         task.add_done_callback(lambda _t: end_owned(qid))
-
-    async def enroll_capture(self, segment: np.ndarray, qid: str):
-        """The answer to the one spoken request for voice samples: kept as samples, never
-        answered as a question. Stretches unlike the rest (a TV underneath) are left out."""
-        loop = asyncio.get_running_loop()
-        try:
-            heard = await loop.run_in_executor(None, transcribe, segment, False)
-            kept = []
-            for c in speaker_id.chunks(segment):
-                emb, secs = await loop.run_in_executor(None, voiceprint.embed, c)
-                if emb is not None:
-                    kept.append((emb, secs))
-            if len(kept) >= 3:
-                e = np.stack([x for x, _ in kept])
-                sims = e @ speaker_id._norm(e.mean(axis=0))
-                kept = [k for k, s in zip(kept, sims) if s >= float(np.median(sims)) - 0.15]
-            before = voiceprint.state.get("mode")
-            for emb, secs in kept:
-                voiceprint.add_sample(emb, {"device": self.device, "seconds": round(secs, 2), "text": heard}, "enroll")
-            mode_changed(before)
-            total = sum(s for _, s in kept)
-            log.info("voiceprint: enrollment on %s, %d stretch(es), %.1f s of speech: %s", self.device, len(kept),
-                     total, heard[:200])
-            speech_log({"kind": "enroll", "at": time.time(), "qid": qid, "device": self.device, "text": heard,
-                        "samples": len(kept), "speech_s": round(total, 1), "voiceprint": voiceprint.status()})
-            self.archive(segment, {"qid": qid, "device": self.device, "text": heard, "kind": "enrollment",
-                                   "done": f"kept {len(kept)} stretch(es) as his"})
-            line = ("Thanks, I have your voice now." if total >= 6 else
-                    "Thanks. I'll learn the rest of your voice as we talk." if kept else
-                    "I didn't catch that, so I'll learn your voice as we talk instead.")
-            await self.announcer.announce(line, new_qid(), "command")
-        except Exception:
-            log.exception("enrollment failed")
-        finally:
-            await self.idle_if_done()
-
-    async def ask_for_voice(self):
-        """The one spoken request for a few sentences of the owner's voice."""
-        qid = new_qid()
-        broadcast(type="announce", id=qid, text=ENROLL_ASK)
-        await self.announcer.announce(ENROLL_ASK, qid, "enroll")
-        self.enroll_until = time.monotonic() + 90
-        await self.send(type="listen")   # the mic opens once it has finished saying it
 
     async def unmute_check(self, segment: np.ndarray):
         """Muted: a wake is only for "unmute". Anything else is dropped, unheard by Claude."""
@@ -1553,7 +1511,7 @@ def route_enroll(q: dict) -> Response:
         dev = cubes_here[0]
         write_json(asked, {"at": time.time(), "device": dev.device})
         log.info("voiceprint: asking for his voice on %s", dev.device)
-        spawn(dev.ask_for_voice())
+        spawn(dev.enrollment.ask_for_voice())
     return respond(200, {"ok": dev is not None, "reason": reason, "device": dev.device if dev else None})
 
 
