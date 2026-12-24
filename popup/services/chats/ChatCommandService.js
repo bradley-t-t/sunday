@@ -1,4 +1,4 @@
-// The chats as a command, which the gateway (car/CarGateway.py) runs on the Core for every device:
+// The chats as a command, which the gateway (phone/CarGateway.py) runs on the Core for every device:
 //
 //   node ChatCommandService.js <data folder> <what>   with a JSON object on stdin
 //

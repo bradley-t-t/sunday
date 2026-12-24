@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The Pi's car gateway (car/CarGateway.py), the same door the Sunday shortcut uses.
+/// The Pi's car gateway (phone/CarGateway.py), the same door the Sunday shortcut uses.
 struct SundayClient {
     enum Failure: LocalizedError {
         case wrongKey, shutOut, missing, server(Int), unexpected(String), refused(String)
@@ -108,7 +108,7 @@ struct SundayClient {
         try await fetch("/followups/audio", [.init(name: "n", value: String(n))]).audio()
     }
 
-    /// One run of the truck routine as the Pi tells it (car/CarRoutine.py).
+    /// One run of the truck routine as the Pi tells it (phone/CarRoutine.py).
     struct RoutineRun: Decodable {
         let id: String
         let done: Bool

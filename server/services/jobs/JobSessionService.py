@@ -55,7 +55,7 @@ class JobSession:
             "done. This session ends when you end your turn and nothing comes back to it, so never end on a wait: "
             "something still going (a deploy, a build, a run) is waited for in the foreground, not in the background, "
             "and checked. A change isn't done until it is saved and live. Never edit the running copies on this Pi "
-            "(~/voice-assistant, ~/sunday-car) or ~/voice-src, the autodeploy's checkout: every release overwrites "
+            "(~/voice-assistant, ~/sunday-phone) or ~/voice-src, the autodeploy's checkout: every release overwrites "
             "them, and a hook refuses it. Work in a clone of the project's repository on a branch cut from main, land "
             "the change through one squash pull request into main as /home/sunday/ship/SHIP.md says, and for Sunday itself wait in the foreground for the "
             "Pi's autodeploy to deploy that commit (it runs every minute; ~/routine-logs/voice-autodeploy.log "

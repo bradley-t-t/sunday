@@ -12,7 +12,7 @@ of the voice model's prompt, and InstantAnswerService.py answers straight from t
                home.lon, else Houston, as in the car's BriefingService.py), every five minutes; the
                current reading only changes every fifteen. No key, and the request carries the
                town's centre rounded to two decimals, nothing finer.
-    truck      what the car gateway already keeps in ~/sunday-car/state: its last status read,
+    truck      what the car gateway already keeps in ~/sunday-phone/state: its last status read,
                the remote commands the truck confirmed, and the drive briefing's times. Files
                only, so nothing here asks Uconnect anything or wakes the truck.
     sites      open browser-error tickets (label auto-report, the ones the error reporter files
@@ -63,7 +63,7 @@ log = logging.getLogger("voice")
 
 HOME = Path.home()
 DATA = Path(os.environ.get("VOICE_DATA", HOME / "voice-assistant" / "data"))
-CAR_STATE = Path(os.environ.get("SUNDAY_CAR_STATE", HOME / "sunday-car" / "state"))
+CAR_STATE = Path(os.environ.get("SUNDAY_CAR_STATE", HOME / "sunday-phone" / "state"))
 UPTIME = Path(os.environ.get("SUNDAY_UPTIME_DIR", HOME / "uptime-monitor"))
 REPORTER = Path(os.environ.get("SUNDAY_ERROR_REPORTER", HOME / "error-reporter" / "config.json"))
 CT = ZoneInfo("America/Chicago")

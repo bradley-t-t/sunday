@@ -1,4 +1,4 @@
-"""Helpers the car gateway's modules share. car/ deploys to ~/sunday-car as a directory of its own,
+"""Helpers the car gateway's modules share. phone/ deploys to ~/sunday-phone as a directory of its own,
 so it shares nothing with server/."""
 import datetime
 import json

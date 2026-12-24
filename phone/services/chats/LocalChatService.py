@@ -13,7 +13,7 @@ from pathlib import Path
 
 from utils.cars.CarUtility import HERE, HOME, STATE, log
 
-ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-car.sh puts popup/'s part inside ~/sunday-car
+ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-phone.sh puts popup/'s part inside ~/sunday-phone
 DATA = STATE / "chat"
 QUICK_S = 20            # list, open and delete read files only
 KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream

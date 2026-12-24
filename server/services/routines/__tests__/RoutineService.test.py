@@ -20,8 +20,8 @@ CRONTAB = f"""SHELL=/bin/bash
 0 8 * * *     {RUN} client-monitor -- flock -n {LOGS}/client-monitor.lock /home/sunday/bin/with-credential.py a=B -- python3 /x/client_monitor.py
 
 # The truck routine, on the Pi's own clock (nothing on the phone fires it). Weekdays at 6:25 it starts.
-25 6 * * 1-5  {RUN} truck-routine -- /usr/bin/python3 /home/sunday/sunday-car/CarRoutine.py run morning
-55 16 * * *   {RUN} truck-routine -- /usr/bin/python3 /home/sunday/sunday-car/CarRoutine.py run evening
+25 6 * * 1-5  {RUN} truck-routine -- /usr/bin/python3 /home/sunday/sunday-phone/CarRoutine.py run morning
+55 16 * * *   {RUN} truck-routine -- /usr/bin/python3 /home/sunday/sunday-phone/CarRoutine.py run evening
 33 7 * * *  {RUN} wait-guard-count -- /usr/bin/python3 /home/sunday/bin/wait-guard-count.py
 7,22,37,52 * * * * /usr/bin/python3 /home/sunday/bin/routine-watchdog.py
 """
