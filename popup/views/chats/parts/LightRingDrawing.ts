@@ -41,11 +41,8 @@ const cadence = (t: number) => {
   return phrase * (0.5 + 0.28 * Math.sin(t * 9.1) + 0.2 * Math.sin(t * 14.3 + 2));
 };
 
-/**
- * Draws the ring on a canvas until dispose(), in the canvas's own CSS color. Call wake() when anything
- * read() answers has changed, the level aside. Returns null when there is no working WebGL2, and calls onShown
- * with false when the context goes away and true when it returns.
- */
+// Draws the ring until dispose(), in the canvas's CSS color. Call wake() when what read() answers changes, the level aside.
+// Returns null with no working WebGL2. onShown gets false when the context goes away and true when it returns.
 export function drawRing(canvas: HTMLCanvasElement, read: () => { activity: Activity; level: number; size: "large" | "small" }, onShown: (isShown: boolean) => void) {
   // Asked for here, because Three logs an error when it finds none itself.
   const context = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
