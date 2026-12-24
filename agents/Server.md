@@ -1,6 +1,15 @@
 # The voice server
 
 `server/VoiceServer.py` listens on port 8794. Know which service decides what before changing one.
+It starts everything and takes the connections; the work is in `server/services/`:
+
+- `CubeSessionService.py`: one device's connection and what its parts share. Each part is an object on it:
+  the wake (`wakes/`), the open mic and its pauses (`listens/`), the open ear (`open_ears/`), a turn
+  (`turns/`), its speaker (`outputs/`) and talking over it (`barge_ins/`).
+- `HTTPRouteService.py`: every HTTP route. `AskService.py`: a question's whole answer, as text.
+- `PhoneAnswerService.py`: a question from the phone. `VoiceSessionService.py`: the Claude Code sessions that answer.
+- `muted` and `job_runner` are replaced while running: read them as `MuteService.muted` and
+  `VoiceJobService.job_runner`, never with `from ... import`.
 
 ## The pipeline, in order
 
