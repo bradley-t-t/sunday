@@ -33,9 +33,9 @@ from constants.voices.VoiceConfig import (
     ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
     NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD,
     OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL,
-    OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, QUICK_MODEL, RATE,
-    RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK,
-    UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+    OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn,
+    SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S,
+    VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, turn_who, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -43,7 +43,6 @@ from services.answers.AskService import answer_parts, ask_text
 from services.answers.CodeAnswerService import by_code
 from services.answers.QuickVoiceService import may_race, quick_check, quick_checked, responder
 from services.barge_ins import BargeInService as bargein
-from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.claude_sessions.AskSessionService import his_sessions
 from services.claude_sessions.VoiceSessionService import free_thread, inflight, pool, shared_context
 from services.conversations import HistoryService as history
@@ -55,6 +54,7 @@ from services.devices.CubeRegistryService import (
     sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
+from services.follow_ups.LateAnswerService import tell_late
 from services.jobs import VoiceJobService as voice_jobs
 from services.jobs.VoiceJobService import start_jobs
 from services.modes import TalkModeService as talk
@@ -64,8 +64,8 @@ from services.modes.TalkSwitchService import convo, switch_talk, talk_status, ta
 from services.outputs import OutboxService as outbox
 from services.outputs.SpeechOutService import (
     _seqs, active, broadcast, gate_log, guard, in_progress, late_add, late_busy, late_find, late_items, late_join,
-    late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, repeat_refused, SPEECH_LOG, speech_log,
-    talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+    late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, SPEECH_LOG, speech_log, talk_brains,
+    talk_mode, TURNS_DOWN, utterance, vet_line)
 from services.phones.PhoneJobService import phone_find, PHONE_FIND_LABEL, phone_jobs, phone_recall, phone_unanswered
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_kept, phone_pickup, phone_promise
@@ -80,7 +80,7 @@ from services.speakers.WhoseVoiceService import (
 from services.speech_gates import SpeechGateService as speech_gate
 from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
-from services.startups.OptionalPartService import _missing, chats, followups, jobs, live, routines, turn_end
+from services.startups.OptionalPartService import _missing, chats, jobs, live, routines, turn_end
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
@@ -306,117 +306,6 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     except Exception:
         log.exception("phone: the late answer to %r could not be sent", heard[:80])
     phone_kept(qid)
-
-
-LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole
-
-
-def late_words(answer: str) -> str:
-    """A late answer's first LATE_SENTENCES sentences, in its own words: a model rewording it with
-    nothing new invents progress."""
-    flat = " ".join(answer.split())
-    sentences = re.findall(r"[^.!?]+(?:[.!?]+|$)", flat)
-    return voice_rules(" ".join(s.strip() for s in sentences[:LATE_SENTENCES] if s.strip()) or flat[:400], True)
-
-
-# The phone notification: the quick model's summary of the answer, held to two sentences in code;
-# if the model fails, the answer's first two.
-NOTE_PROMPT = ("You write the notification for an answer a voice assistant sends to {user}'s phone. Summarize the "
-               "answer you are given in one or two sentences, never more, packing in the words that carry its "
-               "meaning: names, numbers, what happened or was found, and what comes next. Add nothing the answer "
-               "doesn't say, and don't repeat the question. Plain text, no Markdown, no preamble. Only the summary.")
-NOTE_CHARS = 240
-
-
-def note_cut(text: str) -> str:
-    """`text` plain and held to two sentences and NOTE_CHARS."""
-    flat = re.sub(r"(?m)^\s*(?:[-*+•]|\d+[.)]|#+)\s+", "", text or "")
-    flat = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", flat)
-    flat = " ".join(re.sub(r"[*_`~]+", "", flat).split())
-    sentences = [s.strip() for s in re.findall(r"[^.!?]+(?:[.!?]+[\"')\]]*|$)", flat) if s.strip()]
-    out = " ".join(sentences[:2]) or flat
-    if len(out) > NOTE_CHARS:
-        out = out[:NOTE_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "…"
-    return out
-
-
-async def phone_note(answer: str) -> str:
-    """The notification's words for `answer` (see NOTE_PROMPT)."""
-    plain = note_cut(answer)
-    if plain == " ".join(answer.split()) and len(plain) <= NOTE_CHARS:
-        return plain
-    try:
-        out = await claude_cli.ask_async(f"The answer:\n{answer[:3000]}", QUICK_MODEL, owner_config.render(NOTE_PROMPT),
-                                         timeout=30, cwd=str(DATA))
-        return note_cut(out) or plain
-    except (asyncio.TimeoutError, RuntimeError, OSError) as e:
-        log.info("follow-up: no summary for the notification (%s); its first sentences instead",
-                 f"{type(e).__name__}: {e}"[:160])
-        return plain
-    except Exception:
-        log.exception("follow-up: no summary for the notification; its first sentences instead")
-        return plain
-
-
-follow_ups_out: set = set()     # follow-ups being summarized for the phone, kept until they are added
-
-
-async def follow_up_on_phone(about: str, answer: str, source: str = ""):
-    """A late answer goes to the Sunday app on the phone as well as into the house: it took
-    longer than its question could wait, so the speaker hears or sees it wherever they are."""
-    if followups is None:
-        return
-    text = voice_rules(answer, True) or " ".join(answer.split())
-    try:
-        item = followups.add(about, text, source, data=DATA, brief=await phone_note(text))
-        if item:
-            log.info("follow-up %s for the phone: %s", item["n"], text[:120])
-    except Exception:
-        log.exception("a follow-up could not be kept for the phone: %s", text[:160])
-
-
-async def tell_late(about: str, answer: str, asked: float, source: str = ""):
-    """Say a late lookup like an announcement where he is. In the house it is skipped only if the same
-    answer already played (late_find); source="phone" sends it to the phone alone."""
-    # A late reply goes back where the question came from: the phone for a phone question; for the house,
-    # the phone only when no house speaker can take it (none connected, or the owner is away).
-    if source == "phone" or not late_targets():
-        out = spawn(follow_up_on_phone(about, answer, source))
-        follow_ups_out.add(out)
-        out.add_done_callback(follow_ups_out.discard)
-    if source == "phone":
-        notes.log("late", f"{about} -> (sent to the phone)")
-        return
-    qid = new_qid()
-    if (item := late_find(answer)) is not None:
-        late_join(item, "/late")
-        return
-    # Every sentence of the answer already said word for word since the question: nothing to say.
-    kept, refused = await precheck(answer, asked, qid, "late", use_judge=False, quiet=True)
-    if not kept:
-        if refused:
-            repeat_refused(refused[0], repeats.Line(" ".join(answer.split()), 0, qid, "", "content", "late"),
-                           {"question": about}, asked)
-        notes.log("late", f"{about} -> (already said)")
-        return
-    line, _ = await precheck(late_words(answer), asked, qid, "late")
-    if not line:
-        notes.log("late", f"{about} -> (already said)")
-        return
-    prog = in_progress()
-    verdict = await speech_gate.check(line, about, [], prog, "late answer")
-    gate_log(verdict, line, qid, "late", 0, about, [], prog)
-    if verdict["verdict"] == "broken":
-        # Never worded again: a rewording can claim work that never happened. The phone
-        # already has the answer itself.
-        log.error("late answer not said in the house: refused by the speech gate: %s", line[:160])
-        return
-    # The chat may have read the same answer out through /say while this was being worded.
-    if (item := late_find(answer, line)) is not None:
-        late_join(item, "/late")
-        return
-    log.info("late answer: %s", line[:120])
-    late_add(LateItem(qid, line, answer, "late", asked, about, asked))
 
 
 class Speaking:
