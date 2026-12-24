@@ -8,7 +8,8 @@
 @font-face { font-family: "Geist"; src: url("@fontsource-variable/geist/files/geist-latin-wght-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; }
 @font-face { font-family: "Geist Mono"; src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
 
-/* The six colors are HEX in components/drawings/ReactorParts.js, one set per ground. */
+/* The six colors are HEX in components/drawings/ReactorParts.js, one set per ground. build:pages fails when
+   one here, or in the iPhone app, is not the same. --sunday is also the accent on a control. */
 :root {
   color-scheme: light dark;
   --ground: light-dark(#fff, #000);
@@ -19,9 +20,9 @@
   --panel: light-dark(#f7f7f7b8, #101010b8);
   --raised: light-dark(#ffffffeb, #171717eb);
   --owner: light-dark(#0091b5, #3fdcff);
-  --sunday: light-dark(#1457e8, #3b82ff);
+  --sunday: light-dark(#c74600, #ff9a3d);
   --thinking: light-dark(#6a34df, #a974ff);
-  --needs: light-dark(#c77400, #ffae1f);
+  --needs: light-dark(#8a6d00, #ffe03a);
   --finished: light-dark(#0d964a, #3fe482);
   --trouble: light-dark(#d8281c, #ff4a40);
   --trouble-ink: light-dark(#b3190f, #ff8078);   /* trouble as small words on a pressed or open row */

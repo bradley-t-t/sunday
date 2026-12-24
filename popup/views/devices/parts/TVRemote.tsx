@@ -178,9 +178,9 @@ function Apps({ apps, current, onOpen }: { apps?: DeviceApp[] | string; current?
             return (
               <button key={a.id} type="button" onClick={() => onOpen(name)} aria-current={isCurrent}
                 className={cn("no-drag flex h-14 min-w-0 flex-col items-start justify-center rounded-card border px-3 text-left transition-[background-color,border-color,scale] duration-150 active:scale-[.97]",
-                  isCurrent ? "border-ink bg-well" : "border-edge hover:bg-well")}>
+                  isCurrent ? "border-sunday bg-well" : "border-edge hover:bg-well")}>
                 <span className="w-full truncate text-row font-medium">{name}</span>
-                <span className="text-label text-soft">{isCurrent ? "On now" : isInput(a) ? "Input" : "App"}</span>
+                <span className="text-label text-soft">{isCurrent ? "On Now" : isInput(a) ? "Input" : "App"}</span>
               </button>
             );
           })}
@@ -204,7 +204,7 @@ export function Words({ placeholder, label, button, onSend }: { placeholder: str
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder}
         className="no-drag h-11 min-w-0 flex-1 rounded-full border border-edge bg-transparent px-4 text-row outline-none placeholder:text-soft focus:border-soft" />
       <button type="submit" aria-label={label} disabled={!text.trim()}
-        className="no-drag h-11 shrink-0 rounded-full bg-ink px-5 text-row font-medium text-ground transition-[opacity,scale] duration-150 active:scale-95 disabled:opacity-25">
+        className="no-drag h-11 shrink-0 rounded-full bg-sunday px-5 text-row font-medium text-ground transition-[opacity,scale] duration-150 active:scale-95 disabled:opacity-25">
         {button}
       </button>
     </form>

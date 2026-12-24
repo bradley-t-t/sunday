@@ -63,8 +63,8 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 
 ## The ring
 
-- `ChatRing` is large behind the greeting and small by the field in an open chat. White or ink at rest, violet
-  thinking, blue writing, cyan dictating, when it moves with the mic's real level.
+- `ChatRing` is large behind the greeting and small by the field in an open chat. Orange at rest and writing, violet
+  thinking, cyan dictating, when it moves with the mic's real level.
 - `ChatRing.metal` is compiled on the phone, so a build needs no Metal toolchain. `project.yml` copies it in a phase of
   its own, as Xcode compiles any it finds among the sources or resources. If that fails the ring is a drawn circle.
 - 60 frames a second while something moves, 24 at rest, 12 and nearly still with Reduce Motion. None when it's hidden
@@ -120,9 +120,9 @@ home) or the car gateway, and plays the answer.
 - Lock Screen: talk and status circles, a last-answer rectangle, and the last answer inline.
 - Control Center, the Action button and the Lock Screen control: Talk to Sunday.
 - A Live Activity while the mic is open. It shows the state in words and in the colour of the mark's
-  core. Needs you and Working fall back to ready ten minutes after the last live picture.
-- The mark is `ReactorMark.swift`. A control and the inline widget take only a symbol, so they use
-  the ReactorMark symbol in the app's asset catalog, the same drawing.
+  sun. Needs you and Working fall back to ready ten minutes after the last live picture.
+- The mark is `HorizonMark.swift`. A control and the inline widget take only a symbol, so they use
+  the HorizonMark symbol in the app's asset catalog, the same drawing.
 - Status comes only from `GET /car/status`, which reads files on the Pi. Never make a widget run
   `TruckService.py`: it would contact Uconnect and wake the truck.
 - The App Intents are one step each: Talk to Sunday opens the app listening; Ask Sunday takes a

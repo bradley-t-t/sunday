@@ -11,29 +11,29 @@ const voice=(t,seed)=>{const phrase=sm((noise(t*.8+seed,seed)-.1)*6),syl=noise(t
 const ring=(a,t,s)=>.62*noise(Math.cos(a)*2.1+t*1.7+s,Math.sin(a)*2.1-t*1.1+s)+.38*noise(Math.cos(a)*7+t*3.1,Math.sin(a)*7+s+t*2.3);
 
 // Color. Six of them, each with one meaning; everything else is ink on ground.
-const HUE={cyan:0,blue:1,violet:2,amber:3,green:4,red:5};
+const HUE={cyan:0,orange:1,violet:2,yellow:3,green:4,red:5};
 const lin=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4,gam=c=>255*cl(c<=.0031308?c*12.92:1.055*c**(1/2.4)-.055);
 const lab=h=>{const[r,g,b]=[1,3,5].map(i=>lin(parseInt(h.slice(i,i+2),16)/255)),l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
   return[.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s]};
 const rgb=([L,a,b])=>{const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3;
   return[gam(4.0767416621*l-3.3077115913*m+.2309699292*s),gam(-1.2684380046*l+2.6097574011*m-.3413193965*s),gam(-.0041960863*l-.7034186147*m+1.707614701*s)]};
-const HEX={black:["#3fdcff","#3b82ff","#a974ff","#ffae1f","#3fe482","#ff4a40"],white:["#0091b5","#1457e8","#6a34df","#c77400","#0d964a","#d8281c"]};
+const HEX={black:["#3fdcff","#ff9a3d","#a974ff","#ffe03a","#3fe482","#ff4a40"],white:["#0091b5","#c74600","#6a34df","#8a6d00","#0d964a","#d8281c"]};
 const PAL={black:HEX.black.map(lab),white:HEX.white.map(lab)};
 
 const SEG=10;
 const DEF={b:.72,core:1,hol:0,iris:.45,spin:1,inn:0,out:0,chase:0,work:0,turn:0,call:0,full:0,brk:0,srch:0,thin:0,slash:0};
 // id, name, what it does, target values, seconds before it repeats, color, color per layer (core, iris, segments, bars, arcs, dial), spring speed, color arrives from the outside
 const STATES=[
-["ready","Ready","White only. It breathes slowly and one light drifts around it.",{},0,null,null,8],
+["ready","Ready","The core glows orange and the rest is ink. It breathes slowly and one light drifts around it.",{},0,"orange",[1,0,0,0,0,0],8],
 ["name","Hears its name","It snaps inward once in cyan, so you know it caught you.",{b:1,core:1.2,iris:.9,spin:2.2},2.2,"cyan",[.9,.5,.6,.6,.7,1],14,1],
 ["you","You're talking","Your voice comes in from the edge in cyan. The louder you are, the deeper it reaches.",{b:1,core:.7,iris:1,spin:.6,inn:1},0,"cyan",[.45,.35,.3,1,.15,.55],11,1],
 ["thinking","Thinking","The center empties and violet light runs around it.",{b:.95,core:1.05,hol:1,iris:0,spin:2.8,chase:1},0,"violet",[1,.75,1,.2,.15,1],9],
-["working","Working","One blue light circles it for each operation, and a segment fills for each finished step.",{b:.9,core:.85,iris:.25,spin:1.2,work:1},0,"blue",[.6,.2,1,.15,.15,.35],9],
-["talking","Sunday's talking","Its voice goes out from the center in blue, the opposite of yours.",{b:1,core:1.14,iris:.6,out:1},0,"blue",[.75,.4,.55,1,.15,.35],11],
+["working","Working","One orange light circles it for each operation, and a segment fills for each finished step.",{b:.9,core:.85,iris:.25,spin:1.2,work:1},0,"orange",[.6,.2,1,.15,.15,.35],9],
+["talking","Sunday's talking","Its voice goes out from the center in orange, the opposite of yours.",{b:1,core:1.14,iris:.6,out:1},0,"orange",[.75,.4,.55,1,.15,.35],11],
 ["interrupt","You interrupt","What was going out stops and falls back into the center.",{b:.95,core:.7,iris:0,spin:.2},2.4,"cyan",[.6,.4,.5,.9,.2,.5],20,1],
 ["your-turn","Your turn","The cyan ring empties over the 12 seconds you can answer without saying its name.",{b:.95,spin:.4,turn:1,iris:1},12,"cyan",[.45,.3,.1,.25,.1,1],9,1],
-["news","It has news","Two blue waves go out before it speaks first.",{b:1,core:1.1,iris:.9},2.8,"blue",[1,.5,.7,.7,.35,.7],10],
-["needs-you","It needs you","Its rings lock into amber brackets and the core beats twice until you answer.",{b:1,call:1,spin:0,iris:1.05,core:1.12},2.4,"amber",[1,.55,.9,1,1,.9],8],
+["news","It has news","Two orange waves go out before it speaks first.",{b:1,core:1.1,iris:.9},2.8,"orange",[1,.5,.7,.7,.35,.7],10],
+["needs-you","It needs you","Its rings lock into yellow brackets and the core beats twice until you answer.",{b:1,call:1,spin:0,iris:1.05,core:1.12},2.4,"yellow",[1,.55,.9,1,1,.9],8],
 ["finished","Finished","It fills into one full ring and flashes green once.",{b:1,full:1,spin:.5,iris:.7},3.2,"green",[.9,.5,1,.5,.4,1],9],
 ["trouble","Something went wrong","Its rings drift out of line, shaking, in red.",{b:1,brk:1,spin:.1,hol:1,iris:.2,core:.85},0,"red",[1,.4,1,.5,.85,.35],10],
 ["offline","Out of reach","All color is gone. It thins out and one light keeps searching.",{b:.72,thin:1,srch:1,hol:1,iris:0,spin:.25,core:.85},0,null,null,7],
@@ -185,18 +185,28 @@ function reactor(g,R,ground,A){
   P(1,0,.16*b,R*.006);arc(g,rout,0,TAU);g.restore();
   const lit=(1-hol)*mix(.5,1,b);
   if(lit>.004)rad(cx,cy,rc*.5,rc*2.1,[[0,css(0,1,.6*lit)],[1,css(0,1,0)]]);
-  P(0,mix(.16,1,hol),mix(.5,1,b));disc(g,cx,cy,rc,hol);
+  // in Sunday's own color the core is the sun, so it is all orange; in any other it stays mostly ink
+  const sun=cl(A.hue[0][HUE.orange]*4);C[6]=[...C[0].slice(0,3),mix(C[0][3],1,sun)];
+  P(6,mix(.16,1,Math.max(hol,sun)),mix(.5,1,b));disc(g,cx,cy,rc,hol);
   if(p.slash>.004){const sl=cl(p.slash),d=R*.62*.707*sl,red=rgb(PAL[ground][5]);g.lineCap="round";for(const[c,w]of[[dark?`rgba(0,0,0,${sl})`:`rgba(255,255,255,${sl})`,.1],[`rgba(${red.map(Math.round)},${cl(sl*2)})`,.036]]){g.strokeStyle=c;g.lineWidth=R*w;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}}
 }
 
-// The mark in the menu bar and the tray: the same Reactor in three strokes, with its color in the core.
+// The mark in the menu bar and the tray: the app icon's sun on its horizon, in four strokes. The sun has the
+// strongest color in the Reactor, and the three lines under it move for everything else.
+const SUN=[-.07,.93],LINES=[[.2,.93],[.55,.71],[.9,.42]],LINE=.21;
 function mark(g,R,A,bar="white"){
-  const p=A.p,v=A.lv,out=cl(p.out),inn=cl(p.inn),e=out*v-inn*v,ink=bar==="white"?0:255,T=tone(A,0,bar),pr=cl(Math.max(p.turn,p.work,p.full)),dim=1-.4*cl(Math.max(p.thin,p.slash)),q=R*(.8+.12*e-.1*A.sq),call=cl(p.call);
-  const P=(a,w,k=0)=>{const c=`rgba(${mix(ink,T[0],T[3]*k)|0},${mix(ink,T[1],T[3]*k)|0},${mix(ink,T[2],T[3]*k)|0},${cl(a*dim)})`;g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};g.lineCap="butt";
-  if(pr<.996)for(let k=0;k<3;k++){const a=k*TAU/3+A.mk;P(1-pr,R*(.17+.05*Math.abs(e)));arc(g,q,a,a+mix(mix(1.62,.9,cl(Math.max(p.chase,p.thin))),1.3,call))}
-  if(pr>.004){const s=cl(p.turn)+cl(p.work)+cl(p.full),f=(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s;P(.28*pr,R*.17);arc(g,q,0,TAU);P(pr,R*.17,1);arc(g,q,TOP,TOP+TAU*Math.max(.001,f))}
-  P(.75,R*.09);arc(g,R*(.53+.06*e+.1*call*A.pop),0,TAU);
-  P(1,0,1);disc(g,0,0,R*.27*mix(1,p.core,.5)*(1+.35*out*v+.3*inn*v+.1*A.breath+.6*A.pop),p.hol,.45);
+  const p=A.p,v=A.lv,out=cl(p.out),inn=cl(p.inn),call=cl(p.call),chase=cl(p.chase),hol=cl(p.hol),ink=bar==="white"?0:255,T=tone({hue:[A.hue[0].map((_,i)=>Math.max(...A.hue.map(h=>h[i])))]},0,bar),pr=cl(Math.max(p.turn,p.work,p.full)),dim=1-.4*cl(Math.max(p.thin,p.slash));
+  const P=(a,w,k=0)=>{const q=cl(T[3]*4)*k,c=`rgba(${mix(ink,T[0],q)|0},${mix(ink,T[1],q)|0},${mix(ink,T[2],q)|0},${cl(a*dim)})`;g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};
+  const y=R*SUN[0],r=R*SUN[1]*Math.min(1.06,.98+.02*A.breath+.08*out*v-.12*inn*v-.1*A.sq+.4*A.pop);
+  P(1,0,1);g.beginPath();g.arc(0,y,r,Math.PI,TAU);g.closePath();
+  if(hol>.003){const h=r*.74*hol;g.moveTo(h,y-r*.11);g.arc(0,y-r*.11,h,TAU,Math.PI,true);g.closePath()}
+  g.fill();
+  const s=cl(p.turn)+cl(p.work)+cl(p.full),f=s>.004?(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s:0,tint=Math.max(out,inn,chase,call,cl(p.brk));g.lineCap="round";
+  LINES.forEach(([at,wide],k)=>{
+    const n=noise(A.t*5+k*7,k),sway=1+.06*Math.sin(A.mk*2.4+k*1.9),half=R*Math.min(.98,mix(wide*sway*(1+v*(out*(.9*n-.2)-inn*.6*n)),.93*(1+.3*A.pop),call))-R*LINE/2,x=jolt(A,k+1)[0]*R*2.4;
+    const line=(w,a,c)=>{P(a,R*LINE,c);g.beginPath();g.moveTo(x-w,R*at);g.lineTo(x+w,R*at);g.stroke()};
+    line(half,mix(mix(1,.22+.78*(.5+.5*Math.cos(A.mk*2.6-k*2.1)),chase),.28,pr),tint);
+    const full=cl(f*3-(2-k));if(pr*full>.004)line(half*full,pr*cl(full*4),1)});
   if(p.slash>.004){const c=rgb(PAL[bar][5]).map(Math.round),d=R*.8*cl(p.slash);g.lineCap="round";g.strokeStyle=`rgba(${c},${cl(p.slash*2)})`;g.lineWidth=R*.16;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}
 }
 

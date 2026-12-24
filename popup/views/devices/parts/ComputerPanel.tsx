@@ -72,7 +72,7 @@ export function ComputerPanel({ device, status, failed, onRun }: ComputerPanelPr
     <div className="grid w-full grid-cols-1 gap-x-8 gap-y-7 @[50rem]:grid-cols-2 @[50rem]:items-start">
       <section className="flex flex-col gap-5 rounded-[1.75rem] border border-edge bg-panel p-5 shadow-lift @[50rem]:row-span-2">
         <div className="flex items-center gap-4">
-          <span className={cn("grid size-14 shrink-0 place-items-center rounded-2xl", isAwake ? "bg-ink text-ground" : "bg-well text-soft")}>
+          <span className={cn("grid size-14 shrink-0 place-items-center rounded-2xl", isAwake ? "bg-sunday text-ground" : "bg-well text-soft")}>
             <Icon className="size-6" strokeWidth={1.6} />
           </span>
           <div className="min-w-0">
@@ -85,7 +85,7 @@ export function ComputerPanel({ device, status, failed, onRun }: ComputerPanelPr
           <div className="flex items-center gap-3">
             {power.charging ? <BatteryCharging className="size-4 text-soft" strokeWidth={1.75} /> : <Battery className="size-4 text-soft" strokeWidth={1.75} />}
             <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-well">
-              {/* Under a fifth and not charging, the battery needs plugging in: amber. */}
+              {/* Under a fifth and not charging, the battery needs plugging in: yellow. */}
               <span className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", power.level <= 20 && !power.charging ? "bg-needs" : "bg-ink")}
                 style={{ width: `${power.level}%` }} />
             </span>
@@ -127,7 +127,7 @@ export function ComputerPanel({ device, status, failed, onRun }: ComputerPanelPr
             <input type="range" min={0} max={100} value={level} aria-label="Volume"
               onPointerDown={() => { sliding.current = true; }} onPointerUp={(e) => { sliding.current = false; slide(Number(e.currentTarget.value), true); }}
               onChange={(e) => slide(Number(e.target.value))}
-              className="no-drag h-1.5 min-w-0 flex-1 cursor-pointer accent-(--ink)" />
+              className="no-drag h-1.5 min-w-0 flex-1 cursor-pointer accent-sunday" />
           ) : <span className="flex-1 text-center text-label text-soft">Level unknown</span>}
           <RemoteKey label="Volume Down" repeats className="bg-transparent" onPress={() => onRun("set_volume", { action: "down", amount: 6 })}><Minus strokeWidth={2} /></RemoteKey>
           <RemoteKey label="Volume Up" repeats className="bg-transparent" onPress={() => onRun("set_volume", { action: "up", amount: 6 })}><Plus strokeWidth={2} /></RemoteKey>

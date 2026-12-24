@@ -38,7 +38,7 @@ export function PrivateLock({ lock }: { lock: Lock }) {
 
   const field = "h-9 w-full min-w-0 bg-transparent pl-3 outline-none placeholder:text-soft disabled:opacity-50";
   return (
-    <form onSubmit={submit} className="relative rounded-composer border border-edge bg-raised p-[8px] shadow-lift transition-[border-color] duration-200 focus-within:border-ink/25">
+    <form onSubmit={submit} className="relative rounded-composer border border-edge bg-raised p-[8px] shadow-lift transition-[border-color] duration-200 focus-within:border-sunday/60">
       <div className="flex items-end gap-1.5">
         <div className="flex min-w-0 flex-1 flex-col">
           <input ref={first} type="password" autoComplete="off" aria-label="Passphrase" placeholder={isNew ? "New Passphrase" : "Passphrase"} aria-invalid={!!trouble} aria-describedby="lock-trouble"

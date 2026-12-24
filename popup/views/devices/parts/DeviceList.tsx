@@ -15,7 +15,7 @@ const GROUPS = [["tv", "TVs"], ["computer", "Computers"]] as const;
 export function PowerDot({ status }: { status?: DeviceStatus }) {
   const isOn = status?.ok !== false && status?.power === "on";
   const isKnown = !!status && status.ok !== false && status.online !== null;
-  return <span aria-hidden className={cn("size-2 shrink-0 rounded-full border transition-colors duration-300", isOn ? "border-ink bg-ink" : isKnown ? "border-soft" : "border-edge bg-edge")} />;
+  return <span aria-hidden className={cn("size-2 shrink-0 rounded-full border transition-colors duration-300", isOn ? "border-sunday bg-sunday" : isKnown ? "border-soft" : "border-edge bg-edge")} />;
 }
 
 // How it is, in a word or two.
@@ -49,7 +49,7 @@ export function DeviceList({ devices, statuses, picked, onPick }: DeviceListProp
                   <li key={d.device}>
                     <button type="button" onClick={() => onPick(d.device)} aria-current={isPicked}
                       className={cn("no-drag flex w-full items-center gap-3 rounded-row px-2.5 py-2 text-left transition-colors duration-150 active:bg-edge", isPicked ? "bg-well" : "hover:bg-well/60")}>
-                      <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg transition-colors", isPicked ? "bg-ink text-ground" : "bg-well text-soft")}>
+                      <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg transition-colors", isPicked ? "bg-sunday text-ground" : "bg-well text-soft")}>
                         <Icon className="size-4" strokeWidth={1.75} />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -87,7 +87,7 @@ export function DeviceChips({ devices, statuses, picked, onPick }: DeviceListPro
           <button key={d.device} type="button" onClick={() => onPick(d.device)} aria-current={isPicked}
             ref={(el) => { if (isPicked && el) show(el); }}
             className={cn("flex h-10 shrink-0 snap-start items-center gap-2 rounded-full border pr-3.5 pl-3 text-row font-medium transition-colors duration-150 active:scale-[.97]",
-              isPicked ? "border-ink bg-ink text-ground" : "border-edge hover:bg-well")}>
+              isPicked ? "border-sunday bg-sunday text-ground" : "border-edge hover:bg-well")}>
             <Icon className="size-4" strokeWidth={1.75} />
             <span className="max-w-40 truncate">{d.name}</span>
             {!isPicked && <PowerDot status={statuses[d.device]} />}

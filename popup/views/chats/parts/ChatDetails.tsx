@@ -18,7 +18,7 @@ interface ChatDetailsProps {
 }
 
 const STATUS: Record<Status, { label: string; dot: string }> = {
-  ready: { label: "Ready", dot: "bg-ink" },
+  ready: { label: "Ready", dot: "bg-sunday" },
   waking: { label: "Waking Up", dot: "animate-[breathe_1.6s_ease-in-out_infinite] bg-soft" },
   unreachable: { label: "Out of Reach", dot: "border border-soft" },
 };

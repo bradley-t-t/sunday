@@ -2,7 +2,6 @@
 """Writes every app icon into popup/build; with `ios`, only the iPhone icons (needs Pillow).
 Mac only: renders with headless Google Chrome and sips."""
 import json
-import math
 import shutil
 import struct
 import subprocess
@@ -12,100 +11,86 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "build"   # popup/build, where the icons live
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-TOP, BOTTOM = "#3A3A3C", "#050505"
+# Horizon: a sun behind frosted glass that starts a little under the middle of a 1024 canvas.
+LINE, SUN, R = 560, 500, 236
+# Each look's sky and sun, top then bottom, then what the glass shows (sky, sun) and how much white it adds.
+LOOKS = {
+    "light": (("#FFCF70", "#FF7B3D"), ("#FFFFFF", "#FFF1DC"), ("#FF9550", "#FFF6E8"), (0.42, 0.14), 0.85),
+    "dark": (("#26263A", "#08080C"), ("#FFC24A", "#FF6A2B"), ("#101018", "#FF8A38"), (0.20, 0.05), 0.5),
+    "tinted": (("#000000", "#000000"), ("#FFFFFF", "#E6E6E6"), ("#000000", "#C8C8C8"), (0.14, 0.05), 0.6),
+}
 
 
-def polar(r: float, a: float) -> str:
-    return f"{r * math.cos(a):.1f} {r * math.sin(a):.1f}"
+def ramp(name: str, stops: tuple, y0: float, y1: float) -> str:
+    return (f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="0" y1="{y0}" x2="0" y2="{y1}">'
+            f'<stop offset="0" stop-color="{stops[0]}"/><stop offset="1" stop-color="{stops[1]}"/></linearGradient>')
 
 
-def arc(r: float, a0: float, a1: float, width: float, color: str, opacity: float = 1) -> str:
-    """Part of a circle around 0, 0, from angle a0 to a1 clockwise."""
-    return (f'<path d="M{polar(r, a0)} A{r:.1f} {r:.1f} 0 {int(a1 - a0 > math.pi)} 1 {polar(r, a1)}" fill="none" '
-            f'stroke="{color}" stroke-width="{width:.1f}" stroke-opacity="{opacity}"/>')
-
-
-def reactor(color: str, fine: bool = True) -> str:
-    """The Reactor at rest in a 1000-unit box centred on 0, 0. Not `fine`: the menu bar's three strokes
-    (the `mark` in ReactorParts.js), for the sizes where the fine lines would blur."""
-    up, turn = -math.pi / 2, math.tau
-    if not fine:
-        rings = [arc(384, up + k * turn / 3 + 0.2, up + k * turn / 3 + 1.82, 92, color) for k in range(3)]
-        return "\n    ".join(rings + [f'<circle r="246" fill="none" stroke="{color}" stroke-width="46"/>',
-                                      f'<circle r="136" fill="{color}"/>'])
-    out = []
-    for i in range(72):
-        a, major = up + i * turn / 72, i % 6 == 0
-        out.append(f'<path d="M{polar(448 if major else 458, a)} L{polar(482, a)}" stroke="{color}" '
-                   f'stroke-width="{7 if major else 5}" stroke-opacity="{0.75 if major else 0.4}"/>')
-    for a0, length, width, opacity in ((-2.55, 2.05, 9, 0.6), (-0.2, 0.46, 30, 1), (0.55, 1.5, 9, 0.6), (2.5, 0.28, 30, 1)):
-        out.append(arc(408, a0, a0 + length, width, color, opacity))
-    out += [arc(300, up + (k + 0.5) * turn / 10 - 0.236, up + (k + 0.5) * turn / 10 + 0.236, 62, color) for k in range(10)]
-    for k in range(30):
-        a0, pts = k * turn / 30, []
-        for step in range(9):
-            f = step / 8
-            pts.append(polar(248 - 88 * f, a0 + 0.95 * f * f))
-        out.append(f'<path d="M{" L".join(pts)}" fill="none" stroke="{color}" stroke-width="5.5" stroke-opacity="0.5"/>')
-    out += [f'<circle r="156" fill="none" stroke="{color}" stroke-width="9" stroke-opacity="0.9"/>', f'<circle r="98" fill="{color}"/>']
-    return "\n    ".join(out)
-
-
-def svg(tile: float = 1024, radius: float = 0.2237, back: bool = True,
-        fine: bool = True) -> str:
-    """A 1024 canvas: the rounded black glass tile, `tile` px across (`radius` of it at the
-    corners, 0 for a full-bleed square), with the Reactor on it; or the Reactor alone when `back` is False."""
-    off = (1024 - tile) / 2
-    r = tile * radius
-    glow = ('<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="0" '
-            'stdDeviation="10" flood-color="#ffffff" flood-opacity="0.22"/></filter>') if back else ""
-    plate = ""
-    if back:
-        rim = max(2.0, tile / 300)
-        plate = f'''
-  <g>
-    <rect x="{off:.1f}" y="{off:.1f}" width="{tile:.1f}" height="{tile:.1f}" rx="{r:.1f}" fill="url(#ink)"/>
-    <rect x="{off:.1f}" y="{off:.1f}" width="{tile:.1f}" height="{tile:.1f}" rx="{r:.1f}" fill="url(#sheen)"/>
-    <rect x="{off + rim / 2:.1f}" y="{off + rim / 2:.1f}" width="{tile - rim:.1f}" height="{tile - rim:.1f}" rx="{max(0, r - rim / 2):.1f}"
-          fill="none" stroke="url(#rim)" stroke-width="{rim:.1f}"/>
-  </g>'''
-    scale = tile / 1000 * (0.82 if fine else 0.74)
+def svg(look: str, tile: float = 1024, radius: float = 0) -> str:
+    """The icon on a 1024 canvas, `tile` px across with `radius` of it at the corners."""
+    sky, sun, behind, white, edge = LOOKS[look]
+    off, disc = (1024 - tile) / 2, f'<circle cx="512" cy="{SUN}" r="{R}"'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{TOP}"/><stop offset="1" stop-color="{BOTTOM}"/></linearGradient>
-    <radialGradient id="sheen" cx="0.5" cy="0" r="0.75"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.18"/></linearGradient>
-    <radialGradient id="halo"><stop offset="0" stop-color="#ffffff" stop-opacity="0.5"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
-    {glow}
-  </defs>{plate}
-  <g transform="translate(512 512) scale({scale:.4f})"{' filter="url(#glow)"' if back else ""}>
-    <circle r="330" fill="url(#halo)"/>
-    {reactor("#ffffff", fine)}
+    {ramp("sky", sky, 0, 1024)}
+    {ramp("sun", sun, SUN - R, SUN + R)}
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{white[0]}"/><stop offset="1" stop-color="#fff" stop-opacity="{white[1]}"/></linearGradient>
+    <linearGradient id="rim" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.7"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.07"/><stop offset="1" stop-color="#fff" stop-opacity="0.38"/></linearGradient>
+    <filter id="frost" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="shade" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#7A2500" flood-opacity="0.18"/></filter>
+    <clipPath id="tile"><rect x="{off}" y="{off}" width="{tile}" height="{tile}" rx="{tile * radius}"/></clipPath>
+    <clipPath id="glass"><rect y="{LINE}" width="1024" height="{1024 - LINE}"/></clipPath>
+    <clipPath id="disc">{disc}/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="url(#sky)"/>
+    {disc} fill="url(#sun)" filter="url(#shade)"/>
+    {disc} fill="none" stroke="url(#rim)" stroke-width="9" clip-path="url(#disc)"/>
+    <g clip-path="url(#glass)">
+      <g filter="url(#frost)"><rect x="-100" y="-100" width="1224" height="1224" fill="{behind[0]}"/>{disc} fill="{behind[1]}"/></g>
+      <rect y="{LINE}" width="1024" height="{1024 - LINE}" fill="url(#white)"/>
+      <rect y="{LINE}" width="1024" height="6" fill="#fff" opacity="{edge}"/>
+    </g>
   </g>
 </svg>
 '''
+
+
+def tone(color: str) -> str:
+    """#RRGGBB the way an Icon Composer document writes it."""
+    return "srgb:" + ",".join(f"{int(color[i:i + 2], 16) / 255:.5f}" for i in (1, 3, 5)) + ",1.00000"
 
 
 def icon_composer(out: Path):
-    """The macOS 26 icon: an Icon Composer document with a black fill and the white Reactor as one
-    glass layer, which actool turns into the Dock's Liquid Glass icon in every appearance."""
+    """The macOS icon: an Icon Composer document with the sky as its fill, the sun, and a pane of glass in
+    front that macOS frosts itself, in light and in dark."""
     if out.exists():
         shutil.rmtree(out)
     (out / "Assets").mkdir(parents=True)
-    layer = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <g transform="translate(512 512) scale(0.8200)">
-    {reactor("#ffffff")}
-  </g>
-</svg>
-'''
-    (out / "Assets" / "reactor.svg").write_text(layer)
+
+    def layer(name: str, shape: str):
+        (out / "Assets" / f"{name}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">{shape}</svg>\n')
+
+    layer("sun", f'<circle cx="512" cy="{SUN}" r="{R}" fill="#fff"/>')
+    layer("glass", f'<rect y="{LINE}" width="1024" height="{1024 - LINE}" fill="#fff"/>')
+
+    def by_look(key: str, part: int) -> dict:
+        light, dark = ({"linear-gradient": [tone(c) for c in LOOKS[k][part]]} for k in ("light", "dark"))
+        return {f"{key}-specializations": [{"value": light}, {"appearance": "dark", "value": dark}]}
+
     doc = {
-        "fill": {"linear-gradient": ["srgb:0.22745,0.22745,0.23529,1.00000", "srgb:0.01961,0.01961,0.01961,1.00000"]},
-        "groups": [{
-            "layers": [{"glass": True, "image-name": "reactor.svg", "name": "reactor"}],
-            "shadow": {"kind": "neutral", "opacity": 0.5},
-            "translucency": {"enabled": True, "value": 0.4},
-        }],
+        **by_look("fill", 0),
+        "groups": [
+            {"blur-material": 0.6,
+             "layers": [{"glass": True, "image-name": "glass.svg", "name": "glass",
+                         "opacity-specializations": [{"value": 0.42}, {"appearance": "dark", "value": 0.2}]}],
+             "shadow": {"kind": "none", "opacity": 0.5},
+             "translucency": {"enabled": True, "value": 0.6}},
+            {"layers": [{"glass": False, "image-name": "sun.svg", "name": "sun", **by_look("fill", 1)}],
+             "shadow": {"kind": "neutral", "opacity": 0.3},
+             "translucency": {"enabled": False, "value": 0.5}},
+        ],
         "supported-platforms": {"squares": "shared"},
     }
     (out / "icon.json").write_text(json.dumps(doc, indent=2) + "\n")
@@ -148,17 +133,13 @@ def ico(pngs: list[Path], out: Path):
 
 
 def ios(work: Path):
-    """The iPhone app's icon: light (opaque black glass square, iOS rounds it), dark (the white Reactor
-    alone) and tinted."""
+    """The iPhone app's icon: light, dark and tinted, each a full square that iOS rounds."""
     from PIL import Image
 
     out = HERE.parents[1] / "clients/ios/app/Assets.xcassets/AppIcon.appiconset"
-    render(svg(1024, radius=0), work / "ios-light.png", 1024, work)
-    Image.open(work / "ios-light.png").convert("RGB").save(out / "icon.png")
-    render(svg(1024, back=False), out / "icon-dark.png", 1024, work)
-    render(svg(1024, back=False), work / "ios-tinted.png", 1024, work)
-    white = Image.open(work / "ios-tinted.png").convert("RGBA")
-    Image.merge("LA", (white.convert("L"), white.getchannel("A"))).save(out / "icon-tinted.png")
+    for look, name, mode in (("light", "icon.png", "RGB"), ("dark", "icon-dark.png", "RGB"), ("tinted", "icon-tinted.png", "L")):
+        render(svg(look), work / name, 1024, work)
+        Image.open(work / name).convert(mode).save(out / name)
     print("wrote", ", ".join(sorted(p.name for p in out.glob("*.png"))))
 
 
@@ -175,7 +156,7 @@ with tempfile.TemporaryDirectory() as d:
     sizes = []
     for size in (16, 24, 32, 48, 64, 128, 256):
         p = work / f"win-{size}.png"
-        render(svg(1000, radius=0.18, fine=size > 48), p, size, work)
+        render(svg("light", tile=1000, radius=0.18), p, size, work)
         sizes.append(p)
     ico(sizes, HERE / "icon.ico")
 print("wrote", ", ".join(sorted(p.name for p in HERE.iterdir() if p.suffix in (".ico", ".icon"))))

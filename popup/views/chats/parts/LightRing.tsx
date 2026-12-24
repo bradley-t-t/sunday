@@ -10,7 +10,7 @@ interface LightRingProps {
   className?: string;         // gives it its place and its width and height
 }
 
-const COLORS: Record<Activity, string> = { resting: "text-ink", thinking: "text-thinking", writing: "text-sunday", dictating: "text-owner" };
+const COLORS: Record<Activity, string> = { resting: "text-sunday", thinking: "text-thinking", writing: "text-sunday", dictating: "text-owner" };
 
 export function LightRing({ activity, level, size, className }: LightRingProps) {
   const box = useRef<HTMLDivElement>(null);

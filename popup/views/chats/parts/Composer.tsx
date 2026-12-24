@@ -115,7 +115,7 @@ export function Composer({ isWriting, isPrivate, draft, onSend, onStop, onActivi
       {/* The card lies behind the field and rises over what is above for the note, so the field, its
           buttons and the rest of the page stay where they are. */}
       <div className="@container-size absolute inset-0">
-        <div className={cn("absolute inset-x-0 bottom-0 rounded-composer border border-edge bg-raised shadow-lift transition-[border-color] duration-200 group-focus-within/composer:border-ink/25", phase === "listening" && "border-owner/50 group-focus-within/composer:border-owner/50")}>
+        <div className={cn("absolute inset-x-0 bottom-0 rounded-composer border border-edge bg-raised shadow-lift transition-[border-color] duration-200 group-focus-within/composer:border-sunday/60", phase === "listening" && "border-owner/50 group-focus-within/composer:border-owner/50")}>
           <DictationNote phase={phase} trouble={trouble} isBehind={isBehind} onDismiss={dismiss} />
           <div className="h-[calc(100cqh-2px)]" />
         </div>

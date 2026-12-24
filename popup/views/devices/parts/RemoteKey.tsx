@@ -39,11 +39,11 @@ export function RemoteKey({ label, children, onPress, repeats, lit, failed, hint
       className={cn(
         "no-drag group/key relative inline-flex shrink-0 touch-manipulation items-center justify-center gap-2 text-ink outline-none select-none",
         "transition-[background-color,color,scale,box-shadow] duration-150 ease-out active:scale-[.93] active:duration-75",
-        "focus-visible:ring-2 focus-visible:ring-ink/40 disabled:pointer-events-none disabled:opacity-35 [&_svg]:shrink-0",
+        "focus-visible:ring-2 focus-visible:ring-sunday disabled:pointer-events-none disabled:opacity-35 [&_svg]:shrink-0",
         shape === "round" && "size-(--key) rounded-full bg-well hover:bg-edge active:bg-edge [&_svg]:size-[calc(var(--key)*.36)]",
         shape === "tile" && "rounded-card bg-well hover:bg-edge active:bg-edge [&_svg]:size-5",
         shape === "bare" && "hover:bg-ink/5 active:bg-ink/10 [&_svg]:size-[calc(var(--key)*.4)]",
-        lit && "bg-ink text-ground hover:bg-ink/85 active:bg-ink/75",
+        lit && "bg-sunday text-ground hover:bg-sunday/85 active:bg-sunday/75",
         failed && "animate-[key-failed_900ms_ease-out]",
         className)}
       {...rest}>

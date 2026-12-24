@@ -73,7 +73,7 @@ struct ComputerPanel: View {
                     GeometryReader { geo in
                         Capsule().fill(Theme.well)
                             .overlay(alignment: .leading) {
-                                // Under a fifth and not charging, the battery needs you: amber.
+                                // Under a fifth and not charging, the battery needs you: yellow.
                                 Capsule().fill(charge <= 20 && status?.charging != true ? Theme.core(.needsYou) ?? .primary : .primary)
                                     .frame(width: geo.size.width * CGFloat(charge) / 100)
                             }
@@ -132,7 +132,7 @@ struct ComputerPanel: View {
                             isSliding = editing
                             if !editing { send(Int(self.level ?? level)) }
                         }
-                        .tint(.primary)
+                        .tint(Theme.accent)
                         .padding(.horizontal, 6)
                         .accessibilityLabel("Volume")
                     } else {
