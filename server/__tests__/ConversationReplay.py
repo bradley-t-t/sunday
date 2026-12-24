@@ -143,7 +143,7 @@ def offline():
     _offline_spoken()
     _offline_history()
 
-    # 1:17: the folder as the Mac names it, and a failure said in words.
+    # The folder as the Mac names it, and a failure said in words.
     import importlib.util
     spec = importlib.util.spec_from_file_location("relay", str(HERE / "services" / "relays" / "RelayService.py"))
     relay = importlib.util.module_from_spec(spec)
