@@ -17,7 +17,7 @@ $up = (Get-Date) - $os.LastBootUpTime
 """
 
 # Runs a script on the signed-in desktop. Each action is a file of its own and the task queues its starts, so
-# two at once both run, in order. One left over from a failed start is dropped after two minutes.
+# two at once both run, in the order they arrive. One left over from a failed start is dropped after two minutes.
 ON_DESKTOP = r"""
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { 'nobody'; exit }
 $dir = Join-Path $env:LOCALAPPDATA 'Sunday\actions'
@@ -28,17 +28,31 @@ __SCRIPT__
 '@
 Rename-Item "$file.tmp" "$file.ps1"
 $t = Get-ScheduledTask -TaskName SundayDevice -ErrorAction SilentlyContinue
-if (-not $t -or "$($t.Settings.MultipleInstances)" -ne 'Queue') {
-  $run = 'Get-ChildItem "$env:LOCALAPPDATA\Sunday\actions\*.ps1" | Sort-Object Name | % { $s = [IO.File]::ReadAllText($_.FullName); $old = $_.LastWriteTime -lt (Get-Date).AddMinutes(-2); Remove-Item $_.FullName; if (-not $old) { try { & ([scriptblock]::Create($s)) } catch {} } }'
+if ("$($t.Settings.MultipleInstances)" -ne 'Queue') { 'setup'; exit }
+Start-ScheduledTask -TaskName SundayDevice
+'started'
+"""
+
+# Makes the task, for whoever SSH signs in as, and starts it. A script of its own, to leave room for an action
+# under cmd.exe's limit on a command. The task also runs device-action.ps1, which a process still on the older
+# code writes. The one there now goes first, once the older task has run it, so it never runs twice.
+SETUP = r"""
+$t = Get-ScheduledTask -TaskName SundayDevice -ErrorAction SilentlyContinue
+for ($n = 0; $t.State -eq 'Running' -and $n -lt 50; $n++) {
+  Start-Sleep -Milliseconds 200
+  $t = Get-ScheduledTask -TaskName SundayDevice -ErrorAction SilentlyContinue
+}
+if ("$($t.Settings.MultipleInstances)" -ne 'Queue') {
+  $old = Get-Item (Join-Path $env:LOCALAPPDATA 'Sunday\device-action.ps1') -ErrorAction SilentlyContinue
+  if ($t -and $old -and (Get-ScheduledTaskInfo -TaskName SundayDevice).LastRunTime.AddSeconds(1) -gt $old.LastWriteTime) { Remove-Item $old.FullName }
+  $run = 'Get-ChildItem "$env:LOCALAPPDATA\Sunday\device-action.ps1", "$env:LOCALAPPDATA\Sunday\actions\*.ps1" -ErrorAction SilentlyContinue | Sort-Object Name | % { try { $s = [IO.File]::ReadAllText($_.FullName); Remove-Item $_.FullName -ErrorAction Stop; if ($_.LastWriteTime -gt (Get-Date).AddMinutes(-2)) { & ([scriptblock]::Create($s)) } } catch {} }'
   $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($run))
   $a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $code"
   $p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
   $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
   Register-ScheduledTask -TaskName SundayDevice -Action $a -Principal $p -Settings $s -Force | Out-Null
-  Remove-Item (Join-Path $env:LOCALAPPDATA 'Sunday\device-action.ps1') -ErrorAction SilentlyContinue
 }
 Start-ScheduledTask -TaskName SundayDevice
-'started'
 """
 
 VOLUME_KEYS = "$w = New-Object -ComObject WScript.Shell; "
@@ -62,8 +76,11 @@ class WindowsService:
         if "'@" in script:
             raise DeviceError("That text can't be passed to the desktop safely.")
         name = f"{time.time_ns()}-{uuid.uuid4().hex[:8]}"
-        if self._ps(ON_DESKTOP.replace("__NAME__", name).replace("__SCRIPT__", script)).strip().endswith("nobody"):
+        out = self._ps(ON_DESKTOP.replace("__NAME__", name).replace("__SCRIPT__", script)).strip()
+        if out.endswith("nobody"):
             raise DeviceError(f"Nobody is signed in on the {self.name}, so there's no desktop to do that on.")
+        if out.startswith("setup"):
+            self._ps(SETUP)
 
     def status(self) -> dict:
         code, out = powershell(self.host, STATUS, 20)
