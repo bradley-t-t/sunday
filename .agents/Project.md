@@ -3,7 +3,7 @@
 A home voice assistant for one house. Say "Sunday" to a ThirdReality speaker cube, the Mac or the
 iPhone, and Claude answers out loud. The brain runs on a Raspberry Pi: speech recognition and the
 default voice are local models there, and Claude Code on the Pi does the thinking. There is no Home
-Assistant and no cloud speech service. Sunday shows one thing everywhere: the Reactor, an animation.
+Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one thing everywhere: the Reactor, an animation.
 
 ## Where things live
 
