@@ -35,7 +35,7 @@ from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
     ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
-    ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HERE, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
+    ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
     NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD,
     OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL,
     OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, QUICK_MODEL, RATE,
@@ -60,6 +60,8 @@ from services.devices.CubeRegistryService import (
     sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
+from services.jobs import VoiceJobService as voice_jobs
+from services.jobs.VoiceJobService import start_jobs
 from services.modes import TalkModeService as talk
 from services.modes.AlwaysDeviceService import (
     always_state, always_status, always_upkeep, last_spoke_to, listen_always, set_always)
@@ -118,9 +120,6 @@ ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the firs
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
 
 
-job_runner = None
-
-
 async def job_report(items: list):
     """Jobs that finished, failed, stopped or found news, close together: said as one late
     answer where the speaker is, the way a lookup that came back late is."""
@@ -152,17 +151,6 @@ async def job_report(items: list):
         await tell_late(about, answer, asked, source="phone" if phone else "")
     except Exception:
         log.exception("a job's report could not be said: %s", answer[:200])
-
-
-def start_jobs():
-    """The background jobs: real work asked for runs here, several at once, while the talk
-    goes on; each says what it did when it ends."""
-    global job_runner
-    try:
-        job_runner = jobs.JobRunner(DATA, job_report, here=HERE, port=PORT)
-    except Exception:
-        log.exception("the job runner could not start")
-        job_runner = None
 
 
 # The phone's shortcut calls GET /phone?text=.. with this key in X-Sunday-Key and plays the WAV
@@ -440,10 +428,10 @@ def phone_unanswered(said: str) -> bool:
 def phone_find(heard: str, qid: str) -> bool:
     """Start a job that finds the answer to a phone question; its report goes to the phone
     (job_report). False when none could be started."""
-    if job_runner is None:
+    if voice_jobs.job_runner is None:
         return False
     try:
-        rec = job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label=PHONE_FIND_LABEL,
+        rec = voice_jobs.job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label=PHONE_FIND_LABEL,
                                source="phone")
     except Exception:
         log.exception("phone: no job could be started to answer %r", heard[:80])
@@ -545,11 +533,11 @@ def phone_kept(qid: str):
 def phone_pickup():
     """At start, hand each phone answer the last run still owed to a job, unless it already has one."""
     open_ = _phone_open()
-    if not open_ or job_runner is None:
+    if not open_ or voice_jobs.job_runner is None:
         return
     for qid, q in list(open_.items()):
         heard, asked = str((q or {}).get("heard") or ""), float((q or {}).get("asked") or 0)
-        if heard and time.time() - asked < PHONE_OPEN_HOURS * 3600 and not job_runner.for_question(qid):
+        if heard and time.time() - asked < PHONE_OPEN_HOURS * 3600 and not voice_jobs.job_runner.for_question(qid):
             if phone_find(heard, qid):
                 log.info("phone: %r was cut off by a restart before its answer was sent: picked back up", heard[:80])
             else:
@@ -3859,7 +3847,7 @@ def start_chats():
     global chat_list
     try:
         chat_list = chats.Chats(chats.hosts_from_config(owner_config),
-                                jobs=lambda: job_runner.status() if job_runner else [],
+                                jobs=lambda: voice_jobs.job_runner.status() if voice_jobs.job_runner else [],
                                 on_change=chats_changed, log=log)
     except Exception:
         log.exception("the chat list could not start")
@@ -3961,11 +3949,11 @@ async def route_say(q: dict) -> Response:
 async def route_jobs(path: str, q: dict) -> Response:
     """/jobs and everything under it: the background jobs."""
     # JobService.py: /jobs, /jobs/start, /jobs/stop, /jobs/change and /jobs/news.
-    if job_runner is None:
+    if voice_jobs.job_runner is None:
         status, body = 503, {"ok": False, "reason": "the job runner is not running"}
     else:
         try:
-            got = await job_runner.handle(path, q)
+            got = await voice_jobs.job_runner.handle(path, q)
         except Exception as e:
             log.exception("a jobs request failed: %s", path)
             got = (500, {"ok": False, "reason": f"{type(e).__name__}: {e}"[:300]})
@@ -4277,7 +4265,7 @@ async def main():
     if live is not None:
         spawn(keep_live())
     if jobs is not None:
-        start_jobs()
+        start_jobs(job_report)
         phone_pickup()
     if chats is not None:
         start_chats()
