@@ -305,9 +305,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-    # A verdict stands only on a rule the prefilter found words for: the judge named C for speech holding
-    # none of rule C's words on 5 runs in 15. It still reads every rule, since a case naming only the
-    # flagged ones pulls its verdict onto them.
+    # The judge also names rules the speech has no words for (C on 5 runs in 15), so a verdict stands only on a rule
+    # the prefilter flagged. It is still shown every rule: a case naming only those pulls its verdict onto them.
     judged = rules if ALWAYS_JUDGE else "".join(flags)
     if "E" in judged and "D" in rules:
         judged += "D"    # an unchecked "still working on it" is named under D as readily as E
