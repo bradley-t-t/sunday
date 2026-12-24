@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from services.computers.MacService import MacService  # noqa: E402
 from services.computers.WindowsService import WindowsService  # noqa: E402
 from services.discoveries.DiscoveryService import strangers  # noqa: E402
-from services.rokus.RokuService import RokuService  # noqa: E402
+from services.televisions.RokuService import RokuService  # noqa: E402
 from services.televisions.WebOSService import WebOSService  # noqa: E402
 from services.thermostats.SensiService import SensiService, SignedOut, access_token  # noqa: E402
 from utils.devices.DeviceUtility import REGISTRY, DeviceError, log, read_json  # noqa: E402

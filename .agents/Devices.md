@@ -28,7 +28,7 @@ the house LAN.
 
 | Kind | Driver | How |
 | --- | --- | --- |
-| `roku` | `services/rokus/RokuService.py` | Roku's External Control Protocol, HTTP on port 8060. A command goes straight to the last known address once it connects; the TV is only looked for when it doesn't. A TV in deep standby is woken by Wake-on-LAN. A TV set to Limited for mobile apps takes buttons and launches but won't list its apps, so common apps are opened by their channel ids. |
+| `roku` | `services/televisions/RokuService.py` | Roku's External Control Protocol, HTTP on port 8060. A command goes straight to the last known address once it connects; the TV is only looked for when it doesn't. A TV in deep standby is woken by Wake-on-LAN. A TV set to Limited for mobile apps takes buttons and launches but won't list its apps, so common apps are opened by their channel ids. |
 | `webos` | `services/televisions/WebOSService.py` | LG's local websocket API through `aiowebostv`. The first call shows an Allow prompt on the TV and the key it gives is kept in `state/webos-<id>.json`. Turning on is Wake-on-LAN, which needs Turn on via Wi-Fi on the TV. |
 | `mac` | `services/computers/MacService.py` | SSH as the signed-in user: `pmset`, `osascript`, `open`. A sleeping Mac answers nothing. |
 | `windows` | `services/computers/WindowsService.py` | SSH and PowerShell. What the person at the screen should see or hear runs through the scheduled task `SundayDevice` in the signed-in desktop, so it needs someone signed in. Waking is Wake-on-LAN. |
