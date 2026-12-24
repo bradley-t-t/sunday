@@ -204,7 +204,7 @@ room_talk_at: list = []       # always listening: when lines were read as said t
 
 
 def room_talk(now: float) -> bool:
-    """He is talking to someone else (a call, the room): enough overheard lines lately, the last one recent."""
+    """The speaker is talking to someone else (a call, the room): enough overheard lines lately, the last one recent."""
     room_talk_at[:] = [t for t in room_talk_at if now - t <= ROOM_TALK_WITHIN]
     return len(room_talk_at) >= ROOM_TALK_LINES and now - room_talk_at[-1] <= ROOM_TALK_GAP
 
