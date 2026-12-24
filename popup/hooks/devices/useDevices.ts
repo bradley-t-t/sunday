@@ -1,7 +1,5 @@
-// The Devices window's state: the devices, how each is, the one picked, and the last thing Sunday said.
-// What was last known opens with the window, so it shows at once and is brought up to date as each
-// device answers. A press shows on the remote the moment it is made; presses made while one is on its
-// way go together in the next call, in order, so nothing waits on the one before.
+// The Devices window's state. What was last known shows at once, until each device answers.
+// Presses made while one is on its way go together in the next call, in order.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Device, DeviceAnswer, DeviceApp, DeviceStatus, DeviceTool } from "@/models/devices/Device";
