@@ -65,8 +65,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of serve
 from services.barge_ins import BargeInService as barge
 from services.repeats.LineKindService import has_content, kind_of
 from services.repeats.RepeatJudgeService import cited, judge, restated
-from services.repeats.SpokenLineService import Line, _contained, compare, covered, words
 from utils.commands.CommandUtility import cli_pairs
+from utils.repeats.SpokenLineUtility import Line, _contained, compare, covered, words
 
 log = logging.getLogger("voice")
 

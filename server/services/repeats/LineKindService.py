@@ -2,7 +2,7 @@
 import re
 
 from constants.profiles import OwnerConfig as owner_config
-from services.repeats.SpokenLineService import words
+from utils.repeats.SpokenLineUtility import words
 
 # A line made only of these asks for nothing, so it never moves the point answers are checked from;
 # it is still the speaker talking, so Guard.calls keeps it and a greeting may answer it.

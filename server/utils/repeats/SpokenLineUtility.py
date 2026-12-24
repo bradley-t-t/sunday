@@ -5,7 +5,7 @@ import itertools
 import time
 from collections import Counter
 
-from services.barge_ins import BargeInService as barge
+from utils.spoken_forms.ComparedWordUtility import ORDINAL_MARK, compared_words
 
 NEAR_EXTRA = 0.25                   # near: the longer line may add this share of meaningful words
 NEAR_ORDER = 0.6                    # and the two must line up this well, word for word
@@ -19,7 +19,7 @@ _STOP = set("""a an the is are was were be been being am to of in on at for and 
 these those i you he she we they me him her us them my your his our their so do does did as by with from
 will would shall have has had just then there here up out about into over than also very really can could
 should may might must get got gets getting go goes going one ones all any some there's oh well okay ok yes
-yeah sure right now""".split()) | {barge.ORDINAL_MARK}
+yeah sure right now""".split()) | {ORDINAL_MARK}
 
 
 def _stem(w: str) -> str:
@@ -33,8 +33,8 @@ def _stem(w: str) -> str:
 
 
 # The words of a line in one form: lower case, contractions spelled out, punctuation gone, and
-# each number as one token however it was written or said, the same reading barge.strip_echo uses.
-words = barge.compared_words
+# each number as one token however it was written or said, the same reading OwnVoiceUtility.strip_echo uses.
+words = compared_words
 
 
 # Words too general to tell one piece of news from another. Only coverage skips them; the exact,
