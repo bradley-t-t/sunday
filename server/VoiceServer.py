@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import hmac
 import http
-import importlib
 import io
 import itertools
 import json
@@ -67,6 +66,8 @@ from services.speakers.WhoseVoiceService import (
     decode_pcm, directed, followed_up, gatekeeper, just_before, mode_changed, not_for_sunday, not_his_line,
     own_playback, passive, speaker_action, speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
 from services.speech_gates import SpeechGateService as speech_gate
+from services.startups.OptionalPartService import (
+    _missing, chats, followups, instant, jobs, live, routines, split, turn_end)
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
