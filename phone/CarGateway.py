@@ -286,9 +286,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("briefing not voiced: %s" % e)
             return self.send(502, b"sunday failed\n")
+        self.send(200, wav, "audio/wav")
         briefing.mark_briefing()
         log("briefing %d word(s) in %.1fs" % (len(said.split()), time.time() - started))
-        self.send(200, wav, "audio/wav")
 
     def stream(self, path, q):
         """The streaming shortcut: /phone/stream starts the answer and sends its first piece,

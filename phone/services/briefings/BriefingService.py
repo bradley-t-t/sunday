@@ -4,6 +4,7 @@ connects during a remote start; Driving Focus plays it within ARM_WINDOW_S. Usag
 import datetime
 import struct
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -17,6 +18,7 @@ DEBOUNCE_FILE = BRIEFING_FILE
 
 DEBOUNCE_S = 30 * 60
 ARM_WINDOW_S = 20 * 60
+_state_lock = threading.Lock()      # over each read of DEBOUNCE_FILE and its write: an arm and a play can overlap
 
 
 def _load_state():
@@ -41,10 +43,11 @@ def last_briefing():
 
 def mark_briefing(at=None):
     """Record a briefing that was actually spoken, and consume the arm."""
-    st = _load_state()
-    st["last"] = float(at if at is not None else time.time())
-    st["armed_at"] = 0
-    _save_state(st)
+    with _state_lock:
+        st = _load_state()
+        st["last"] = float(at if at is not None else time.time())
+        st["armed_at"] = 0
+        _save_state(st)
 
 
 def debounced(now=None, force=False):
@@ -64,19 +67,23 @@ def is_armed(now=None, force=False):
 
 def arm_briefing(now=None):
     """CarPlay just connected: remember that, and gather the words so play is quick."""
+    at = time.time()
+    with _state_lock:
+        st = _load_state()
+        st["armed_at"], st["gathered_at"] = at, 0
+        _save_state(st)
     now = now or datetime.datetime.now()
     said = ""
     try:
         said = compose(now=now, **gather(now))
     except Exception:
         log("briefing: not gathered when armed\n%s" % traceback.format_exc())
-        said = ""
-    at = time.time()
-    st = _load_state()
-    st["armed_at"] = at
-    st["said"] = said
-    st["gathered_at"] = at if said else 0
-    _save_state(st)
+    with _state_lock:
+        st = _load_state()
+        st["said"] = said
+        if st.get("armed_at") == at:       # not played while the words were gathered
+            st["gathered_at"] = time.time() if said else 0
+        _save_state(st)
     return {"ok": True, "said": said, "skipped": "", "armed": True}
 
 
