@@ -192,12 +192,13 @@ function reactor(g,R,ground,A){
 }
 
 // The mark in the menu bar and the tray: the app icon's three arcs and core, live. The core has the
-// strongest color in the Reactor, and the arcs move for everything else.
+// strongest color in the Reactor, and the arcs move for everything else and take it for trouble or when
+// the owner is needed.
 const MARK={at:.8,band:.28,core:.36,arc:1.48};
 function mark(g,R,A,bar="white"){
   const p=A.p,v=A.lv,out=cl(p.out),inn=cl(p.inn),e=out*v-inn*v,call=cl(p.call),ink=bar==="white"?0:255,T=tone({hue:[A.hue[0].map((_,i)=>Math.max(...A.hue.map(h=>h[i])))]},0,bar),pr=cl(Math.max(p.turn,p.work,p.full)),dim=1-.4*cl(Math.max(p.thin,p.slash)),q=R*Math.min(.86,MARK.at+.08*e-.08*A.sq);
   const P=(a,w,k=0)=>{const u=cl(T[3]*4)*k,c=`rgba(${mix(ink,T[0],u)|0},${mix(ink,T[1],u)|0},${mix(ink,T[2],u)|0},${cl(a*dim)})`;g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};g.lineCap="round";
-  if(pr<.996)for(let k=0;k<3;k++){const w=mix(mix(MARK.arc,.8,cl(Math.max(p.chase,p.thin))),1.3,call),a=TOP+k*TAU/3+A.mk;P(1-pr,R*MARK.band);arc(g,q,a-w/2,a+w/2)}
+  if(pr<.996)for(let k=0;k<3;k++){const w=mix(mix(MARK.arc,.8,cl(Math.max(p.chase,p.thin))),1.3,call),a=TOP+k*TAU/3+A.mk;P(1-pr,R*MARK.band*(1+.3*call),Math.max(call,cl(p.brk)));arc(g,q,a-w/2,a+w/2)}
   if(pr>.004){const s=cl(p.turn)+cl(p.work)+cl(p.full),f=(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s;P(.28*pr,R*MARK.band);arc(g,q,0,TAU);P(pr,R*MARK.band,1);arc(g,q,TOP,TOP+TAU*Math.max(.001,f))}
   P(1,0,1);disc(g,0,0,Math.min(R*.5,R*MARK.core*(1+.2*out*v+.2*inn*v+.05*A.breath+.4*A.pop)),p.hol,.55);
   if(p.slash>.004){const c=rgb(PAL[bar][5]).map(Math.round),d=R*.8*cl(p.slash);g.lineCap="round";g.strokeStyle=`rgba(${c},${cl(p.slash*2)})`;g.lineWidth=R*.16;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}
