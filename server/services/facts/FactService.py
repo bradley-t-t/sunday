@@ -19,7 +19,7 @@ except ImportError:  # run as a script, sys.path starts at services/facts, not t
 
 HOUSTON = ZoneInfo("America/Chicago")
 
-MAP = owner_config.render((HERE / "constants" / "prompts" / "facts_map_prompt.md").read_text(encoding="utf-8").removesuffix("\n"))
+MAP = owner_config.render((HERE / "constants" / "prompts" / "facts_map_prompt.txt").read_text(encoding="utf-8").removesuffix("\n"))
 
 
 def said_day(d: date) -> str:

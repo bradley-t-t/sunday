@@ -35,9 +35,9 @@ class Gatekeeper:
     """The directed judge: was a transcript said to the assistant or picked up from the room? Each
     verdict runs fresh on its own spare process."""
 
-    PROMPT = prompt_text("directed_prompt.md")
+    PROMPT = prompt_text("directed_prompt.txt")
 
-    IDLE = prompt_text("directed_idle_prompt.md")
+    IDLE = prompt_text("directed_idle_prompt.txt")
 
     def __init__(self):
         self.spares = claude_cli.Spares.judge(DIRECTED_MODEL, self.PROMPT, max_age=SESSION_IDLE, cwd=str(DATA))

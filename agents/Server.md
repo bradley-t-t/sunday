@@ -109,7 +109,7 @@ this machine only, with the phone key; the car gateway is their caller (Car.md).
 - Kokoro by default (`deploy/voice.conf`), a Piper voice if set there, or ElevenLabs
   (`ElevenTTSService.py`; `/voice/elevenlabs`, `/voice/local`, or by voice).
 - The ElevenLabs key comes from the credential store at start (`deploy/voice-start.sh`).
-- The personality is `server/constants/prompts/system_prompt.md`.
+- The personality is `server/constants/prompts/system_prompt.txt`.
 
 ## Configuration
 

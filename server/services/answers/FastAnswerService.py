@@ -31,7 +31,7 @@ from utils.environments.EnvironmentUtility import env_float
 log = logging.getLogger("voice")
 
 
-RESPONDER_PROMPT = prompt_text("quick_voice_prompt.md")
+RESPONDER_PROMPT = prompt_text("quick_voice_prompt.txt")
 
 # What the quick voice may never say: work promised, work claimed, a lookup described. Any of
 # these and its answer is dropped; the full agent answers instead.
@@ -107,7 +107,7 @@ class Responder:
 
 # A no-tools answer mostly goes wrong by stating changing facts as known. This judge checks only rule E
 # (the prefilter covers the rest); anything it doubts goes to the agent.
-QUICK_CHECK_PROMPT = prompt_text("quick_check_prompt.md")
+QUICK_CHECK_PROMPT = prompt_text("quick_check_prompt.txt")
 
 
 def quick_case(question: str, answer: str) -> str:
