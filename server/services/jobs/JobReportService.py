@@ -7,6 +7,8 @@ import time
 
 from utils.jobs.JobUtility import FINAL, failure_line, label_for, log
 
+FLUSH_WAIT = 10.0     # seconds flush() waits; an end not said by then is said after the next start
+
 
 class JobReports:
     """The reports waiting to be said. `report` is the server's coroutine that says them, and `spawn` runs a
@@ -75,7 +77,7 @@ class JobReports:
         self._last = self._first = time.monotonic() - 4 * self.batch
         if self.pending:
             self._flusher = self.spawn(self._flush_later())
-            await self._flusher
+            await asyncio.wait({self._flusher}, timeout=FLUSH_WAIT)
 
     def said(self, row) -> str:
         """What is said for a job that has ended."""
