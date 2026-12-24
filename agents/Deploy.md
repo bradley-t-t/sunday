@@ -62,7 +62,6 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`. The dev
 | `work-pickup.py` | every 2 minutes | Asks the voice server (`/jobs/sweep`) to resume jobs a restart cut off, start what's due, and resend answers that never arrived. Releases nothing. | `~/routine-logs/work-pickup.status.json` |
 | `sunday-device-check.py` | every 3 minutes | Checks and repairs Sunday on the Pi, Windows, the Mac and the cube, and keeps the Windows and Mac apps on `main`. | `~/sunday-device-check/report.md` |
 | `speech-audit-run.sh` | hourly | Checks the speech log for repeats and stale answers with `server/services/audits/SpeechAuditService.py`; reports only when something needs attention. First installed, with its cron line, by `deploy/deploy-server.sh`. | `~/routine-logs/speech-audit.status.json` |
-| `claude-update-tick.sh` | four times a day, by the Claude sync | Updates Claude Code. | `~/routine-logs/claude-update.log` |
 | `supabase-mcp-refresh.py` | when Job Watch finds the sign-in expired | Renews Claude Code's Supabase sign-in. | none |
 | `design-upkeep-run.sh` | daily at 4:30 | At most one fault in the Reactor fixed in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.txt`, landed on `main` once all 182 changes between circumstances measure smooth, a separate judge passes it and its check is green. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
 

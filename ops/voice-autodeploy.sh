@@ -450,7 +450,7 @@ if [ -n "$installed" ]; then
       || { CHECKS_IN=; echo "$(date -Is) update of ~/bin/$CHECKS failed"; WHY="${WHY:-update of ~/bin/$CHECKS failed}"; }
   fi
   for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh design-upkeep-run.sh \
-           claude-update-tick.sh supabase-mcp-refresh.py; do
+           supabase-mcp-refresh.py; do
     [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
     cmp -s "ops/$f" "$HOME/bin/$f" && continue
     [ "$f" = sunday-device-check.py ] && [ -z "$CHECKS_IN" ] && continue
