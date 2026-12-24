@@ -410,9 +410,21 @@ def chunks(audio: np.ndarray, secs: float = 3.0) -> list:
     return [c for c in out if len(c) >= RATE * 1.2]
 
 
+def _server_stopped():
+    """Exits when the voice server is running: it holds the voiceprint in memory and saves its own copy over these files."""
+    import urllib.request
+    try:
+        urllib.request.urlopen("http://127.0.0.1:8794/health", timeout=2)
+        sys.exit("the voice server is running: stop it first, or it writes its own samples back over these")
+    except OSError:
+        pass
+
+
 def main(argv):
-    sc = SpeakerCheck()
     cmd = argv[0] if argv else "status"
+    if cmd in ("enroll", "impostors", "rebuild", "retune", "mode"):
+        _server_stopped()
+    sc = SpeakerCheck()
     if cmd == "status":
         print(json.dumps(sc.status(), indent=1))
     elif cmd == "enroll":
@@ -439,12 +451,6 @@ def main(argv):
             r = sc.check(_load_wav(p))
             print(f"{r['score']}\t{r['verdict']}\t{r['speech_s']}s\t{r['ms']}ms\t{p}")
     elif cmd == "rebuild":
-        import urllib.request
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8794/health", timeout=2)
-            sys.exit("the voice server is running: stop it first, or it writes its own samples back over these")
-        except OSError:
-            pass
         print(json.dumps(sc.rebuild(), indent=1))
     elif cmd == "retune":
         sc.retune()
