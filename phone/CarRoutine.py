@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Start then unlock the truck by cron: weekday mornings when parked at home (not on holidays), evenings
 when parked at work. Each slot runs once a day; home and work live only in state/places.json on the Pi."""
+import contextlib
 import datetime
+import fcntl
 import json
 import math
 import os
@@ -19,6 +21,7 @@ USAGE = """    CarRoutine.py run morning|evening                     a run on th
                                                        what a run would decide, without Ram's service"""
 PLACES = STATE / "places.json"
 RUNS = STATE / "routine.json"
+RUNS_LOCK = STATE / "routine.lock"
 
 SLOTS = ("morning", "evening")
 RADIUS_M = 400            # this close to home or work counts as there
@@ -30,6 +33,7 @@ WHERE_TRIES = 2
 WAIT_MAX_S = 25           # the longest one request is held open
 FOLLOWUP_AFTER_S = 20     # a result not collected this long after it's ready goes to the follow-ups
 KEEP_RUNS = 100
+CLAIM_S = 30 * 60         # longer than every try of a whole run takes; an unfinished run this old is dead
 
 _cond = threading.Condition()
 jobs: dict = {}           # id -> the run, while this process is up
@@ -187,16 +191,45 @@ def start_then_unlock() -> tuple:
             "It started at %s, but the unlock didn't go through. %s" % (started, unlock.get("say") or ""))
 
 
-def _runs() -> list:
+@contextlib.contextmanager
+def _runs_locked():
+    """Held over a read of RUNS and its write: the gateway and the cron run are two processes."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(RUNS_LOCK, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+
+
+def _kept() -> list:
+    """Every run in RUNS, the claims of unfinished ones included."""
     got = read_json(RUNS).get("runs")
     return [r for r in got if isinstance(r, dict)] if isinstance(got, list) else []
 
 
+def _runs() -> list:
+    return [r for r in _kept() if r.get("finished")]
+
+
 def _keep(run):
+    """Put run in RUNS, in place of its claim."""
     try:
-        write_json(RUNS, {"runs": (_runs() + [run])[-KEEP_RUNS:]}, indent=1)
+        with _runs_locked():
+            write_json(RUNS, {"runs": ([r for r in _kept() if r.get("id") != run["id"]] + [run])[-KEEP_RUNS:]}, indent=1)
     except OSError as e:
         log("run not kept: %s" % e)
+
+
+def _claims(run) -> bool:
+    """Whether run takes its slot for the day: it finished, or its process is still at it."""
+    if run.get("finished"):
+        return True
+    if time.time() - (run.get("asked") or 0) > CLAIM_S:
+        return False
+    try:
+        os.kill(int(run["pid"]), 0)
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+    return True
 
 
 def view(job, repeat=False) -> dict:
@@ -214,9 +247,9 @@ def view(job, repeat=False) -> dict:
 
 def _kept_view(run) -> dict:
     """The same about a run read back from RUNS."""
-    return {"ok": True, "id": run.get("id"), "slot": run.get("slot"), "test": run.get("test"), "stage": "done",
-            "done": True, "outcome": run.get("outcome"), "title": run.get("title") or "",
-            "body": run.get("body") or "", "repeat": False}
+    return {"ok": True, "id": run.get("id"), "slot": run.get("slot"), "test": run.get("test"),
+            "stage": "done" if run.get("finished") else "checking", "done": bool(run.get("finished")),
+            "outcome": run.get("outcome"), "title": run.get("title") or "", "body": run.get("body") or "", "repeat": False}
 
 
 def _finish(job, outcome, title, body):
@@ -297,19 +330,25 @@ def ask(slot, phone=None, test=False, wait=20.0, now=None, scheduled=False) -> d
         return {"ok": False, "error": "slot is morning or evening"}
     now = now or time.time()
     day = datetime.datetime.fromtimestamp(now, CT).date().isoformat()
-    with _cond:
+    with _cond, _runs_locked():
         if not test:
             for job in jobs.values():
                 if job["slot"] == slot and job["day"] == day and not job["test"]:
                     return dict(view(job), repeat=True)
-            for run in reversed(_runs()):
-                if run.get("slot") == slot and run.get("day") == day and not run.get("test"):
+            for run in reversed(_kept()):
+                if run.get("slot") == slot and run.get("day") == day and not run.get("test") and _claims(run):
                     return dict(_kept_view(run), test=False, repeat=True)
         home = _point(places().get("home"))
         job = {"id": uuid.uuid4().hex[:12], "slot": slot, "day": day, "test": bool(test), "asked": now,
                "phone": phone, "stage": "checking", "done": False, "why": "", "scheduled": scheduled,
                "phone_m": round(meters(phone, home)) if phone and home else None}
         jobs[job["id"]] = job
+        if not test:
+            claim = dict({k: job[k] for k in ("id", "slot", "day", "test", "asked")}, pid=os.getpid())
+            try:
+                write_json(RUNS, {"runs": (_kept() + [claim])[-KEEP_RUNS:]}, indent=1)
+            except OSError as e:
+                log("run not claimed: %s" % e)
         for old in [k for k, v in jobs.items() if v.get("done") and now - v.get("finished", now) > 86400]:
             jobs.pop(old, None)
     log("%s%s %s, phone %s" % (slot, " test" if test else "", "on the Pi's clock" if scheduled else "asked",
