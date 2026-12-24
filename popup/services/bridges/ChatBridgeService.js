@@ -10,16 +10,13 @@ contextBridge.exposeInMainWorld("chat", {
   stop: (id) => ipcRenderer.send("chat:stop", id),
   close: () => ipcRenderer.send("chat:close"),
   reveal: (chatId, file) => ipcRenderer.send("chat:reveal", chatId, file),
-  // dictation
   micAccess: () => ipcRenderer.invoke("mic:access"),
   dictating: (isOn) => ipcRenderer.send("mic:hold", isOn),
   dictate: (wav) => ipcRenderer.invoke("mic:dictate", wav),
-  // the chats
   open: (id) => ipcRenderer.send("chat:open", id),
   onOpened: on("chat:opened"),
   remove: (id) => ipcRenderer.invoke("chat:delete", id),
   onList: on("chat:list"),
-  // a reply as it comes
   onStarted: on("chat:started"),
   onToken: on("chat:token"),
   onStep: on("chat:step"),
