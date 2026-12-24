@@ -96,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
         """The chats: what is said comes in the body, so it never sits in a URL or a log."""
         path = self.path.partition("?")[0]
         path = path[4:] if path.startswith("/car/") else path
-        if path not in ("/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file",
+        if path not in ("/chat/list", "/chat/vault", "/chat/open", "/chat/delete", "/chat/send", "/chat/stop", "/chat/wake", "/chat/file",
                         "/chat/begin", "/chat/push", "/chat/finish", "/chat/import",
                         "/chat/dictate", "/chat/dictating", "/devices/do"):
             return self.send(404, b"not found\n")

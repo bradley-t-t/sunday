@@ -55,8 +55,8 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
   desktop's own chat engine for the phone (`/car/chat/...`, Phone.md), so its tools work on the Pi. The chats are the
   same ones the Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
 - Once the Pi has the message the reply goes on without the phone. Opening the chat, or a broken stream, picks it up.
-- Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them is kept on the
-  phone. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
+- Private Mode's chats are kept on the Pi, locked with the owner's passphrase (Project.md). The phone keeps only the
+  vault key, in the Keychain behind Face ID, and locks when the app leaves the front. The screen is covered while the app isn't in front, so the app switcher has no picture of it.
 - The greeting lies over the list of lines: swapping one for the other drops the keyboard. The list opens at its last
   20 lines and adds 20 when scrolling stops near its top. On the chat's own screen only `ChatLines` reads the lines,
   which change on every word; the rest reads `activity`. In a reply only `http` and `https` links open.

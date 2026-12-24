@@ -1,0 +1,6 @@
+[Unit]
+Description=Swap in compressed memory
+
+[Swap]
+What=/dev/zram0
+Priority=100

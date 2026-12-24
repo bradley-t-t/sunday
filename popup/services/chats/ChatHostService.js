@@ -1,6 +1,6 @@
 // One reply of the desktop chat's, in a process of its own, so quitting or updating the app doesn't end
 // it. LocalChatService.js starts it as `ChatHostService.js <data folder>` and sends it { ssh, reply,
-// chat, text, model }. It writes the reply on this computer and hands the Core each thing that happens, where
+// chat, text, model, key }, the key only for a private chat. It writes the reply on this computer and hands the Core each thing that happens, where
 // any device can follow it, and the whole answer at the end. The Core's answers say when to stop.
 
 const { spawn } = require("child_process");
@@ -13,7 +13,7 @@ const FINISH_WAIT_MS = 15000;          // many tries, this far apart
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function host(dataDir, { ssh, reply, chat, text, model }) {
+async function host(dataDir, { ssh, reply, chat, text, model, key }) {
   const link = chatLink(ssh);
   const events = [];
   let sent = 0, told = "", over = false, wake = () => {};
@@ -36,7 +36,7 @@ async function host(dataDir, { ssh, reply, chat, text, model }) {
   while (!over) {
     const heard = new Promise((resolve) => { wake = resolve; });
     try {
-      const answer = await link.ask("/chat/push", { reply, id: chat.id, private: chat.private, from: sent, events: events.slice(sent) });
+      const answer = await link.ask("/chat/push", { reply, id: chat.id, private: chat.private, key, from: sent, events: events.slice(sent) });
       sent = answer.have;
       if (answer.told) { told = answer.told; job.stop(); await done; }
     } catch (_) { await sleep(QUIET_MS); }
@@ -49,7 +49,7 @@ async function host(dataDir, { ssh, reply, chat, text, model }) {
   engine.close();
   for (let i = 0; told !== "delete" && i < FINISH_TRIES; i++) {
     try {
-      await link.ask("/chat/finish", { reply, id: chat.id, private: chat.private, from: sent, events: events.slice(sent), answer: job.answer, session: chat.session, trouble });
+      await link.ask("/chat/finish", { reply, id: chat.id, private: chat.private, key, from: sent, events: events.slice(sent), answer: job.answer, session: chat.session, trouble });
       break;
     } catch (e) {
       if (e.status === 404) told = "delete";

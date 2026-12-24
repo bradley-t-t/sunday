@@ -65,6 +65,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.trentontaylor.sunday
             CFBundleURLSchemes: [sunday]
+        NSFaceIDUsageDescription: Sunday opens your private chats with your face.
         NSMicrophoneUsageDescription: Sunday keeps the mic open for its name, “Sunday,” and for what you ask it.
         NSSpeechRecognitionUsageDescription: Sunday turns what you say into text on the phone.
         NSLocationWhenInUseUsageDescription: Sunday checks whether you're home or at work before it starts the truck.

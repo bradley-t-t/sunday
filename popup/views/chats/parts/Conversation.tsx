@@ -4,10 +4,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ScrollArea } from "./ScrollArea";
 import { Tooltip } from "./Tooltip";
 import { Button } from "@/components/controls/Button";
-import type { Line as ChatLine } from "@/models/chats/Chat";
+import type { Line as ChatLine, Lock } from "@/models/chats/Chat";
 import { rise } from "@/constants/motions/MotionConstants";
 import { Line } from "./Line";
 
+const LOCK_WORDS: Record<Lock, string> = {
+  unknown: "Sunday is out of reach.",
+  new: "Choose a passphrase of 16 or more characters. Nothing else opens these chats, so if you forget it they are gone.",
+  locked: "Only your passphrase opens these chats.",
+  open: "Only your passphrase opens these chats.",
+};
 const FAR = 80;   // this far from the end, in pixels, the button back to it shows
 
 interface ConversationProps {
@@ -15,13 +21,13 @@ interface ConversationProps {
   writing: string;            // the key of the line being written, "" when none is
   isWaking: boolean;          // the model is being started, and the line being written waits on that
   greeting: string;           // shown while there are no lines, inside the ring that ChatView draws
-  isPrivate: boolean;
+  lock?: Lock;                // the private chats', in Private Mode
   onRetry: (line: ChatLine) => void;
   onReveal: (file: string) => void;
 }
 
 // Fills the height it is given and scrolls itself. Its ground stays clear, since the ring is behind it.
-export function Conversation({ lines, writing, isWaking, greeting, isPrivate, onRetry, onReveal }: ConversationProps) {
+export function Conversation({ lines, writing, isWaking, greeting, lock, onRetry, onReveal }: ConversationProps) {
   const { view, column, isAway, toEnd } = useEnd(lines.findLast((line) => line.who === "you")?.key);
   return (
     <div className="relative h-full">
@@ -38,7 +44,7 @@ export function Conversation({ lines, writing, isWaking, greeting, isPrivate, on
           <motion.div key={greeting} variants={rise} initial="hidden" animate="shown" exit="gone"
             className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
             <h1 className="text-greeting whitespace-nowrap">{greeting}</h1>
-            {isPrivate && <p className="max-w-[calc(var(--ring)*0.36)] text-row text-balance text-soft">Kept here until you delete it, then gone for good.</p>}
+            {lock && <p className="max-w-[calc(var(--ring)*0.36)] text-row text-balance text-soft">{LOCK_WORDS[lock]}</p>}
           </motion.div>
         )}
         {isAway && lines.length > 0 && (

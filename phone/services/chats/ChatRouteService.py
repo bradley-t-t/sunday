@@ -15,15 +15,20 @@ DICTATE_WAIT_S = 25     # the desktop gives up on a call after 30
 
 def post(handler, path, body):
     """What a device asks of the chats in a request's body."""
+    key = str(body.get("key") or "")       # the private chats', never logged or kept
     try:
+        if path == "/chat/list":
+            return handler.send_json(chats.list_chats(key))
+        if path == "/chat/vault":
+            return handler.send_json({"ok": chats.make_vault(body)})
         if path == "/chat/open":
-            return handler.send_json(chats.open_chat(str(body.get("id") or "")))
+            return handler.send_json(chats.open_chat(str(body.get("id") or ""), key))
         if path == "/chat/delete":
-            return handler.send_json(chats.delete(str(body.get("id") or "")))
+            return handler.send_json(chats.delete(str(body.get("id") or ""), key))
         if path == "/chat/wake":
             return handler.send_json({"ok": True, "reply": chats.send({k: body.get(k) for k in ("model", "private")}, "wake")})
         if path == "/chat/file":
-            found = chats.read_file(str(body.get("id") or ""), str(body.get("file") or ""))
+            found = chats.read_file(str(body.get("id") or ""), str(body.get("file") or ""), key)
             if found is None:
                 return handler.send(404, b"no such file\n")
             return handler.send(200, found, "application/octet-stream")
@@ -45,6 +50,8 @@ def post(handler, path, body):
         return handler.send_json({"ok": True, "reply": chats.send(body)})
     except chats.Busy:
         return handler.send(409, b"being answered\n")
+    except chats.Locked:
+        return handler.send(423, b"locked\n")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         log("%s failed: %s" % (path, type(e).__name__))
         return handler.send(502, b"sunday failed\n")

@@ -26,7 +26,8 @@ phone key in `X-Sunday-Key`.
 
 ## Chats
 
-    GET  /car/chat/list                       the chats, newest first, which are being answered, and the models
+    GET  /car/chat/list                       the chats, which are being answered, and the models; POST {key} adds private ones
+    POST /car/chat/vault {vault, key}         locks the private chats, once; each call for one then takes {key}, or gets 423
     POST /car/chat/open, /delete  {id}        one chat's lines and the reply being written; the list without it
     POST /car/chat/send  {id, text, model, private}   starts a reply and returns its id ("" starts a chat)
     GET  /car/chat/events?reply=<id>&after=<n>    what happens in the reply, past the first n things

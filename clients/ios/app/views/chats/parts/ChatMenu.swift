@@ -22,7 +22,7 @@ struct ChatMenu: View {
                 }
             }
             if days.isEmpty {
-                Text(words.isEmpty ? "No chats yet" : "No matches")
+                Text(chat.isPrivate && chat.lock != .open ? "Locked" : words.isEmpty ? "No chats yet" : "No matches")
                     .font(.subheadline).foregroundStyle(Theme.quiet)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }

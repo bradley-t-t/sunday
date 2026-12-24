@@ -38,18 +38,18 @@ const modelIn = (chat, id) => modelOf(chat.private ? "" : id);
 // An answer before its first word, by the model with that id.
 const answerLine = (model, place = PLACE) => ({ who: "sunday", text: "", steps: [], files: [], place, model });
 
-// dataDir holds the chats and the work on them; tunnelPort is this end of the tunnel,
+// dataDir holds the chats and the work on them; key opens the private ones; tunnelPort is this end of the tunnel,
 // any free one when it isn't given; onStatus hears "waking" while the model is being started.
-module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () => {} }) {
-  const store = chatStore(dataDir);
+module.exports = function chatEngine({ dataDir, key = "", tunnelPort = 0, onStatus = () => {} }) {
+  const store = chatStore(dataDir, key);
   const { wake, reachable, localGate, queryFor, modelEnv, served, close: closeModel } = chatLocalModel({ tunnelPort, onStatus });
   const { privateHome, remove, sweep, removeAll } = chatPrivateHome();
 
   // Claude Code's working folder, kept apart from the owner's own: started in the home folder, it
   // would read ~/.claude/settings.json as that folder's project settings and run every one of the
   // owner's hooks.
-  const workspace = (chat) => {
-    const dir = path.join(store.work(chat.id), "files");
+  const workspace = (chat, home) => {
+    const dir = path.join(home || store.work(chat.id), "files");
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   };
@@ -102,7 +102,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
       if (chat.private) home = privateHome();
       const config = home || path.join(store.work(chat.id), "agent");
       const how = {
-        cwd: workspace(chat),
+        cwd: workspace(chat, home),
         windowsHide: true,
         env: {
           ...ownEnv(),
@@ -119,7 +119,8 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
           DISABLE_AUTOUPDATER: "1",
         },
       };
-      // Whether the message asks for something on a computer to change. Anything but a clear yes is no.
+      // Whether the message asks for something on a computer to change. Anything but a clear yes is no. A private
+      // chat changes nothing: a file it wrote would lie outside the vault.
       const question = `Last message:\n${text}`;
       // Whether it is part of a roleplay, read with the lines before it, asked at the same time. Anything but a clear yes is no.
       const said = before.lines.slice(-GATE_LINES).filter((l) => l.text).map((l) => `${l.who === "you" ? "Person" : "Assistant"}: ${l.text.slice(0, GATE_LINE_MAX)}`).join("\n");
@@ -128,7 +129,7 @@ module.exports = function chatEngine({ dataDir, tunnelPort = 0, onStatus = () =>
         askGate(CHANGE_GATE, question, how),
       ]);
       play = /^\W*story\b/i.test(story);
-      const change = !play && /^\W*yes\b/i.test(changing);
+      const change = !play && !home && /^\W*yes\b/i.test(changing);
       if (stopped) return "";
       let asked = text;
       const slip = play && before.lines.findLast((l) => l.who !== "you")?.slip;

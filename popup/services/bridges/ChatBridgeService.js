@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld("chat", {
   onOpened: on("chat:opened"),
   remove: (id) => ipcRenderer.invoke("chat:delete", id),
   onList: on("chat:list"),
+  // the private ones' lock
+  unlock: (passphrase) => ipcRenderer.invoke("chat:unlock", passphrase),
+  lock: () => ipcRenderer.send("chat:lock"),
+  onLock: on("chat:lock"),
   onStarted: on("chat:started"),
   onToken: on("chat:token"),
   onStep: on("chat:step"),
