@@ -18,10 +18,10 @@ when it is listening, since he is talking to the phone.
     FollowUpService.py add "<question>" "<answer>" [phone]   keep one, as the server does
     FollowUpService.py list [after]                          what the phone would be sent
 """
+import fcntl
 import json
 import os
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -29,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of serve
 from utils.files.FileUtility import read_json, write_json
 
 KEEP = 200
-_lock = threading.Lock()
 
 
 def _file(data=None) -> Path:
@@ -53,13 +52,15 @@ def add(asked: str, text: str, source: str = "", at: float | None = None, data=N
     text = _flat(text)
     if not text:
         return {}
-    with _lock:
+    path = _file(data)
+    with open(path.with_name(".followups.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)    # the server and this file's own add command are two processes
         got = items(data)
         n = max(int(got[-1]["n"]) + 1 if got else 0, int(time.time() * 1000))
         item = {"n": n, "at": at or time.time(), "asked": _flat(asked)[:300],
                 "text": text[:3000], "from": source, "brief": _flat(brief)[:400]}
         got.append(item)
-        write_json(_file(data), {"items": got[-KEEP:]})
+        write_json(path, {"items": got[-KEEP:]})
     return item
 
 
