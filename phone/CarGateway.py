@@ -65,10 +65,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(code, json.dumps(data).encode(), "application/json")
 
     def asked_mark(self):
-        """What a timed line says about where the question came from: nothing for the phone and the
-        truck, which reach this gateway only through the Funnel and so carry a forwarded address, and
-        " (local probe)" for a call made on this machine. The answer-speed measure reads those lines
-        and counts the unmarked ones, so a test run here is never mistaken for an answer anyone heard."""
+        """The mark of a timed line: " (local probe)" for a call made on this machine, "" for one through the Funnel, the
+        phone's and the truck's only way in, which adds a forwarded address. Answer speed is measured on unmarked lines only."""
         return "" if self.headers.get("X-Forwarded-For") else " (local probe)"
 
     def admitted(self):
