@@ -73,8 +73,7 @@ MACHINE_CASES = [
 ]
 
 
-# The written line, and what the voice is given. Each is checked by `SpokenFormUtility.py check` with this
-# year fixed at 2026.
+# The written line, and what the voice is given, with this year fixed at 2026.
 CASES = [
     ("The window is Oct 1 2026 00:00 CDT to Oct 15 10:52 CDT.",
      "The window is October first at midnight to October fifteenth at ten fifty-two."),
