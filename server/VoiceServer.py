@@ -50,11 +50,13 @@ from services.answers import FastAnswerService as fast
 from services.barge_ins import BargeInService as bargein
 from services.claude_sessions import ClaudeCLIService as claude_cli
 from services.conversations import HistoryService as history
+from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
     arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
     light_on, orphans, others_listening, others_saying_trigger, over_claim, over_live, over_woken, overlay_line,
     overlays, playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state,
     sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
+from services.devices.MuteService import set_muted
 from services.modes import TalkModeService as talk
 from services.outputs import OutboxService as outbox
 from services.outputs.SpeechOutService import (
@@ -131,7 +133,7 @@ def dictating() -> bool:
 def always_device():
     """The device listening all the time, or None: where the speaker was last (spoken to within
     ALWAYS_STICKY, or used within ALWAYS_AT_MAC), else a home cube; never a cube while away."""
-    if not listen_always.on or muted:
+    if not listen_always.on or mute.muted:
         return None
     live = [c for c in cubes if c.is_open() and c.successor is None and not c.hw_muted]
     away = he_is_away()
@@ -155,7 +157,7 @@ async def always_upkeep():
             want = always_device()
             if want is not always_state["dev"]:
                 log.info("always listening: %s", want.device if want else "nobody (" + (
-                    "off" if not listen_always.on else "muted" if muted else "no device he is at") + ")")
+                    "off" if not listen_always.on else "muted" if mute.muted else "no device he is at") + ")")
                 always_state["dev"] = want
             for c in list(cubes):
                 on = c is want
@@ -2608,7 +2610,7 @@ class CubeSession:
             for c in list(cubes):
                 if c is not self:
                     c.drop_idle(f"a wake on {self.device}")
-        if not word and muted:
+        if not word and mute.muted:
             await self.send(type="stop_listening")
             await self.send(type="idle")
             return
@@ -2994,7 +2996,7 @@ class CubeSession:
     def idle_ok(self) -> bool:
         """Whether this device's open ear is always listening now: it is the chosen device and nothing else
         talks or listens. While a computer plays sound, it needs its name."""
-        if always_state["dev"] is not self or not listen_always.on or muted or self.hw_muted or dictating() \
+        if always_state["dev"] is not self or not listen_always.on or mute.muted or self.hw_muted or dictating() \
                 or self.over_seg is not None or self.vad is not None:
             return False
         if any(d.is_talking() for d in speakers()) or any(c.vad is not None for c in cubes if c is not self):
@@ -3081,7 +3083,7 @@ class CubeSession:
         now = time.monotonic()
         frm = max(start - int(OVER_PAD * RATE), self.over_audio[0][0] if self.over_audio else 0)
         talking = [d for d in dict.fromkeys([self] + list(cubes)) if d.is_talking()]
-        ignore = "muted" if muted else "dictating" if dictating() else "nothing is talking" if not talking else ""
+        ignore = "muted" if mute.muted else "dictating" if dictating() else "nothing is talking" if not talking else ""
         # Only a plain stop counts while a computer plays sound or another device's mic is open:
         # anything else could be answered twice.
         stop_only = (OVER_AUDIO_GATE if AUDIO_GATE and computer_playing() else
@@ -3411,7 +3413,7 @@ class CubeSession:
             self.no_speech_timeout = 12.0
         # A normal listen is checked for its end after a short pause (end_check, TurnEndService.py), and
         # ends for certain at END_SILENCE. Enrolling, and muted, keep the long wait.
-        self.short_vad = turn_ender is not None and not enrolling and not muted and TURN_CHECK < END_SILENCE
+        self.short_vad = turn_ender is not None and not enrolling and not mute.muted and TURN_CHECK < END_SILENCE
         self.vad = new_vad(3.0, 40.0) if enrolling else new_vad(TURN_CHECK) if self.short_vad else new_vad()
         self.end_busy, self.end_until, self.end_spoke, self.end_why = False, 0.0, False, ""
         self.partial_read, self.partial_len = None, 0
@@ -3424,7 +3426,7 @@ class CubeSession:
         self.last_partial = 0.0
         self.partial_busy = False
         self.qid = new_qid()           # this question's id, on every event about it
-        self.unmute_only = muted       # muted: listen for "unmute" and nothing else
+        self.unmute_only = mute.muted       # muted: listen for "unmute" and nothing else
         if followup:
             self.preroll, self.wake_info = None, None
         # Enforcing, a wake is quiet and unseen until the voice is the speaker's (verified()).
@@ -4773,35 +4775,6 @@ TOOL_LABELS = {
 }
 
 
-# Voice mute: after the wake word only "unmute" is acted on. Kept on disk so a restart stays muted.
-MUTE_FILE = DATA / "muted.json"
-
-
-muted = bool(read_json(MUTE_FILE).get("muted"))
-
-
-def set_muted(on: bool, by: str):
-    """Mute or unmute by voice, endpoint, popup or button, and tell everyone."""
-    global muted
-    if on == muted:
-        return
-    muted = on
-    try:
-        write_json(MUTE_FILE, {"muted": on, "at": time.time(), "by": by})
-    except OSError as e:
-        log.warning("could not save the mute state: %s", e)
-    log.info("%s by %s", "muted" if on else "unmuted", by)
-    broadcast(type="mute", muted=on)
-    for cube in list(cubes):
-        spawn(cube.send(type="mute", muted=on))
-        if on:
-            cube.cut_off("mute")
-            if cube.vad is not None:
-                cube.vad = None
-                spawn(cube.send(type="stop_listening"))
-            spawn(cube.send(type="stop_audio"))
-
-
 async def announce_news(text: str, targets: list, checked: bool = False, answer: bool = False,
                         asked: float | None = None) -> tuple:
     """Speak an announcement minus what was already heard; returns (what is said, why nothing is).
@@ -5100,7 +5073,7 @@ def route_enroll(q: dict) -> Response:
     cubes_here = home_cubes()
     if asked.exists() and q.get("force") != "1":
         reason = "already asked: " + asked.read_text()[:200]
-    elif muted:
+    elif mute.muted:
         reason = "muted"
     elif computer_playing():
         reason = "a computer is playing sound, which his answer would be mixed with"
@@ -5128,7 +5101,7 @@ async def route_stop() -> Response:
 def route_mute(path: str) -> Response:
     """/mute and /unmute."""
     set_muted(path == "/mute", "endpoint")
-    return respond(200, {"ok": True, "muted": muted})
+    return respond(200, {"ok": True, "muted": mute.muted})
 
 
 async def route_talk(path: str) -> Response:
@@ -5276,7 +5249,7 @@ def route_health() -> Response:
         "talk": talk_status(),
         "always": always_status(),
         "last_turn": last_turn,
-        "muted": muted,
+        "muted": mute.muted,
         "computer_audio": {m: p for m, p in computers.values()},
         "overlay": {o["machine"]: {k: v for k, v in o.items() if k != "machine"} for o in overlays.values()},
         "active": [{"kind": e["kind"], "label": e["label"], "status": e["status"]} for e in active.values()],
@@ -5355,7 +5328,7 @@ async def handler(ws):
         viewers.add(ws)
         try:
             await ws.send(json.dumps({"type": "hello", "cubes": len(cubes), **snapshot(),
-                                      "muted": muted, "elevenlabs": eleven.on, "talk": talk_mode.mode,
+                                      "muted": mute.muted, "elevenlabs": eleven.on, "talk": talk_mode.mode,
                                       "always": listen_always.on, "light": light_on()}))
             async for msg in ws:
                 try:
@@ -5386,7 +5359,7 @@ async def handler(ws):
     session = CubeSession(ws)
     cubes.add(session)
     await session.send(type="computer_audio", playing=computer_playing(), machines=playing_machines())
-    await session.send(type="mute", muted=muted)
+    await session.send(type="mute", muted=mute.muted)
     try:
         await session.run()
     finally:
