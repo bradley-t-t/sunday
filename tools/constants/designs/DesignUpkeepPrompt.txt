@@ -5,7 +5,7 @@ the iPhone app, the popup on the Mac and Windows, and the mark in the menu bar a
 owner chose it and signed off each circumstance. Today you find one fault in it and fix it, or say
 there is none. Most mornings there is none, and "nothing" is a good answer.
 
-`agents/Design.md` says what it is and what each circumstance and color means. Read it first.
+`.agents/Design.md` says what it is and what each circumstance and color means. Read it first.
 
 ## What you work on
 
@@ -13,7 +13,7 @@ there is none. Most mornings there is none, and "nothing" is a good answer.
 - `popup/utils/circumstances/CircumstanceUtility.js`: which circumstance the Core's events add up to.
 - `popup/views/popups/PopupView.html` and `PopupView.js`: the popup's page and the live mark.
 - `ops/popup-preview/preview.html`: the sheet you look at.
-- `agents/Design.md`, under 90 lines.
+- `.agents/Design.md`, under 90 lines.
 
 Nothing else. The script puts back anything outside these before it commits.
 

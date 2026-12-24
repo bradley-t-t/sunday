@@ -80,4 +80,4 @@ The first that holds is shown. Worked out from `/events` by
   (`popup/services/menus/MenuBarInkService.m`) or the taskbar.
 - **The app icon:** the Reactor at rest, still, on black (`popup/services/builds/IconService.py`
   draws every size, the iPhone's too). iOS doesn't let an app move its home screen icon.
-- **The iPhone:** `agents/IOS.md`.
+- **The iPhone:** `.agents/IOS.md`.
