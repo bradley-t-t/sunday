@@ -56,7 +56,8 @@ def engine(what):
     root = next((r for r in (HERE, HERE.parent) if (r / ENGINE).exists()), HERE)
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
     env.setdefault("HOME", str(HOME))
-    return {"args": ["node", str(root / ENGINE), str(DATA), what], "env": env, "text": True, "encoding": "utf-8"}
+    return {"args": ["node", str(root / ENGINE), str(DATA), what], "env": env, "text": True, "encoding": "utf-8",
+            "errors": "replace"}     # an engine killed in the middle of a letter still ends its reply
 
 
 def ask(what, body):

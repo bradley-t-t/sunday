@@ -105,9 +105,15 @@ module.exports = function chatStore(dataDir) {
 
   function remove(id) {
     if (!ID.test(id)) return;
-    fs.rmSync(work(id), REMOVE);
     if (fs.existsSync(folder(id))) removePrivate(id);
     fs.rmSync(file(id), { force: true });
+    // Last, and tried only briefly: a program a reply left running may still write there. sweepWork or prune gets what stays.
+    try { fs.rmSync(work(id), { ...REMOVE, maxRetries: 2 }); } catch (e) { console.warn("removing a chat's work failed", e.code); }
+  }
+
+  // Removes the work of chats deleted from here. Only for the Core, which has every chat; a chat is saved before its work begins.
+  function sweepWork() {
+    for (const id of names(workDir)) if (!fs.existsSync(file(id)) && !fs.existsSync(folder(id))) removeWork(id);
   }
 
   // Removes this computer's work on every chat that isn't in `ids`, the Core's chats as of `asked`.
@@ -118,5 +124,5 @@ module.exports = function chatStore(dataDir) {
     }
   }
 
-  return { read, list, create, save, remove, work, removeWork, prune };
+  return { read, list, create, save, remove, work, removeWork, sweepWork, prune };
 };

@@ -22,6 +22,7 @@ const { answerLine, modelIn } = chatEngine;
 async function reply({ id, text, model, private: isPrivate }) {
   const chat = store.read(id || "") || store.create(text, !!isPrivate);
   engine.sweep();
+  store.sweepWork();
   print({ type: "chat", id: chat.id, title: chat.title });
   const job = engine.reply({
     chat, text, model,
