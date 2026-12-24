@@ -70,12 +70,6 @@ class EchoCanceller:
     def _ctl(self, req, val, raw=False):
         self.lib.speex_preprocess_ctl(self.pre, req, val if raw else ctypes.byref(val))
 
-    def agc_gain_db(self) -> int:
-        """The preprocessor's automatic gain now, in dB (SPEEX_PREPROCESS_GET_AGC_GAIN)."""
-        v = ctypes.c_int32(0)
-        self._ctl(35, v)
-        return v.value
-
     def process(self, mic: bytes, ref: bytes) -> tuple[bytes, bytes]:
         """Return (echo-cancelled, echo-cancelled plus denoise and gain). The
         first is what speech recognition gets; the gated second suits the wake word."""

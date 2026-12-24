@@ -11,14 +11,13 @@ HOLD_WAKE_S = 10            # a wake heard while disconnected waits this long fo
 
 
 class Listener:
-    def __init__(self, cfg, state, speaker, ring, ducking, wakes, injection, link):
+    def __init__(self, cfg, state, speaker, ring, ducking, wakes, link):
         self.cfg = cfg
         self.state = state
         self.speaker = speaker
         self.ring = ring
         self.ducking = ducking
         self.wakes = wakes
-        self.injection = injection
         self.link = link
         self.chime_pending = False     # a doubtful wake's chime, waiting for speech
         self.followup_gen = 0            # bumped by a wake or a stop: a follow-up window still waiting is dropped
@@ -38,7 +37,7 @@ class Listener:
         self.start_listening(chime_up=True, chime_now=sure, by_word=True)
 
     def on_stop_word(self, by="stop word"):
-        log(by + self.injection.since_injection())
+        log(by)
         self.followup_gen += 1
         self.speaker.stop(by)
         self.ducking.unduck(by)

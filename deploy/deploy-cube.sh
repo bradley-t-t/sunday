@@ -23,5 +23,6 @@ cat deploy/cube/cube-color.sh | ssh cube 'cat > /data/cube-color.sh; chmod 755 /
 ssh cube 'sh -s' < deploy/cube/retire-factory.sh
 # Old copies of the audio code and agent, under names no longer used, go before the restart.
 ssh cube 'rm -f /data/sunday/cube_audio.py /data/sunday/sunday_cube.py'
+ssh cube 'rm -rf /data/sunday/services/injections'
 ssh cube '/etc/init.d/S99sunday restart; sync; sleep 6; tail -5 /tmp/sunday.log
 ps w | grep -q "[S]undayCube.py"' || { echo "the agent is not running on the cube" >&2; exit 1; }
