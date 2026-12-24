@@ -1,4 +1,5 @@
 """The truck's recent past: commands sent from here, Uconnect's notifications, the briefing's times and the last status read."""
+import fcntl
 import time
 
 from utils.cars.CarUtility import BRIEFING_FILE, TRUCK_EVENTS, TRUCK_STATUS, read_json, write_json
@@ -17,7 +18,10 @@ def record_event(action, ok, at=None, source="sunday"):
         return
     ev = {"action": action, "ok": bool(ok), "at": (at or time.time()), "source": source}
     try:
-        write_json(TRUCK_EVENTS, {"events": (load_local_events() + [ev])[-100:]})
+        TRUCK_EVENTS.parent.mkdir(parents=True, exist_ok=True)
+        with open(TRUCK_EVENTS.with_name("truck-events.lock"), "w") as held:      # each command is a process of its own
+            fcntl.flock(held, fcntl.LOCK_EX)
+            write_json(TRUCK_EVENTS, {"events": (load_local_events() + [ev])[-100:]})
     except OSError:
         pass
 
