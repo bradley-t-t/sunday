@@ -4,20 +4,17 @@ in health(). Message types are handled in the device and popup handlers below.""
 
 import asyncio
 import contextlib
-import io
 import json
 import logging
 import os
 import re
 import sqlite3
 import time
-import wave
-from collections import OrderedDict, deque
+from collections import deque
 from pathlib import Path
 from urllib.parse import parse_qs
 
 import numpy as np
-import soxr
 import websockets
 from websockets.asyncio.server import serve
 from websockets.http11 import Response
@@ -72,9 +69,9 @@ from services.outputs.SpeechOutService import (
 from services.phones.PhoneJobService import phone_find, PHONE_FIND_LABEL, phone_jobs, phone_recall, phone_unanswered
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_kept, phone_pickup, phone_promise
+from services.phones.PhoneVoiceService import PHONE_NO_ANSWER, phone_rate, phone_voice, warm_phone_lines
 from services.phones.TwinQuestionService import twin_claim, twin_logged, twin_note, twin_of
 from services.pictures.LiveNowService import keep_live, live_now, with_now
-from services.pronunciations import PronunciationService as pronounce
 from services.repeats import RepeatGuardService as repeats
 from services.speakers import SpeakerIDService as speaker_id
 from services.speakers.WhoseVoiceService import (
@@ -90,8 +87,7 @@ from services.voices.VoiceModelService import (
     clauses, envelope, ENVELOPE_STEP, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE, quiet_tail,
     speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed, TTS_RATE, turn_ender,
     voice_rules, voiceprint)
-from services.voices.VoiceStreamService import eleven, ElevenFail, kokoro, prefetched, prefetched_stream, tts_stream
-from services.waits import WaitLineService as waits
+from services.voices.VoiceStreamService import eleven, kokoro, prefetched, prefetched_stream, tts_stream
 from services.waits.WaitGivenService import (
     wait_feedback, wait_given, wait_landed, wait_line_for, wait_line_got, wait_line_left, wait_lines, waits_given)
 from utils.environments.EnvironmentUtility import env_float, env_int
@@ -166,7 +162,6 @@ PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone wait
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
-PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 PHONE_GAVE_UP = "I couldn't find an answer to that one."
 phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
@@ -311,74 +306,6 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     except Exception:
         log.exception("phone: the late answer to %r could not be sent", heard[:80])
     phone_kept(qid)
-
-
-# The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses
-# nothing and is half the 48 kHz file the phone has to download (the streaming shortcut's pieces).
-PHONE_RATES = (16000, 24000, OUT_RATE)
-
-
-phone_voices: "OrderedDict[tuple, bytes]" = OrderedDict()   # (text, rate) -> its WAV in the ElevenLabs voice
-PHONE_VOICES_KEPT = 96
-PHONE_VOICE_KEPT_CHARS = 240     # only short lines are kept: the ones said again and again
-
-
-async def phone_voice(text: str, rate: int = OUT_RATE) -> bytes:
-    """text as one WAV (48 kHz unless `rate` is lower), in ElevenLabs whatever the house mode, local voice
-    as fallback. Short lines are cached; empty text is 0.1 s of silence."""
-    if text and (kept := phone_voices.get((text, rate))) is not None:
-        phone_voices.move_to_end((text, rate))
-        return kept
-    pcm = b"" if text else b"\0\0" * (OUT_RATE // 10)
-    made_by_eleven = False
-    if text and eleven_tts.KEY and time.time() >= eleven.backoff_until:
-        try:
-            pcm = b"".join([chunk async for chunk in eleven.clause(pronounce.respell(text, "eleven"))])
-            made_by_eleven = True
-        except ElevenFail as e:
-            eleven.fell_back(str(e), text)
-    if not pcm:
-        pcm = await asyncio.get_running_loop().run_in_executor(
-            None, synthesize, pronounce.respell(text, "kokoro"))
-    if rate != OUT_RATE and pcm:
-        pcm = talk.pcm16(soxr.resample(talk.pcm_float(pcm), OUT_RATE, rate))
-    out = io.BytesIO()
-    with wave.open(out, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(pcm)
-    wav = out.getvalue()
-    if made_by_eleven and len(text) <= PHONE_VOICE_KEPT_CHARS:
-        phone_voices[(text, rate)] = wav
-        while len(phone_voices) > PHONE_VOICES_KEPT:
-            phone_voices.popitem(last=False)
-    return wav
-
-
-# The phone's wait lines, made ahead: per sentence at 24 kHz for the streaming shortcut and the app,
-# and whole at 48 kHz for the plain shortcut.
-PHONE_LINES = (*dict.fromkeys(x for lines in waits.SAYS.values() for x in lines), PHONE_NO_ANSWER,
-               "Not yet, I'm still on it.")
-
-
-async def warm_phone_lines():
-    for line in PHONE_LINES:
-        for text, rate in [(s, 24000) for s in re.findall(r"[^.!?]+[.!?]+", line)] + [(line, OUT_RATE)]:
-            try:
-                await phone_voice(voice_rules(text.strip(), True), rate)
-            except Exception as e:
-                log.warning("phone: a line could not be made ahead (%s: %s): %s", type(e).__name__, e, text.strip(),
-                            exc_info=True)
-
-
-def phone_rate(q: dict) -> int:
-    """The rate a phone request asked for (rate=24000), or 48 kHz."""
-    try:
-        rate = int(q.get("rate", [OUT_RATE])[0])
-    except ValueError:
-        return OUT_RATE
-    return rate if rate in PHONE_RATES else OUT_RATE
 
 
 LATE_SENTENCES = 4     # a late answer longer than this is said as its first four sentences; the phone gets it whole

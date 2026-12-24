@@ -10,6 +10,7 @@ import VoiceServer as V
 from constants.voices.VoiceConfig import OUT_RATE
 from services.claude_sessions import VoiceSessionService as voice_sessions
 from services.devices.CubeRegistryService import viewers
+from services.phones import PhoneVoiceService as phone_voices
 from services.waits import WaitGivenService as wait_given
 
 
@@ -95,7 +96,7 @@ def phone_main():
         said, shown, _ = await ask(0.05, fail=True)
         check("a failed answer: what the phone plays", said, "")
         check("a failed answer: what the popups show", shown,
-              [("heard", "What time is it?"), ("reply", V.PHONE_NO_ANSWER), ("done", None)])
+              [("heard", "What time is it?"), ("reply", phone_voices.PHONE_NO_ANSWER), ("done", None)])
 
         said, shown, _ = await ask(0.5, fail=True)
         await late_lands()
@@ -105,16 +106,16 @@ def phone_main():
         check("a late answer that failed: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
 
         # Set off by accident, the shortcut hears nothing and plays a moment of silence, no line.
-        with wave.open(io.BytesIO(await V.phone_voice(""))) as w:
+        with wave.open(io.BytesIO(await phone_voices.phone_voice(""))) as w:
             frames = w.readframes(w.getnframes())
             check("nothing heard: the phone plays silence", (set(frames) <= {0}, w.getnframes() / w.getframerate()),
                   (True, 0.1))
 
         # The streaming shortcut's pieces come at 24 kHz, half the download, the same length of sound.
-        with wave.open(io.BytesIO(await V.phone_voice("", 24000))) as w:
+        with wave.open(io.BytesIO(await phone_voices.phone_voice("", 24000))) as w:
             check("a 24 kHz piece: its rate", w.getframerate(), 24000)
-        check("a rate nobody asked for is 48 kHz", (V.phone_rate({"rate": ["11025"]}), V.phone_rate({"rate": ["24000"]}),
-                                                    V.phone_rate({})), (OUT_RATE, 24000, OUT_RATE))
+        check("a rate nobody asked for is 48 kHz", (phone_voices.phone_rate({"rate": ["11025"]}), phone_voices.phone_rate({"rate": ["24000"]}),
+                                                    phone_voices.phone_rate({})), (OUT_RATE, 24000, OUT_RATE))
 
         viewers.clear()
         print("FAILURES:", fails)
