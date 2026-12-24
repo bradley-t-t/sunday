@@ -141,7 +141,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     said = phone_said(heard, work)
     # An answer that lands before its wait line plays is played in the line's place (wait_landed):
     # then nothing goes out late.
-    w = next((x for x in waits_given.values() if x["qid"] == qid), None)
+    w = waits_given.get(qid)
     if w is not None:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(w["voiced"].wait(), WAIT_VOICED_S)
