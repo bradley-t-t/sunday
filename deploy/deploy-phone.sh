@@ -29,14 +29,52 @@ for f in $(git ls-files popup/services/chats popup/constants/prompts popup/const
     *) modules="$modules $f" ;;
   esac
 done
-# Files DEST does not have go first, then the changed ones, then the start-up files, so nothing already
-# there names a file that has not landed: a truck command, a chat or the voice server can load it at any
-# moment. A failed copy stops the rest for the same reason.
+# Files DEST does not have go first, then the changed ones, then the start-up files, and each one only after
+# every file it imports, so nothing already there names a file or a function that has not landed: a truck
+# command, a chat or the voice server can load it at any moment. A failed copy stops the rest for the same reason.
 missing=
 for f in $modules; do
   [ -e "$DEST/${f#phone/}" ] || missing="$missing $f"
 done
-for f in $missing $modules $starts; do
+order=$(python3 - $missing $modules $starts <<'ORDER'
+import ast, os, re, sys
+
+files = list(dict.fromkeys(sys.argv[1:]))
+known, placed = set(files), set()
+
+
+def imports(f):
+    """The files f imports, at the top or inside a function."""
+    text = open(f, encoding="utf-8").read()
+    if f.endswith(".js"):
+        return [os.path.normpath(os.path.join(os.path.dirname(f), r))
+                for r in re.findall(r"""require\(\s*["'](\.[^"']+)["']""", text)]
+    if not f.endswith(".py"):
+        return []
+    names = []
+    for n in ast.walk(ast.parse(text, f)):
+        if isinstance(n, ast.Import):
+            names += [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            names += [n.module] + [n.module + "." + a.name for a in n.names]
+    return ["phone/" + name.replace(".", "/") + ".py" for name in names]
+
+
+def place(f):
+    if f in placed:
+        return
+    placed.add(f)
+    for d in imports(f):
+        if d in known:
+            place(d)
+    print(f)
+
+
+for f in files:
+    place(f)
+ORDER
+) || { echo "$(date -Is) phone: the files could not be put in order, so nothing was copied"; exit 1; }
+for f in $order; do
   to=${f#phone/}
   cmp -s "$f" "$DEST/$to" && continue
   mkdir -p "$DEST/$(dirname "$to")" && cp "$f" "$DEST/$to" \
