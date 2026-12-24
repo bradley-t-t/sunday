@@ -125,7 +125,8 @@ phone key in `X-Sunday-Key`.
       GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
       GET /car/routine/result?id=<run>&wait=20
 
-- `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`.
+- `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`, each
+  claimed there before it starts.
 
 ## What the app draws from
 
