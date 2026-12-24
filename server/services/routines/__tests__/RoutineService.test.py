@@ -14,7 +14,7 @@ CRONTAB = f"""SHELL=/bin/bash
 */10 * * * *  {RUN} error-monitor -- /home/sunday/bin/error-monitor-tick.sh
 
 # The daily maintenance routine. One turn a day.
-0 3 * * *    {RUN} daily-maintenance -- flock -n -E 75 {LOGS}/daily-maintenance.lock /home/sunday/bin/daily-maintenance-run.sh
+0 3 * * *    {RUN} portfolio-speed-scores -- flock -n -E 75 {LOGS}/portfolio-speed-scores.lock /home/sunday/bin/portfolio-speed-scores-run.sh
 
 # Client billing: reads every client's billing.
 0 8 * * *     {RUN} client-monitor -- flock -n {LOGS}/client-monitor.lock /home/sunday/bin/with-credential.py a=B -- python3 /x/client_monitor.py
@@ -25,9 +25,9 @@ CRONTAB = f"""SHELL=/bin/bash
 33 7 * * *  {RUN} wait-guard-count -- /usr/bin/python3 /home/sunday/bin/wait-guard-count.py
 7,22,37,52 * * * * /usr/bin/python3 /home/sunday/bin/routine-watchdog.py
 """
-LEDGER = """2026-12-15T09:00:08Z\tdaily-maintenance\tok\t0\t1.0\t
-2026-12-15T10:00:08Z\tdaily-maintenance\tattention\t0\t799.9\tROUTINE-STATUS: attention add the credential
-2026-12-15T11:00:08Z\tdaily-maintenance\tskip\t75\t0.0\tbusy
+LEDGER = """2026-12-15T09:00:08Z\tportfolio-speed-scores\tok\t0\t1.0\t
+2026-12-15T10:00:08Z\tportfolio-speed-scores\tattention\t0\t799.9\tROUTINE-STATUS: attention add the credential
+2026-12-15T11:00:08Z\tportfolio-speed-scores\tskip\t75\t0.0\tbusy
 2026-12-15T14:00:02Z\tclient-monitor\tfail\t1\t15.3\texit 1: no key
 2026-12-16T01:20:02Z\terror-monitor\tok\t0\t2.3\tno output reached routine-run.py
 broken line
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as folder:
 got = {key: (r["result"], r["went"]) for key, r in rows.items()}
 assert got == {
     "core:error-monitor": ("ok", "ok"),
-    "core:daily-maintenance": ("attention", "attention"),      # a skip is no result
+    "core:portfolio-speed-scores": ("attention", "attention"),      # a skip is no result
     "core:client-monitor": ("running", "failed"),              # running doesn't hide the last one
     "core:truck-routine": ("", ""), "core:truck-routine-2": ("", ""),
     "core:wait-guard-count": ("", ""), "core:routine-watchdog": ("", ""),
