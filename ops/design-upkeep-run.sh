@@ -30,7 +30,7 @@ LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
 # The scripts are checked with node --check below.
 PAGE_JS="popup/components/drawings/ReactorParts.js popup/views/popups/PopupView.js popup/utils/circumstances/CircumstanceUtility.js"
-OWNED="popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview/preview.html agents/Design.md"
+OWNED="popup/views/popups/PopupView.html $PAGE_JS ops/popup-preview/preview.html .agents/Design.md"
 
 mkdir -p "$LOGS"
 set -a

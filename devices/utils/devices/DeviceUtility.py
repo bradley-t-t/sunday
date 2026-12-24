@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# The house's devices, kept beside the owner's profile and never in the repo (agents/Devices.md).
+# The house's devices, kept beside the owner's profile and never in the repo (.agents/Devices.md).
 REGISTRY = Path(os.environ.get("SUNDAY_DEVICES_REGISTRY") or Path.home() / ".config" / "owner" / "devices.json")
 STATE = Path(os.environ.get("SUNDAY_DEVICES_STATE", ROOT / "state"))
 LOG = ROOT / "devices.log"

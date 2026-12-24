@@ -19,7 +19,7 @@ that read home stays home until a reading puts it clearly outside home, so a lat
 whoever is in the house. When presence.json has an `address`, the saved home point must lie within
 HOME_MILES of it, or no thermostat is set.
 
-Who and what is in ~/.config/owner/presence.json on the Pi (agents/Devices.md). Positions are used and
+Who and what is in ~/.config/owner/presence.json on the Pi (.agents/Devices.md). Positions are used and
 dropped: state/presence.json keeps each phone's distance from home for the last half hour and nothing older.
 Prints one JSON line; `problems` are the sentences the device check raises.
 """
