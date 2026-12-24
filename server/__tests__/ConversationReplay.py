@@ -42,7 +42,7 @@ def homes(text: str) -> str:
 
 def _offline_spoken():
     """The spoken form, and the names that open a follow-up."""
-    # The spoken form, the cut to a yes or no (1:16 and 1:27 among its cases) and machine text (1:17).
+    # The spoken form, the cut to a yes or no and machine text.
     out = subprocess.run([sys.executable, str(HERE / "utils" / "spoken_forms" / "__tests__" / "SpokenFormUtility.test.py")], capture_output=True, text=True)
     check("SpokenFormUtility.test.py: the yes-or-no cut, machine text and the spoken form", out.returncode == 0,
           out.stdout.strip()[-600:])
