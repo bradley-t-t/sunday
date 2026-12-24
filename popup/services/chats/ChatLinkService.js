@@ -1,5 +1,5 @@
 // The desktop's way to the Core, where every device's chats are kept: the gateway's chat calls
-// (car/CarGateway.py, /chat/...) through an SSH tunnel, which also hands over the key they ask for, so
+// (phone/CarGateway.py, /chat/...) through an SSH tunnel, which also hands over the key they ask for, so
 // neither is kept on this computer. SUNDAY_CHATS and SUNDAY_CHATS_KEY name another gateway, for development.
 
 const { spawn } = require("child_process");

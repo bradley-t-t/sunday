@@ -1,6 +1,6 @@
 // Dictation in the chat window: access to the microphone, the hold that keeps "Sunday" from answering
 // what is dictated, and each phrase's words. The window records and cuts the phrases; the Core writes
-// them down (car/CarGateway.py, /chat/dictate and /chat/dictating).
+// them down (phone/CarGateway.py, /chat/dictate and /chat/dictating).
 
 const { ipcMain, session, shell, systemPreferences } = require("electron");
 

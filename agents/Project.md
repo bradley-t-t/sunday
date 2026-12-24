@@ -20,7 +20,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     `fonts/`, which are committed. After any change to it run the build in Deploy.md and commit them.
     The open chat's state is `popup/hooks/chats/useChat.ts`, over `window.chat`
     (`ChatBridgeService.js`). Libraries go in `devDependencies`: nothing is installed beside the app.
-  - The chats are kept in one place, the Pi (`~/sunday-car/state/chat`), and every device fetches
+  - The chats are kept in one place, the Pi (`~/sunday-phone/state/chat`), and every device fetches
     them from the car gateway (Car.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).
   - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
@@ -63,8 +63,8 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
 - `clients/MacLive.py`: the Mac's push to the Pi every minute (LaunchAgent): the owner's presence there, and
   the calendar and mail read on the Mac mini. The Pi asks the mini itself while the Mac sleeps.
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
-- `car/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
-  truck routine). Runs on the Pi in `~/sunday-car`.
+- `phone/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
+  truck routine). Runs on the Pi in `~/sunday-phone`.
 - `devices/`: the device manager, the house's TVs, computers and thermostats as MCP tools and a command line.
   Runs on the Pi in `~/sunday-devices`.
 - `site/`: the assistant behind the chat widget and writing help on taylorurl.com. Runs on the Pi in `~/live-agent`.
@@ -127,7 +127,7 @@ gating ones on the Pi (Deploy.md).
 - `agents/Server.md`: read before changing the voice server, its configuration or its voices.
 - `agents/Deploy.md`: read before landing, deploying, or changing `deploy/` or `ops/`.
 - `agents/Pi.md`: read before changing `site/` or `deploy/pi/`, or rebuilding the Pi or the cube.
-- `agents/Car.md`: read before changing `car/` or the iPhone shortcuts.
+- `agents/Phone.md`: read before changing `phone/` or the iPhone shortcuts.
 - `agents/IOS.md`: read before changing `clients/ios/`.
 - `agents/Devices.md`: read before changing `devices/` or adding a device.
 - `agents/Design.md`: read before changing anything Sunday draws (popup, iPhone, widgets, icons).

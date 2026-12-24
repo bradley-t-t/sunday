@@ -514,8 +514,8 @@ def free_thread() -> Claude:
 # What `claude` says when the account's usage limit is used up.
 CLAUDE_LIMIT = re.compile(r"hit your (?:[\w-]+ ){0,2}limit|usage limit (?:reached|hit|exceeded)"
                           r"|reached your (?:[\w-]+ ){0,2}(?:usage )?limit|out of (?:extra )?usage", re.I)
-# The truck (car/ in this repo, run from ~/sunday-car): its commands and its status.
-SUNDAY_CAR = Path(env_str("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-car")))
+# The truck (phone/ in this repo, run from ~/sunday-phone): its commands and its status.
+SUNDAY_CAR = Path(env_str("VOICE_SUNDAY_CAR", str(Path.home() / "sunday-phone")))
 by_code: set = set()     # questions answered without Claude (the truck, the limit line): the gate has no judge for them
 # After a usage-limit refusal, questions get limit_line() at once until the named reset (or five
 # minutes). No other model answers in Claude's place.
@@ -575,7 +575,7 @@ _car = None
 
 def truck_intent(heard: str) -> str:
     """The truck command in what the speaker said ("start", "lock", "status" ...), or "": the
-    gateway's own reading (sunday-car/CarGateway.py), so the phone and the house agree."""
+    gateway's own reading (sunday-phone/CarGateway.py), so the phone and the house agree."""
     global _car
     if _car is None:
         _car = False

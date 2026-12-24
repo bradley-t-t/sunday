@@ -409,7 +409,7 @@ def _deny_budget(age: float, budget: float) -> str:
 
 # What a release overwrites (the running copies) and resets (the autodeploy's checkout). A job's
 # change there is lost at the next deploy. Data, models, logs and virtualenvs inside are fine.
-LIVE_DIRS = ("voice-assistant", "sunday-car", "voice-src")
+LIVE_DIRS = ("voice-assistant", "sunday-phone", "voice-src")
 LIVE_FREE = ("data", "models", "venv", "state", "logs", "__pycache__", "speaker", "fixtures-tmp")
 _GIT_CHANGES = {"checkout", "switch", "restore", "reset", "apply", "am", "commit", "stash", "merge", "pull",
                 "rebase", "cherry-pick", "revert", "clean", "rm", "mv"}

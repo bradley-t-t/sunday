@@ -73,7 +73,7 @@ FileUtility.py and EnvironmentUtility.py, touches no
 network, and lets the call through on any error of its own.
 
 In the job sessions the same hook refuses one thing only: a change to the running copy on this
-Pi (~/voice-assistant, ~/sunday-car) or the autodeploy's checkout (~/voice-src), which the next
+Pi (~/voice-assistant, ~/sunday-phone) or the autodeploy's checkout (~/voice-src), which the next
 release overwrites. A job works in a clone of the project, lands it, releases it and checks it
 live.
 """

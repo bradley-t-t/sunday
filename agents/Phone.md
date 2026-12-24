@@ -1,16 +1,16 @@
 # The car gateway
 
-`car/CarGateway.py` serves Sunday to the iPhone from anywhere, the truck (a Ram 1500) included.
+`phone/CarGateway.py` serves Sunday to the iPhone from anywhere, the truck (a Ram 1500) included.
 Tailscale Funnel carries `https://sunday.tail1f78d7.ts.net/car` to it on 127.0.0.1:8795, so the
 phone reaches it on cellular with no VPN. Every route but `/car/health` needs the voice server's
 phone key in `X-Sunday-Key`.
 
-- `car/services/trucks/TruckService.py`: one truck command or status read through Uconnect
+- `phone/services/trucks/TruckService.py`: one truck command or status read through Uconnect
   (py-uconnect); prints one JSON line.
-- `car/services/briefings/BriefingService.py`: the spoken drive briefing, built with no model.
-- `car/CarRoutine.py`: the morning and evening truck routine, on the Pi's clock.
-- `car/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
-- `car/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
+- `phone/services/briefings/BriefingService.py`: the spoken drive briefing, built with no model.
+- `phone/CarRoutine.py`: the morning and evening truck routine, on the Pi's clock.
+- `phone/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
+- `phone/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
 
 ## Questions
 
@@ -49,9 +49,9 @@ phone key in `X-Sunday-Key`.
   seconds for 20 (Server.md, Dictation, says what it does to the cube). On the Mac and Windows
   `popup/services/dictations/DictationService.js` does that, asks for the microphone, and lets go when the
   dictating stops, the window closes, its page goes or the app quits.
-- `car/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
-  command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-car.sh`
-  copies the engine to `~/sunday-car/popup`. The chats are in `state/chat`.
+- `phone/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
+  command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-phone.sh`
+  copies the engine to `~/sunday-phone/popup`. The chats are in `state/chat`.
 - A `model` is an id from the list. Without one it is the local model, and a private chat has no other.
   A wake for a Claude model is answered at once and leaves the PC alone.
 - A reply's events are `chat`, `status`, `token`, `step`, `file`, `answer`, then `done` or `error`. `answer`
@@ -106,8 +106,8 @@ phone key in `X-Sunday-Key`.
 
 `CarRoutine.py` starts the truck, then unlocks it once the truck confirms it's running:
 
-    25 6 * * 1-5   python3 ~/sunday-car/CarRoutine.py run morning
-    55 16 * * *    python3 ~/sunday-car/CarRoutine.py run evening
+    25 6 * * 1-5   python3 ~/sunday-phone/CarRoutine.py run morning
+    55 16 * * *    python3 ~/sunday-phone/CarRoutine.py run evening
 
 - **Morning**, weekdays at 6:25. Skipped on New Year's Day, Memorial Day, the Fourth of July,
   Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (a weekend one is
@@ -140,11 +140,11 @@ phone key in `X-Sunday-Key`.
 
 ## On the Pi
 
-    ~/sunday-car/              car/, plus venv/ (pip install -r requirements.txt) and state/
-    deploy/sunday-car.service  runs CarGateway.py; deploy/deploy-car.sh copies changed files and restarts it
+    ~/sunday-phone/              phone/, plus venv/ (pip install -r requirements.txt) and state/
+    deploy/sunday-phone.service  runs CarGateway.py; deploy/deploy-phone.sh copies changed files and restarts it
     sudo tailscale funnel --bg --set-path /car http://127.0.0.1:8795
 
     ./services/trucks/TruckService.py status                    one live read of the truck
     python3 CarRoutine.py plan morning 29.79 -94.91 --when "2026-11-26 06:25"   a decision, offline
 
-Log: `~/sunday-car/car-gateway.log`.
+Log: `~/sunday-phone/car-gateway.log`.

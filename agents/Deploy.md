@@ -15,7 +15,7 @@
 
 - **The Pi.** `ops/voice-autodeploy.sh` checks every minute. When `main` moves it runs
   `deploy/deploy-server.sh` if `server/` or `deploy/` moved, runs
-  `deploy/deploy-car.sh`, and refreshes the `ops/` jobs in `~/bin`. A file changed on the Pi
+  `deploy/deploy-phone.sh`, and refreshes the `ops/` jobs in `~/bin`. A file changed on the Pi
   outside a release is kept as a diff in `~/voice-assistant/data/drift/` first.
 - **`deploy/deploy-server.sh`** copies nothing until `server/__tests__/VoiceServer.test.py replay`
   passes. Before it touches the host it waits up to `VOICE_LOAD_WAIT` seconds (600) for the host's
@@ -27,8 +27,8 @@
   check, the phone check, the fast path tests and the action check on the Pi before it restarts
   the server. After the restart it checks `/phone` refuses a request without the key and runs a
   live replay.
-- **`deploy/deploy-car.sh`** copies changed `car/` files into `~/sunday-car` at the same paths, and
-  the chat engine from `popup/`, and restarts `sunday-car` when `car/` code changed.
+- **`deploy/deploy-phone.sh`** copies changed `phone/` files into `~/sunday-phone` at the same paths, and
+  the chat engine from `popup/`, and restarts `sunday-phone` when `phone/` code changed.
 - **`deploy/deploy-devices.sh`** copies changed `devices/` files into `~/sunday-devices`, installs
   `devices/requirements.txt` into its venv when that file changes, and installs and restarts the
   `sunday-devices` service. The autodeploy runs it beside the car's.
@@ -65,7 +65,7 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`.
 | `supabase-mcp-refresh.py` | when Job Watch finds the sign-in expired | Renews Claude Code's Supabase sign-in. | none |
 | `design-upkeep-run.sh` | daily at 4:30 | At most one fault in the Reactor fixed in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.md`, landed on `main` once all 182 changes between circumstances measure smooth, a separate judge passes it and its check is green. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
 
-`car/` runs on the Pi from `~/sunday-car` as the `sunday-car` service, and `devices/` from
+`phone/` runs on the Pi from `~/sunday-phone` as the `sunday-phone` service, and `devices/` from
 `~/sunday-devices` as the `sunday-devices` service (port 8796, tailnet only).
 
 ## Running each piece
