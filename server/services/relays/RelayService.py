@@ -46,7 +46,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
 from constants.prompts.RelayPromptConstants import (
-    ADAPT, ASK_SUFFIX, HOST, LIVE, NEW_SUFFIX, SPEAK_BACK, SUFFIX, VOICE)
+    ADAPT, ASK_SUFFIX, LIVE, NEW_SUFFIX, SPEAK_BACK, SUFFIX, VOICE)
+from constants.relays.RelayConfig import HOST
 from services.relays.AskRecordService import REPLIES, ask_file, ask_key, asks_locked, save, state
 from services.relays.RelayChatService import desk_or_none, desk_title, is_desk, machinery, session
 from services.relays.RelayMachineService import MACS, last_json, on, on_mac, resume
@@ -287,7 +288,7 @@ def route(sid: str, question: str):
 
 def asked_from() -> str:
     """"phone" when this lookup's voice session (SUNDAY_THREAD) is answering a phone question, read from
-    VoiceServer's turn file. A late answer to a phone question goes to the phone alone."""
+    the turn file TurnFileService writes. A late answer to a phone question goes to the phone alone."""
     thread = os.environ.get("SUNDAY_THREAD", "")
     if not re.fullmatch(r"[\w-]+", thread):
         return ""

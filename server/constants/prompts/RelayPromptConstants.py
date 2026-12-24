@@ -1,9 +1,9 @@
 """What RelayService.py adds to a message for a chat: how to write what is read aloud, and how to send it back."""
 from constants.profiles import OwnerConfig as owner_config
+from constants.relays.RelayConfig import HOST
 
 _render = owner_config.render
 
-HOST = owner_config.get("host.ssh", "")
 VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
          'in the first person, from that one point of view. A voice reads out every character, so write it the way '
          'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
