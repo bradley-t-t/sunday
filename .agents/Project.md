@@ -24,7 +24,7 @@ Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one t
   - The chats are kept in one place, the Pi (`~/sunday-phone/state/chat`), and every device fetches
     them from the car gateway (Phone.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).
-  - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
+  - `ChatModelConstants.js` is the one list of models. Every device's picker is fed from it: the Pi
     sends it with the chats. A message that names no model, or one not listed, gets the local model.
     So does every message in a private chat, whatever it names.
   - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless, and `ChatStreamService.js`

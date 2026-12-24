@@ -7,7 +7,7 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { isWindows, GATE_MS, GATE_LINES, GATE_LINE_MAX } = require("../../constants/chats/ChatConstants.js");
-const { modelOf } = require("./ChatModelService.js");
+const { modelOf } = require("../../constants/chats/ChatModelConstants.js");
 const { SEARCH_GATE } = require("./ChatPromptService.js");
 
 const MODEL_PORT = 10100;          // the local model on the PC

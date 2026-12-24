@@ -8,7 +8,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { modelOf } = require("./ChatModelService.js");
+const { modelOf } = require("../../constants/chats/ChatModelConstants.js");
 
 const ID = /^[0-9a-z]+$/;
 const TITLE_LENGTH = 60;

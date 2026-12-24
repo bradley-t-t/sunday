@@ -10,7 +10,7 @@
 
 const fs = require("fs");
 const chatEngine = require("./ChatEngineService.js");
-const { MODELS } = require("./ChatModelService.js");
+const { MODELS } = require("../../constants/chats/ChatModelConstants.js");
 
 const [dataDir, what] = process.argv.slice(2);
 const asked = JSON.parse(fs.readFileSync(0, "utf8") || "{}");

@@ -59,6 +59,13 @@ for d in constants services utils; do
     rm -rf "$DEST/$p" && echo "$(date -Is) phone: removed empty $p/" && restart=1
   done
 done
+# The chat engine's files that the repo no longer has.
+if [ -z "$failed" ] && [ -d "$DEST/popup" ]; then
+  for p in $(cd "$DEST" && find popup -type f -name '*.js'); do
+    case " $modules $starts " in *" $p "*) continue ;; esac
+    rm -f "$DEST/$p" && echo "$(date -Is) phone: removed old $p"
+  done
+fi
 # The systemd unit, filled in for this user and home, installed when it differs.
 unit=$(mktemp)
 sed -e "s|@USER@|$(id -un)|g" -e "s|@HOME@|$HOME|g" deploy/sunday-phone.service > "$unit"
