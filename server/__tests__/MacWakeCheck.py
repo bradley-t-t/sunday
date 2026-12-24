@@ -5,6 +5,7 @@ import json
 
 import MacWakeReplay as fakes
 import VoiceServer as V
+from services.open_ears import OverheardService as overheard
 from services.wakes import WakeCheckService as wake_check
 
 
@@ -36,7 +37,7 @@ def mac_wake_main():
 
 
     V.followed_up = stop_at_answer
-    for part in (V, wake_check):
+    for part in (V, wake_check, overheard):
         part.directed = said_to_sunday
 
 
