@@ -58,19 +58,20 @@ class CubeSpeaker:
         speech_log(rec)
         return rec
 
-    async def speak_said(self, chunk, qid, utt, turn, holding: bool) -> tuple:
+    async def speak_said(self, line: "Speaking", chunk) -> bool:
         """Play a talk-brain audio stretch through the normal speaker path, unvetted since it is already
-        sound. Returns (speaker held, anything played)."""
+        sound. Returns whether anything played."""
+        utt, qid = line.utt, line.qid
         stream = chunk.audio()
         pcm = await anext(stream, b"")
         if not pcm:
-            return holding, False
-        if not holding:
+            return False
+        if not line.holding:
             while self.cube.live().vad is not None:      # never into an open mic
                 await asyncio.sleep(0.2)
             await self.cube.voice.acquire()
-            holding = True
-            await self.begin_speech(turn, utt, qid, talk_mode.mode)
+            line.holding = True     # from here a cancel gives the speaker back (finally)
+            await self.begin_speech(line.turn, utt, qid, talk_mode.mode)
         seq = next(_seqs)
         await self.cube.speech(json.dumps({"type": "sentence", "text": "", "seq": seq, "boot": BOOT}), seq)
         began = max(time.monotonic(), self.cube.live().play_until)
@@ -89,7 +90,7 @@ class CubeSpeaker:
         await self.cube.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
         if utt is not None:
             utt["_sent"].append((text, "sentence", dev.play_until))
-        return holding, True
+        return True
 
     async def spoken(self, qid: str, until: float):
         """Tell the popups when this query's reply has finished playing on the cube, or
@@ -163,7 +164,7 @@ class CubeSpeaker:
             while (chunk := await sentences.get()) is not None:
                 if isinstance(chunk, talk.Said):
                     # The talk brain's own speech: sound it made, not words to voice here.
-                    line.holding, played = await self.speak_said(chunk, qid, utt, turn, line.holding)
+                    played = await self.speak_said(line, chunk)
                     line.said = line.said or played
                     if line.holding and sentences.empty():
                         await self.let_go(turn)
