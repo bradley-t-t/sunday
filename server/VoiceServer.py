@@ -12,7 +12,6 @@ import itertools
 import json
 import logging
 import os
-import random
 import re
 import secrets
 import sqlite3
@@ -35,67 +34,52 @@ import websockets.http11
 # A job's task arrives in its request line (/jobs/start), which websockets caps at 8 KB by default.
 websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 18)
 
-from services.barge_ins import BargeInService as bargein
-from utils.replies import BrevityUtility as brevity
-from services.claude_sessions import ClaudeCLIService as claude_cli
-from services.voices import ElevenTTSService as eleven_tts
-from services.conversations import HistoryService as history
-from services.utterances import NonspeechService as nonspeech
-from services.outputs import OutboxService as outbox
-from services.pronunciations import PronunciationService as pronounce
-from services.repeats import RepeatGuardService as repeats
 from constants.profiles import OwnerConfig as owner_config
-from services.speakers import SpeakerIDService as speaker_id
-from services.speech_gates import SpeechGateService as speech_gate
-from utils.spoken_forms import SpokenFormUtility as spoken
-from services.modes import TalkModeService as talk
-from services.answers import FastAnswerService as fast
-from services.waits import WaitLineService as waits
-from utils.spoken_forms.SpokenFormUtility import brief
 from constants.servers.ServerConstants import LOG_FORMAT
-from utils.files.FileUtility import read_json, write_json
-from utils.texts.TextUtility import clock, sentences
-from utils.environments.EnvironmentUtility import env_flag, env_float, env_int, env_str
-
-# The fast path's own parts. One that fails to import is logged at start and the turn goes on
-# without it: a deploy that left one behind costs speed, never Sunday's voice.
-_missing = []
-
-
-_MODULES = {"instant": "services.answers.InstantAnswerService", "live": "services.pictures.LivePictureService",
-            "jobs": "services.jobs.JobService", "turn_end": "services.utterances.TurnEndService",
-            "split": "services.splits.SplitService", "followups": "services.follow_ups.FollowUpService",
-            "chats": "services.chats.ChatService", "routines": "services.routines.RoutineService"}
-
-
-def _optional(name: str):
-    try:
-        return importlib.import_module(_MODULES.get(name, name))
-    except Exception as e:
-        _missing.append(f"{name} ({e})")
-        return None
-
-
-instant, live, jobs, turn_end, split, followups, chats, routines = map(
-    _optional, ("instant", "live", "jobs", "turn_end", "split", "followups", "chats", "routines"))
-
-_render = owner_config.render
-
 from constants.voices.VoiceConfig import (
     ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
     ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, GATE_RETRIES, HERE, HOST, last_turn, log, MAX_UTTERANCE,
     MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER,
     OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD,
     OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT,
-    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, SESSION_IDLE, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS,
-    SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, VOICE_THINKING, WORD_CHECK_S,
-    WORDS_DONE_S, WRITE_LIMIT)
-
-
+    PORT, QUICK_MODEL, RATE, RESPONDER, RESUME_WAIT, SESSION_IDLE, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S,
+    SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, VOICE_THINKING,
+    WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+from services.answers import FastAnswerService as fast
+from services.barge_ins import BargeInService as bargein
+from services.claude_sessions import ClaudeCLIService as claude_cli
+from services.conversations import HistoryService as history
+from services.devices.CubeRegistryService import (
+    arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
+    light_on, orphans, others_listening, others_saying_trigger, over_claim, over_live, over_woken, overlay_line,
+    overlays, playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state,
+    sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
+from services.modes import TalkModeService as talk
+from services.outputs import OutboxService as outbox
+from services.outputs.SpeechOutService import (
+    _seqs, active, broadcast, gate_log, guard, he_is_away, in_progress, late_add, late_busy, late_find, late_items,
+    late_join, late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, open_ears, precheck, queued,
+    repeat_refused, SPEECH_LOG, speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+from services.pronunciations import PronunciationService as pronounce
+from services.repeats import RepeatGuardService as repeats
+from services.speakers import SpeakerIDService as speaker_id
+from services.speakers.WhoseVoiceService import (
+    decode_pcm, directed, followed_up, gatekeeper, just_before, mode_changed, not_for_sunday, not_his_line,
+    own_playback, passive, speaker_action, speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
+from services.speech_gates import SpeechGateService as speech_gate
+from services.utterances import NonspeechService as nonspeech
+from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
-    asr, clauses, envelope, ENVELOPE_STEP, fold_notes, go_on, level, loudness, new_vad, notes, pause_between,
-    PAUSE_SENTENCE, quiet_tail, sayable, speakable, synthesize, take_speakable, transcribe, transcribe_scored,
-    transcribe_timed, tts, TTS_RATE, turn_ender, voice_rules, voiceprint)
+    clauses, envelope, ENVELOPE_STEP, fold_notes, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE,
+    quiet_tail, sayable, speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed,
+    TTS_RATE, turn_ender, voice_rules, voiceprint)
+from services.waits import WaitLineService as waits
+from utils.environments.EnvironmentUtility import env_flag, env_float, env_int, env_str
+from utils.files.FileUtility import read_json, write_json
+from utils.replies import BrevityUtility as brevity
+from utils.spoken_forms import SpokenFormUtility as spoken
+from utils.spoken_forms.SpokenFormUtility import brief
+from utils.texts.TextUtility import clock, sentences
 
 # Every model process (the sessions, the judges, the spares, the jobs) runs niced below the
 # server: starting one takes a core for a second or two, and the speaker's words are read first.
@@ -116,10 +100,6 @@ ElevenFail = eleven_tts.ElevenFail
 eleven = eleven_tts.ElevenLabs(DATA / "voice_mode.json", OUT_RATE, lambda on: broadcast(type="voice", elevenlabs=on))
 kokoro = {"busy": 0}     # clauses the local voice is making right now
 
-from services.outputs.SpeechOutService import (
-    _seqs, active, broadcast, gate_log, guard, he_is_away, in_progress, late_add, late_busy, late_find, late_items,
-    late_join, late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, open_ears, precheck, queued,
-    repeat_refused, SPEECH_LOG, speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
 convo = talk.Conversation(log)
 LEVEL_EVERY = 0.05           # the popups hear how loud the speaker is this often at most
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands
@@ -145,12 +125,6 @@ dictate_turn = asyncio.Lock()    # one clip at a time, so dictation never has tw
 
 def dictating() -> bool:
     return time.monotonic() < dictating_until
-
-from services.devices.CubeRegistryService import (
-    arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
-    light_on, orphans, others_listening, others_saying_trigger, over_claim, over_live, over_woken, overlay_line,
-    overlays, playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state,
-    sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
 
 
 def always_device():
@@ -385,7 +359,7 @@ class Claude:
         self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
-        prompt = _render((HERE / "constants" / "prompts" / "system_prompt.md").read_text())
+        prompt = owner_config.render((HERE / "constants" / "prompts" / "system_prompt.md").read_text())
         if HERE != Path.home() / "voice-assistant":
             # A copy running from somewhere else (a test beside the live one) uses its own tools.
             prompt = prompt.replace("~/voice-assistant/", f"{HERE}/")
@@ -832,17 +806,12 @@ async def gated(answer: str, heard: str, tools: list, qid: str, again, retrying=
 
 # The quick voice: a small model with no tools that answers what needs no lookup, raced
 # against the agent on questions (fast.Responder).
-responder = fast.Responder(QUICK_MODEL, lambda: _render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
+responder = fast.Responder(QUICK_MODEL, lambda: owner_config.render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
 # Its own short check (fast.QuickCheck), so its answer isn't held for the full gate's judge.
 quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else None
 # The split judge (SplitService.py): whether a request is several separate things, worked on side by side.
 SPLIT = env_flag("VOICE_SPLIT", True)
 splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
-
-from services.speakers.WhoseVoiceService import (
-    decode_pcm, directed, followed_up, gatekeeper, just_before, last_said, mode_changed, not_for_sunday,
-    not_his_line, own_playback, passive, speaker_action, speaker_last, speaker_log, speaker_score, stamped,
-    turns_since, words_decide)
 
 
 def live_now() -> str:
@@ -1817,7 +1786,7 @@ async def phone_note(answer: str) -> str:
     if plain == " ".join(answer.split()) and len(plain) <= NOTE_CHARS:
         return plain
     try:
-        out = await claude_cli.ask_async(f"The answer:\n{answer[:3000]}", QUICK_MODEL, _render(NOTE_PROMPT),
+        out = await claude_cli.ask_async(f"The answer:\n{answer[:3000]}", QUICK_MODEL, owner_config.render(NOTE_PROMPT),
                                          timeout=30, cwd=str(DATA))
         return note_cut(out) or plain
     except (asyncio.TimeoutError, RuntimeError, OSError) as e:
@@ -2506,7 +2475,6 @@ class CubeSession:
                 orphans[self.device] = self
                 spawn(self.orphan_expiry())
 
-
     async def _on_hello(self, data: dict):
         self.device = data.get("device", self.device)
         self.ear = data.get("role") == "ear"
@@ -2600,7 +2568,6 @@ class CubeSession:
 
     _ON = {"hello": _on_hello, "presence": _on_presence, "hw_mute": _on_hw_mute, "unmute": _on_unmute, "light": _on_light,
            "playing": _on_playing, "ear": _on_ear, "stopped": _on_stopped, "preroll": _on_preroll, "wake": _on_wake}
-
 
     async def standdown(self, why: str):
         log.info("%s stands down: %s", self.device, why)
@@ -2699,7 +2666,6 @@ class CubeSession:
         # hold: the ding waits for the brain's "speech", which it sends once the wake word is
         # heard in what the Mac sends (and, enforcing, once the voice is the speaker's).
         await self.send(type="go", hold=True)
-
 
     async def on_wake(self, word: bool = True, sure: bool = True):
         # Waking it while it talks cuts that answer, or an announcement, off. A question
@@ -3014,7 +2980,6 @@ class CubeSession:
             t.cut_cause = cause
             t.cancel()
         return talking
-
 
     def over_open(self, on: bool):
         """The device started or stopped streaming its mic while it talks."""
@@ -4431,7 +4396,7 @@ class CubeSession:
             tools_ran.append((name, args, out))
             return out
 
-        rules = talk.instructions(_render, "a computer's microphone" if self.ear else "the speaker cube", live_now(),
+        rules = talk.instructions(owner_config.render, "a computer's microphone" if self.ear else "the speaker cube", live_now(),
                                   history.just_before(turns_since(history.WITHIN)[-24:], heard, 6))
 
         try:
