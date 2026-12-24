@@ -204,7 +204,7 @@ class OverheardJudge:
 
     def over_turn(self, qid: str, ctx: dict, heard: str, began: float = 0.0):
         """Hand what the speaker said over it to the barge-in path, as if it had been said after a wake."""
-        task = spawn(self.cube.turn(None, qid, False, computer_playing(), ctx, heard=heard,
+        task = spawn(self.cube.taker.turn(None, qid, False, computer_playing(), ctx, heard=heard,
                                began=began or None, spk=ctx.get("spk")))
         task.qid = qid
         self.cube.turns.add(task)

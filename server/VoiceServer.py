@@ -22,24 +22,23 @@ import websockets.http11
 # A job's task arrives in its request line (/jobs/start), which websockets caps at 8 KB by default.
 websockets.http11.MAX_LINE_LENGTH = max(websockets.http11.MAX_LINE_LENGTH, 1 << 18)
 
-from constants.commands.SpokenCommandConstants import MUTE_SAID
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
-    ASK_LIMIT, AT_COMPUTER, BOOT, DATA, ECHO_LAG, HOST, last_turn, log, MIC_SETTLE, MODEL, OUT_RATE, OWN_TAIL,
-    PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAKER, started_at, VOICE, WRITE_LIMIT)
+    ASK_LIMIT, AT_COMPUTER, BOOT, DATA, HOST, last_turn, log, MIC_SETTLE, MODEL, OUT_RATE, PING_INTERVAL, PING_TIMEOUT,
+    PORT, RATE, RESUME_WAIT, spawn, SPEAKER, started_at, VOICE, WRITE_LIMIT)
 from services.answers.AskService import ask_text
 from services.answers.QuickVoiceService import quick_check, responder
 from services.barge_ins import BargeInService as bargein
 from services.barge_ins.CubeBargeService import CubeBarge
-from services.claude_sessions.VoiceSessionService import inflight, pool
+from services.claude_sessions.VoiceSessionService import pool
 from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
     computer_playing, computers, cubes, cubes_hearing, home_cubes, light_on, orphans, overlays, playing_machines,
-    said_lately, set_computer_audio, set_overlay_state, speakers, tell_computer_audio, viewers)
+    set_computer_audio, set_overlay_state, speakers, tell_computer_audio, viewers)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
 from services.events.PopupSyncService import keep_in_sync, snapshot, start_chats
-from services.events.TaskService import end_owned, task
+from services.events.TaskService import task
 from services.follow_ups.LateAnswerService import tell_late
 from services.jobs import VoiceJobService as voice_jobs
 from services.jobs.VoiceJobReportService import job_report
@@ -48,7 +47,7 @@ from services.listens.MicService import Mic
 from services.listens.PauseService import PauseReader
 from services.modes import TalkModeService as talk
 from services.modes.AlwaysDeviceService import always_status, always_upkeep, listen_always, set_always
-from services.modes.TalkSwitchService import convo, switch_talk, talk_status, talk_upkeep
+from services.modes.TalkSwitchService import switch_talk, talk_status, talk_upkeep
 from services.open_ears.OpenEarService import OpenEar
 from services.open_ears.OverheardService import OverheardJudge
 from services.open_ears.QuietEarService import QuietEar
@@ -62,24 +61,22 @@ from services.phones.PhoneAnswerService import phone_answer, phone_noted
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_pickup
 from services.phones.PhoneVoiceService import PHONE_NO_ANSWER, phone_rate, phone_voice, warm_phone_lines
-from services.phones.TwinQuestionService import twin_claim
 from services.pictures.LiveNowService import keep_live
 from services.repeats import RepeatGuardService as repeats
 from services.speakers.VoiceEnrollmentService import VoiceEnrollment
-from services.speakers.WhoseVoiceService import (
-    decode_pcm, directed, followed_up, gatekeeper, speaker_last, words_decide)
+from services.speakers.WhoseVoiceService import decode_pcm, gatekeeper, speaker_last
 from services.speech_gates import SpeechGateService as speech_gate
 from services.splits.SplitTurnService import splitter
 from services.startups.OptionalPartService import _missing, chats, jobs, live, routines
-from services.turns.HeardTurnService import HeardTurn, TurnHearing
-from services.turns.SpokenAnswerService import SpokenAnswer
+from services.turns.HeardTurnService import TurnHearing
 from services.turns.SpokenCommandService import SpokenCommands
 from services.turns.TalkTurnService import TalkTurn
+from services.turns.TurnService import TurnTaker
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
-from services.voices.VoiceModelService import go_on, notes, synthesize, TTS_RATE, voice_rules, voiceprint
+from services.voices.VoiceModelService import synthesize, TTS_RATE, voice_rules, voiceprint
 from services.voices.VoiceStreamService import eleven
-from services.waits.WaitGivenService import wait_feedback, wait_landed
+from services.waits.WaitGivenService import wait_landed
 from services.wakes.WakeArbiterService import WakeArbiter
 from services.wakes.WakeCheckService import WakeCheck
 from utils.environments.EnvironmentUtility import env_int
@@ -163,6 +160,7 @@ class CubeSession:
         self.talk_turns = TalkTurn(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
+        self.taker = TurnTaker(self)
 
     async def send(self, **msg):
         kind = msg.get("type")
@@ -447,196 +445,10 @@ class CubeSession:
         return bool(self.saying_now()) or self.voice.locked() or self.play_until > time.monotonic() \
             or bool(self.sounding)
 
-    def start_turn(self, segment, heard: str | None = None, scored=None, spk_future=None):
-        barge, self.barge = self.barge, None
-        if self.unmute_only:
-            task = spawn(self.commands.unmute_check(segment))
-            if barge:
-                spawn(self.barges.release_barge(barge, go_on("muted"), "", self.qid))
-        elif self.followup and time.monotonic() < self.enroll_until:
-            self.enroll_until = 0.0
-            task = asyncio.create_task(self.enrollment.enroll_capture(segment, self.qid))
-        else:
-            began = self.t_end - len(segment) / RATE if segment is not None else None
-            # Woken while it was talking, its own voice can be in what it heard; woken quiet,
-            # only the last moment of it; a follow-up window opens once its playback is over.
-            own_after = None if barge else self.listen_started - (0.0 if self.followup else OWN_TAIL)
-            wake = {"preroll": self.preroll, "info": self.wake_info, "hold": self.hold, "cleared": self.checks.spk_ok,
-                    "prob": (self.wake_info or {}).get("prob"), "words": self.words_ok, "by_word": self.by_word,
-                    "judged": getattr(self.checks, "judged", False),
-                    "named": getattr(self, "named", False), "idle": self.idle}
-            task = spawn(self.turn(segment, self.qid, self.followup, computer_playing(), barge,
-                                   heard=heard, began=began, own_after=own_after, wake=wake,
-                                   pre_scored=scored, spk_future=spk_future))
-        task.qid = self.qid
-        self.turns.add(task)
-        task.add_done_callback(self.turns.discard)
-        # However the turn ends (answered, cut off, failed, its cube gone), nothing it
-        # started stays in the queue.
-        qid = self.qid
-        task.add_done_callback(lambda _t: end_owned(qid))
-
     def archive(self, audio, meta: dict):
         """Keep this wake's audio and what was decided, for setting the threshold from real wakes."""
         if SPEAKER and audio is not None and len(audio):
             asyncio.get_running_loop().run_in_executor(None, voiceprint.keep_wake, audio, meta)
-
-    async def turn_barge(self, said: "HeardTurn", barge: dict, recent: str) -> str | None:
-        """Someone talked over Sunday. None when that ends the turn; otherwise the note that goes in front of
-        a correction, or ""."""
-        qid, followup, heard, spk_done = said.qid, said.followup, said.heard, said.spk_done
-        enforce, always, spk, action, spk_why = said.enforce, said.always, said.spk, said.action, said.spk_why
-        redirect_note = ""
-        if enforce and action == "reject" and not always and not words_decide(spk, self):
-            # Not the owner's voice over Sunday's: it keeps talking at full volume, and nothing is answered.
-            await self.barges.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
-                                             "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
-            await self.hearing.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
-            return None
-        # Only a stop or a correction cuts it off. A device that woke on its own speech acts only on
-        # a plain one (strict), unless the voice is plainly the owner's.
-        strict = self in barge["devices"] and not (enforce and spk.get("verdict") == "accept")
-        if MUTE_SAID.match(heard.strip()):
-            verdict = {"decision": "stop", "reason": "mute", "by": "regex", "ms": 0}
-        elif barge["early"]:
-            rest, _ = bargein.strip_echo(heard, barge["saying"])
-            stop = bool(bargein.STOP.match(" ".join(rest.split()))) or not rest.strip()
-            verdict = {"decision": "stop" if stop else "redirect", "by": "partial", "ms": 0,
-                       "reason": f"stopped at once on {barge['early']!r}" + ("" if stop else ", then answering the rest")}
-        elif barge.get("verdict"):
-            verdict = barge["verdict"]     # the open ear already decided: a correction
-        else:
-            verdict = await bargein.decide(heard, barge["saying"], barge["question"], recent=recent,
-                                           strict=strict)
-        decision = await self.barges.release_barge(barge, verdict, heard, qid)
-        if verdict.get("by") == "echo":
-            # Nothing was said: the mic heard Sunday's own voice. Never answered.
-            log.info("discarded (its own voice): %s", heard)
-            self.log_heard(qid, heard, followup=followup, discarded="its own voice coming back through the mic",
-                           speaker=spk_done("its own voice"))
-            await self.dropped(qid)
-            return None
-        if verdict.get("echo"):
-            log.info("took its own words out of what was heard: %s -> %s", heard, verdict["text"])
-            heard = said.heard = verdict["text"]
-        if decision == "stop":
-            await self.barges.stop_everything("stop" if verdict["reason"] != "mute" else "mute")
-        if decision == "stop" and verdict["reason"] != "mute":
-            self.log_heard(qid, heard, followup=followup, command="stop",
-                           speaker=spk_done("stopped: a stop over its speech acts whoever says it"))
-            broadcast(type="done", id=qid, command="stop")
-            await self.send(type="idle")
-            return None
-        if decision != "redirect" and enforce and action in ("borderline", "reject") \
-                and verdict.get("by") != "echo" and (heard or "").strip() \
-                and not nonspeech.opens_with_name(heard):
-            # A doubtful voice goes ahead only if said to Sunday; a judge out of time is not a yes.
-            # A name-first line skips this, as in not_said_to_it: the judge reads it as room talk.
-            verdict = await directed(heard)
-            if verdict is False or (verdict is None and followup):
-                why = "not plainly his voice, and " + ("not said to Sunday" if verdict is False else "no verdict")
-                await self.hearing.ignore(qid, heard, followup, why, spk_done("ignored after the directed check"))
-                return None
-        if decision == "redirect":
-            was = barge["question"]
-            redirect_note = ("(He cut you off mid-answer to correct you. You were "
-                             + (f"answering \"{was}\"" if was else "making an announcement")
-                             + (f" and had got as far as: \"{barge['saying'][-300:]}\"" if barge["saying"] else "")
-                             + ". Take what he says now as a correction of that, and answer what he actually means.)")
-        return redirect_note
-
-    async def take_turn(self, said: "HeardTurn", me, wake: dict | None, segment) -> bool:
-        """These words are for Sunday: the newest question wins, and talk mode answers it when it is on.
-        True when talk mode has answered."""
-        qid, followup, heard, spk = said.qid, said.followup, said.heard, said.spk
-        quiet, action, spk_why = said.quiet, said.action, said.spk_why
-        t_end0, end_why0, t_text = said.t_end0, said.end_why0, said.t_text
-        if quiet:
-            # Nothing cleared it while the speaker talked, and it is answered: the held chime and ring,
-            # late but not lost, and only now anything on the overlay.
-            if wake and self.vad is None:
-                await self.send(type="speech")
-            broadcast(type="status", id=qid, text="Thinking", kind="thinking")
-        # The talk went on: the answered turn before this one was the owner's.
-        followed_up(spk)
-        broadcast(type="heard", id=qid, text=heard)
-        # The newest question is the only one worth answering: an older one still being
-        # worked on, with nothing said yet, is dropped rather than answered late.
-        me.heard_at = time.time()
-        for t in list(self.turns):
-            if t is not me and getattr(t, "heard_at", 0) and not getattr(t, "spoke", False) \
-                    and not getattr(t, "voiced", False):
-                t.cut_cause = "superseded"
-                t.cancel()
-                inflight.pop(getattr(t, "heard", ""), None)
-        me.heard = heard
-        task("start", "q-" + qid, "Question", heard, "Thinking")
-        notes.log("user", heard)
-        twin_claim(qid, heard, self.device)
-        wait_feedback(heard)
-        if talk.ends(heard):
-            convo.end("he said goodbye")
-            me.goodbye = True        # answered, and no window after it
-        elif followup or talk.opens(heard):
-            convo.engaged("he went on without its name" if followup else "he asked to talk")
-        else:
-            convo.touch()
-        if talk_mode.mode != "local" and await self.talk_turns.talk_turn(heard, qid, me, followup, spk, action, spk_why,
-                                                              segment, t_end0, end_why0, t_text):
-            return True
-        return False
-
-    async def turn(self, segment: np.ndarray, qid: str, followup: bool = False, playing: bool = False,
-                   barge: dict | None = None, heard: str | None = None, began: float | None = None,
-                   own_after: float | None = None, wake: dict | None = None, spk: dict | None = None,
-                   pre_scored=None, spk_future=None):
-        asyncio.current_task().qid = qid
-        said = await self.hearing.hear_turn(segment, qid, followup, playing, barge, heard, wake, spk, pre_scored, spk_future)
-        t_text, heard = said.t_text, said.heard
-        enforce, spk = said.enforce, said.spk
-        action, spk_why, always, spk_done = said.action, said.spk_why, said.always, said.spk_done
-
-        no_words = await self.hearing.wordless(said, wake, segment)
-        if no_words:
-            log.info("dropped, no words (%s): %r", no_words, heard or "")
-            self.log_heard(qid, heard or "", followup=followup, discarded="no words: " + no_words,
-                           speaker=spk_done("no words: " + no_words))
-            if barge:
-                await self.barges.release_barge(barge, go_on("no words: " + no_words), heard or "", qid)
-            await self.dropped(qid)
-            return
-
-        if not enforce and action != "pass":
-            spk_why = said.spk_why = f"shadow, would {'ignore' if action == 'reject' else 'judge the words'}: {spk_why}"
-        # What any device was playing while the speaker talked: a transcript that is mostly that is its
-        # own voice coming back through a mic, and is dropped whole, never answered.
-        recent = said_lately((began if began is not None else self.t_end - 10) - ECHO_LAG, self, own_after)
-        redirect_note = ""
-        if barge:
-            redirect_note = await self.turn_barge(said, barge, recent)
-            if redirect_note is None:
-                return
-            heard = said.heard
-        if not heard:
-            spk_done("nothing heard")
-            broadcast(type="idle", id=qid)
-            await self.send(type="idle")
-            return
-        if await self.hearing.said_own_voice(said, barge, recent):
-            return
-        if not barge and not always and await self.hearing.not_his_voice(said):
-            return
-        log.info("heard (%d ms to text): %s", (t_text - self.t_end) * 1000, heard)
-        if await self.commands.said_talk_mode(said) or await self.commands.said_always(said) or await self.commands.said_voice(said) \
-                or await self.commands.said_overlay(said) or await self.commands.said_command(said):
-            return
-        if await self.hearing.not_said_to_it(said, wake, playing):
-            return
-        me = asyncio.current_task()
-        if await self.take_turn(said, me, wake, segment):
-            return
-
-        await SpokenAnswer(self, said, me, barge, segment, playing, redirect_note).run()
 
     async def say_late(self, item: LateItem) -> str:
         return await self.announcer.say_late(item)

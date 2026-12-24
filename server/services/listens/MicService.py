@@ -92,7 +92,7 @@ class Mic:
                 self.cube.vad = None
                 self.cube.t_end = time.monotonic()
                 await self.cube.send(type="stop_listening")
-                self.cube.start_turn(segment)
+                self.cube.taker.start_turn(segment)
                 return
             if not self.cube.heard_speech:
                 log.info("closing the mic: %d bytes of audio arrived, speech %s", self.audio_bytes, self.cube.heard_speech)
@@ -155,7 +155,7 @@ class Mic:
         if not getattr(self.cube, "t_last_word", 0) or self.cube.t_last_word < self.cube.listen_started:
             self.cube.t_last_word = self.cube.t_end - (END_SILENCE if not self.short_vad else TURN_CHECK)
         await self.cube.send(type="stop_listening")
-        self.cube.start_turn(segment, heard, scored, spk_future)
+        self.cube.taker.start_turn(segment, heard, scored, spk_future)
 
     async def on_audio(self, pcm: bytes):
         self.audio_bytes += len(pcm)
@@ -219,7 +219,7 @@ class Mic:
             # settles. If there was real sound, let speech recognition decide.
             log.info("wake with no speech detected, peak %.0f dBFS: transcribing anyway", peak)
             self.cube.t_end = time.monotonic()
-            self.cube.start_turn(audio)
+            self.cube.taker.start_turn(audio)
             return
         if self.cube.barge:
             await self.cube.barges.release_barge(self.cube.barge, go_on("no speech heard"), "", self.cube.qid)
