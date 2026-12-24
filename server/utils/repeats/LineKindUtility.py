@@ -80,9 +80,8 @@ _HOLDING = re.compile("|".join(f"(?:{shape})" for shape in _HOLDING_SHAPES))
 
 
 def is_holding(text: str) -> bool:
-    """A line that only says the answer is not here yet: "Still checking on that", "I don't have a
-    straight answer for that yet", "I'll tell you the moment it comes back". Every clause of it must
-    be nothing but the wait, so "Still checking the 401 schedule" carries news and is not one."""
+    """Whether every clause only says the answer is not here yet ("Still checking on that"). "Still checking the
+    401 schedule" carries news and is not one."""
     parts = [p for p in re.split(r"[,.;:!?\u2014-]+\s*", text or "") if p.strip()]
     if not parts:
         return False
