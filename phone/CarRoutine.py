@@ -102,9 +102,8 @@ def places() -> dict:
 
 
 def plan(slot, phone, when, where_truck, known=None) -> dict:
-    """{"go": bool, "why": str} for this run, with "blind" set when it skips only because nobody could
-    say where the truck is. phone is (lat, lon) or None; when is an aware datetime; where_truck()
-    returns where the truck last parked, or None."""
+    """{"go", "why"} for this run, and "blind" when it skips only because nobody could say where the truck is. phone is
+    (lat, lon) or None, when an aware datetime, and where_truck() where the truck last parked, or None."""
     p = places() if known is None else known
     radius = float(p.get("radius_m") or RADIUS_M)
     day = when.astimezone(CT).date()
