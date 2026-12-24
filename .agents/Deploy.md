@@ -44,9 +44,12 @@
   certificate, since Apple revokes one Mac's when another asks for its own), and patches the Windows app's
   `app.asar` with the changed files and `Sunday.exe` with a changed icon. Neither builds the chat
   window; they ship its committed files.
-- **The cube** is deployed by hand: `deploy/deploy-cube.sh` copies the agent, its library, its wake
-  words and its init script, installs `config.json` only when missing (the volume buttons write to it), retires
-  the factory software (`deploy/cube/retire-factory.sh`) and restarts it.
+- **The cube** is deployed by hand: `deploy/deploy-cube.sh` sends the agent, its library and its wake words to
+  whichever of `/data/sunday/agent-1` and `agent-2` is not running, replaces its init script, installs
+  `config.json` only when missing (the volume buttons write to it) and retires the factory software
+  (`deploy/cube/retire-factory.sh`). `deploy/cube/swap-agent.sh` then points the link `/data/sunday/SundayCube.py`
+  at the new folder, restarts it, and puts the old agent back unless the new one reaches the voice server
+  within a minute, so deploy only while the voice server is up.
 
 ## The Pi jobs
 
