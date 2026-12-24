@@ -53,7 +53,8 @@ from services.devices.CubeRegistryService import (
     sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
-from services.events.TaskService import alive, end_owned, task
+from services.events.PopupSyncService import keep_in_sync, snapshot, start_chats
+from services.events.TaskService import end_owned, task
 from services.follow_ups.LateAnswerService import tell_late
 from services.jobs import VoiceJobService as voice_jobs
 from services.jobs.VoiceJobReportService import job_report
@@ -67,7 +68,7 @@ from services.outputs.SpeechOutService import (
     _seqs, active, broadcast, gate_log, guard, in_progress, late_add, late_busy, late_find, late_items, late_join,
     late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, SPEECH_LOG, speech_log, talk_brains,
     talk_mode, TURNS_DOWN, utterance, vet_line)
-from services.phones.PhoneAnswerService import phone_answer, phone_live, phone_noted
+from services.phones.PhoneAnswerService import phone_answer, phone_noted
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_pickup
 from services.phones.PhoneVoiceService import PHONE_NO_ANSWER, phone_rate, phone_voice, warm_phone_lines
@@ -3147,65 +3148,6 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
     for cube in targets:
         spawn(cube.announce(text, qid, source, since=since))
     return text, ""
-
-
-def devices_now() -> dict:
-    return {"cubes": sorted({c.device for c in cubes if not c.ear}), "ears": sorted({c.device for c in cubes if c.ear}),
-            "hw_muted": sorted({c.device for c in cubes if c.hw_muted})}
-
-
-def live_ids() -> list:
-    """Everything still in progress: an open mic, a question being worked on, an announcement."""
-    ids = set()
-    for c in cubes:
-        if c.vad is not None and getattr(c, "qid", None):
-            ids.add(c.qid)
-        for t in list(c.turns) + list(c.announcing):
-            if getattr(t, "qid", None):
-                ids.add(t.qid)
-    return sorted(ids | phone_live)
-
-
-def snapshot() -> dict:
-    return {"active": list(active.values()), "live": live_ids(), "playing": sorted(sounding), "devices": devices_now(),
-            "chats": chat_list.rows if chat_list else []}
-
-
-chat_list = None
-
-
-def chats_changed(rows):
-    broadcast(type="chats", chats=rows)
-
-
-def start_chats():
-    """Every Claude chat on the Pi, the Mac and the PC, kept fresh and sent to the popups."""
-    global chat_list
-    try:
-        chat_list = chats.Chats(chats.hosts_from_config(owner_config),
-                                jobs=lambda: voice_jobs.job_runner.status() if voice_jobs.job_runner else [],
-                                on_change=chats_changed, log=log)
-    except Exception:
-        log.exception("the chat list could not start")
-        chat_list = None
-        return
-    spawn(chat_list.keep())
-
-
-SYNC_EVERY = env_float("VOICE_SYNC_EVERY", 10)
-
-
-async def keep_in_sync():
-    """Drop items whose reporter died without saying so, and send every popup the
-    truth, so nothing it draws can outlive the work behind it."""
-    while True:
-        await asyncio.sleep(SYNC_EVERY)
-        for k, e in list(active.items()):
-            if e.get("pid") and not alive(e["pid"]):
-                log.info("dropping %s: its process %d is gone", k, e["pid"])
-                task("end", k)
-        if viewers:
-            broadcast(type="sync", **snapshot())
 
 
 def seed_repeats():
