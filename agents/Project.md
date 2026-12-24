@@ -34,14 +34,14 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
     `~/.claude/config/machine.env` on each computer (`ChatSignInService.js`), read for each reply and never logged or kept.
     A message from the Mac or the PC is answered on that computer, and one from the iPhone on the Pi.
-    A message that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.md`
+    A message that doesn't ask for a change runs without the writing tools (`ChangeGatePrompt.txt`
     decides, put to the local model for its own replies and to Claude Haiku for Claude's).
     The web search in Claude Code runs on Anthropic's servers, which the local model can't use, so
     `ChatSearchService.js` has Claude Haiku search for it. The local model is asked first whether a
-    message needs a search (`SearchGatePrompt.md`), and the engine runs that one before the answer.
+    message needs a search (`SearchGatePrompt.txt`), and the engine runs that one before the answer.
     In a private chat nothing is searched: the answer opens by saying it is from memory.
-  - A message the roleplay gate (`RoleplayGatePrompt.md`, put to the same model as the change gate, at the same time)
-    reads with the lines before it as starting or going on with a roleplay gets `RoleplayPrompt.md` in place of
+  - A message the roleplay gate (`RoleplayGatePrompt.txt`, put to the same model as the change gate, at the same time)
+    reads with the lines before it as starting or going on with a roleplay gets `RoleplayPrompt.txt` in place of
     Sunday's prompt and runs with no tools, change gate or search, on whichever model the chat uses. Asking for
     something else, or to stop, gets Sunday back. First the story's essentials are settled, then Sunday narrates and
     plays every character but the owner's. Plain text is the owner's character; text in brackets or parentheses is

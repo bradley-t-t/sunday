@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The speech gate: every answer and announcement is checked against Sunday's speaking
-rules before it is said. The rules in system_prompt.md are background for the model;
+rules before it is said. The rules in system_prompt.txt are background for the model;
 this is what enforces them.
 
   A  giving up without having tried another route
@@ -135,7 +135,7 @@ def rules_for(kind: str) -> str:
     return {"announcement": "ABCF", "late answer": "ABCDF"}.get(kind, "ABCDEF")
 
 
-JUDGE_PROMPT = _render(prompt_text("speech_gate_prompt.md"))
+JUDGE_PROMPT = _render(prompt_text("speech_gate_prompt.txt"))
 
 
 judge, JUDGE_TIMEOUT = claude_cli.judge_from_env("VOICE_GATE_", JUDGE_PROMPT, timeout=8, spares=2)

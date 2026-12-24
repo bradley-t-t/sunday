@@ -12,7 +12,7 @@ from utils.texts.TextUtility import clock
 _render = owner_config.render
 log = logging.getLogger("voice")
 
-JUDGE_PROMPT = _render(prompt_text("repeat_judge_prompt.md"))
+JUDGE_PROMPT = _render(prompt_text("repeat_judge_prompt.txt"))
 
 
 # Two spares, so two calls in a row never wait on a cold start.

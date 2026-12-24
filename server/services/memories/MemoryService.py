@@ -11,7 +11,7 @@ from utils.files.FileUtility import prompt_text
 
 log = logging.getLogger("voice")
 
-FOLD_PROMPT = prompt_text("memory_fold_prompt.md")
+FOLD_PROMPT = prompt_text("memory_fold_prompt.txt")
 
 
 class Notes:

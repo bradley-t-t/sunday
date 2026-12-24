@@ -17,11 +17,11 @@ const prompt = (name) => [fs.readFileSync(path.join(__dirname, "..", "..", "cons
 const ROUTINES = PLACE === "core"
   ? `python3 ${os.homedir()}/voice-assistant/services/routines/RoutineService.py brief`
   : "ssh sunday python3 voice-assistant/services/routines/RoutineService.py brief";
-const PROMPT = prompt("LocalChatPrompt.md").replace("{routines}", ROUTINES);
-const CHANGE_GATE = prompt("ChangeGatePrompt.md");
-const ROLEPLAY = prompt("RoleplayPrompt.md");
-const ROLEPLAY_GATE = prompt("RoleplayGatePrompt.md");
-const SEARCH_GATE = prompt("SearchGatePrompt.md");
+const PROMPT = prompt("LocalChatPrompt.txt").replace("{routines}", ROUTINES);
+const CHANGE_GATE = prompt("ChangeGatePrompt.txt");
+const ROLEPLAY = prompt("RoleplayPrompt.txt");
+const ROLEPLAY_GATE = prompt("RoleplayGatePrompt.txt");
+const SEARCH_GATE = prompt("SearchGatePrompt.txt");
 // Claude's prompt is Sunday's and these lines, which stand in for the care Claude Code's own would ask for.
 const CLAUDE_PROMPT = `${PROMPT}
 

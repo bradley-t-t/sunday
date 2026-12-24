@@ -106,18 +106,18 @@ elif [ -f ops/design-upkeep-run.sh ]; then
     say "could not reinstall design-upkeep-run.sh from main"
   fi
 fi
-[ -f tools/constants/designs/DesignUpkeepPrompt.md ] || finish 1 attention "main has no tools/constants/designs/DesignUpkeepPrompt.md"
+[ -f tools/constants/designs/DesignUpkeepPrompt.txt ] || finish 1 attention "main has no tools/constants/designs/DesignUpkeepPrompt.txt"
 # The stop list holds at most 20 lines below its rule; a longer one needs a person to prune it.
-STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null | grep -c '[^[:space:]]')
+STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.txt 2>/dev/null | grep -c '[^[:space:]]')
 [ "$STOP_LINES" -le 20 ] || finish 0 attention "the stop list has $STOP_LINES lines, over its cap of 20"
 
 {
   printf '[SCHEDULED TASK %s]\n\n' "$ID"
-  cat tools/constants/designs/DesignUpkeepPrompt.md
+  cat tools/constants/designs/DesignUpkeepPrompt.txt
   printf '\n\n## This routine, the last two weeks\n\n```\n'
   tail -n 14 "$HISTORY" 2>/dev/null || true
   printf '```\n\n## The stop list: kinds of change the judge keeps refusing\n\n'
-  cat tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null || echo "(none yet)"
+  cat tools/constants/designs/DesignUpkeepStopList.txt 2>/dev/null || echo "(none yet)"
   printf '\n\n## Design changes on main, the last three weeks\n\n```\n'
   git log origin/main --since="21 days ago" --date=short --format='%ad  %s' -- $OWNED | head -40
   printf '```\n\n'
@@ -232,7 +232,7 @@ refuse() {
   if [ -n "$KIND" ]; then
     why="(kind: $KIND) $why"
     if grep -F 'judge:fail' "$HISTORY" 2>/dev/null | grep -qF "(kind: $KIND)" \
-       && ! grep -qiF "$KIND" tools/constants/designs/DesignUpkeepStopList.md 2>/dev/null; then
+       && ! grep -qiF "$KIND" tools/constants/designs/DesignUpkeepStopList.txt 2>/dev/null; then
       # The proposal is nobody's to act on: the review reads STOP-LINE out of this log the same
       # night and lands it, so a refusal that names a repeated kind is the routine working, not a
       # run that needs a person.
@@ -262,8 +262,8 @@ git add -A -- $OWNED
 git diff --cached origin/main > "$JDIR/change.diff"
 [ "$(wc -c < "$JDIR/change.diff")" -le 200000 ] || refuse none "the diff is over 200 KB, too big to judge"
 head -n 1 .design-upkeep/commit.txt 2>/dev/null | cut -c1-100 > "$JDIR/subject.txt"
-git show origin/main:tools/constants/designs/DesignUpkeepJudgePrompt.md > "$JDIR/judge.md"
-git show origin/main:tools/constants/designs/DesignUpkeepStopList.md > "$JDIR/stop.md" 2>/dev/null || echo "(none)" > "$JDIR/stop.md"
+git show origin/main:tools/constants/designs/DesignUpkeepJudgePrompt.txt > "$JDIR/judge.md"
+git show origin/main:tools/constants/designs/DesignUpkeepStopList.txt > "$JDIR/stop.md" 2>/dev/null || echo "(none)" > "$JDIR/stop.md"
 # Every refusal the history still holds goes to the judge, so a second try at the same fault in new
 # words or other files is named with the first KIND and the stop-list proposal below can match it.
 grep -F '  judge:fail  ' "$HISTORY" 2>/dev/null \
