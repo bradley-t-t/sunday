@@ -14,8 +14,8 @@ when it follows a clock time, and a written aside in brackets becomes a spoken o
 between commas.
 
 The answer to a yes or no question is said as the word and a few words at most (brief):
-"Yes, every two hours." What else was written is left unsaid; he
-asks if he wants it. An answer to anything else, and an announcement, is said whole.
+"Yes, every two hours." The rest is left unsaid until it is asked for.
+An answer to anything else, and an announcement, is said whole.
 
 Machine text - a shell's error line, a stack trace, an exit code, a path - is never said
 (machine): the speech gate refuses a reply that holds it, and /say an announcement.
