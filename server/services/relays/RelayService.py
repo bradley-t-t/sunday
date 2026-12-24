@@ -31,14 +31,11 @@ as busy. A chat that isn't open is resumed headless instead.
 """
 
 import contextlib
-import fcntl
-import hashlib
 import json
 import os
 import re
 import shlex
 import signal
-import sqlite3
 import subprocess
 import sys
 import time
@@ -48,12 +45,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from constants.profiles import OwnerConfig as owner_config  # the owner's names and hosts; see OwnerConfig.py
+from constants.prompts.RelayPromptConstants import (
+    ADAPT, ASK_SUFFIX, HOST, LIVE, NEW_SUFFIX, SPEAK_BACK, SUFFIX, VOICE)
+from services.relays.AskRecordService import REPLIES, ask_file, ask_key, asks_locked, save, state
+from services.relays.RelayChatService import desk_or_none, desk_title, is_desk, machinery, session
+from services.relays.RelayMachineService import MACS, last_json, on, on_mac, resume
 from services.transcripts import TranscriptService as transcripts
 from services.transcripts.TranscriptService import working
 from constants.servers.ServerConstants import VOICE_PORT_DEFAULT
-from utils.files.FileUtility import read_json, write_json
-from utils.commands.CommandUtility import ssh_argv
-from utils.environments.EnvironmentUtility import env_float, env_int, machine_env
+from utils.files.FileUtility import read_json
+from utils.environments.EnvironmentUtility import env_float, env_int
 
 _render = owner_config.render
 
@@ -62,74 +63,14 @@ _render = owner_config.render
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
 HERE = Path(__file__).resolve().parents[2]  # the top of server/
-DB = HERE / "data" / "transcripts.sqlite3"
 LOG = HERE / "data" / "relay.log"
 MAC = owner_config.get("desk.ssh", "")
-MACS = dict(transcripts.MACS)     # the ssh name of each Mac a chat can live on
-HOST = owner_config.get("host.ssh", "")
 PORT = env_int("VOICE_PORT", VOICE_PORT_DEFAULT)   # the voice server this runs beside (a test copy has its own)
-VOICE = (_render(' You are {assistant}. This work is {assistant}\'s own, so whatever is read aloud is {assistant} telling {user} about its own work, '
-         'in the first person, from that one point of view. A voice reads out every character, so write it the way '
-         'you would say it to {him} across the room: dates and times in words as people say them ("October second", '
-         '"ten thirty tonight"), money rounded the way a person would ("about two hundred forty dollars"), no time '
-         'zones, abbreviations, symbols, IDs, file names, links or labels, and short sentences with the word that '
-         'matters last, where the voice lands on it.'))
-SUFFIX = (_render("\n\n(Sent by voice through the {assistant} speaker. Reply in as few plain words as the answer "
-          "takes, two or three sentences at most, that read well aloud. A yes or no is \"Yes.\" or \"No.\" and a "
-          "few words at most. They will be spoken back to {user}." + VOICE + ")"))
-# Every question is answered from the thing itself, checked now.
-LIVE = (" Answer from a check you make now, at the source - the site, the repo, the database, the account, the "
-        "machine - never from your memory of this chat, a transcript or an earlier answer. If you can't check it, "
-        "say you couldn't.")
-ASK_SUFFIX = SUFFIX.replace("(Sent by voice", "(Asked by voice")[:-1] + LIVE + ")"
 
 
 def log(*a):
     with open(LOG, "a") as f:
         print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, file=f)
-
-
-def session(sid: str):
-    db = sqlite3.connect(DB)
-    if sid == "desk":
-        # The desk on the owner's Mac holds the app connectors: Outlook, Teams, GitHub, Figma and the rest.
-        row = transcripts.desk_row(db)
-        if not row:
-            sys.exit(transcripts.NO_DESK)
-        return row
-    row = transcripts.by_id(db, sid)
-    if not row:
-        sys.exit(f"no indexed chat starts with {sid}")
-    return row
-
-
-def desk_or_none():
-    return transcripts.desk_row(sqlite3.connect(DB))
-
-
-def is_desk(row) -> bool:
-    desk = desk_or_none()
-    return bool(desk) and row[0] == desk[0]
-
-
-def desk_title() -> str:
-    """The desk chat's title as it stands now: what a live delivery looks it up by."""
-    desk = desk_or_none()
-    return desk[3] if desk else ""
-
-
-def on(machine: str, script: str, timeout: int) -> subprocess.CompletedProcess:
-    """Run a shell script on the chat's machine. Claude Code on the Mac can't reach its keychain over
-    SSH, so the Pi's token goes over stdin (never the command line) for that one command."""
-    if machine in MACS:
-        remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
-                  + shlex.quote(script))
-        cmd = ssh_argv(MACS[machine], remote)
-        # A Claude Code Bash tool may not pass its own login through: then it is the Pi's env file's.
-        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "") or machine_env("CLAUDE_CODE_OAUTH_TOKEN")
-        return subprocess.run(cmd, input=token + "\n", capture_output=True, text=True, timeout=timeout)
-    return subprocess.run(["bash", "-lc", script], capture_output=True, text=True, timeout=timeout,
-                          stdin=subprocess.DEVNULL)
 
 
 def say(text: str):
@@ -163,20 +104,6 @@ def failure(stderr: str, what: str = "") -> str:
     return "That one stopped before it got going."
 
 
-SPEAK_BACK = (
-    _render("\n\n(Sent by voice through the {assistant} speaker. After you reply, have your reply read aloud by ")
-    + "running: ssh " + HOST + " \"curl -s --get localhost:8794/say --data-urlencode text='<your reply, two or "
-    "three plain sentences>'\")" + VOICE
-)
-
-
-# Every change of course the desk hears is applied to the work it has running, its background agents too,
-# because the desk takes the voice tasks and hands each one to an agent of its own.
-ADAPT = ("\n\n(If this touches work you are running or have handed to a background agent, apply it there "
-         "before anything else: send it to that agent with SendMessage, or stop the agent and brief a new one, "
-         "and change any work of your own the same way. What is said by voice outranks an earlier answer in chat.)")
-
-
 def about(row) -> str:
     return f"\n\n(This is about the work titled {json.dumps(row[3] or 'untitled')}.)"
 
@@ -185,16 +112,6 @@ def background(*args):
     """One of this script's own commands, run detached."""
     subprocess.Popen([sys.executable, __file__, *args],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-
-
-def resume(cwd, sid: str, message: str) -> str:
-    """The shell script that puts a message to a chat headless, in its own folder."""
-    return (f"cd {shlex.quote(cwd or '~')} && claude -p --resume {sid} "
-            f"--permission-mode bypassPermissions --output-format json {shlex.quote(message)} < /dev/null")
-
-
-def last_json(p):
-    return json.loads(p.stdout.strip().splitlines()[-1])
 
 
 def send(sid: str, message: str):
@@ -270,20 +187,6 @@ def _run(sid, machine, cwd, title, message):
     return reply
 
 
-def on_mac(folder: str) -> str:
-    """The folder as the Mac names it. A path arrives with this host's home already expanded, which
-    the Mac doesn't have, so that home (or a ~) becomes the Mac's."""
-    mac, host = owner_config.get("desk.home", "").rstrip("/"), owner_config.get("host.home", "").rstrip("/")
-    folder = folder.strip()
-    if mac and folder in ("~", "$HOME"):
-        return mac
-    if mac and folder.startswith(("~/", "$HOME/")):
-        return mac + "/" + folder.split("/", 1)[1]
-    if mac and host and (folder == host or folder.startswith(host + "/")):
-        return mac + folder[len(host):]
-    return folder
-
-
 def new(folder: str, task: str):
     folder = on_mac(folder)
     try:
@@ -345,14 +248,6 @@ def _run_new(folder: str, task: str):
     return reply
 
 
-NEW_SUFFIX = (
-    _render("\n\n(Started by voice through the {assistant} speaker. Do the whole task the way you would in any of {his} "
-    "chats, following {his} usual workflow. When you finish, end with two or three plain sentences on what "
-    "you did and anything {he} needs to decide." + VOICE + ")")
-)
-
-
-REPLIES = HERE / "data" / "replies"
 # How long a spoken question waits on one lookup. Whatever is not back by then is
 # said on its own when it arrives, so checking several pieces of work never hangs.
 ASK_WAIT = env_float("VOICE_ASK_WAIT", 30)
@@ -388,35 +283,6 @@ def route(sid: str, question: str):
         return row, question, ""
     context = about(row)
     return desk, question + context, "never did any work" if junk else "status goes to the desk"
-
-
-def machinery(row) -> bool:
-    return transcripts.machinery(sqlite3.connect(DB), row[0], row[2])
-
-
-def ask_key(sid: str, question: str) -> str:
-    said = " ".join(re.sub(r"[^a-z0-9]+", " ", question.lower()).split())
-    return hashlib.sha1(f"{sid}|{said}".encode()).hexdigest()[:16]
-
-
-@contextlib.contextmanager
-def asks_locked():
-    REPLIES.mkdir(parents=True, exist_ok=True)
-    with open(REPLIES / ".lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        yield
-
-
-def ask_file(key: str) -> Path:
-    return REPLIES / f"ask-{key}.json"
-
-
-def state(key: str) -> dict:
-    return read_json(ask_file(key))
-
-
-def save(key: str, st: dict):
-    write_json(ask_file(key), st)
 
 
 def asked_from() -> str:
