@@ -92,6 +92,8 @@ from services.voices.VoiceModelService import (
     voice_rules, voiceprint)
 from services.voices.VoiceStreamService import eleven, ElevenFail, kokoro, prefetched, prefetched_stream, tts_stream
 from services.waits import WaitLineService as waits
+from services.waits.WaitGivenService import (
+    wait_feedback, wait_given, wait_landed, wait_line_for, wait_line_got, wait_line_left, wait_lines, waits_given)
 from utils.environments.EnvironmentUtility import env_float, env_int
 from utils.files.FileUtility import read_json, write_json
 from utils.replies import BrevityUtility as brevity
@@ -173,90 +175,7 @@ phone_live: set = set()     # the ids of phone questions still being answered, f
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
 
-# What Sunday says while something takes longer (WaitLineService.py).
-wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MODEL, s, timeout=20, cwd=str(DATA)))
-waits_given: "OrderedDict[str, dict]" = OrderedDict()   # wait line -> the question it covers, while it plays
-WAITS_KEPT = 32
 WAIT_VOICED_S = 8.0         # how long a late answer waits for its wait line to be made before going out
-# Seconds a due wait line is held for a nearly-in answer: about what saying the line costs, and
-# the listener is spared hearing both.
-WAIT_SWAP_GRACE_S = 1.5
-WAIT_AFTER_S = 0.4          # the beat left after a wait line before anything is said over it
-
-
-async def wait_line_for(heard: str, seconds: float, fact: str = "", device: str = "phone") -> str:
-    line, how = await wait_lines.write(heard, fact, seconds, device, phone_ok=device == "phone")
-    log.info("wait line for %r (%s): %s", heard[:60], how, line)
-    return line
-
-
-def wait_line_got(task, heard: str) -> str:
-    """The wait line written for this moment if it is in, else a built-in one; counted as said."""
-    line = ""
-    if task is not None:
-        if task.done() and not task.cancelled() and not task.exception():
-            line = task.result()
-        else:
-            task.cancel()
-    line = line or wait_lines.fallback(heard, phone_ok=True)
-    wait_lines.said(line)
-    return line
-
-
-def wait_given(qid: str, heard: str, line: str, work):
-    """Keep what `line` is covering until the phone has it (wait_landed), so an answer that lands meanwhile
-    is played instead of the line and isn't also sent late."""
-    waits_given[line] = {"qid": qid, "heard": heard, "line": line, "work": work, "at": time.time(),
-                         "voiced": asyncio.Event(), "here": False}
-    while len(waits_given) > WAITS_KEPT:
-        waits_given.popitem(last=False)
-    speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": "phone", "heard": heard, "line": line})
-
-
-def phone_waiting(line: str) -> bool:
-    """Whether `line` is a wait line the phone was given."""
-    return (line or "") in waits_given
-
-
-async def wait_landed(line: str) -> str:
-    """Once wait line `line` is made: the answer to play in its place if it landed (then nothing is
-    sent late), else "". Waits up to WAIT_SWAP_GRACE_S for an answer seconds away."""
-    w = waits_given.get(line or "")
-    if w is None:
-        return ""
-    said = ""
-    work = w["work"]
-    if work is not None and not work.done():
-        # asyncio.wait, not wait_for: a timeout here must leave the answer being worked out, since it
-        # is sent late (phone_late) when it misses this.
-        await asyncio.wait({work}, timeout=min(WAIT_SWAP_GRACE_S, waits.speaking_s(line)))
-    if work is not None and work.done() and not work.cancelled() and not work.exception():
-        said = brevity.enforce((work.result() or {}).get("said", "").strip())
-        if said and not phone_unanswered(said):
-            w["here"] = True
-            log.info("phone: %r landed before its wait line played: the answer plays instead", w["heard"][:80])
-            speech_log({"kind": "wait_swapped", "at": time.time(), "qid": w["qid"], "line": line, "said": said})
-        else:
-            said = ""
-    w["voiced"].set()
-    w["voiced_at"] = time.time()
-    return said
-
-
-def wait_line_left(w: dict) -> float:
-    """How much of this wait line the phone is still playing, in seconds. 0 once it is over, and 0
-    for a line the phone never got (no voiced_at), which is nothing to talk over."""
-    if not w.get("voiced_at"):
-        return 0.0
-    over = w["voiced_at"] + waits.speaking_s(w.get("line") or "") + WAIT_AFTER_S
-    return max(0.0, over - time.time())
-
-
-def wait_feedback(heard: str):
-    """He told Sunday to stop saying something: its last wait line's opening isn't said again."""
-    if banned := wait_lines.ban_from(heard):
-        log.info("wait lines: %r is no longer said (%r)", banned, heard[:80])
-        speech_log({"kind": "wait_banned", "at": time.time(), "heard": heard, "banned": banned})
 
 
 def phone_key() -> str:

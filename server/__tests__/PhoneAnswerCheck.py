@@ -10,6 +10,7 @@ import VoiceServer as V
 from constants.voices.VoiceConfig import OUT_RATE
 from services.claude_sessions import VoiceSessionService as voice_sessions
 from services.devices.CubeRegistryService import viewers
+from services.waits import WaitGivenService as wait_given
 
 
 def phone_main():
@@ -56,7 +57,7 @@ def phone_main():
         V.free_thread = lambda: None
         V.PHONE_ANSWER_S = 0.3
 
-        V.wait_lines.ask = None             # the built-in wait lines, no quick model
+        wait_given.wait_lines.ask = None             # the built-in wait lines, no quick model
         V.WAIT_VOICED_S = 0.05              # no route makes the wait line's voice here
 
         async def ask(delay, **kw):
@@ -80,7 +81,7 @@ def phone_main():
         check("while the phone waits: the question is live for the popups' sync", len(V.phone_live), 1)
         said, shown, _ = await task
         check("an answer after the phone stopped waiting: the phone hears it's coming, without reading the question back",
-              (V.phone_waiting(said), "time" in said.lower()), (True, False))
+              (wait_given.phone_waiting(said), "time" in said.lower()), (True, False))
         check("an answer after the phone stopped waiting: what the popups show", shown,
               [("heard", "What time is it?"), ("reply", said), ("done", None)])
         check("an answer after the phone stopped waiting: nothing said late yet", late, [])
@@ -98,7 +99,7 @@ def phone_main():
 
         said, shown, _ = await ask(0.5, fail=True)
         await late_lands()
-        check("a late answer that failed: the phone heard it was coming", V.phone_waiting(said), True)
+        check("a late answer that failed: the phone heard it was coming", wait_given.phone_waiting(said), True)
         check("a late answer that failed, with no job to find it: the phone hears it's over", late,
               [("What time is it?", V.PHONE_GAVE_UP)])
         check("a late answer that failed: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)
