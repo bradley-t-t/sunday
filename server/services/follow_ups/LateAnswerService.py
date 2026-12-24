@@ -108,6 +108,22 @@ async def tell_late(about: str, answer: str, asked: float, source: str = ""):
     return out or item
 
 
+async def tell_late_somewhere(about: str, answer: str, asked: float, source: str = ""):
+    """tell_late where the question was asked last, and in the other place when that one could not take it."""
+    try:
+        got = await tell_late(about, answer, asked, source)
+        if isinstance(got, LateItem):
+            await got.done.wait()
+            took = got.state != "unheard"
+        else:
+            took = got is None or await got
+    except Exception:
+        log.exception("a late answer could not be given where it was asked: %s", answer[:160])
+        took = False
+    if not took:
+        await tell_late(about, answer, asked, source="" if source == "phone" else "phone")
+
+
 async def say_late(about: str, answer: str, asked: float) -> LateItem | None:
     """Queue a late answer to be said in the house. None when nothing is left to say."""
     qid = new_qid()

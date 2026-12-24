@@ -39,6 +39,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -48,7 +49,7 @@ from constants.profiles import OwnerConfig as owner_config  # the owner's names 
 from constants.prompts.RelayPromptConstants import (
     ADAPT, ASK_SUFFIX, LIVE, NEW_SUFFIX, SPEAK_BACK, SUFFIX, VOICE)
 from constants.relays.RelayConfig import HOST
-from services.relays.AskRecordService import REPLIES, ask_file, ask_key, asks_locked, save, state
+from services.relays.AskRecordService import REPLIES, ask_key, asks_locked, save, state
 from services.relays.RelayChatService import desk_or_none, desk_title, is_desk, machinery, session
 from services.relays.RelayMachineService import MACS, last_json, on, on_mac, resume
 from services.transcripts import TranscriptService as transcripts
@@ -258,6 +259,7 @@ ASK_LATE_WAIT = env_int("VOICE_ASK_LATE_WAIT", 900)   # how long a late answer i
 ASK_REUSE = env_float("VOICE_ASK_REUSE", 150)
 ASK_JOIN = env_float("VOICE_ASK_JOIN", 300)
 LATE_GRACE = 3.0     # a question waiting on the same lookup gets this long to take the answer first
+LATE_RETRY = 5.0     # between tries at a voice server that is down, for ASK_LATE_WAIT at most
 STILL_CHECKING = "STILL CHECKING (lookup {key}): no answer on this yet. I'll say it on its own when it comes in."
 
 # Status of a piece of work, as opposed to a question about its content.
@@ -318,6 +320,7 @@ def ask(sid: str, question: str) -> str:
             return st["answer"]
         if st and not st.get("answer") and now - st.get("asked", 0) < ASK_JOIN:
             log("ask joined the same question already out", f"{now - st['asked']:.0f}s:", row[3], "|", question)
+            save(key, {**st, "from": source})    # the answer goes where it was asked last
         else:
             rid = f"r{time.time_ns()}"
             save(key, {"rid": rid, "asked": now, "question": question, "title": row[3], "answer": "",
@@ -341,8 +344,6 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
     if no question took it within a moment, have it said on its own."""
     row = session(sid)
     _, machine, cwd, title = row
-    with asks_locked():
-        mine = state(key)
     asked = time.time()
     f = REPLIES / f"{rid}.txt"
     back = (_render("\n\n(Asked by voice through the {assistant} speaker, which") + f" is waiting on your answer.{LIVE} "
@@ -372,30 +373,39 @@ def ask_behind(rid: str, key: str, sid: str, question: str):
         if st.get("answer"):
             return    # another asking of the same question already has its answer
         if not answer:
-            # Nothing came back: the next asking of it starts afresh rather than joining this one.
+            # Nothing came back: the next asking of it starts afresh rather than joining this one. The
+            # record stays, for an earlier asking still out to know where it was asked last.
             if st.get("rid") == rid:
-                ask_file(key).unlink(missing_ok=True)
+                save(key, {**st, "asked": 0})
             return
-        st = st or mine    # a later asking that found nothing took the record with it
         st.update(answer=answer, answered_at=time.time())
         save(key, st)
     time.sleep(LATE_GRACE)
-    with asks_locked():
-        st = state(key)
-        if st.get("taken"):
+    give_up = time.time() + ASK_LATE_WAIT
+    while True:
+        with asks_locked():
+            st = state(key)
+            if st.get("taken") or st.get("answer") != answer:
+                return
+            st["said_late"] = True
+            save(key, st)
+        if late(st.get("question") or question, answer, st.get("asked") or asked, st.get("from", "")) \
+                or time.time() >= give_up:
             return
-        st["said_late"] = True
-        save(key, st)
-    late(st.get("question") or question, answer, st.get("asked") or asked, st.get("from", ""))
+        time.sleep(LATE_RETRY)
 
 
-def late(question: str, answer: str, asked: float, source: str = ""):
+def late(question: str, answer: str, asked: float, source: str = "") -> bool:
+    """Hand a late answer to the voice server. False when it never got there, so it can be tried again; one
+    that may have arrived counts as handed over, or it would be said twice."""
     q = urllib.parse.urlencode({"about": question[:500], "text": answer[:1500], "asked": f"{asked:.0f}",
                                 **({"from": "phone"} if source == "phone" else {})})
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/late?" + q, timeout=10).read()
     except OSError as e:
         log("could not pass on the late answer:", e)
+        return isinstance(e, urllib.error.HTTPError) or not isinstance(e, (urllib.error.URLError, ConnectionError))
+    return True
 
 
 if __name__ == "__main__":
