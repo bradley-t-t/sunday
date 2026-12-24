@@ -238,7 +238,9 @@ def waiting_line(entry: str) -> str | None:
     if m := re.search(r"factservice\.py\s+(\w+)", low):
         return _FACTS.get(m.group(1))
     if "trucks/truckservice.py" in low:
-        return "Checking the truck." if "status" in low else None
+        if "status" in low:
+            return "Checking the truck."
+        return "Starting the truck." if re.search(r"\bstart\b", low) else "Sending that to the truck."
     if "transcriptservice.py" in low:
         return "Looking back through what we said."
     if re.search(r"\bcurl\b|\bwget\b", low) and (d := _domain(what)):

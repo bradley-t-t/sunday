@@ -34,6 +34,8 @@ PARTIAL_EVERY = env_float("VOICE_PARTIAL_EVERY", 0.6)
 SPOKEN_WORD_CAP = env_int("VOICE_SPOKEN_WORD_CAP", 60)
 DIRECTED_MODEL = env_str("VOICE_ACK_MODEL", HAIKU)   # the directed judge (Gatekeeper)
 FILLER_AFTER = env_float("VOICE_FILLER_AFTER", 1.2)
+# Seconds after the question ends by which an answer not yet begun starts its waiting line (heard within 3 s).
+WAIT_LINE_BY = env_float("VOICE_WAIT_LINE_BY", 2.2)
 # A spoken turn answers without thinking first; anything that needs thinking goes to a job.
 VOICE_THINKING = env_str("VOICE_THINKING_TOKENS", "0")
 # The quick voice (fast.Responder) races the agent on questions that need no lookup.

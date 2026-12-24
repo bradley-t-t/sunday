@@ -4,7 +4,7 @@ import asyncio
 import re
 import time
 
-from constants.voices.VoiceConfig import FILLER_AFTER, last_turn, log, SPEAK_LIMIT, SPOKEN_WORD_CAP
+from constants.voices.VoiceConfig import FILLER_AFTER, last_turn, log, SPEAK_LIMIT, SPOKEN_WORD_CAP, WAIT_LINE_BY
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -178,28 +178,40 @@ class SpokenAnswer:
 
     async def filler(self):
         # A slow lookup gets one wait line named from the running command (fast.waiting_line), so it
-        # is true. Answers with no lookup get none: a wait line before "No." is longer than the answer.
+        # is true. Any answer not begun by WAIT_LINE_BY after the question ended gets a line by then:
+        # the named one when a tool has one, else a plain one, so a lookup is never silent past 3 s.
         utt, spoken, heard, qid = self.utt, self.spoken, self.heard, self.qid
         sentences, tools, looking = self.sentences, self.tools, self.looking
         began = time.monotonic()
+        by = (getattr(self.said, "t_end0", 0.0) or began) + WAIT_LINE_BY
+
+        def left() -> float:
+            return max(0.0, by - time.monotonic())
         # "Start a job: ..." in so many words is a job being started from the first moment.
         job = fast.asks_job(heard)
         if not job:
-            await looking.wait()
-        await asyncio.sleep(max(0.0, FILLER_AFTER - (time.monotonic() - began)))
+            try:
+                await asyncio.wait_for(looking.wait(), left())
+            except asyncio.TimeoutError:
+                pass
+        await asyncio.sleep(min(left(), max(0.0, FILLER_AFTER - (time.monotonic() - began))))
         # A short answer already being written is usually done in a moment; give it
         # that moment rather than covering it with a line.
         for _ in range(20):
-            if spoken or not self.message:
+            if spoken or not self.message or not left():
                 break
             await asyncio.sleep(0.1)
         # The command is known a moment after the tool starts (its whole message).
         text = "Getting that started." if job else None
         for _ in range(0 if job else 8):
             text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None)
-            if text or spoken or utt.get("_answered"):
+            if text or spoken or utt.get("_answered") or not left():
                 break
             await asyncio.sleep(0.1)
+        if not text:
+            await asyncio.sleep(left())
+            text = next((x for e in reversed(tools) if (x := fast.waiting_line(e.split(" -> ")[0]))), None) \
+                or "Working on that."
         # Not once the speaker has moved on to another question, or over another answer.
         if text and not spoken and not utt.get("_answered") and self.cube.vad is None and not self.cube.voice.locked():
             # The true fact, with a lead-in that fits the question's tone and differs from the last one.
