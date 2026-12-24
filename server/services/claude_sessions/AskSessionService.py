@@ -87,7 +87,9 @@ async def ask_session() -> "Claude":
     if s.ask_uses == ASK_USES - 1 and len(ask_pool) <= ASK_POOL:
         spawn(new_ask_session())
     try:
-        await s.ensure()
+        if not s.lock.locked():      # one that is busy is started by ask(), under the same lock
+            async with s.lock:
+                await s.ensure()
     except BaseException:
         let_go(s)
         raise
