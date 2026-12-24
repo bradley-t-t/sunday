@@ -63,6 +63,27 @@ def refresh(rec):
         return json.loads(r.read().decode())
 
 
+def save(records):
+    """Puts the records into the credentials file as it is now, and starts over when Claude Code wrote it
+    meanwhile. False when it never held still."""
+    tmp = CRED + '.tmp'
+    for _ in range(5):
+        with open(CRED, 'rb') as f:
+            before = f.read()
+        doc = json.loads(before)
+        doc.setdefault('mcpOAuth', {}).update(records)
+        with open(tmp, 'w') as f:
+            json.dump(doc, f)
+        os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
+        with open(CRED, 'rb') as f:
+            if f.read() != before:
+                continue
+        os.replace(tmp, CRED)
+        return True
+    os.remove(tmp)
+    return False
+
+
 def main():
     check = '--check' in sys.argv[1:]
     if not os.path.exists(CRED):
@@ -116,24 +137,23 @@ def main():
 
     template = usable[0]
     expires_at = int((time.time() + int(tok.get('expires_in') or 3600)) * 1000)
+    fresh = {}
     for key in recs:
-        rec = dict(doc['mcpOAuth'][key])
+        rec = dict(recs[key])
         for field in ('serverName', 'serverUrl', 'clientId', 'clientSecret',
                       'redirectUri', 'discoveryState'):
             rec[field] = template.get(field)
         rec['accessToken'] = tok['access_token']
         rec['refreshToken'] = tok.get('refresh_token') or template['refreshToken']
         rec['expiresAt'] = expires_at
-        doc['mcpOAuth'][key] = rec
+        fresh[key] = rec
 
     backup = CRED + '.bak-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     shutil.copy2(CRED, backup)
     os.chmod(backup, stat.S_IRUSR | stat.S_IWUSR)
-    tmp = CRED + '.tmp'
-    with open(tmp, 'w') as f:
-        json.dump(doc, f)
-    os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-    os.replace(tmp, CRED)
+    if not save(fresh):
+        print('the credentials file kept changing, so the new sign-in was not kept')
+        return 1
 
     status, count = probe(tok['access_token'])
     print(f'refreshed {len(recs)} record(s), expires '
