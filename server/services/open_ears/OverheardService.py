@@ -42,7 +42,7 @@ class OverheardJudge:
                 heard, spans = await asyncio.get_running_loop().run_in_executor(None, transcribe_timed, audio)
             except Exception:
                 log.exception("open ear: transcription failed")
-                await self.cube.over_release(seg)
+                await self.cube.open_ear.over_release(seg)
                 return
             t_text = time.monotonic()
             spk = await spk_task
@@ -59,7 +59,7 @@ class OverheardJudge:
             keep_over(audio, self.cube.device, heard)
             if seg["dropped"]:
                 return
-            mine, his, tails = self.cube.over_mine(seg, spans, at)
+            mine, his, tails = self.cube.open_ear.over_mine(seg, spans, at)
             rec = {"kind": "overheard", "at": time.time(), "qid": qid, "device": self.cube.device, "text": heard,
                    "talking": ctx["talking"], "seconds": round(len(audio) / RATE, 2),
                    "to_text_ms": int((t_text - seg["ended_at"]) * 1000)}
@@ -79,14 +79,14 @@ class OverheardJudge:
         finally:
             over_live.pop(id(seg), None)
             if seg["ducked"] and not seg["dropped"]:
-                await self.cube.over_release(seg)
+                await self.cube.open_ear.over_release(seg)
 
     async def over_drop(self, said: "Overheard") -> bool:
         """Drops what is not the owner's words for Sunday: its own voice, no words, not the owner's voice. True when dropped."""
         seg, ctx, heard, mine, tails = said.seg, said.seg["ctx"], said.heard, said.mine, said.tails
         rec, spk_done = said.rec, said.spk_done
         if not said.his:
-            await self.cube.over_release(seg)
+            await self.cube.open_ear.over_release(seg)
             speech_log({**rec, "discarded": "its own voice" if heard.strip() else "nothing",
                         "speaker": spk_done("its own voice")})
             log.info("heard over its speech, only its own voice: %s", heard or "(nothing)")
@@ -95,12 +95,12 @@ class OverheardJudge:
         if no_words and not any(bargein.STOP.match(x) for x in tails) \
                 and not MUTE_SAID.match(" ".join(mine.split())):
             # A cough or a clatter over its speech, written down as a filler or a made-up word.
-            await self.cube.over_release(seg)
+            await self.cube.open_ear.over_release(seg)
             speech_log({**rec, "discarded": "no words: " + no_words, "speaker": spk_done("no words: " + no_words, mine)})
             log.info("heard over its speech, no words (%s): %r", no_words, mine)
             return True
         if not over_claim(seg, self.cube):
-            await self.cube.over_release(seg)
+            await self.cube.open_ear.over_release(seg)
             speech_log({**rec, "discarded": "heard on another device too", "speaker": spk_done("another device has it")})
             return True
         if not any(bargein.STOP.match(x) for x in tails):
@@ -109,8 +109,8 @@ class OverheardJudge:
             own = bargein.own_voice(mine, " ".join(x for x in (said_lately(
                 seg["t0"] - ECHO_LAG), ctx["saying"]) if x))
             if own:
-                await self.cube.over_release(seg)
-                self.cube.over_stats["own"] += 1
+                await self.cube.open_ear.over_release(seg)
+                self.cube.open_ear.over_stats["own"] += 1
                 speech_log({**rec, "discarded": "its own voice", "reason": own["why"],
                             "speaker": spk_done("its own voice")})
                 log.info("heard over its speech, only its own voice (%s): %s", own["why"], mine)
@@ -119,7 +119,7 @@ class OverheardJudge:
             or bool(MUTE_SAID.match(" ".join(mine.split())))
         if said.enforce and said.action == "reject" and not plain_stop and not words_decide(said.spk, self.cube):
             # Not the owner's voice: a TV, a phone, the other computer. It changes nothing.
-            await self.cube.over_release(seg)
+            await self.cube.open_ear.over_release(seg)
             speech_log({**rec, "discarded": "not his voice", "speaker": spk_done("ignored", mine)})
             return True
         return False
@@ -133,7 +133,7 @@ class OverheardJudge:
         if named:
             # The speaker said its name: the barge-in a wake word starts, which may answer it.
             log.info("heard over its speech, said to Sunday: %s", named)
-            await self.cube.over_duck(seg)
+            await self.cube.open_ear.over_duck(seg)
             seg["ducked"] = []           # the barge-in owns the volume now
             self.cube.t_end = seg["ended_at"]
             ctx["spk"] = said.spk
@@ -154,7 +154,7 @@ class OverheardJudge:
                        "text": mine, "echo": 0}
         else:
             if bargein.may_want_sunday(mine):
-                await self.cube.over_duck(seg)    # quieter while the judge reads it
+                await self.cube.open_ear.over_duck(seg)    # quieter while the judge reads it
             verdict = await bargein.decide(mine, ctx["saying"], ctx["question"], addressed=False)
         return verdict
 
@@ -181,12 +181,12 @@ class OverheardJudge:
             spk_done("redirect", mine)
             ctx["verdict"] = verdict
             ctx["spk"] = said.spk
-            await self.cube.over_duck(seg)
+            await self.cube.open_ear.over_duck(seg)
             seg["ducked"] = []
             self.cube.t_end = seg["ended_at"]
             self.over_turn(qid, ctx, verdict.get("text") or mine, seg["t0"])
             return
-        await self.cube.over_release(seg)
+        await self.cube.open_ear.over_release(seg)
         why = "its own voice" if decision == "echo" else "heard while talking, not addressed"
         speech_log({**rec, "discarded": why, "reason": verdict.get("reason", ""),
                     "speaker": spk_done("dropped: " + why, mine)})

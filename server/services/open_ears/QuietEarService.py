@@ -36,10 +36,10 @@ class QuietEar:
         return not (AUDIO_GATE and computer_playing())
 
     def idle_audio(self, samples: np.ndarray) -> bytes | None:
-        if not self.cube.over_idle:
-            self.cube.over_idle, self.idle_heard, self.idle_skip = True, None, False
+        if not self.cube.open_ear.over_idle:
+            self.cube.open_ear.over_idle, self.idle_heard, self.idle_skip = True, None, False
             self.idle_vad = new_vad()
-            self.idle_base = self.cube.over_n - len(samples)
+            self.idle_base = self.cube.open_ear.over_n - len(samples)
         vad = self.idle_vad
         vad.accept_waveform(samples)
         ended = False
@@ -63,12 +63,12 @@ class QuietEar:
                 self.idle_skip, self.idle_heard = True, None
                 return None
             return self.idle_listen(h["start"])
-        if not h["busy"] and (ended or self.cube.over_n - h["start"] >= ALWAYS_SCORE_S * RATE):
+        if not h["busy"] and (ended or self.cube.open_ear.over_n - h["start"] >= ALWAYS_SCORE_S * RATE):
             if not (SPEAKER and voiceprint.enforcing):
                 return self.idle_listen(h["start"])
             # Whose voice, before anything is spent on reading it: the recognizer, the judge.
             h["busy"] = True
-            spawn(self.idle_score(h, self.cube.over_clip(h["start"], self.cube.over_n)))
+            spawn(self.idle_score(h, self.cube.open_ear.over_clip(h["start"], self.cube.open_ear.over_n)))
         return None
 
     async def idle_score(self, h: dict, audio: np.ndarray):
@@ -81,16 +81,16 @@ class QuietEar:
     def idle_listen(self, start: int) -> bytes:
         """Open a listen for what always listening heard, as a follow-up window: the words decide
         whether it was said to Sunday. Returns the audio from just before the speaker began."""
-        first = self.cube.over_audio[0][0] if self.cube.over_audio else 0
+        first = self.cube.open_ear.over_audio[0][0] if self.cube.open_ear.over_audio else 0
         frm = max(start - int(ALWAYS_PAD * RATE) - MIC_SETTLE, first)
-        clip = self.cube.over_clip(frm, self.cube.over_n)
-        self.cube.over_idle, self.idle_vad, self.idle_heard, self.idle_skip = False, None, None, False
+        clip = self.cube.open_ear.over_clip(frm, self.cube.open_ear.over_n)
+        self.cube.open_ear.over_idle, self.idle_vad, self.idle_heard, self.idle_skip = False, None, None, False
         # The open ear's detector starts afresh after the listen, whatever happens then.
         self.cube.over_vad = new_vad(OVER_END_SILENCE, OVER_MAX)
-        self.cube.over_base = self.cube.over_n
+        self.cube.open_ear.over_base = self.cube.open_ear.over_n
         self.cube.wake_info, self.cube.preroll, self.cube.barge, self.cube.checks.duck_later = None, None, None, []
         self.cube.open_mic(followup=True, idle=True)
-        log.info("always listening on %s: speech %.1f s in, listening to it", self.cube.device, (self.cube.over_n - start) / RATE)
+        log.info("always listening on %s: speech %.1f s in, listening to it", self.cube.device, (self.cube.open_ear.over_n - start) / RATE)
         return talk.pcm16(clip)
 
     def drop_idle(self, why: str):
