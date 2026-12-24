@@ -15,7 +15,10 @@ from utils.replies import BrevityUtility as brevity
 # What Sunday says while something takes longer (WaitLineService.py).
 wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MODEL, s, timeout=20, cwd=str(DATA)))
 waits_given: "OrderedDict[str, dict]" = OrderedDict()   # question id -> the wait line covering it, while it plays
-given_here: ContextVar[dict | None] = ContextVar("given_here", default=None)   # the line this request was given
+# The line this request was given. Set in phone_answer and read in wait_landed, which must be awaited in
+# one task: under wait_for or in a task of its own, phone_answer sets it in a copy of the context, the
+# value is lost, and an answer that landed in time is heard twice.
+given_here: ContextVar[dict | None] = ContextVar("given_here", default=None)
 WAITS_KEPT = 32
 # Seconds a due wait line is held for a nearly-in answer: about what saying the line costs, and
 # the listener is spared hearing both.
@@ -52,11 +55,6 @@ def wait_given(qid: str, heard: str, line: str, work):
     while len(waits_given) > WAITS_KEPT:
         waits_given.popitem(last=False)
     speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": "phone", "heard": heard, "line": line})
-
-
-def phone_waiting(line: str) -> bool:
-    """Whether `line` is a wait line the phone was given."""
-    return bool(line) and any(w["line"] == line for w in waits_given.values())
 
 
 async def wait_landed(line: str) -> str:
