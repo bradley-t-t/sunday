@@ -75,7 +75,7 @@ targets:
     sources:
       - path: widgets
       - path: app-group
-      # For the HorizonMark symbol.
+      # For the ReactorMark symbol.
       - path: app/Assets.xcassets
     entitlements:
       path: widgets/SundayWidgets.entitlements

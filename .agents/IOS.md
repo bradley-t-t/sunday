@@ -120,9 +120,9 @@ home) or the car gateway, and plays the answer.
 - Lock Screen: talk and status circles, a last-answer rectangle, and the last answer inline.
 - Control Center, the Action button and the Lock Screen control: Talk to Sunday.
 - A Live Activity while the mic is open. It shows the state in words and in the colour of the mark's
-  sun. Needs you and Working fall back to ready ten minutes after the last live picture.
-- The mark is `HorizonMark.swift`. A control and the inline widget take only a symbol, so they use
-  the HorizonMark symbol in the app's asset catalog, the same drawing.
+  core. Needs you and Working fall back to ready ten minutes after the last live picture.
+- The mark is `ReactorMark.swift`. A control and the inline widget take only a symbol, so they use
+  the ReactorMark symbol in the app's asset catalog, the same drawing.
 - Status comes only from `GET /car/status`, which reads files on the Pi. Never make a widget run
   `TruckService.py`: it would contact Uconnect and wake the truck.
 - The App Intents are one step each: Talk to Sunday opens the app listening; Ask Sunday takes a

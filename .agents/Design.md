@@ -77,9 +77,9 @@ The first that holds is shown. Worked out from `/events` by
   - Moves use the springs in `popup/constants/motions/MotionConstants.ts`. Reduced motion leaves
     only fades.
   - Type is Geist and Geist Mono, shipped with the page.
-- **The mark:** `Reactor.mark`, the icon's sun over three lines, the sun in the core's color, drawn live from the same
+- **The mark:** `Reactor.mark`, the icon's three arcs and core, the core in the Reactor's color, drawn live from the same
   actor as the popup and sent to the menu bar and the tray. Its ink goes by the menu bar
   (`popup/services/menus/MenuBarInkService.m`) or the taskbar.
-- **The app icon:** Horizon, a sun behind frosted glass, in light, dark and tinted
-  (`popup/services/builds/IconService.py` draws every size, the iPhone's too). Windows has only the light one.
+- **The app icon:** the Reactor cut down to three arcs and an orange core, in light, dark
+  and tinted (`popup/services/builds/IconService.py` draws every size). Windows has only the light one.
 - **The iPhone:** `.agents/IOS.md`.

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum Theme {
-    /// The app icon's orange, on every control. The app's asset catalog has the same as AccentColor.
+    /// The orange of the app icon's core, on every control. The app's asset catalog has the same as AccentColor.
     static let accent = sunday
     /// Black in light, white in dark.
     static let ink = Color(light: 0x000000, dark: 0xFFFFFF)

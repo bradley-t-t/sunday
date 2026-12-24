@@ -2,6 +2,7 @@
 """Writes every app icon into popup/build; with `ios`, only the iPhone icons (needs Pillow).
 Mac only: renders with headless Google Chrome and sips."""
 import json
+import math
 import shutil
 import struct
 import subprocess
@@ -11,49 +12,78 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "build"   # popup/build, where the icons live
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-# Horizon: a sun behind frosted glass that starts a little under the middle of a 1024 canvas.
-LINE, SUN, R = 560, 500, 236
-# Each look's sky and sun, top then bottom, then what the glass shows (sky, sun) and how much white it adds.
+# The Reactor cut down to three arcs and a core, on a 1024 canvas.
+MID, RING, BAND, HALF, CORE = 512, 300, 104, 0.74, 136
+# Each look's ground, arcs and core, top then bottom, then the arcs' opacity, the light on their edge, and
+# the core's shadow.
 LOOKS = {
-    "light": (("#FFCF70", "#FF7B3D"), ("#FFFFFF", "#FFF1DC"), ("#FF9550", "#FFF6E8"), (0.42, 0.14), 0.85),
-    "dark": (("#26263A", "#08080C"), ("#FFC24A", "#FF6A2B"), ("#101018", "#FF8A38"), (0.20, 0.05), 0.5),
-    "tinted": (("#000000", "#000000"), ("#FFFFFF", "#E6E6E6"), ("#000000", "#C8C8C8"), (0.14, 0.05), 0.6),
+    "light": (("#FFFFFF", "#E4E5EA"), ("#55565E", "#1B1B1F"), ("#FFC24A", "#FF6A2B"), (1, 1), 0.55, ("#D04A00", 0.25)),
+    "dark": (("#34343A", "#0B0B0D"), ("#FFFFFF", "#A9ABB4"), ("#FFC24A", "#FF6A2B"), (0.92, 0.7), 0.9, ("#000000", 0.3)),
+    "tinted": (("#000000", "#000000"), ("#B4B4B4", "#7A7A7A"), ("#FFFFFF", "#E6E6E6"), (1, 1), 0.4, ("#000000", 0.3)),
 }
 
 
-def ramp(name: str, stops: tuple, y0: float, y1: float) -> str:
+def arc(turn: int) -> str:
+    """One arc with round ends, as a filled path."""
+    at = -math.pi / 2 + turn * 2 * math.pi / 3
+    outer, inner, cap = RING + BAND / 2, RING - BAND / 2, BAND / 2
+
+    def point(r: float, angle: float) -> str:
+        return f"{MID + r * math.cos(angle):.2f} {MID + r * math.sin(angle):.2f}"
+
+    return (f"M{point(outer, at - HALF)}A{outer} {outer} 0 0 1 {point(outer, at + HALF)}"
+            f"A{cap} {cap} 0 0 1 {point(inner, at + HALF)}A{inner} {inner} 0 0 0 {point(inner, at - HALF)}"
+            f"A{cap} {cap} 0 0 1 {point(outer, at - HALF)}Z")
+
+
+ARCS = [arc(k) for k in range(3)]
+DISC = f"M{MID - CORE} {MID}A{CORE} {CORE} 0 1 1 {MID + CORE} {MID}A{CORE} {CORE} 0 1 1 {MID - CORE} {MID}Z"
+
+
+def ramp(name: str, stops: tuple, y0: float, y1: float, clear: tuple = (1, 1)) -> str:
     return (f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="0" y1="{y0}" x2="0" y2="{y1}">'
-            f'<stop offset="0" stop-color="{stops[0]}"/><stop offset="1" stop-color="{stops[1]}"/></linearGradient>')
+            f'<stop offset="0" stop-color="{stops[0]}" stop-opacity="{clear[0]}"/>'
+            f'<stop offset="1" stop-color="{stops[1]}" stop-opacity="{clear[1]}"/></linearGradient>')
+
+
+def glass(name: str, shape: str, fill: str, rim: float, shadow: tuple) -> str:
+    """A shape with light along its edge and a shadow that never shows through it."""
+    return f'''
+    <clipPath id="{name}-in"><path d="{shape}"/></clipPath>
+    <filter id="{name}-under" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="16"/><feOffset dy="14" result="b"/><feFlood flood-color="{shadow[0]}" flood-opacity="{shadow[1]}"/><feComposite in2="b" operator="in" result="f"/><feComposite in="f" in2="SourceAlpha" operator="out"/></filter>
+    <linearGradient id="{name}-rim" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{rim}"/><stop offset="0.45" stop-color="#fff" stop-opacity="{rim * 0.1:.3f}"/><stop offset="1" stop-color="#fff" stop-opacity="{rim * 0.55:.3f}"/></linearGradient>
+    <path d="{shape}" filter="url(#{name}-under)"/>
+    <path d="{shape}" fill="url(#{fill})"/>
+    <path d="{shape}" fill="none" stroke="url(#{name}-rim)" stroke-width="9" clip-path="url(#{name}-in)"/>'''
 
 
 def svg(look: str, tile: float = 1024, radius: float = 0) -> str:
     """The icon on a 1024 canvas, `tile` px across with `radius` of it at the corners."""
-    sky, sun, behind, white, edge = LOOKS[look]
-    off, disc = (1024 - tile) / 2, f'<circle cx="512" cy="{SUN}" r="{R}"'
+    ground, arcs, core, clear, rim, under = LOOKS[look]
+    off = (1024 - tile) / 2
+    shapes = "".join(glass(f"arc{k}", d, "arcs", rim, ("#000000", 0.2)) for k, d in enumerate(ARCS))
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    {ramp("sky", sky, 0, 1024)}
-    {ramp("sun", sun, SUN - R, SUN + R)}
-    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{white[0]}"/><stop offset="1" stop-color="#fff" stop-opacity="{white[1]}"/></linearGradient>
-    <linearGradient id="rim" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.7"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.07"/><stop offset="1" stop-color="#fff" stop-opacity="0.38"/></linearGradient>
-    <filter id="frost" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feGaussianBlur stdDeviation="30"/></filter>
-    <filter id="shade" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#7A2500" flood-opacity="0.18"/></filter>
+    {ramp("ground", ground, 0, 1024)}
+    {ramp("arcs", arcs, 140, 884, clear)}
+    {ramp("core", core, 140, 884)}
     <clipPath id="tile"><rect x="{off}" y="{off}" width="{tile}" height="{tile}" rx="{tile * radius}"/></clipPath>
-    <clipPath id="glass"><rect y="{LINE}" width="1024" height="{1024 - LINE}"/></clipPath>
-    <clipPath id="disc">{disc}/></clipPath>
   </defs>
   <g clip-path="url(#tile)">
-    <rect width="1024" height="1024" fill="url(#sky)"/>
-    {disc} fill="url(#sun)" filter="url(#shade)"/>
-    {disc} fill="none" stroke="url(#rim)" stroke-width="9" clip-path="url(#disc)"/>
-    <g clip-path="url(#glass)">
-      <g filter="url(#frost)"><rect x="-100" y="-100" width="1224" height="1224" fill="{behind[0]}"/>{disc} fill="{behind[1]}"/></g>
-      <rect y="{LINE}" width="1024" height="{1024 - LINE}" fill="url(#white)"/>
-      <rect y="{LINE}" width="1024" height="6" fill="#fff" opacity="{edge}"/>
-    </g>
+    <rect width="1024" height="1024" fill="url(#ground)"/>{shapes}{glass("sun", DISC, "core", 0.9, under)}
   </g>
 </svg>
 '''
+
+
+def across(stops: tuple, top: float, bottom: float) -> tuple:
+    """The colors `ramp` has at a shape's own top and bottom, for a tool that stretches a gradient to the shape."""
+    def at(y: float) -> str:
+        part = (y - 140) / 744
+        pairs = zip(*([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in stops))
+        return "#" + "".join(f"{round(a + (b - a) * part):02X}" for a, b in pairs)
+
+    return at(top), at(bottom)
 
 
 def tone(color: str) -> str:
@@ -62,8 +92,8 @@ def tone(color: str) -> str:
 
 
 def icon_composer(out: Path):
-    """The macOS icon: an Icon Composer document with the sky as its fill, the sun, and a pane of glass in
-    front that macOS frosts itself, in light and in dark."""
+    """The macOS icon: an Icon Composer document with the ground as its fill and the arcs and the core on
+    it, which macOS lights as glass itself, in light and in dark."""
     if out.exists():
         shutil.rmtree(out)
     (out / "Assets").mkdir(parents=True)
@@ -72,24 +102,22 @@ def icon_composer(out: Path):
         (out / "Assets" / f"{name}.svg").write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">{shape}</svg>\n')
 
-    layer("sun", f'<circle cx="512" cy="{SUN}" r="{R}" fill="#fff"/>')
-    layer("glass", f'<rect y="{LINE}" width="1024" height="{1024 - LINE}" fill="#fff"/>')
+    layer("arcs", "".join(f'<path d="{d}" fill="#fff"/>' for d in ARCS))
+    layer("core", f'<path d="{DISC}" fill="#fff"/>')
 
     def by_look(key: str, part: int) -> dict:
-        light, dark = ({"linear-gradient": [tone(c) for c in LOOKS[k][part]]} for k in ("light", "dark"))
+        spans = {0: None, 1: (160, 848), 2: (MID - CORE, MID + CORE)}[part]
+        light, dark = ({"linear-gradient": [tone(c) for c in (across(LOOKS[k][part], *spans) if spans else LOOKS[k][part])]}
+                       for k in ("light", "dark"))
         return {f"{key}-specializations": [{"value": light}, {"appearance": "dark", "value": dark}]}
 
     doc = {
         **by_look("fill", 0),
         "groups": [
-            {"blur-material": 0.6,
-             "layers": [{"glass": True, "image-name": "glass.svg", "name": "glass",
-                         "opacity-specializations": [{"value": 0.42}, {"appearance": "dark", "value": 0.2}]}],
-             "shadow": {"kind": "none", "opacity": 0.5},
-             "translucency": {"enabled": True, "value": 0.6}},
-            {"layers": [{"glass": False, "image-name": "sun.svg", "name": "sun", **by_look("fill", 1)}],
-             "shadow": {"kind": "neutral", "opacity": 0.3},
-             "translucency": {"enabled": False, "value": 0.5}},
+            {"layers": [{"glass": True, "image-name": f"{name}.svg", "name": name, **by_look("fill", part)}],
+             "shadow": {"kind": "neutral", "opacity": 0.4},
+             "translucency": {"enabled": False, "value": 0.5}}
+            for name, part in (("core", 2), ("arcs", 1))
         ],
         "supported-platforms": {"squares": "shared"},
     }
