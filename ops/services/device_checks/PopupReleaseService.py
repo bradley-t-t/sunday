@@ -16,8 +16,11 @@ FETCH_LOCK = HOME / "routine-logs" / "sunday-src-fetch.lock"
 SKIP_CODE = ("host.json",)
 CODE_EXT = (".js", ".html", ".css", ".woff2")
 # Resources compared, by their shipped (`to`) names. The Mac's ear runs outside the app's code: its
-# Python as shipped, and the audio helper's source, shipped beside the binary so a change is seen.
-SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": ["ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift"]}
+# Python as shipped (the scripts, and the modules mac_ear.py imports), and the audio helper's source, shipped beside the binary so a change is seen.
+SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": [
+    "ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift", "ear/constants/ears/EarConfig.py",
+    *(f"ear/services/ears/{n}.py" for n in ("EarDingService", "EarHelperService", "EarLevelService", "EarLogService",
+                                            "EarSpeakerService", "EarWakeWordService"))]}
 
 
 def popup_file(path):

@@ -60,6 +60,34 @@
           "to": "ear/mac_ear.py"
         },
         {
+          "from": "constants/ears/EarConfig.py",
+          "to": "ear/constants/ears/EarConfig.py"
+        },
+        {
+          "from": "services/ears/EarDingService.py",
+          "to": "ear/services/ears/EarDingService.py"
+        },
+        {
+          "from": "services/ears/EarHelperService.py",
+          "to": "ear/services/ears/EarHelperService.py"
+        },
+        {
+          "from": "services/ears/EarLevelService.py",
+          "to": "ear/services/ears/EarLevelService.py"
+        },
+        {
+          "from": "services/ears/EarLogService.py",
+          "to": "ear/services/ears/EarLogService.py"
+        },
+        {
+          "from": "services/ears/EarSpeakerService.py",
+          "to": "ear/services/ears/EarSpeakerService.py"
+        },
+        {
+          "from": "services/ears/EarWakeWordService.py",
+          "to": "ear/services/ears/EarWakeWordService.py"
+        },
+        {
           "from": "services/presences/MacPresenceService.py",
           "to": "ear/mac_presence.py"
         },
