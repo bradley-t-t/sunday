@@ -177,9 +177,8 @@ class SpokenAnswer:
         await self.release(text, briefed=True)
 
     async def filler(self):
-        # A slow lookup gets one wait line named from the running command (fast.waiting_line), so it
-        # is true. Any answer not begun by WAIT_LINE_BY after the question ended gets a line by then:
-        # the named one when a tool has one, else a plain one, so a lookup is never silent past 3 s.
+        # A slow lookup gets one line named from the running command (fast.waiting_line), so it is true. Any answer not
+        # begun by WAIT_LINE_BY gets that line or a plain one by then, so a lookup is never silent past 3 s.
         utt, spoken, heard, qid = self.utt, self.spoken, self.heard, self.qid
         sentences, tools, looking = self.sentences, self.tools, self.looking
         began = time.monotonic()
