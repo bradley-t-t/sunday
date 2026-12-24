@@ -89,8 +89,6 @@ class WebOSService:
             return {"ok": True, "say": f"{self.name} allowed Sunday."}
         return self._run(work, pairing=True)
 
-    # What every device answers
-
     def status(self) -> dict:
         async def work(client):
             s = client.tv_state
