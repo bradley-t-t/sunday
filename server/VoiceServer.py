@@ -4,13 +4,11 @@ in health(). Message types are handled in the device and popup handlers below.""
 
 import asyncio
 import contextlib
-import hmac
 import io
 import json
 import logging
 import os
 import re
-import secrets
 import sqlite3
 import time
 import wave
@@ -72,6 +70,7 @@ from services.outputs.SpeechOutService import (
     late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, repeat_refused, SPEECH_LOG, speech_log,
     talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
 from services.phones.PhoneJobService import phone_find, PHONE_FIND_LABEL, phone_jobs, phone_recall, phone_unanswered
+from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.TwinQuestionService import twin_claim, twin_logged, twin_note, twin_of
 from services.pictures.LiveNowService import keep_live, live_now, with_now
 from services.pronunciations import PronunciationService as pronounce
@@ -157,9 +156,6 @@ async def job_report(items: list):
         log.exception("a job's report could not be said: %s", answer[:200])
 
 
-# The phone's shortcut calls GET /phone?text=.. with this key in X-Sunday-Key and plays the WAV
-# that comes back; the key keeps guests on the home network from asking.
-PHONE_KEY = DATA / "phone_key"
 # Past this, the phone hears that the answer will follow, and the answer goes to the phone app
 # (FollowUpService.py), never to the house.
 PHONE_ANSWER_S = 15
@@ -176,22 +172,6 @@ phone_work: set = set()     # their answers still coming after the phone stopped
 
 
 WAIT_VOICED_S = 8.0         # how long a late answer waits for its wait line to be made before going out
-
-
-def phone_key() -> str:
-    """The shortcut's key, made the first time it is asked for and readable only by this account."""
-    try:
-        if key := PHONE_KEY.read_text().strip():
-            return key
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        log.warning("phone: the key could not be read, so a new one is made: %s: %s", type(e).__name__, e)
-    key = secrets.token_urlsafe(24)
-    fd = os.open(PHONE_KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(key + "\n")
-    return key
 
 
 async def phone_answer(heard: str) -> str | None:
@@ -3742,11 +3722,6 @@ def desk_status() -> dict:
         log.exception("the desk chat could not be looked up")
         return {"found": False, "error": str(e)[:120]}
     return {"found": bool(row), "id": row[0] if row else None, "title": row[3] if row else None}
-
-
-def phone_keyed(request) -> bool:
-    """The request carries the phone's key (X-Sunday-Key)."""
-    return hmac.compare_digest(request.headers.get("X-Sunday-Key", "").encode(), phone_key().encode())
 
 
 async def route_say(q: dict) -> Response:
