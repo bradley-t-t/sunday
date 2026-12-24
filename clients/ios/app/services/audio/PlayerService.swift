@@ -70,6 +70,12 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         finish()
     }
 
+    /// Only the end of the piece that is playing moves the queue on: by the time an end reaches the
+    /// main actor, that piece may have been stopped and another started.
+    private func ended(_ piece: AVAudioPlayer) {
+        if piece === current { playNext() }
+    }
+
     private func finish() {
         Self.activateSession(ducking: false)
         onChange?(false)
@@ -79,11 +85,13 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.playNext() }
+        nonisolated(unsafe) let piece = player
+        Task { @MainActor in self.ended(piece) }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         if let error { Log.failed("decoding a piece of the reply", error) } else { Log.failed("decoding a piece of the reply", "no reason given") }
-        Task { @MainActor in self.playNext() }
+        nonisolated(unsafe) let piece = player
+        Task { @MainActor in self.ended(piece) }
     }
 }
