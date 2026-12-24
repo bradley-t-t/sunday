@@ -94,7 +94,7 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
   (`popup/services/chats/ChatDeviceService.js`), picked by the computer answering.
 - The Devices window on the Mac and Windows (`popup/views/devices/`) and the Devices sheet on the iPhone
   (`clients/ios/app/views/devices/`) are a remote for a TV's kind and a panel for a computer, over the car
-  gateway's `/car/devices` (Car.md). They open on what was last known (localStorage, UserDefaults);
+  gateway's `/car/devices` (Phone.md). They open on what was last known (localStorage, UserDefaults);
   `list_devices` with `status: false` then lists at once and each device's `device_status` follows. A key
   acts on touch-down, arrows and volume repeat while held, and keys pressed while one is on its way go
   together in the next `press_keys`, in order. Power, mute and volume show at once and go back if the call
