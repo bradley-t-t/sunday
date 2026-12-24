@@ -23,9 +23,10 @@ def phone_unanswered(said: str) -> bool:
     return not flat or flat in {speech_gate.fallback_line().lower(), voice_rules(speech_gate.fallback_line(), True).lower()}
 
 
-def phone_find(heard: str, qid: str) -> bool:
+def phone_find(heard: str, qid: str, latest: bool = True) -> bool:
     """Start a job that finds the answer to a phone question; its report goes to the phone
-    (job_report). False when none could be started."""
+    (job_report). False when none could be started. latest: this is the question the phone recalls, so
+    its job is too."""
     if voice_jobs.job_runner is None:
         return False
     try:
@@ -35,6 +36,7 @@ def phone_find(heard: str, qid: str) -> bool:
         log.exception("phone: no job could be started to answer %r", heard[:80])
         return False
     phone_jobs[rec["id"]] = heard
-    phone_recall["job"] = rec["id"]
+    if latest:
+        phone_recall["job"] = rec["id"]
     log.info("phone: %r came to no answer; job %s is finding it", heard[:80], rec["id"])
     return True

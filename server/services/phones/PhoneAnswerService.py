@@ -162,7 +162,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
             return
     try:
         if phone_unanswered(said):
-            if not phone_find(heard, qid):
+            if not phone_find(heard, qid, latest=phone_recall["work"] is work):
                 await tell_late(heard, PHONE_GAVE_UP, asked, source="phone")
         else:
             if phone_recall["work"] is work:
