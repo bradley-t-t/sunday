@@ -8,9 +8,9 @@ that changes during the day and writes what it found to DATA/live.json (DATA is 
 by default ~/voice-assistant/data). `text()` turns that file into a short block for the front
 of the voice model's prompt, and InstantAnswerService.py answers straight from the file.
 
-    weather    Open-Meteo's forecast for his town (the profile's home.place, home.lat and
-               home.lon, else Houston, as in the car's BriefingConfig.py), every five minutes; the
-               current reading only changes every fifteen. No key, and the request carries the
+    weather    Open-Meteo's forecast for the owner's town (the profile's home.place, home.lat
+               and home.lon, else Houston, as in the car's BriefingConfig.py), every five minutes;
+               the current reading only changes every fifteen. No key, and the request carries the
                town's centre rounded to two decimals, nothing finer.
     truck      what the car gateway already keeps in ~/sunday-phone/state: its last status read,
                the remote commands the truck confirmed, and the drive briefing's times. Files
@@ -18,16 +18,16 @@ of the voice model's prompt, and InstantAnswerService.py answers straight from t
     sites      open browser-error tickets (label auto-report, the ones the error reporter files
                and the public status page counts) in the errors repository, from GitHub every
                five minutes.
-    watch      his Garmin watch's figures for today and last night's sleep, from Garmin every ten
+    watch      the Garmin watch's figures for today and last night's sleep, from Garmin every ten
                minutes (GarminService.py).
     uptime     which sites the uptime monitor has down, from the state file it writes every
                minute.
     calendar   the Mac's push, DATA/live-mac.json, written every minute by clients/MacLive.py:
-    mail       his next day and a half of events, unread mail in Apple Mail, the app in front
-               and how long since he touched the Mac.
-    presence   what the server itself knows (presence_fn: which computer he is at, whether he
-               is home, which computers are playing sound), with the Mac's push filling in what
-               it doesn't know.
+    mail       the next day and a half of events, unread mail in Apple Mail, the app in front
+               and how long since the Mac was touched.
+    presence   what the server itself knows (presence_fn: which computer the owner is at, whether
+               the owner is home, which computers are playing sound), with the Mac's push filling
+               in what it doesn't know.
 
 Every source stands alone. One that fails is logged once, keeps what it had along with the time
 that was true, and is tried again the next minute; nothing waits on it. Each section carries its
