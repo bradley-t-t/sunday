@@ -47,6 +47,12 @@ final class SundayContext {
     /// The finger that is down: since when, and what it came down on.
     private var touch: (at: Date, answering: Bool, hearing: Bool)?
     private var opening: Task<Void, Never>?
+    /// When the question or follow-up being answered or said began.
+    private var beganAt = Date.distantPast
+    /// When a finger or Stop last stopped an answer: a follow-up tapped before that isn't said.
+    private var stoppedAt = Date.distantPast
+    /// Tapped follow-ups that wait for what began after them, in the order they were tapped.
+    private var waitingFollowUps: [(n: Int, tapped: Date)] = []
 
     /// The app's one SundayContext, for the Live Activity's Stop button (StopSundayIntent).
     static weak var running: SundayContext?
@@ -58,7 +64,10 @@ final class SundayContext {
         player.onChange = { [weak self] playing in self?.speaking = playing }
         voice.onHeard = { [weak self] question in self?.ask(question) }
         voice.onWake = { [weak self] in self?.heardName() }
-        voice.onPhase = { [weak self] in self?.updateActivity(after: 0) }
+        voice.onPhase = { [weak self] in
+            self?.updateActivity(after: 0)
+            self?.sayWaiting()
+        }
         voice.onMic = { [weak self] in self?.updateActivity(after: Voice.shutGrace) }
         home.onChange = { [weak self] in self?.homeChanged() }
         #if DEBUG
@@ -158,6 +167,7 @@ final class SundayContext {
             } else if held {
                 voice.endHearing()
             } else if began.answering || began.hearing {
+                if began.answering { dropFollowUps() }
                 voice.cancelHearing()
             } else {
                 voice.letGo()
@@ -204,6 +214,7 @@ final class SundayContext {
         voice.hold()
         failedAt = nil
         exchange = Exchange(asked: text)
+        beganAt = Date()
         workBefore = Set(home.picture.working.map(\.id))
         busy = true
         updateActivity()
@@ -249,7 +260,11 @@ final class SundayContext {
         player.stop()
         busy = false
         exchange?.speaking = false
-        if resume { voice.resume(); updateActivity() }
+        if resume {
+            dropFollowUps()
+            voice.resume()
+            updateActivity()
+        }
     }
 
     private var followUpTask: Task<Void, Never>?
@@ -312,19 +327,40 @@ final class SundayContext {
         FollowUpFeed.markSeen(item.n)
     }
 
-    /// Says a follow-up whose notification was tapped.
-    func say(followUp n: Int) async {
+    /// Says a follow-up whose notification was tapped, over what began before the tap but not over
+    /// what began after it: then it waits.
+    func say(followUp n: Int, tapped: Date) async {
         do {
             let wav = try await SundayClient().followUpAudio(n)
+            guard stoppedAt < tapped else { return }
+            let isAnsweringNewer = beganAt > tapped && (busy || talking)
+            guard !isAnsweringNewer, voice.phase != .hearing, voice.phase != .dictating else {
+                waitingFollowUps.append((n, tapped))
+                waitingFollowUps.sort { $0.tapped < $1.tapped }
+                return
+            }
             stopSpeaking(resume: false)
             exchange = nil
             say(wav)
         } catch {
             fail("reading a follow-up's audio", error.localizedDescription)
+            sayWaiting()
         }
     }
 
+    private func sayWaiting() {
+        guard !waitingFollowUps.isEmpty, !busy, !talking, voice.phase == .waiting || voice.phase == .off else { return }
+        let next = waitingFollowUps.removeFirst()
+        Task { await say(followUp: next.n, tapped: next.tapped) }
+    }
+
+    private func dropFollowUps() {
+        stoppedAt = Date()
+        waitingFollowUps = []
+    }
+
     private func say(_ wav: Data) {
+        beganAt = Date()
         voice.hold()
         player.enqueue(wav)
         current = Task {
@@ -335,26 +371,19 @@ final class SundayContext {
 
     /// Reads the Pi's status, then adds the routine lines when that slower request comes back.
     private func refreshStatus() async {
-        var s = await StatusFetch.fetch()
-        fillHomeLines(&s)
-        keep(s)
+        await StatusFetch.fetch()
+        keep { fillHomeLines(&$0) }
         guard let list = try? await SundayClient().routines() else { return }
-        var now = SharedStore.snapshot ?? s
-        fillRoutineLines(list, &now)
-        keep(now)
+        keep { fillRoutineLines(list, &$0) }
     }
 
     private func homeChanged() {
-        var s = SharedStore.snapshot ?? StatusSnapshot()
-        fillHomeLines(&s)
-        keep(s)
+        keep { fillHomeLines(&$0) }
         updateActivity()
     }
 
-    private func keep(_ s: StatusSnapshot) {
-        guard s != SharedStore.snapshot else { return }
-        SharedStore.snapshot = s
-        WidgetCenter.shared.reloadAllTimelines()
+    private func keep(_ edit: (inout StatusSnapshot) -> Void) {
+        if SharedStore.change(edit) { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     /// Fills what needs the owner and what's running from the Pi's live picture, keeping the routine

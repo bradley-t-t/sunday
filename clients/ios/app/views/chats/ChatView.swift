@@ -30,7 +30,7 @@ struct ChatView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if slide > 0 {
-                ChatMenuView(chat: chat, onPick: { showMenu(false) }, onTalk: onTalk)
+                ChatMenu(chat: chat, onPick: { showMenu(false) }, onTalk: onTalk)
                     .frame(width: Self.menuWidth)
                     .offset(x: still ? 0 : (out - 1) * 48)
                     .opacity(out)

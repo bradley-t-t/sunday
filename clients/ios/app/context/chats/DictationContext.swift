@@ -65,6 +65,9 @@ final class DictationContext {
     /// How loud the mic is right now, 0 to 1. Not observed: read it as each frame is drawn.
     var level: Double { phase == .listening ? voice.level : 0 }
 
+    /// From the press that starts it to the last word it takes down.
+    var isOn: Bool { phase == .opening || phase == .listening || phase == .closing }
+
     func start() async {
         guard phase == .off || phase == .refused else { return }
         words = ""

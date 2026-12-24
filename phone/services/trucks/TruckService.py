@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from services.trucks.TruckEventService import (load_briefing_times, load_local_events, merge_events,
                                                parse_notifications, record_event, remember_status)
-from utils.cars.CarUtility import HERE, HOME
+from constants.cars.CarConfig import HERE, HOME
 from utils.trucks.TruckStatusUtility import infer_state, status_fields, status_line
 
 VENV_PYTHON = HERE / "venv" / "bin" / "python"
@@ -38,10 +38,8 @@ def configured():
 
 
 def wrap(argv):
-    """Run again under the venv's python, reading the login from the vault on the way only when this
-    process was not started with one. Returns when both are already right, so a caller that holds the
-    login in its own environment -- the car gateway does -- spends nothing on the vault per command.
-    Reading all three credentials costs 1.3-2.1s on the Pi, most of a 3-second spoken answer."""
+    """Run again under the venv's python, reading the login from the vault only when the environment has none:
+    reading all three parts costs 1.3-2.1 s on the Pi, most of a 3-second spoken answer. Returns when both are right."""
     if os.environ.get(WRAPPED):
         return
     python = str(VENV_PYTHON if VENV_PYTHON.is_file() else sys.executable)
@@ -57,9 +55,8 @@ def wrap(argv):
 
 
 def relogin(argv):
-    """Run again with the login read from the vault, for one Uconnect refused. A login given in the
-    environment by a long-running caller can have been rotated since that caller started, which the
-    per-command vault read used to hide; this gets the current one. Once per command, never a loop."""
+    """Run again with the vault's login after Uconnect refused the environment's, which can be older than a
+    rotation. Once per command, never a loop. Returns when there is nothing newer to try."""
     if os.environ.get(RELOGGED) or not WITH_CREDENTIAL.is_file():
         return
     os.environ[RELOGGED] = "1"

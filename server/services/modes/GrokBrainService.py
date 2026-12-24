@@ -68,27 +68,28 @@ class Grok(_Brain):
         return self._token()
 
     async def connect(self):
-        if self.is_open():
-            return
-        import websockets
-        token = await self._token()
-        try:
-            self.ws = await websockets.connect(f"{GROK_URL}?model={GROK_MODEL}",
-                                               additional_headers={"Authorization": f"Bearer {token}"},
-                                               max_size=None, open_timeout=10, ping_interval=20)
-        except Exception as e:
-            self.token = ""         # a refused token is not tried again
-            raise Unavailable(f"couldn't connect: {type(e).__name__}: {e}"[:200]) from None
-        self._listen()
-        await self._send({"type": "session.update", "session": {
-            "voice": GROK_VOICE,
-            "turn_detection": {"type": None},
-            "reasoning": {"effort": GROK_REASONING},
-            "tools": [{"type": "function", **t} for t in TOOLS],
-            "audio": {"input": {"format": {"type": "audio/pcm", "rate": IN_RATE}},
-                      "output": {"format": {"type": "audio/pcm", "rate": BRAIN_RATE}}},
-        }})
-        self.log.info("grok: connected (%s, voice %s)", GROK_MODEL, GROK_VOICE)
+        async with self.linking:
+            if self.is_open():
+                return
+            import websockets
+            token = await self._token()
+            try:
+                self.ws = await websockets.connect(f"{GROK_URL}?model={GROK_MODEL}",
+                                                   additional_headers={"Authorization": f"Bearer {token}"},
+                                                   max_size=None, open_timeout=10, ping_interval=20)
+            except Exception as e:
+                self.token = ""         # a refused token is not tried again
+                raise Unavailable(f"couldn't connect: {type(e).__name__}: {e}"[:200]) from None
+            self._listen()
+            await self._send({"type": "session.update", "session": {
+                "voice": GROK_VOICE,
+                "turn_detection": {"type": None},
+                "reasoning": {"effort": GROK_REASONING},
+                "tools": [{"type": "function", **t} for t in TOOLS],
+                "audio": {"input": {"format": {"type": "audio/pcm", "rate": IN_RATE}},
+                          "output": {"format": {"type": "audio/pcm", "rate": BRAIN_RATE}}},
+            }})
+            self.log.info("grok: connected (%s, voice %s)", GROK_MODEL, GROK_VOICE)
 
     async def _event(self, ws, msg):
         return None if isinstance(msg, bytes) else json.loads(msg)

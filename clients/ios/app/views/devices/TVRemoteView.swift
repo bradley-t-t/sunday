@@ -71,8 +71,6 @@ struct TVRemoteView: View {
         }
     }
 
-    // MARK: Layouts
-
     /// The remote held upright: every key in one column, sized to the height it has.
     private func upright(width: CGFloat, height: CGFloat) -> some View {
         let k = min(60, max(42, min(width * 0.17, height * 0.085)))
@@ -143,8 +141,6 @@ struct TVRemoteView: View {
                 .background(isPressed ? Theme.hairline : .clear, in: .capsule)
         }
     }
-
-    // MARK: Apps and typing
 
     /// The bar under the remote on an iPhone: the apps, and a field for typing on the TV.
     @ViewBuilder private var bar: some View {

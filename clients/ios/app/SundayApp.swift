@@ -59,7 +59,7 @@ struct SundayApp: App {
         case .listen: Task { await model.start(); await model.listenNow() }
         case .wake: Task { await model.start(); await model.alwaysListen() }
         case .ask(let q): Task { await model.start(); model.ask(q) }
-        case .followUp(let n): Task { await model.start(); await model.say(followUp: n) }
+        case .followUp(let n, let tapped): Task { await model.start(); await model.say(followUp: n, tapped: tapped) }
         }
     }
 }

@@ -3,7 +3,7 @@
 A home voice assistant for one house. Say "Sunday" to a ThirdReality speaker cube, the Mac or the
 iPhone, and Claude answers out loud. The brain runs on a Raspberry Pi: speech recognition and the
 default voice are local models there, and Claude Code on the Pi does the thinking. There is no Home
-Assistant and no cloud speech service. Sunday shows one thing everywhere: the Reactor, an animation.
+Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one thing everywhere: the Reactor, an animation.
 
 ## Where things live
 
@@ -22,9 +22,9 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     The open chat's state is `popup/hooks/chats/useChat.ts`, over `window.chat`
     (`ChatBridgeService.js`). Libraries go in `devDependencies`: nothing is installed beside the app.
   - The chats are kept in one place, the Pi (`~/sunday-phone/state/chat`), and every device fetches
-    them from the car gateway (Car.md). The desktop reaches it through an SSH tunnel of its own
+    them from the car gateway (Phone.md). The desktop reaches it through an SSH tunnel of its own
     (`ChatLinkService.js`).
-  - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
+  - `ChatModelConstants.js` is the one list of models. Every device's picker is fed from it: the Pi
     sends it with the chats. A message that names no model, or one not listed, gets the local model.
     So does every message in a private chat, whatever it names.
   - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless, and `ChatStreamService.js`
@@ -46,7 +46,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
     something else, or to stop, gets Sunday back. First the story's essentials are settled, then Sunday narrates and
     plays every character but the owner's. Plain text is the owner's character; text in brackets or parentheses is
     direction to the narrator.
-  - A tool call a model writes out as text never ran, so `ChatMarkupService.js` takes it out of the
+  - A tool call a model writes out as text never ran, so `ChatMarkupUtility.js` takes it out of the
     answer, except in a code block. A reply that was nothing else fails.
   - What a chat says of the routines comes from `RoutineService.py brief` on the Pi, which every reply may run.
   - Each answer keeps the model that wrote it, and a chat the last one. A Claude Code session is picked

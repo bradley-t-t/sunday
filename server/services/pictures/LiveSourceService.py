@@ -28,7 +28,7 @@ DEFAULT_TOWN = ("Houston", 29.7604, -95.3698)
 # How long each blocking read may take before this minute gives up on it.
 TIMEOUT = {"weather": 15, "sites": 20, "uptime": 5, "truck": 5, "watch": 45}
 
-# The car gateway's own windows (TruckStatusUtility.py and CarUtility.py), in seconds: a confirmed command, a remote-start
+# The car gateway's own windows (TruckStatusUtility.py and CarConfig.py), in seconds: a confirmed command, a remote-start
 # cycle, a briefing play meaning still driving, and a reading from the truck itself.
 COMMAND_FRESH = 15 * 60
 REMOTE_START = 15 * 60

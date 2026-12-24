@@ -82,7 +82,7 @@ def phone_main():
         check("while the phone waits: the question is live for the popups' sync", len(phone_answers.phone_live), 1)
         said, shown, _ = await task
         check("an answer after the phone stopped waiting: the phone hears it's coming, without reading the question back",
-              (wait_given.phone_waiting(said), "time" in said.lower()), (True, False))
+              (said in [w["line"] for w in wait_given.waits_given.values()], "time" in said.lower()), (True, False))
         check("an answer after the phone stopped waiting: what the popups show", shown,
               [("heard", "What time is it?"), ("reply", said), ("done", None)])
         check("an answer after the phone stopped waiting: nothing said late yet", late, [])
@@ -100,7 +100,8 @@ def phone_main():
 
         said, shown, _ = await ask(0.5, fail=True)
         await late_lands()
-        check("a late answer that failed: the phone heard it was coming", wait_given.phone_waiting(said), True)
+        check("a late answer that failed: the phone heard it was coming",
+              said in [w["line"] for w in wait_given.waits_given.values()], True)
         check("a late answer that failed, with no job to find it: the phone hears it's over", late,
               [("What time is it?", phone_answers.PHONE_GAVE_UP)])
         check("a late answer that failed: no longer being worked on", "What time is it?" in voice_sessions.inflight, False)

@@ -106,10 +106,9 @@ from services.jobs.JobSessionService import JobSession  # noqa: E402
 from services.jobs.JobSteerService import JobSteer  # noqa: E402
 from services.jobs.JobStoreService import JobStore  # noqa: E402
 from services.jobs.JobTurnService import JobTurns  # noqa: E402
-from utils.jobs.JobUtility import (  # noqa: E402, F401
-                       PORT,
-                       ACTIVE, JOB_MODEL, LIMIT_WAITING, MAC_HOURS, RECENT, _Live, _claude_env, _signal_group,
-                       describe_jobs, failure_line, label_for, log, since_phrase)
+from constants.jobs.JobConfig import PORT, ACTIVE, JOB_MODEL, LIMIT_WAITING, MAC_HOURS, RECENT, log  # noqa: E402, F401
+from services.jobs.JobProcessService import _Live, _claude_env, _signal_group  # noqa: E402, F401
+from utils.jobs.JobPhraseUtility import describe_jobs, failure_line, label_for, since_phrase  # noqa: E402, F401
 
 
 class JobRunner:

@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "paths": { "@/*": ["./*"] }
   },
-  "include": ["views/**/*.ts", "views/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "hooks/**/*.ts", "models/**/*.ts", "utils/**/*.ts"]
+  "include": ["views/**/*.ts", "views/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "hooks/**/*.ts", "models/**/*.ts", "utils/**/*.ts", "constants/**/*.ts"]
 }

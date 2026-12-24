@@ -11,7 +11,6 @@ contextBridge.exposeInMainWorld("sunday", {
   overlay: (on) => ipcRenderer.send("mb:overlay", on),
   hide: () => ipcRenderer.send("mb:hide"),
   onShown: on("mb:shown"),
-  // a listen started here, and stopping what Sunday is doing
   listen: () => ipcRenderer.invoke("mb:listen"),
   stop: () => ipcRenderer.send("mb:stop"),
   // the menu on the mark: what it shows as it is now, and what was picked in it

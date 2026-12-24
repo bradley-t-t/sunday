@@ -5,7 +5,10 @@ import asyncio
 import json
 import time
 
-from utils.jobs.JobUtility import FINAL, failure_line, label_for, log
+from constants.jobs.JobConfig import FINAL, log
+from utils.jobs.JobPhraseUtility import failure_line, label_for
+
+FLUSH_WAIT = 10.0     # seconds flush() waits; an end not said by then is said after the next start
 
 
 class JobReports:
@@ -51,7 +54,8 @@ class JobReports:
         batch, self.pending, self._flusher = self.pending, [], None
         if not batch:
             return
-        sending = {n for n, _ in batch}
+        sending = {n for n, item in batch if item["kind"] in FINAL}
+        ends = {n: self.store.row(n)["ended"] for n in sending}
         self.sending |= sending
         try:
             await self.report([item for _, item in batch])
@@ -61,8 +65,10 @@ class JobReports:
         finally:
             self.sending -= sending
         for n, item in batch:
-            if item["kind"] in FINAL:
-                self.store.update(n, reported=1, updated=self.store.row(n)["updated"])
+            row = self.store.row(n)
+            # A job picked back up while its end waited to be said has another end to report.
+            if item["kind"] in FINAL and (row["status"], row["ended"]) == (item["kind"], ends[n]):
+                self.store.update(n, reported=1, updated=row["updated"])
 
     async def flush(self):
         """Send whatever is waiting now (for shutdown and tests)."""
@@ -72,7 +78,7 @@ class JobReports:
         self._last = self._first = time.monotonic() - 4 * self.batch
         if self.pending:
             self._flusher = self.spawn(self._flush_later())
-            await self._flusher
+            await asyncio.wait({self._flusher}, timeout=FLUSH_WAIT)
 
     def said(self, row) -> str:
         """What is said for a job that has ended."""

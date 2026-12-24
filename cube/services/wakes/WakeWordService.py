@@ -23,13 +23,12 @@ def probability(model) -> float:
 class WakeWords:
     """Scores every frame on the mic's thread. on_wake_word and on_stop_word are called on the event loop."""
 
-    def __init__(self, cfg, state, speaker, sound, echo, injection, tflite):
+    def __init__(self, cfg, state, speaker, sound, echo, tflite):
         self.cfg = cfg
         self.state = state
         self.speaker = speaker
         self.sound = sound
         self.echo = echo
-        self.injection = injection
         self.loop = None
         self.on_wake_word = None
         self.on_stop_word = None
@@ -66,8 +65,8 @@ class WakeWords:
         self.wake_echo = None            # how much of it its own speaker explains
 
     def choose_feed(self, loud, processed, r):
-        """Which feed the wake word hears this frame: (raw?, probe sound, quiet model's features, fresh
-        model's). `r` is the loopback's power."""
+        """Which feed the wake word hears this frame: (raw?, quiet model's features, fresh model's).
+        `r` is the loopback's power."""
         # The raw feed decides while speech is queued; the tail and its echo go to the denoised feed,
         # so it never wakes on its own last word. The quiet model re-arms only past REARM.
         voiced = self.speaker.busy()
@@ -80,10 +79,6 @@ class WakeWords:
         heard = loud if voiced else processed
         x = np.frombuffer(heard, "<i2").astype(np.float32)
         self.levels.append(10 * np.log10(float(np.square(x).mean()) / 1073741824.0 + 1e-12))
-        probe = self.injection.probe
-        if probe is not None:
-            probe["db"] = max(probe["db"], self.levels[-1])
-            probe["feeds"].add("loud" if voiced else "processed")
         quiet_feats = list(self.features_quiet.process_streaming(processed))
         ref_on = r > 1e4
         if self.ref_was and not ref_on and not voiced:
@@ -94,9 +89,9 @@ class WakeWords:
         self.wake_fresh.probability_cutoff = self.wake_quiet.probability_cutoff
         fresh_feats = list(self.features_fresh.process_streaming(processed)) \
             if self.features_fresh is not None and time.monotonic() < self.fresh_until else []
-        return voiced, probe, quiet_feats, fresh_feats
+        return voiced, quiet_feats, fresh_feats
 
-    def score_wake(self, i, feats, quiet_feats, fresh_feats, voiced, talking, probe):
+    def score_wake(self, i, feats, quiet_feats, fresh_feats, voiced, talking):
         """The wake models and the stop word over the frame's `i`th features, and what they set off."""
         now = time.monotonic()
         qfeats = quiet_feats[i] if i < len(quiet_feats) else None
@@ -115,8 +110,6 @@ class WakeWords:
             # It is saying "Sunday" or "stop" itself right now; that isn't the speaker.
             self.wake.process_streaming(heard_feats)
             self.stop_word.process_streaming(feats)
-            if probe is not None:
-                probe["blocked"] = "its own trigger word"
             return
         fired = self.wake.process_streaming(heard_feats)
         if not voiced and not self.quiet_armed:
@@ -125,30 +118,9 @@ class WakeWords:
             elif fired:
                 log("wake word held: its own voice was still in what the wake word heard")
                 fired = False
-                if probe is not None:
-                    probe["blocked"] = "its own voice still in the wake word"
         by_fresh = fresh_fired and not voiced and not self.sound.on and not fired
         fired = fired or by_fresh
         self.track_near_miss(fired, talking)
-        if probe is not None:
-            probe["peak"] = max(probe["peak"], probability(self.wake))
-            if now < self.fresh_until and self.wake_fresh._probabilities:
-                probe["peak"] = max(probe["peak"], probability(self.wake_fresh))
-                probe["feeds"].add("fresh")
-            probe["fired"] = probe["fired"] or fired
-            if fired and (now <= self.cooldown_until or self.state.listening):
-                probe["blocked"] = "listening" if self.state.listening else "cooldown"
-            if now > probe["until"]:
-                # A test's sound: how close the wake word came, whether or not it fired.
-                self.injection.probe = None
-                log(f"{'probe' if probe.get('dry') else 'injected sound'}: wake peak {probe['peak']:.2f} "
-                    f"(cutoff {self.wake.probability_cutoff:.2f})"
-                    f"{', fired' if probe['fired'] else ''}"
-                    f"{' but ' + probe['blocked'] if probe.get('blocked') else ''}, "
-                    f"{'+'.join(sorted(probe['feeds']))} feed, loudest {probe['db']:.0f} dBFS"
-                    f"{', listening' if self.state.listening else ''}")
-            elif probe.get("dry"):
-                return          # a dry probe never wakes or stops it
         if fired and now > self.cooldown_until and not self.state.listening:
             self.cooldown_until = now + 1.5
             self.wake_level = max(self.levels) if self.levels else -90.0

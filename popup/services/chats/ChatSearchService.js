@@ -12,7 +12,7 @@
 const { execFile } = require("child_process");
 const readline = require("readline");
 const { CLAUDE, signIn, ownEnv } = require("./ChatSignInService.js");
-const { GATE } = require("./ChatModelService.js");
+const { GATE } = require("../../constants/chats/ChatModelConstants.js");
 
 const SEARCH_MS = 120000;
 const RESULT_MAX = 12000;          // characters, which the local model can still read beside the chat

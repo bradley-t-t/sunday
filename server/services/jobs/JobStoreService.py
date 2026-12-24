@@ -6,7 +6,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from utils.jobs.JobUtility import NoJob, RECENT, REUSE_AFTER
+from constants.jobs.JobConfig import RECENT, REUSE_AFTER
 
 SCHEMA = """
 create table if not exists jobs (
@@ -39,6 +39,11 @@ create index if not exists jobs_status on jobs (status);
 """
 # cut: why a job was cut off while it waits to be picked back up ("" otherwise).
 # retry_at: a waiting job doesn't start before this (usage limit, a session that just died).
+
+
+class NoJob(LookupError):
+    def __str__(self):
+        return self.args[0] if self.args else "no such job"
 
 
 class JobStore:

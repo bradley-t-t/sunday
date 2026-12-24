@@ -19,6 +19,40 @@ module.exports = function startLocalDevices({ link, others = () => [] }) {
     return { ok: false, unreachable: !e.status, say: e.status ? "Sunday couldn't do that just now." : "The Core is out of reach." };
   });
 
+  // Volume calls go to a device one at a time, in order. They wait here, so closing the window loses none.
+  const volumes = new Map();       // device -> the calls waiting, while one is on its way
+  const isStep = ({ action }) => action === "up" || action === "down";
+  const signed = ({ action, amount }) => (action === "up" ? amount : -amount);
+
+  // A set replaces the levels and steps still waiting, and steps in a row become one. Nothing else is dropped.
+  // The answer goes to the last call, and null to those it replaced.
+  function volume(args) {
+    return new Promise((tell) => {
+      const isFree = !volumes.has(args.device);
+      let waiting = volumes.get(args.device) || [];
+      const replaced = args.action === "set" ? waiting.filter((w) => isStep(w.args) || w.args.action === "set")
+        : isStep(args) && waiting.length && isStep(waiting.at(-1).args) ? [waiting.at(-1)] : [];
+      waiting = waiting.filter((w) => !replaced.includes(w));
+      const tells = [...replaced.flatMap((w) => w.tells), tell];
+      if (isStep(args) && replaced.length) {
+        const by = signed(replaced[0].args) + signed(args);
+        args = { ...args, action: by > 0 ? "up" : "down", amount: Math.min(100, Math.abs(by)) };
+      }
+      if (isStep(args) && args.amount === 0) tells.forEach((t) => t(null));
+      else waiting.push({ args, tells });
+      volumes.set(args.device, waiting);
+      if (isFree) send(args.device);
+    });
+  }
+
+  async function send(device) {
+    for (let next; (next = volumes.get(device).shift());) {
+      const out = await ask("/devices/do", { tool: "set_volume", arguments: next.args });
+      next.tells.forEach((t, i) => t(i === next.tells.length - 1 ? out : null));
+    }
+    volumes.delete(device);
+  }
+
   function open() {
     if (window()) {
       if (win.isMinimized()) win.restore();
@@ -46,7 +80,7 @@ module.exports = function startLocalDevices({ link, others = () => [] }) {
   }
 
   ipcMain.handle("devices:list", () => ask("/devices?status=0"));
-  ipcMain.handle("devices:call", (_e, tool, args) => ask("/devices/do", { tool, arguments: args || {} }));
+  ipcMain.handle("devices:call", (_e, tool, args) => (tool === "set_volume" ? volume(args) : ask("/devices/do", { tool, arguments: args || {} })));
   ipcMain.on("devices:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
 

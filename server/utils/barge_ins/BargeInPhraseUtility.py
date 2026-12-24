@@ -86,3 +86,8 @@ def regex_decision(heard: str):
 def has_cue(text: str) -> bool:
     """Plain words of a correction: without one, nothing said is taken as one."""
     return bool(REDIRECT.search(text) or CORRECTION_CUE.search(text))
+
+
+def go_on(reason: str) -> dict:
+    """A barge-in decision made by code: what was being said goes on at full volume."""
+    return {"decision": "continue", "reason": reason, "by": "code", "ms": 0}

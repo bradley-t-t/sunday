@@ -1,7 +1,9 @@
 """The truck's recent past: commands sent from here, Uconnect's notifications, the briefing's times and the last status read."""
+import fcntl
 import time
 
-from utils.cars.CarUtility import BRIEFING_FILE, TRUCK_EVENTS, TRUCK_STATUS, read_json, write_json
+from constants.cars.CarConfig import BRIEFING_FILE, TRUCK_EVENTS, TRUCK_STATUS
+from services.files.CarFileService import read_json, write_json
 from utils.trucks.TruckStatusUtility import aware
 
 NOTIF_ACTION = {"REON": "start", "REOFF": "stop", "RDL": "lock", "RDU": "unlock"}
@@ -17,7 +19,10 @@ def record_event(action, ok, at=None, source="sunday"):
         return
     ev = {"action": action, "ok": bool(ok), "at": (at or time.time()), "source": source}
     try:
-        write_json(TRUCK_EVENTS, {"events": (load_local_events() + [ev])[-100:]})
+        TRUCK_EVENTS.parent.mkdir(parents=True, exist_ok=True)
+        with open(TRUCK_EVENTS.with_name("truck-events.lock"), "w") as held:      # each command is a process of its own
+            fcntl.flock(held, fcntl.LOCK_EX)
+            write_json(TRUCK_EVENTS, {"events": (load_local_events() + [ev])[-100:]})
     except OSError:
         pass
 
@@ -63,7 +68,10 @@ def load_briefing_times():
         except (TypeError, ValueError):
             return None
         return v if v > 0 else None
-    return {"armed_at": ts("armed_at"), "gathered_at": ts("gathered_at"), "last": ts("last")}
+    armed_at, gathered_at = ts("armed_at"), ts("gathered_at")
+    if armed_at and armed_at > (gathered_at or 0):
+        armed_at = None         # its briefing is still being gathered, by a read this arm would make stale
+    return {"armed_at": armed_at, "gathered_at": gathered_at, "last": ts("last")}
 
 
 def merge_events(*groups):

@@ -63,10 +63,10 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from services.barge_ins import BargeInService as barge
-from services.repeats.LineKindService import has_content, kind_of
 from services.repeats.RepeatJudgeService import cited, judge, restated
-from services.repeats.SpokenLineService import Line, _contained, compare, covered, words
 from utils.commands.CommandUtility import cli_pairs
+from utils.repeats.LineKindUtility import has_content, kind_of
+from utils.repeats.SpokenLineUtility import Line, _contained, compare, covered, words
 
 log = logging.getLogger("voice")
 
@@ -137,18 +137,19 @@ class Guard:
 
     def earlier(self, line: Line, since: float) -> list:
         """Content since `since` to compare this line with: other utterances, and this one on the same
-        speaker only, so one announcement on two speakers is not a repeat."""
+        speaker only, so one announcement on two speakers is not a repeat. Of two announcements reserved at
+        once, only the later is held against the other, so they cannot refuse each other."""
+        mine = next((x.id for x in self.lines if x.qid == line.qid and x.device == ""), None)
         return [x for x in self.lines if x.at >= since and x.kind == "content" and x is not line
-                and (x.qid != line.qid or x.device == line.device)]
+                and (x.qid != line.qid or x.device == line.device)
+                and not (mine and x.device == "" and x.id > mine)]
 
     def holding(self, line: Line) -> dict:
-        """The verdict on a line that only says the answer is not here yet. It answers nothing, so a
-        question asked again does not make it new: one already said in the last HOLD_WINDOW, with no
-        news said since, has told the listener this. The same words twice inside one reply are a
-        repeat whatever they say, so that is checked first."""
+        """The verdict on a line that only says the answer is not here yet: refused when this reply already said it,
+        or when one was said in the last HOLD_WINDOW with no news since, whatever was asked again."""
         held = [x for x in self.lines if x.at >= line.at - HOLD_WINDOW and x.kind == "holding"]
         for x in reversed(held):
-            if x.qid == line.qid:
+            if x.qid == line.qid and x.device == line.device:
                 rule = compare(line, x)
                 if rule:
                     return {"say": False, "rule": rule, "matched": x}

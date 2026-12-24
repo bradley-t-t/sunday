@@ -10,7 +10,7 @@ const path = require("path");
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron");
 const chatEngine = require("./ChatEngineService.js");
 const chatLink = require("./ChatLinkService.js");
-const { modelOf } = require("./ChatModelService.js");
+const { modelOf } = require("../../constants/chats/ChatModelConstants.js");
 
 const TUNNEL_PORT = 18795;         // the Mac's end of the tunnel, so one left by a crash is used again
 const LIST_MS = 5000;              // how often the list is fetched while the window is in front

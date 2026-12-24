@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Act as a cube: speak a sentence with macOS `say`, send it to the server, save the reply to reply.wav.
+"""Act as a cube: speak a sentence with macOS `say`, send it to the server, then save the
+reply as sunday-reply.wav in the temp folder and play it.
 Usage: tools/Ask.sh "What's a good name for a cat?" [ws://<host>:8794]"""
 
 import asyncio

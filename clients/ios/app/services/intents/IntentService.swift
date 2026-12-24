@@ -55,7 +55,7 @@ struct SundayShortcuts: AppShortcutsProvider {
 
 @MainActor
 final class IntentBridge: ObservableObject {
-    enum Pending: Equatable { case listen, wake, ask(String), followUp(Int) }
+    enum Pending: Equatable { case listen, wake, ask(String), followUp(Int, tapped: Date) }
     static let shared = IntentBridge()
     @Published var pending: Pending?
 }

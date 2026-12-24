@@ -5,9 +5,8 @@ DEST=$HOME/sunday-phone
 OLD=$HOME/sunday-car
 restart=
 failed=
-# The gateway was installed as ~/sunday-car and sunday-car.service before it was named for the phone.
-# Move that install across once, venv/, state/ and the log with it, so the two never run side by side
-# on the gateway's one port and no second copy is left.
+# An install at ~/sunday-car moves across whole, venv/, state/ and the log with it: two gateways can't share
+# the one port.
 if [ -d "$OLD" ] && [ ! -e "$DEST" ]; then
   sudo systemctl stop sunday-car 2>/dev/null
   mv "$OLD" "$DEST" && rm -f "$DEST/sunday-car.service" "$HOME/voice-assistant/data/car-deployed.sha" && echo "$(date -Is) phone: moved $OLD to $DEST" && restart=1 \
@@ -30,14 +29,52 @@ for f in $(git ls-files popup/services/chats popup/constants/prompts popup/const
     *) modules="$modules $f" ;;
   esac
 done
-# Files DEST does not have go first, then the changed ones, then the start-up files, so nothing already
-# there names a file that has not landed: a truck command, a chat or the voice server can load it at any
-# moment. A failed copy stops the rest for the same reason.
+# Files DEST does not have go first, then the changed ones, then the start-up files, and each one only after
+# every file it imports, so nothing already there names a file or a function that has not landed: a truck
+# command, a chat or the voice server can load it at any moment. A failed copy stops the rest for the same reason.
 missing=
 for f in $modules; do
   [ -e "$DEST/${f#phone/}" ] || missing="$missing $f"
 done
-for f in $missing $modules $starts; do
+order=$(python3 - $missing $modules $starts <<'ORDER'
+import ast, os, re, sys
+
+files = list(dict.fromkeys(sys.argv[1:]))
+known, placed = set(files), set()
+
+
+def imports(f):
+    """The files f imports, at the top or inside a function."""
+    text = open(f, encoding="utf-8").read()
+    if f.endswith(".js"):
+        return [os.path.normpath(os.path.join(os.path.dirname(f), r))
+                for r in re.findall(r"""require\(\s*["'](\.[^"']+)["']""", text)]
+    if not f.endswith(".py"):
+        return []
+    names = []
+    for n in ast.walk(ast.parse(text, f)):
+        if isinstance(n, ast.Import):
+            names += [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            names += [n.module] + [n.module + "." + a.name for a in n.names]
+    return ["phone/" + name.replace(".", "/") + ".py" for name in names]
+
+
+def place(f):
+    if f in placed:
+        return
+    placed.add(f)
+    for d in imports(f):
+        if d in known:
+            place(d)
+    print(f)
+
+
+for f in files:
+    place(f)
+ORDER
+) || { echo "$(date -Is) phone: the files could not be put in order, so nothing was copied"; exit 1; }
+for f in $order; do
   to=${f#phone/}
   cmp -s "$f" "$DEST/$to" && continue
   mkdir -p "$DEST/$(dirname "$to")" && cp "$f" "$DEST/$to" \
@@ -60,6 +97,13 @@ for d in constants services utils; do
     rm -rf "$DEST/$p" && echo "$(date -Is) phone: removed empty $p/" && restart=1
   done
 done
+# The chat engine's files that the repo no longer has.
+if [ -z "$failed" ] && [ -d "$DEST/popup" ]; then
+  for p in $(cd "$DEST" && find popup -type f -name '*.js'); do
+    case " $modules $starts " in *" $p "*) continue ;; esac
+    rm -f "$DEST/$p" && echo "$(date -Is) phone: removed old $p"
+  done
+fi
 # The systemd unit, filled in for this user and home, installed when it differs.
 unit=$(mktemp)
 sed -e "s|@USER@|$(id -un)|g" -e "s|@HOME@|$HOME|g" deploy/sunday-phone.service > "$unit"

@@ -1,9 +1,43 @@
 """The voice server as the phone uses it: its key, its voice, its own answers and its conversation."""
 import json
+import urllib.parse
+import urllib.request
 
-from utils.cars.CarUtility import VOICE_DATA, log, voice_request
+from constants.cars.CarConfig import VOICE, VOICE_DATA
+from services.files.CarFileService import log
 
 PHONE_KEY = VOICE_DATA / "phone_key"
+
+
+def voice_request(path, q=None, *, timeout, key=None):
+    """The body (bytes) of the voice server's answer to path, asked with the fields in q. key goes
+    in X-Sunday-Key, even when empty; None sends no such header. Raises as urlopen does."""
+    req = urllib.request.Request(VOICE + path + ("?" + urllib.parse.urlencode(q) if q is not None else ""),
+                                 headers={} if key is None else {"X-Sunday-Key": key})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def voice_json(path, q=None, *, timeout, key=None):
+    """voice_request's answer read as JSON, {} when it is empty. Raises ValueError when it isn't JSON."""
+    return json.loads(voice_request(path, q, timeout=timeout, key=key).decode() or "{}")
+
+
+def voice_words(pcm, *, timeout, key):
+    """The words in a clip (16 kHz mono s16le), from the voice server's recognizer. It takes sound only over
+    a websocket. Raises OSError when it can't be reached or refuses, ValueError when it can't use the clip."""
+    from websockets.exceptions import WebSocketException
+    from websockets.sync.client import connect
+    try:
+        with connect(VOICE.replace("http", "ws", 1) + "/dictate", additional_headers={"X-Sunday-Key": key},
+                     open_timeout=10) as ws:
+            ws.send(pcm)
+            answer = json.loads(ws.recv(timeout=timeout))
+    except WebSocketException as e:
+        raise ConnectionError(type(e).__name__) from e
+    if "text" not in answer:
+        raise ValueError(answer.get("error"))
+    return answer["text"]
 
 
 def phone_key():

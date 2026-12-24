@@ -3,7 +3,8 @@ course, pass on its news, take its end, pick it back up."""
 
 import json
 
-from utils.jobs.JobUtility import ACTIVE, FINAL, NoJob, log
+from constants.jobs.JobConfig import ACTIVE, FINAL, log
+from services.jobs.JobStoreService import NoJob
 
 
 class JobSteer:

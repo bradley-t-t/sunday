@@ -193,9 +193,8 @@ def says_the_day(text: str, now: float) -> bool:
     return named
 
 
-# The judge calls "It's 7:20." unsourced on about one run in eight, though rule E exempts the time, so
-# the time is settled here from the clock as the day is: a reply that is only the time this clock says
-# (to within TIME_SLACK minutes either way, for the seconds between reading it and saying it) is ok.
+# The judge calls "It's 7:20." unsourced on about one run in eight, though rule E exempts the time, so the clock
+# settles it, as it does the day. Minutes either way, for the time between reading the clock and saying it.
 TIME_SLACK = 2
 _TIME_OPENER = re.compile(r"^(?:it(?:['’]?s| is)|the time(?:['’]s| is))(?:\s+(?:currently|now|right now))?\s+",
                           re.I)
@@ -216,11 +215,8 @@ def says_the_time(text: str, now: float) -> bool:
     return False
 
 
-# Rules A and E both exempt the assistant's own account of how it went wrong when asked, and the
-# prompt gives the replay's own-mistake sentence as ok, yet the judge refused it under E on 13 runs in
-# 15, and under A on 2 in 15 once E was settled. So after a how-or-why question, a reply whose every
-# sentence opens in the first person and stays in the past tense is not put to A or E. B, C and D are
-# still judged; a present-tense claim, a figure, or a sentence about anything else keeps both.
+# The judge refuses an honest account of its own mistake under E (13 runs in 15) and A (2 in 15), so after a
+# how-or-why question a reply all in first-person past tense, with no figure or present claim, skips both, not B, C, D.
 OWN_ACCOUNT_QUESTION = re.compile(
     r"\b(?:how|why)\b[^?.!]*\b(?:happen\w*|wrong|old|stale|mistake\w*|miss\w*|give me|got that|get that|"
     r"said that|say that)\b|\bhow come\b|\bwhat went wrong\b", re.I)
@@ -308,9 +304,8 @@ async def check(text: str, question: str = "", tools=(), in_progress=(), kind: s
     flags = prefilter(text, in_progress, rules)
     if not flags and not ALWAYS_JUDGE:
         return {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-    # A verdict stands only on a rule the prefilter found words for: the judge named C for speech holding
-    # none of rule C's words on 5 runs in 15. It still reads every rule, since a case naming only the
-    # flagged ones pulls its verdict onto them.
+    # The judge also names rules the speech has no words for (C on 5 runs in 15), so a verdict stands only on a rule
+    # the prefilter flagged. It is still shown every rule: a case naming only those pulls its verdict onto them.
     judged = rules if ALWAYS_JUDGE else "".join(flags)
     if "E" in judged and "D" in rules:
         judged += "D"    # an unchecked "still working on it" is named under D as readily as E

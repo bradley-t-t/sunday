@@ -6,7 +6,7 @@ import traceback
 from services.answers.PhoneAnswerService import NO_ANSWER, answer_text, remember_answer
 from services.voices.PhoneVoiceService import speak
 from utils.answers.AnswerPieceUtility import pieces
-from utils.cars.CarUtility import log
+from services.files.CarFileService import log
 from utils.trucks.TruckIntentUtility import truck_intent
 
 STREAM_KEEP_S = 600     # how long an unfinished streaming answer is kept for its next pieces

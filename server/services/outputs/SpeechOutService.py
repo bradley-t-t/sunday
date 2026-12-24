@@ -15,7 +15,8 @@ from utils.environments.EnvironmentUtility import env_float, env_int
 from constants.voices.VoiceConfig import (
     AT_COMPUTER, DATA, HERE, LATE_HERE, LATE_KEEP, LATE_LISTEN_GRACE, LATE_QUIET, LATE_TRIES, LATE_TURN_WAIT, log,
     spawn, started_at)
-from services.voices.VoiceModelService import notes, speakable
+from services.memories.VoiceNotesService import notes
+from utils.replies.SpokenReplyUtility import speakable
 from services.devices.CubeRegistryService import cubes, speakers, viewers
 
 # Who holds the conversation (TalkModeService.py): Sunday's own answer path ("local"), Grok, or an
@@ -259,6 +260,7 @@ class LateItem:
         self.tries = 0
         self.came = ["/late" if source == "late" else "/say"]
         self.done_at = 0.0
+        self.done = asyncio.Event()    # set once it is settled: heard, stopped or given up on
 
 
 late_items: list = []
@@ -401,6 +403,7 @@ async def late_play(item: LateItem, targets: list):
                  "once he is done", item.qid, "; ".join(f"{c.device}: {o}" for c, o in zip(targets, outs)))
     if item.state != "waiting":
         item.done_at = time.time()
+        item.done.set()
 
 
 async def late_worker():
@@ -418,6 +421,8 @@ async def late_worker():
             item.tries += item.state == "waiting"
             item.state = "unheard" if item.tries >= LATE_TRIES else "waiting"
             item.done_at = time.time()
+            if item.state != "waiting":
+                item.done.set()
             await asyncio.sleep(1)
 
 

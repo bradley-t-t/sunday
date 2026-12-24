@@ -1,8 +1,8 @@
 """What the phone's widgets show, from files on the Pi only."""
 import time
 
-from utils.cars.CarUtility import (BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS,
-                                   read_json)
+from constants.cars.CarConfig import BRIEFING_FILE, DRIVE_RECENT_S, REMOTE_START_S, STATE, TRUCK_EVENTS, TRUCK_STATUS
+from services.files.CarFileService import read_json
 
 
 def widget_command(cmd, brief, now=None):

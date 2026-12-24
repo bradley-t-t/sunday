@@ -8,7 +8,7 @@ from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
     arb, at_it_now, computer_playing, cubes, cubes_hearing, cubes_listening, others_saying_trigger, over_woken,
     playing_machines, speakers)
-from services.voices.VoiceModelService import go_on
+from utils.barge_ins.BargeInPhraseUtility import go_on
 
 
 class WakeArbiter:

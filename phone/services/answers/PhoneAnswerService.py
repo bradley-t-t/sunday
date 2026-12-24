@@ -4,7 +4,9 @@ import re
 import time
 
 from services.voices.PhoneVoiceService import noted, speak, voice_phone, voice_text
-from utils.cars.CarUtility import STATE, ask_truck, log, read_json, write_json
+from constants.cars.CarConfig import STATE
+from services.files.CarFileService import log, read_json, write_json
+from services.trucks.TruckCommandService import ask_truck
 from utils.trucks.TruckIntentUtility import truck_intent
 
 NO_ANSWER = "Sorry, I couldn't get you an answer just now."
@@ -19,11 +21,11 @@ SAID_TO_OTHERS = {"sir", "ma'am", "maam"}
 ACKS = {"okay", "ok", "k", "alright", "right", "cool", "thanks", "thank", "you", "got", "it", "sure", "yeah",
         "yep", "yes", "no", "nope", "nah", "fine", "good", "great", "perfect", "awesome", "nice", "uh", "um", "huh",
         "mm", "mhm", "hmm", "oh", "so", "well", "and"}
-ASKED_WITHIN_S = 120    # a bare "yes" this soon after Sunday asked something answers her
+ASKED_WITHIN_S = 120    # a bare "yes" this soon after Sunday asked something is an answer to it
 
 
 def overheard(heard):
-    """Why `heard` is his talk with someone else rather than a question for Sunday, or ''."""
+    """Why `heard` was said to someone else and is no question for Sunday, or ''."""
     words = re.findall(r"[a-z0-9']+", heard.lower())
     if not words or "sunday" in words:
         return ""

@@ -88,8 +88,7 @@ host_selftest_run() {
 host_selftest() {
   host_selftest_run "$1" && return
   echo "the $1 part failed on the host; running it once more before the deploy is called off" >&2
-  # A release that is really broken fails both runs, so nothing here is let through. One lost race with
-  # no rerun failed a release on the same code and then failed putting the last one back.
+  # A release that is really broken fails both runs, so nothing here is let through.
   host_selftest_run "$1" || { echo "$2" >&2; exit 1; }
 }
 # Real Mac wakes replayed on the models here: only a wake that heard its name is answered.

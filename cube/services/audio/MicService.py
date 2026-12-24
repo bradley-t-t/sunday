@@ -11,14 +11,13 @@ EAR_HANG_S = 1.0            # the open ear stays open this long after it stops t
 
 
 class Mic:
-    def __init__(self, cfg, state, speaker, aec, sound, echo, wakes, injection, link):
+    def __init__(self, cfg, state, speaker, aec, sound, echo, wakes, link):
         self.state = state
         self.speaker = speaker
         self.aec = aec
         self.sound = sound
         self.echo = echo
         self.wakes = wakes
-        self.injection = injection
         self.link = link
         self.loop = None
         self.gain = 10 ** (cfg["mic_gain_db"] / 20)
@@ -38,17 +37,7 @@ class Mic:
                 log("capture ended, exiting for a restart")
                 os._exit(1)
             x = np.frombuffer(raw, dtype="<i2").reshape(FRAME, 4)
-            mic = x[:, 0].copy()
-            inj = None
-            if self.injection.mixin:
-                # A test's sound goes in where the room's would, ahead of the echo canceller,
-                # so the wake word hears it through the same processing as the speaker's voice.
-                inj = np.frombuffer(self.injection.mixin.popleft(), "<i2").astype(np.float32)
-                mic = np.clip(mic.astype(np.float32) + inj / self.gain, -32768, 32767).astype("<i2")
-                if not self.injection.mixin:
-                    self.injection.inject_ended = time.monotonic()
-                    log("injected speech ended")
-            mic = mic.tobytes()
+            mic = x[:, 0].copy().tobytes()
             ref = x[:, 2].copy().tobytes()
             cancelled, processed = self.aec.process(mic, ref)
             self.echo.measure(x[:, 0], x[:, 2], cancelled)
@@ -71,25 +60,13 @@ class Mic:
             # While it talks, the wake word uses a fixed gain: the preprocessor's AGC would boost its
             # own voice and bury "sunday".
             loud = np.frombuffer(cancelled, "<i2").astype(np.float32) * self.gain
-            # A dry probe is for the wake word alone: the brain is sent the room without it.
-            sent = np.clip(loud - inj, -32768, 32767).astype("<i2").tobytes() \
-                if inj is not None and self.injection.probe is not None and self.injection.probe.get("dry") else None
             loud = np.clip(loud, -32768, 32767).astype("<i2").tobytes()
-            sent = sent or loud
             self.wakes.recent.append(loud)
             self.echo.residual.append((r > 1e4, 10 * np.log10(float(np.square(
                 np.frombuffer(loud, "<i2").astype(np.float32)).mean()) + 1.0), mic_db))
-            if self.injection.watch_until > time.monotonic():
-                self.injection.watch_n += 1
-                if self.injection.watch_n % 10 == 0:
-                    def dbfs(b):
-                        a = np.frombuffer(b, "<i2").astype(np.float32)
-                        return 10 * np.log10(float(np.square(a).mean()) / 1073741824.0 + 1e-12)
-                    log(f"watch: gain {self.aec.agc_gain_db()} dB, loud {dbfs(loud):.0f}, processed "
-                        f"{dbfs(processed):.0f} dBFS, ref {'on' if r > 1e4 else 'off'}, sounding {self.sound.on}")
-            voiced, probe, quiet_feats, fresh_feats = self.wakes.choose_feed(loud, processed, r)
+            voiced, quiet_feats, fresh_feats = self.wakes.choose_feed(loud, processed, r)
             for i, feats in enumerate(self.wakes.features.process_streaming(loud)):
-                self.wakes.score_wake(i, feats, quiet_feats, fresh_feats, voiced, talking, probe)
+                self.wakes.score_wake(i, feats, quiet_feats, fresh_feats, voiced, talking)
             now = time.monotonic()
             if talking:
                 self.talked_at = now
@@ -102,7 +79,7 @@ class Mic:
                 batch = bytearray()
                 self.loop.call_soon_threadsafe(self.link.ear_state, ear)
             if self.state.listening or ear:
-                batch += self.injection.injected.popleft() if self.injection.injected and self.state.listening else sent
+                batch += loud
                 if len(batch) >= FRAME * 2 * 2:   # 20 ms per websocket frame
                     data, batch = bytes(batch), bytearray()
                     self.loop.call_soon_threadsafe(self.link.forward, data, ear)

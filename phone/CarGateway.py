@@ -24,7 +24,9 @@ from services.feeds import HomeFeedService as home_feed
 from services.follow_ups.PhoneFollowUpService import followup_text, followups_after
 from services.voices.PhoneVoiceService import phone_key, speak
 from services.widgets.WidgetStatusService import cached_status
-from utils.cars.CarUtility import STATE, log, voice_json
+from constants.cars.CarConfig import STATE
+from services.files.CarFileService import log
+from services.voices.PhoneVoiceService import voice_json
 from utils.trucks.TruckIntentUtility import truck_intent    # TruckAnswerService.py calls it here
 
 PORT = 8795
@@ -65,10 +67,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(code, json.dumps(data).encode(), "application/json")
 
     def asked_mark(self):
-        """What a timed line says about where the question came from: nothing for the phone and the
-        truck, which reach this gateway only through the Funnel and so carry a forwarded address, and
-        " (local probe)" for a call made on this machine. The answer-speed measure reads those lines
-        and counts the unmarked ones, so a test run here is never mistaken for an answer anyone heard."""
+        """The mark of a timed line: " (local probe)" for a call made on this machine, "" for one through the Funnel, the
+        phone's and the truck's only way in, which adds a forwarded address. Answer speed is measured on unmarked lines only."""
         return "" if self.headers.get("X-Forwarded-For") else " (local probe)"
 
     def admitted(self):
@@ -242,7 +242,9 @@ class Handler(BaseHTTPRequestHandler):
             lat, lon = header("X-Sunday-Lat"), header("X-Sunday-Lon")
             phone = (lat, lon) if lat is not None and lon is not None else None
             out = routine.ask(arg(q, "slot"), phone, arg(q, "test").lower() in ("1", "true", "yes"), wait)
-        return self.send_json(out, 200 if out.get("ok") else 400)
+        self.send_json(out, 200 if out.get("ok") else 400)
+        if out.get("done") and not out.get("repeat"):
+            routine.collected(out["id"])
 
     def routines(self):
         """The widgets' routines: every one on the Core and in Claude."""
@@ -284,9 +286,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("briefing not voiced: %s" % e)
             return self.send(502, b"sunday failed\n")
+        self.send(200, wav, "audio/wav")
         briefing.mark_briefing()
         log("briefing %d word(s) in %.1fs" % (len(said.split()), time.time() - started))
-        self.send(200, wav, "audio/wav")
 
     def stream(self, path, q):
         """The streaming shortcut: /phone/stream starts the answer and sends its first piece,

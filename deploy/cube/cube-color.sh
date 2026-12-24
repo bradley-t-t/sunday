@@ -1,14 +1,6 @@
 #!/bin/sh
-# cube-color.sh — set the ThirdReality cube's RGB indicator LED.
-#
-# Usage:
-#   cube-color.sh <R> <G> <B>     # three values, each 0-255 (clamped)
-#   cube-color.sh <name>          # named color (see list below)
-#
-# Named colors: off, red, green, blue, white, calm, calm-blue,
-#               purple, cyan, amber
-#
-# The stock tr_ledring daemon writes the same files on a voice event, so a color holds until the next one.
+# Sets the cube's RGB light. The stock tr_ledring daemon writes the same files on a voice event, so a
+# color holds until the next one.
 
 LED_DIR=/sys/class/leds
 

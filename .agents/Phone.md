@@ -9,9 +9,6 @@ phone key in `X-Sunday-Key`.
   file under `phone/` but `requirements.txt` may share a path with one under `server/`.
 - `phone/services/trucks/TruckService.py`: one truck command or status read through Uconnect
   (py-uconnect); prints one JSON line. `phone/utils/trucks/TruckStatusUtility.py` words a status read.
-- `phone/services/briefings/`: the spoken drive briefing, built with no model.
-- `phone/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
-- `phone/utils/cars/CarUtility.py`: shared paths, JSON files, the log, clock times, running `TruckService.py`.
 
 ## Questions
 
@@ -25,8 +22,7 @@ phone key in `X-Sunday-Key`.
 - Anything else goes to the voice server's `/phone` (or `/phone/text` for the streaming routes).
   The gateway voices the words through the voice server's localhost-only `/speak`.
 - Shortcuts can't play audio while it downloads, so the streaming shortcut fetches the answer a
-  piece at a time. Each piece is voiced at 24 kHz as soon as its words are in, so the first
-  sentence plays without waiting on the rest.
+  piece at a time, each voiced at 24 kHz as soon as its words are in.
 
 ## Chats
 
@@ -53,6 +49,8 @@ phone key in `X-Sunday-Key`.
 - `phone/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
   command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-phone.sh`
   copies the engine to `~/sunday-phone/popup`. The chats are in `state/chat`.
+  A call that changes a chat holds its `turn()`, since an engine command that changes a chat writes it
+  whole. A reply written on the Core saves without it, and `is_held()` keeps other saves out until it ends.
 - A `model` is an id from the list. Without one it is the local model, and a private chat has no other.
   A wake for a Claude model is answered at once and leaves the PC alone.
 - A reply's events are `chat`, `status`, `token`, `step`, `file`, `answer`, then `done` or `error`. `answer`
@@ -69,8 +67,6 @@ phone key in `X-Sunday-Key`.
 
 ## The truck
 
-    GET /car/status    the widgets' JSON
-
 - `TruckService.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`,
   `uconnect-pin`) through `~/bin/with-credential.py` and runs under `venv/`.
 - Uconnect's remote-status snapshot can stay stale for days, and this truck supports no live
@@ -81,7 +77,7 @@ phone key in `X-Sunday-Key`.
   minutes means the truck is being driven. Range and tires count as current only while their
   report is under two hours old and the truck hasn't been driven since. Every answer names its
   source and time.
-- `/car/status` answers from files only and never wakes the truck: the last status read
+- `GET /car/status`, the widgets' JSON, comes from files only and never wakes the truck: the last status read
   (`state/truck-status.json`), the last command, the last briefing's words and the last answer's
   words (`state/last-answer.json`).
 
@@ -117,6 +113,9 @@ phone key in `X-Sunday-Key`.
   it can't say, the phone is at work.
 - Home and work are in `state/places.json`, on the Pi only. A failing Ram service is retried for
   about two minutes. Each slot runs once a day.
+- A run holds `state/routine-<slot>.lock` while it lives and writes each command down before sending it. The
+  Pi's clock waits up to half an hour for a run already going, then asks again. When that run died, the next
+  one does it, or, once a start or unlock may have been sent, sends nothing and ends `unknown`.
 - A run on the Pi's clock sends what it did to the phone as a follow-up (a skip only shows in the
   list). A run that can't tell where the truck is ends `unknown`, not skipped: it goes to the phone
   and prints a `decision` status, so the ledger raises it. The app's Run Truck Routine action asks the same way, with where the phone is:

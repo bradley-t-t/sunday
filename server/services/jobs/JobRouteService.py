@@ -3,7 +3,9 @@
 import asyncio
 import time
 
-from utils.jobs.JobUtility import MAC_WAITING, NoJob, log, words
+from constants.jobs.JobConfig import MAC_WAITING, log
+from services.jobs.JobStoreService import NoJob
+from utils.jobs.JobPhraseUtility import words
 
 
 class JobRoutes:

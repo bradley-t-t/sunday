@@ -38,6 +38,7 @@ threshold can be set again from what really happened.
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -410,9 +411,34 @@ def chunks(audio: np.ndarray, secs: float = 3.0) -> list:
     return [c for c in out if len(c) >= RATE * 1.2]
 
 
+def _server_stopped():
+    """Exits unless systemd says the voice server is stopped: it holds the voiceprint in memory from its start and
+    saves its own copy over these files. /health cannot tell, since a loading or slow server does not answer it."""
+    try:
+        state = subprocess.run(["systemctl", "is-active", "voice-assistant"], capture_output=True, text=True,
+                               timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"systemctl could not say whether the voice server is stopped, so nothing was changed: {e}")
+    if state in ("active", "activating", "deactivating", "reloading"):
+        sys.exit("the voice server is running: stop it first, or it writes its own samples back over these")
+    if state not in ("inactive", "failed"):
+        sys.exit(f"systemctl could not say whether the voice server is stopped, so nothing was changed: {state!r}")
+
+
+class _ByHand(SpeakerCheck):
+    """The voiceprint as a command changes it: the server may have started since the command did, so every save asks."""
+
+    def save(self):
+        _server_stopped()
+        super().save()
+
+
 def main(argv):
-    sc = SpeakerCheck()
     cmd = argv[0] if argv else "status"
+    by_hand = cmd in ("enroll", "impostors", "rebuild", "retune", "mode")
+    if by_hand:
+        _server_stopped()
+    sc = _ByHand() if by_hand else SpeakerCheck()
     if cmd == "status":
         print(json.dumps(sc.status(), indent=1))
     elif cmd == "enroll":
@@ -429,6 +455,7 @@ def main(argv):
                 if emb is not None:
                     embs.append(emb)
                     names.append(str(p.relative_to(d)))
+        _server_stopped()
         np.savez(sc.dir / "impostors.npz", emb=np.stack(embs), names=np.array(names))
         sc.load()
         sc.retune()
@@ -439,12 +466,6 @@ def main(argv):
             r = sc.check(_load_wav(p))
             print(f"{r['score']}\t{r['verdict']}\t{r['speech_s']}s\t{r['ms']}ms\t{p}")
     elif cmd == "rebuild":
-        import urllib.request
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8794/health", timeout=2)
-            sys.exit("the voice server is running: stop it first, or it writes its own samples back over these")
-        except OSError:
-            pass
         print(json.dumps(sc.rebuild(), indent=1))
     elif cmd == "retune":
         sc.retune()

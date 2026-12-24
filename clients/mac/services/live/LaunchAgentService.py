@@ -23,11 +23,8 @@ def plist(script, dest=None) -> dict:
     return {"Label": LABEL, "ProgramArguments": args, "StartInterval": EVERY, "RunAtLoad": True,
             "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG),
             "EnvironmentVariables": {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
-            # The shared connection to the Pi is the whole point of to_pi(), and it is an ssh master
-            # this run leaves behind for the next one. launchd kills a job's whole process group
-            # when the job exits, master and all, so without this the socket is gone by the next
-            # minute and every run dials the proxy again. Nothing else outlives a run here, so
-            # abandoning the group leaves exactly that one process.
+            # launchd kills a job's whole process group when the job exits, which would take the shared ssh
+            # connection to_pi() leaves for the next run.
             "AbandonProcessGroup": True,
             # A run is a second or two; anything near this is ssh stuck, not work.
             "ExitTimeOut": 30}

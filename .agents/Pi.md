@@ -1,7 +1,5 @@
 # The Pi and the cube as machines
 
-Read before changing `deploy/pi/`, `site/`, or rebuilding the Pi or the cube.
-
 ## What sets up the Pi
 
 - `deploy/pi/`: settings files at the paths they have on the machine, and `packages.txt`, the packages
@@ -19,9 +17,6 @@ Read before changing `deploy/pi/`, `site/`, or rebuilding the Pi or the cube.
   reveal them. `deploy/deploy-site.sh` stops when either is missing.
 - The cube's factory files and firmware: they belong to ThirdReality, Amlogic and their suppliers.
 
-The private originals of all of these are in the archived private repos `sunday-pi` (the Pi) and
-`sunday-cube` (the speaker). Neither is changed any more.
-
 ## Rebuilding the Pi
 
 1. Raspberry Pi OS 64-bit (Debian 12) with the user `sunday`, then add the NodeSource, Docker and
@@ -29,7 +24,8 @@ The private originals of all of these are in the archived private repos `sunday-
 2. Clone this repo and run `deploy/deploy-pi.sh`.
 3. Put back `~/.config/owner/owner.json`, `~/.claude/config/machine.env` and the private files in `~/live-agent`.
 4. Copy the jobs in `ops/` to `~/bin`: the autodeploy only refreshes copies already there.
-5. Run `deploy/deploy-server.sh`, then `~/bin/voice-autodeploy.sh --force` for the rest.
+5. Run `deploy/deploy-server.sh`, then `~/bin/voice-autodeploy.sh --force` for the rest. Exit 75 means
+   another run, or an iPhone install or replay it started, is still going: run it again when that ends.
 
 ## Rebuilding the cube
 

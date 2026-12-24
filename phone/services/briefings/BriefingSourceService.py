@@ -8,7 +8,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from constants.briefings.BriefingConfig import OWNER, TOWN
-from utils.cars.CarUtility import HOME, ask_truck, log, read_json
+from constants.cars.CarConfig import HOME
+from services.files.CarFileService import log, read_json
+from services.trucks.TruckCommandService import ask_truck
 
 LEADS = HOME / "pipeline" / "leads.json"
 MAC = "trenton-mini"

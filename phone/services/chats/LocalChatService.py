@@ -1,8 +1,6 @@
-"""Every device's chats with Sunday, kept here on the Core. Each call runs the chat engine
-(popup/services/chats/ChatCommandService.js). What the iPhone is told is written here, by the engine. What
-the Mac or the PC is told is written there (ChatHostService.js), which hands over each thing that happens.
-Either way the reply is kept here as those lines, so it goes on with nobody following it, and any device
-picks it up where it stands. What is said is never logged."""
+"""Every device's chats with Sunday, kept on the Core; what is said is never logged. Each reply is kept as its events,
+written here by the engine (ChatCommandService.js) or handed over by the Mac or the PC (ChatHostService.js), so any
+device can pick it up."""
 import json
 import os
 import subprocess
@@ -11,7 +9,8 @@ import time
 import uuid
 from pathlib import Path
 
-from utils.cars.CarUtility import HERE, HOME, STATE, log
+from constants.cars.CarConfig import HERE, HOME, STATE
+from services.files.CarFileService import log
 
 ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-phone.sh puts popup/'s part inside ~/sunday-phone
 DATA = STATE / "chat"
@@ -27,10 +26,30 @@ replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over", 
                         # for one written on another computer, "told" what it is to do and "seen" its last word
 lock = threading.Lock()
 listing = {"moves": 0, "at": -1, "said": {}}     # the engine's list, kept until a chat changes
+# Held by whatever changes a chat, since the engine reads a chat whole and saves it whole. Never two at once.
+turns = [threading.Lock() for _ in range(32)]
 
 
 class Busy(ValueError):
     """The chat is being answered, maybe from another device."""
+
+
+def turn(chat_id):
+    """The lock of one chat. Take it before `lock` and a reply's "cond", never inside them, and never call
+    give_up() or writing() while holding it: they take other chats' turns."""
+    return turns[hash(chat_id) % len(turns)]
+
+
+def unfinished(chat_id):
+    """The replies being written in a chat. Asked inside its turn()."""
+    with lock:
+        return [r for r in replies.values() if r["chat"] == chat_id and not r["over"]]
+
+
+def is_held(chat_id):
+    """Whether an engine here is writing a reply in the chat. It holds the chat as it was when the reply
+    began and saves that at the end, over anything saved in between."""
+    return any(r["proc"] for r in unfinished(chat_id))
 
 
 def engine(what):
@@ -38,7 +57,8 @@ def engine(what):
     root = next((r for r in (HERE, HERE.parent) if (r / ENGINE).exists()), HERE)
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
     env.setdefault("HOME", str(HOME))
-    return {"args": ["node", str(root / ENGINE), str(DATA), what], "env": env, "text": True, "encoding": "utf-8"}
+    return {"args": ["node", str(root / ENGINE), str(DATA), what], "env": env, "text": True, "encoding": "utf-8",
+            "errors": "replace"}     # an engine killed in the middle of a letter still ends its reply
 
 
 def ask(what, body):
@@ -89,17 +109,20 @@ def give_up():
         gone = [(k, r) for k, r in replies.items()
                 if r["proc"] is None and not r["over"] and time.time() - r["seen"] > GONE_S]
     for reply_id, r in gone:
-        said = {"token": [], "step": [], "file": []}
-        for e in r["lines"]:
-            if e.get("type") == "answer":
-                said["token"] = [e["text"]]     # in place of the words before it
-            elif e.get("type") in said:
-                said[e["type"]].append(e["text"])
-        add(r, {"type": "error", "why": "unreachable"}, over=True)
-        ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable",
-                       "answer": {"text": "".join(said["token"]), "steps": said["step"], "files": said["file"]}})
-        moved()
-        let_go(reply_id)
+        with turn(r["chat"]):
+            if r["over"] or time.time() - r["seen"] <= GONE_S or is_held(r["chat"]):
+                continue        # it ended or came back while this waited, or the chat can't be saved yet
+            said = {"token": [], "step": [], "file": []}
+            for e in r["lines"]:
+                if e.get("type") == "answer":
+                    said["token"] = [e["text"]]     # in place of the words before it
+                elif e.get("type") in said:
+                    said[e["type"]].append(e["text"])
+            add(r, {"type": "error", "why": "unreachable"}, over=True)
+            ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable",
+                           "answer": {"text": "".join(said["token"]), "steps": said["step"], "files": said["file"]}})
+            moved()
+            let_go(reply_id)
 
 
 def writing():
@@ -130,17 +153,18 @@ def open_chat(chat_id):
 
 def delete(chat_id):
     """Delete one chat, after ending any reply still being written in it, and return the rest."""
-    with lock:
-        its = {k: r for k, r in replies.items() if r["chat"] == chat_id}
-    for r in its.values():
-        if r["proc"] and not r["over"]:
-            r["proc"].terminate()
-            r["proc"].wait(timeout=QUICK_S)
-        add(r, over=True)
-    ask("delete", {"id": chat_id})
-    with lock:
-        for k in its:
-            replies.pop(k, None)     # a computer still writing in it hears that on its next word
+    with turn(chat_id):
+        with lock:
+            its = {k: r for k, r in replies.items() if r["chat"] == chat_id}
+        for r in its.values():
+            if r["proc"] and not r["over"]:
+                r["proc"].terminate()
+                r["proc"].wait(timeout=QUICK_S)
+            add(r, over=True)
+        ask("delete", {"id": chat_id})
+        with lock:
+            for k in its:
+                replies.pop(k, None)     # a computer still writing in it hears that on its next word
     moved()
     return list_chats()
 
@@ -149,15 +173,18 @@ def begin(body):
     """Take a message a computer answers itself: {"reply", "id", "text", "model", "private",
     "place"}. Returns the chat as it was before it. The computer names the reply, so a call sent twice starts one."""
     reply_id, chat_id = str(body["reply"]), str(body.get("id") or "")
-    with lock:
-        known = replies.get(reply_id)
-    if known is None:
-        if chat_id and chat_id in writing():
-            raise Busy("the chat is being answered")
-        chat = ask("begin", body)["chat"]
-        known = new_reply(reply_id, chat["id"])
-        known["before"] = chat
-        moved()
+    if chat_id:
+        give_up()
+    with turn(chat_id or reply_id):       # a new chat has no id yet
+        with lock:
+            known = replies.get(reply_id)
+        if known is None:
+            if chat_id and unfinished(chat_id):
+                raise Busy("the chat is being answered")
+            chat = ask("begin", body)["chat"]
+            known = new_reply(reply_id, chat["id"])
+            known["before"] = chat
+            moved()
     return {"chat": known["before"]}
 
 
@@ -180,23 +207,28 @@ def push(body):
 
 
 def finish(body):
-    """Take a computer's whole answer, and end its reply. False when its chat was deleted."""
-    if not ask("finish", body)["found"]:
-        return False
-    with lock:
-        reply = replies.get(str(body["reply"]))
-    if reply and not reply["over"]:
-        rest = body["events"] if body["from"] == len(reply["lines"]) else []
-        why = body.get("trouble")
-        add(reply, *rest, {"type": "error", "why": why} if why else {"type": "done"}, over=True)
-        let_go(str(body["reply"]))
+    """Take a computer's whole answer, and end its reply. False when its chat was deleted.
+    Raises Busy while the Core writes in the chat, and the computer hands it over again later."""
+    with turn(str(body["id"])):
+        if is_held(str(body["id"])):
+            raise Busy("the Core is writing in the chat")
+        if not ask("finish", body)["found"]:
+            return False
+        with lock:
+            reply = replies.get(str(body["reply"]))
+        if reply and not reply["over"]:
+            rest = body["events"] if body["from"] == len(reply["lines"]) else []
+            why = body.get("trouble")
+            add(reply, *rest, {"type": "error", "why": why} if why else {"type": "done"}, over=True)
+            let_go(str(body["reply"]))
     moved()
     return True
 
 
 def take(body):
     """Take in a whole chat from a computer that kept its own."""
-    found = ask("import", body)["found"]
+    with turn(str(body["chat"]["id"])):
+        found = ask("import", body)["found"]
     moved()
     return {"ok": found}
 
@@ -216,12 +248,15 @@ def send(body, what="reply"):
     """Start a reply and return its id. body is the message: {"id", "text", "model", "private"}.
     With what="wake" it only gets body's model ready, and says so the same way."""
     private, chat_id = bool(body.get("private")), str(body.get("id") or "")
-    if chat_id and chat_id in writing():
-        raise Busy("the chat is being answered")
-    DATA.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen(**engine(what), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    reply_id = uuid.uuid4().hex
-    reply = new_reply(reply_id, chat_id, proc)
+    if chat_id:
+        give_up()
+    with turn(chat_id):
+        if chat_id and unfinished(chat_id):
+            raise Busy("the chat is being answered")
+        DATA.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.Popen(**engine(what), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        reply_id = uuid.uuid4().hex
+        reply = new_reply(reply_id, chat_id, proc)
 
     def read():
         last = ""
