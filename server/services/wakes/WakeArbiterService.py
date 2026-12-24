@@ -125,7 +125,7 @@ class WakeArbiter:
         if word:
             for c in list(cubes):
                 if c is not self.cube:
-                    c.drop_idle(f"a wake on {self.cube.device}")
+                    c.quiet_ear.drop_idle(f"a wake on {self.cube.device}")
         if not word and mute.muted:
             await self.cube.send(type="stop_listening")
             await self.cube.send(type="idle")
