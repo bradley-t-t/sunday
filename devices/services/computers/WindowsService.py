@@ -3,6 +3,7 @@ screen should see or hear (a page, an app, the volume, a lock) runs through the 
 SundayDevice, which runs as the signed-in user on the desktop."""
 
 import time
+import uuid
 
 from utils.devices.DeviceUtility import DeviceError, last_json, powershell, ssh, wake_on_lan
 
@@ -14,20 +15,26 @@ $up = (Get-Date) - $os.LastBootUpTime
 [pscustomobject]@{ user = $user; locked = $locked; uptime_hours = [math]::Round($up.TotalHours, 1) } | ConvertTo-Json -Compress
 """
 
-# Runs a script on the signed-in desktop. The task is made once, for whoever SSH signs in as.
+# Runs a script on the signed-in desktop. Each action is a file of its own and the task queues its starts, so
+# two at once both run, in order. One left over from a failed start is dropped after two minutes.
 ON_DESKTOP = r"""
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { 'nobody'; exit }
-$dir = Join-Path $env:LOCALAPPDATA 'Sunday'
+$dir = Join-Path $env:LOCALAPPDATA 'Sunday\actions'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$file = Join-Path $dir 'device-action.ps1'
-Set-Content -Path $file -Encoding UTF8 -Value @'
+$file = Join-Path $dir '__NAME__'
+Set-Content -Path "$file.tmp" -Encoding UTF8 -Value @'
 __SCRIPT__
 '@
-if (-not (Get-ScheduledTask -TaskName SundayDevice -ErrorAction SilentlyContinue)) {
-  $a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$file`""
+Rename-Item "$file.tmp" "$file.ps1"
+$t = Get-ScheduledTask -TaskName SundayDevice -ErrorAction SilentlyContinue
+if (-not $t -or "$($t.Settings.MultipleInstances)" -ne 'Queue') {
+  $run = 'Get-ChildItem "$env:LOCALAPPDATA\Sunday\actions\*.ps1" | Sort-Object Name | % { $s = [IO.File]::ReadAllText($_.FullName); $old = $_.LastWriteTime -lt (Get-Date).AddMinutes(-2); Remove-Item $_.FullName; if (-not $old) { try { & ([scriptblock]::Create($s)) } catch {} } }'
+  $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($run))
+  $a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $code"
   $p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
-  $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+  $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
   Register-ScheduledTask -TaskName SundayDevice -Action $a -Principal $p -Settings $s -Force | Out-Null
+  Remove-Item (Join-Path $env:LOCALAPPDATA 'Sunday\device-action.ps1') -ErrorAction SilentlyContinue
 }
 Start-ScheduledTask -TaskName SundayDevice
 'started'
@@ -53,7 +60,8 @@ class WindowsService:
     def _desktop(self, script: str) -> None:
         if "'@" in script:
             raise DeviceError("That text can't be passed to the desktop safely.")
-        if self._ps(ON_DESKTOP.replace("__SCRIPT__", script)).strip().endswith("nobody"):
+        name = f"{time.time_ns()}-{uuid.uuid4().hex[:8]}"
+        if self._ps(ON_DESKTOP.replace("__NAME__", name).replace("__SCRIPT__", script)).strip().endswith("nobody"):
             raise DeviceError(f"Nobody is signed in on the {self.name}, so there's no desktop to do that on.")
 
     def status(self) -> dict:
