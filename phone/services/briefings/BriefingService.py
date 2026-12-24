@@ -56,7 +56,7 @@ STORM = {95, 96, 99}
 
 
 def _get(url, timeout=5):
-    req = urllib.request.Request(url, headers={"User-Agent": "sunday-car/briefing"})
+    req = urllib.request.Request(url, headers={"User-Agent": "sunday-phone/briefing"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 

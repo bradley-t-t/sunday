@@ -1,6 +1,6 @@
 # The iPhone app
 
-`clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car gateway (`car/CarGateway.py`
+`clients/ios` is a personal SwiftUI app, not on the App Store. It talks only to the Pi's car gateway (`phone/CarGateway.py`
 behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on the Reactor, whose one button opens the chat.
 
 ## Listening
@@ -106,7 +106,7 @@ sentence saying it will follow, then a follow-up in the app.
 
 - The routine runs on the Pi's own clock (Car.md) and its result comes to the app as a follow-up.
 - Run Truck Routine is a Shortcuts action for a run by hand. It hands the Pi where the phone is (in
-  headers, never the URL) and the Pi decides the rest (`car/CarRoutine.py`). The answer is a
+  headers, never the URL) and the Pi decides the rest (`phone/CarRoutine.py`). The answer is a
   notification: "Starting your truck", replaced by how it ended. If iOS stops the action early,
   the result comes as a follow-up. With no location from the automation, the app asks for one.
 - `sunday://truck-test?slot=morning` (or evening) runs it with Test on: every check and the

@@ -26,7 +26,7 @@ enum SharedStore {
         set { Keychain.write("phone-key", newValue, group: Keychain.sharedGroup) }
     }
 
-    /// A request to the Pi's car gateway (car/CarGateway.py) carrying the phone key, or nil when
+    /// A request to the Pi's car gateway (phone/CarGateway.py) carrying the phone key, or nil when
     /// the address isn't a URL.
     static func request(_ path: String, _ items: [URLQueryItem] = [], key: String = SharedStore.key,
                         timeout: TimeInterval? = nil) -> URLRequest? {

@@ -224,12 +224,12 @@ if [ "$MAC_LIVE_HAD" != "$WANT" ]; then
     rm -rf "$MAC_LIVE_TMP" "$MAC_LIVE_TAR"
   fi
 fi
-# The checkout is already at $WANT but the car isn't: deploy the car now, since the release
+# The checkout is already at $WANT but the phone gateway isn't: deploy it now, since the release
 # check below would skip it.
-CAR_STATE=$HOME/voice-assistant/data/car-deployed.sha
-if [ "$(cat "$CAR_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
-   && [ -f "$SRC/Sunday/deploy/deploy-car.sh" ]; then
-  (cd "$SRC/Sunday" && sh deploy/deploy-car.sh) && echo "$WANT" > "$CAR_STATE" || WHY="deploy-car.sh failed for $WANT"
+PHONE_STATE=$HOME/voice-assistant/data/phone-deployed.sha
+if [ "$(cat "$PHONE_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
+   && [ -f "$SRC/Sunday/deploy/deploy-phone.sh" ]; then
+  (cd "$SRC/Sunday" && sh deploy/deploy-phone.sh) && echo "$WANT" > "$PHONE_STATE" || WHY="deploy-phone.sh failed for $WANT"
 fi
 DEVICES_STATE=$HOME/voice-assistant/data/devices-deployed.sha
 if [ "$(cat "$DEVICES_STATE" 2>/dev/null)" != "$WANT" ] && [ "$(git -C "$SRC/Sunday" rev-parse HEAD 2>/dev/null)" = "$WANT" ] \
@@ -278,7 +278,7 @@ keep_drift() {   # path in the repo, the live file, its name in the log, the dif
 PREV=$(cut -d" " -f1 "$ISTATE" 2>/dev/null)
 TRIED=$(cut -d" " -f1 "$STATE" 2>/dev/null)
 git cat-file -e "$TRIED" 2>/dev/null || TRIED=
-CAR_HAD=$(cut -d" " -f1 "$CAR_STATE" 2>/dev/null)
+CAR_HAD=$(cut -d" " -f1 "$PHONE_STATE" 2>/dev/null)
 git cat-file -e "$CAR_HAD" 2>/dev/null || CAR_HAD=
 if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
   DRIFT=$HOME/voice-assistant/data/drift/$(date +%Y%m%d-%H%M%S)
@@ -289,9 +289,9 @@ if [ -n "$PREV" ] && git cat-file -e "$PREV" 2>/dev/null; then
     [ -f "$HOME/voice-assistant/$f" ] || continue
     keep_drift "$src" "$HOME/voice-assistant/$f" "$f" "$(echo "$f" | tr / -).diff"
   done
-  for f in $(git ls-tree -r --name-only "$PREV" car/ | sed 's|^car/||'); do
-    [ -f "$HOME/sunday-car/$f" ] || continue
-    keep_drift "car/$f" "$HOME/sunday-car/$f" "car/$f" "car-$(echo "$f" | tr / -).diff"
+  for f in $(git ls-tree -r --name-only "$PREV" phone/ | sed 's|^phone/||'); do
+    [ -f "$HOME/sunday-phone/$f" ] || continue
+    keep_drift "phone/$f" "$HOME/sunday-phone/$f" "phone/$f" "car-$(echo "$f" | tr / -).diff"
   done
   [ -d "$DRIFT" ] && echo "$DRIFT" >> "$DRIFT_UNREAD"
 fi
@@ -426,8 +426,8 @@ else
   echo "$(date -Is) deployed $WANT (the server's code didn't move, so the server wasn't touched)"
   DID="deployed $(echo "$WANT" | cut -c1-7); the server's code didn't move, so the server wasn't touched"
 fi
-if [ -f deploy/deploy-car.sh ]; then
-  sh deploy/deploy-car.sh && echo "$WANT" > "$HOME/voice-assistant/data/car-deployed.sha" || WHY="${WHY:-deploy-car.sh failed for $WANT}"
+if [ -f deploy/deploy-phone.sh ]; then
+  sh deploy/deploy-phone.sh && echo "$WANT" > "$HOME/voice-assistant/data/phone-deployed.sha" || WHY="${WHY:-deploy-phone.sh failed for $WANT}"
 fi
 if [ -f deploy/deploy-devices.sh ]; then
   sh deploy/deploy-devices.sh && echo "$WANT" > "$HOME/voice-assistant/data/devices-deployed.sha" || WHY="${WHY:-deploy-devices.sh failed for $WANT}"

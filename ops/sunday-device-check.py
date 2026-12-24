@@ -178,7 +178,7 @@ def sha(b):
 
 def check_pi():
     out = {"name": "Pi", "online": True, "problems": [], "fixed": []}
-    for svc in ("voice-assistant", "sunday-car", "sunday-devices"):
+    for svc in ("voice-assistant", "sunday-phone", "sunday-devices"):
         rc, st = run(["systemctl", "is-active", svc])
         if st.strip() != "active":
             run(["sudo", "-n", "systemctl", "restart", svc], 90)

@@ -370,7 +370,7 @@ def arg(q, name):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "sunday-car"
+    server_version = "sunday-phone"
 
     def log_message(self, *args):
         pass
