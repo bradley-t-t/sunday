@@ -56,7 +56,7 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
     if targets:
         reserve(text, qid, source)
     for cube in targets:
-        spawn(cube.announce(text, qid, source, since=since))
+        spawn(cube.announcer.announce(text, qid, source, since=since))
     return text, ""
 
 

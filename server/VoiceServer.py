@@ -65,10 +65,11 @@ from services.modes.AlwaysDeviceService import (
 from services.modes.TalkSwitchService import convo, switch_talk, talk_status, talk_upkeep
 from services.outputs import OutboxService as outbox
 from services.outputs.AnnouncementService import announce_news, seed_repeats
+from services.outputs.AnnouncerService import Announcer
 from services.outputs.CubeSpeakerService import CubeSpeaker
 from services.outputs.SpeechOutService import (
-    active, broadcast, guard, late_busy, late_items, late_targets, late_worker, LateItem, log_said, new_qid, queued,
-    speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance)
+    active, broadcast, late_items, late_targets, late_worker, LateItem, log_said, new_qid, speech_log, talk_brains,
+    talk_mode, TURNS_DOWN)
 from services.phones.PhoneAnswerService import phone_answer, phone_noted
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_pickup
@@ -544,6 +545,7 @@ class CubeSession:
         self.turned_down_why = ""
         self.listen_due = 0.0          # when a reply last asked it for a follow-up window
         self.speaker = CubeSpeaker(self)
+        self.announcer = Announcer(self)
 
     async def send(self, **msg):
         kind = msg.get("type")
@@ -609,7 +611,7 @@ class CubeSession:
         if not followup or nonspeech.opens_with_name(heard):
             broadcast(type="heard", id=qid, text=heard)
         broadcast(type="reply", id=qid, text=line)
-        await self.announce(line, qid, "command")
+        await self.announcer.announce(line, qid, "command")
         await self.idle_if_done()
 
     async def speech(self, data, seq=None):
@@ -2171,7 +2173,7 @@ class CubeSession:
             line = ("Thanks, I have your voice now." if total >= 6 else
                     "Thanks. I'll learn the rest of your voice as we talk." if kept else
                     "I didn't catch that, so I'll learn your voice as we talk instead.")
-            await self.announce(line, new_qid(), "command")
+            await self.announcer.announce(line, new_qid(), "command")
         except Exception:
             log.exception("enrollment failed")
         finally:
@@ -2181,7 +2183,7 @@ class CubeSession:
         """The one spoken request for a few sentences of the owner's voice."""
         qid = new_qid()
         broadcast(type="announce", id=qid, text=ENROLL_ASK)
-        await self.announce(ENROLL_ASK, qid, "enroll")
+        await self.announcer.announce(ENROLL_ASK, qid, "enroll")
         self.enroll_until = time.monotonic() + 90
         await self.send(type="listen")   # the mic opens once it has finished saying it
 
@@ -2743,77 +2745,8 @@ class CubeSession:
             return "That couldn't be done just now."
         return (said or "There's nothing to say about that.") + (f" (More, only if he asks: {unsaid})" if unsaid else "")
 
-    async def announce(self, text: str, qid: str, source: str = "say", since: float | None = None):
-        """Speak an announcement the popups already know by qid. since: where the repeat guard starts
-        comparing (repeat_guard.since_for)."""
-        me = asyncio.current_task()
-        me.qid = qid
-        self.announcing.add(me)
-        utt = utterance(qid, source)
-        utt["device"] = self.device
-        utt["intended"] = text
-        utt["since"] = since if since is not None else repeats.since_for(guard, source, time.time())
-        me.utt = utt
-        self.t_end = time.monotonic()
-        try:
-            await self.speaker.speak(queued(utt, text), qid, utt)
-            log_said(utt)
-        except asyncio.CancelledError:
-            log_said(utt, getattr(me, "cut_cause", "") or "disconnect")
-            raise
-        finally:
-            self.announcing.discard(me)
-            broadcast(type="done", id=qid)
-
-    async def say_late(self, item: "LateItem") -> str:
-        """Say a late answer and follow it to the end. Returns "heard", "repeat", "stop", or why it wasn't
-        heard, in which case none of it counts as said."""
-        me = asyncio.current_task()
-        me.qid = item.qid
-        self.announcing.add(me)
-        utt = utterance(item.qid, item.source, item.about, item.asked or 0.0)
-        utt.update(device=self.device, intended=item.text, since=item.since, late_try=item.tries,
-                   came=list(item.came))
-        # Up to its first sound it also waits for a newer question to be answered.
-        waited = time.monotonic()
-        utt["_wait"] = lambda: bool(late_busy(waited))
-        me.utt = utt
-        self.t_end = time.monotonic()
-        why = ""
-        try:
-            await self.speaker.speak(queued(utt, item.text), item.qid, utt)
-            began = utt.get("_first")
-            if began is None:
-                log_said(utt)
-                return "repeat"
-            while True:
-                dev = self.live()
-                now = time.monotonic()
-                if dev.turned_down >= began:
-                    why = f"{dev.turned_down_why} {dev.turned_down - began:.1f} s in"
-                elif dev.vad is not None and dev.words_ok:
-                    why = f"he spoke to it {now - began:.1f} s in"
-                elif self.lost_at >= began or dev.lost_at >= began or not dev.is_open():
-                    why = "its link dropped"
-                elif now >= dev.play_until and not dev.sounding or now > dev.play_until + 10:
-                    break
-                if why:
-                    break
-                await asyncio.sleep(0.1)
-        except asyncio.CancelledError:
-            cause = getattr(me, "cut_cause", "") or "disconnect"
-            log_said(utt, cause, unheard=True)
-            broadcast(type="done", id=item.qid, interrupted=True, cause=cause)
-            return "stop" if cause in ("stop", "mute") else f"cut off ({cause})"
-        finally:
-            self.announcing.discard(me)
-        if why:
-            log_said(utt, "talked over: " + why, unheard=True)
-            broadcast(type="done", id=item.qid, interrupted=True, cause="talked over")
-            return why
-        log_said(utt)
-        broadcast(type="done", id=item.qid)
-        return "heard"
+    async def say_late(self, item: LateItem) -> str:
+        return await self.announcer.say_late(item)
 
 
 TOOL_LABELS = {
