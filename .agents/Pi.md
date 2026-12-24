@@ -1,7 +1,5 @@
 # The Pi and the cube as machines
 
-Read before changing `deploy/pi/`, `site/`, or rebuilding the Pi or the cube.
-
 ## What sets up the Pi
 
 - `deploy/pi/`: settings files at the paths they have on the machine, and `packages.txt`, the packages
