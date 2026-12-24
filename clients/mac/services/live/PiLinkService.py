@@ -46,15 +46,8 @@ def remote_path(dest) -> str:
 
 
 def push(doc, dest=None):
-    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>.
-
-    Tried twice. The proxy's usual failure is a connection it closes at once, which costs nothing
-    to ask again over, and the second ask lands; a minute that gives up on the first ask instead
-    leaves the Pi a picture two minutes old. A failed ask closes the shared connection first, so
-    the second one dials rather than reusing what has just shown it will not carry. Both asks
-    together are bounded well inside the minute between runs, so a slow leg can never cost the
-    next run its turn.
-    """
+    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>. Raises when both tries fail.
+    Tried twice, because the proxy often closes a connection at once and the second dial lands."""
     path = shlex.quote(remote_path(dest))
     body = json.dumps(doc, separators=(",", ":"))
     why = None
