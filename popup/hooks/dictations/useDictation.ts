@@ -21,9 +21,8 @@ interface Session {
   done: Promise<void>;        // settles when all of that is over and another can start
 }
 
-// Records the microphone and has each phrase written down, one at a time and in order. `onWords` gets a
-// phrase's words, and the next words wait until it has placed them. The wake word is held from the
-// start until the last phrase is back, however long its words take to be placed.
+// Records the microphone and has each phrase written down, one at a time and in order; `onWords` gets its words, and the next
+// wait until it has placed them. The wake word is held until the last phrase is back, however long its words take to be placed.
 export function useDictation(onWords: (words: string) => void | Promise<void>) {
   const [phase, setPhase] = useState<DictationPhase>("off");
   const [trouble, setTrouble] = useState<DictationTrouble | null>(null);
