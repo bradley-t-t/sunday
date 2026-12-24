@@ -98,6 +98,7 @@ import asyncio  # noqa: E402
 import signal  # noqa: E402
 
 from services.jobs.JobCLIService import cli, mac_helper, mac_tell  # noqa: E402
+from services.jobs.JobMacService import JobMac  # noqa: E402
 from services.jobs.JobPickupService import JobPickup  # noqa: E402
 from services.jobs.JobReportService import JobReports  # noqa: E402
 from services.jobs.JobRouteService import JobRoutes  # noqa: E402
@@ -111,7 +112,7 @@ from utils.jobs.JobUtility import (  # noqa: E402, F401
                        describe_jobs, failure_line, label_for, log, since_phrase)
 
 
-class JobRunner(JobSession):
+class JobRunner:
     """The job list, inside the voice server's event loop. `report` is the server's
     `async def report(items: list[dict])`, which says them as late answers."""
 
@@ -127,9 +128,6 @@ class JobRunner(JobSession):
         self.port = int(port if port is not None else PORT)
         self.python = python
         self.model = model or JOB_MODEL
-        self.commands = {"pi": self._pi_argv, "mac_start": self._mac_start_argv, "mac_session": self._mac_session_argv,
-                         "relay_send": self._relay_send_argv, "mac_tell": self._mac_tell_argv,
-                         "judge": self._judge_argv, **(commands or {})}
         self.live: dict = {}
         self._tasks: set = set()
         self._booted = False
@@ -141,6 +139,16 @@ class JobRunner(JobSession):
         self.turn_files = JobTurns(self.data / "turns")
         self.reports = JobReports(self.store, report, batch, self._spawn)
         self.pickup = JobPickup(self)
+        self.commands: dict = {}       # shared with the session and the Mac, whose own ones fill it
+        self.session = JobSession(self.store, self.commands, self._spawn, finish=self._finish,
+                                  requeue=self.pickup.requeue, hold_for_limit=self.pickup.hold_for_limit,
+                                  write_turn=self.turn_files.write_turn, data=self.data, here=self.here,
+                                  python=self.python, model=self.model)
+        self.mac = JobMac(self.store, self.commands, self._spawn, self.session, finish=self._finish, here=self.here,
+                          port=self.port, python=self.python)
+        self.commands.update({"pi": self.session.pi_argv, "mac_start": self.mac.start_argv,
+                              "mac_session": self.mac.session_argv, "relay_send": self.mac.relay_send_argv,
+                              "mac_tell": self.mac.tell_argv, "judge": self.session.judge_argv, **(commands or {})})
         self.steer = JobSteer(self)
         self.routes = JobRoutes(self)
         self.pickup.recover()
@@ -165,11 +173,11 @@ class JobRunner(JobSession):
     def _write_turn(self, row, turn: dict | None = None):
         self.turn_files.write_turn(row, turn)
 
-    def _requeue(self, n: int, why: str, delay: float = 0.0, count: bool = True, pump: bool = True) -> bool:
-        return self.pickup.requeue(n, why, delay, count, pump)
+    def _pi_argv(self, rec: dict) -> list:
+        return self.session.pi_argv(rec)
 
-    def _hold_for_limit(self, n: int) -> bool:
-        return self.pickup.hold_for_limit(n)
+    def _pi_prompt(self, row) -> str:
+        return self.session.pi_prompt(row)
 
     def get(self, which: str) -> dict | None:
         return self.store.get(which)
@@ -194,7 +202,6 @@ class JobRunner(JobSession):
 
     def describe(self) -> str:
         return describe_jobs(self.status())
-
 
     def _spawn(self, coro):
         t = asyncio.get_running_loop().create_task(coro)
@@ -308,13 +315,13 @@ class JobRunner(JobSession):
                                   VOICE_PORT=str(self.port))
                 # Cut off with a session: resume it so it keeps what it found. Without one, start
                 # again from the task, told to check what the first try did.
-                prompt = self._resume_prompt(row) if row["cut"] and row["session"] else self._pi_prompt(row)
-                await self._session(n, live, self.commands["pi"](self._rec(row)), row["folder"], env, prompt,
+                prompt = self.session.resume_prompt(row) if row["cut"] and row["session"] else self.session.pi_prompt(row)
+                await self.session.run(n, live, self.commands["pi"](self._rec(row)), row["folder"], env, prompt,
                                     fresh_turn=True)
             elif row["cut"] and row["how"] == "headless" and row["session"]:
-                await self._resume_mac(n, live)
+                await self.mac.resume(n, live)
             else:
-                await self._run_mac(n, live)
+                await self.mac.run(n, live)
         except Exception as e:
             log.exception("job %s failed to run", row["id"])
             self._finish(n, "failed", error=f"error: {type(e).__name__}: {e}")
@@ -352,7 +359,7 @@ class JobRunner(JobSession):
                 continue
             self.reports.queue(row["n"], row["status"], self.reports.said(row))
         for row in self.db.execute("select * from jobs where status = 'running' and \"where\" = 'mac' and how = 'desk'"):
-            self._spawn(self._desk_watch(row["n"], (row["started"] or now) + MAC_HOURS * 3600))
+            self._spawn(self.mac.desk_watch(row["n"], (row["started"] or now) + MAC_HOURS * 3600))
         self._pump()
 
     async def close(self, flush: bool = True):

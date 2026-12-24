@@ -24,9 +24,9 @@ class JobSteer:
         if live:
             live.stopping = True
             if live.proc:
-                self.runner._spawn(self.runner._kill(live))
+                self.runner._spawn(self.runner.session.kill(live))
             if live.route == "desk":
-                self.runner._tell_desk(n, self.runner._stop_message(row))
+                self.runner.mac.tell_desk(n, self.runner.mac.stop_message(row))
         self.runner._finish(n, "stopped", tell=tell)
         log.info("job %s stopped", row["id"])
         return self.runner._rec(self.runner._row(n))
@@ -58,9 +58,9 @@ class JobSteer:
             if row["where"] == "pi":
                 self.runner._write_turn(self.runner._row(n), merged)
         if live and live.proc and live.proc.returncode is None:
-            self.runner._say_to(live, self.runner._change_text(words_))
+            self.runner.session.say_to(live, self.runner.session.change_text(words_))
         elif live and live.route == "desk" or (row["where"] == "mac" and row["how"] == "desk"):
-            self.runner._relay_change(n, words_)
+            self.runner.mac.relay_change(n, words_)
         elif live:
             live.early.append(words_)       # a Mac job still on its way to the desk or a session
         else:
