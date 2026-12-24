@@ -8,7 +8,7 @@ from utils.spoken_forms.SpokenFormUtility import ONES, TENS, cap
 
 
 def _config():
-    """owner_config, the owner's names, from beside this file."""
+    """OwnerConfig, imported on use so render() can fall back when it is missing."""
     from constants.profiles import OwnerConfig as owner_config
     return owner_config
 
