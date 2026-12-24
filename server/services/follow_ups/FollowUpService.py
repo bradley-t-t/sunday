@@ -10,7 +10,7 @@ by a personal team, and Apple gives personal teams no push.
 
 followups.json, in the voice server's data folder, is {"items": [{"n", "at", "asked",
 "text", "from", "brief"}]}, the last KEEP of them. "brief" is what the app's notification says:
-the answer summed up in two sentences at most (VoiceServer.phone_note). n only grows
+the answer summed up in two sentences at most (LateAnswerService.phone_note). n only grows
 (milliseconds since 1970 at the least), so a phone that has seen n has seen everything before
 it. "from" is "phone" for an answer to a question asked on the phone, which the app says aloud
 when it is listening, since he is talking to the phone.

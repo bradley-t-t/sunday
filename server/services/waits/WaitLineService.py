@@ -19,7 +19,7 @@ from utils.files.FileUtility import prompt_text, read_json, write_json
 RECENT = 30
 BANNED = 40
 MAX_WORDS = 10
-# Words a second. The phone never reports a line's end, so VoiceServer.wait_line_left and
+# Words a second. The phone never reports a line's end, so WaitGivenService.wait_line_left and
 # SpeechAuditService._stale_waits both time it from this one number and must agree.
 WORDS_PER_S = 2.6
 

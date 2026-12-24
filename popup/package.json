@@ -26,11 +26,13 @@
       "views/**/*.woff2",
       "components/drawings/ReactorParts.js",
       "utils/circumstances/CircumstanceUtility.js",
+      "utils/chats/*.js",
       "services/bridges/*.js",
       "services/menus/MenuBarService.js",
       "services/chats/*.js",
       "services/devices/*.js",
       "services/dictations/*.js",
+      "constants/chats/*.js",
       "constants/prompts/*.md"
     ],
     "mac": {
@@ -58,6 +60,34 @@
         {
           "from": "services/ears/MacEarService.py",
           "to": "ear/mac_ear.py"
+        },
+        {
+          "from": "constants/ears/EarConfig.py",
+          "to": "ear/constants/ears/EarConfig.py"
+        },
+        {
+          "from": "services/ears/EarDingService.py",
+          "to": "ear/services/ears/EarDingService.py"
+        },
+        {
+          "from": "services/ears/EarHelperService.py",
+          "to": "ear/services/ears/EarHelperService.py"
+        },
+        {
+          "from": "services/ears/EarLevelService.py",
+          "to": "ear/services/ears/EarLevelService.py"
+        },
+        {
+          "from": "services/ears/EarLogService.py",
+          "to": "ear/services/ears/EarLogService.py"
+        },
+        {
+          "from": "services/ears/EarSpeakerService.py",
+          "to": "ear/services/ears/EarSpeakerService.py"
+        },
+        {
+          "from": "services/ears/EarWakeWordService.py",
+          "to": "ear/services/ears/EarWakeWordService.py"
         },
         {
           "from": "services/presences/MacPresenceService.py",

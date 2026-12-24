@@ -212,7 +212,7 @@ def asks_job(heard: str) -> bool:
 
 def waiting_line(entry: str) -> str | None:
     """The line to say while this tool runs, or None when nothing true and useful can be said.
-    entry is how VoiceServer lists a tool: "<tool name>: <what it was asked>"."""
+    entry is how AgentAnswerService lists a tool: "<tool name>: <what it was asked>"."""
     name, _, what = (entry or "").partition(": ")
     what = _plain(what)
     low = what.lower()
