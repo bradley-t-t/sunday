@@ -13,7 +13,11 @@ The house is `here` when anyone is home, `coming` when nobody is but someone is 
 `gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
 alone, so a temperature someone sets by hand stands until the next change, or until the thermostat's time
 in `daily`, when it is set again if anyone is home or on the way. A phone that can't be placed
-changes nothing, and after LOST_AFTER of that the house is taken as `here`.
+changes nothing, and after LOST_AFTER of that the house is taken as `here`. A phone that is away with no
+distance is `unknown`: it may be on its way, so the house is never taken as `gone` while one is. A phone
+that read home stays home until a reading puts it clearly outside home, so a late reading errs toward
+whoever is in the house. When presence.json has an `address`, the saved home point must lie within
+HOME_MILES of it, or no thermostat is set.
 
 Who and what is in ~/.config/owner/presence.json on the Pi (agents/Devices.md). Positions are used and
 dropped: state/presence.json keeps each phone's distance from home for the last half hour and nothing older.
@@ -52,6 +56,7 @@ LOST_AFTER = 60 * MINUTE
 UNSEEN_AFTER = 24 * 60 * MINUTE  # a phone unplaced this long is raised even when nothing depended on it
 STOPPED = 25 * MINUTE      # no nearer for this long is not on the way
 HOME_MILES = 0.3
+CLEARLY_OUT = 2 * HOME_MILES  # miles, beyond the reading's own error, that end a phone being home
 CLOSER, FARTHER = 1.0, 1.0  # miles that make a trip home, and that end one
 FAR = 40                    # miles; beyond this nobody is nearly home
 
@@ -190,7 +195,8 @@ def pin(tab: dict, person: dict, title: dict, home, scale) -> tuple[float, float
 
 
 def reading(person: dict, seen: dict, home, state: str, now: float, home_town: str | None) -> dict:
-    """One phone now: place (home, away or None when it can't be told), miles, off, seen and town."""
+    """One phone now: place (home, away, unknown when it is away with no distance, or None when it can't be
+    told), miles, off, seen and town."""
     tab = seen[person["list"]]
     found = row(tab, person["row"])
     if not found:
@@ -208,13 +214,13 @@ def reading(person: dict, seen: dict, home, state: str, now: float, home_town: s
     if scale and at:
         miles, off = miles_from_home(*at, home, scale)
         return {**out, "place": "home" if miles <= HOME_MILES + off else "away", "miles": round(miles, 2), "off": round(off, 2)}
-    if person["list"] == "devices":     # his own list says Home by name, so any town is away
-        return {**out, "place": "away", "miles": None}
+    if person["list"] == "devices":     # his own list says Home by name, so any town is not home
+        return {**out, "place": "unknown", "miles": None}
     houses = [m for m in tab["marks"] if m["kind"] == "house"]
     if at and houses and math.hypot(at[0] - houses[0]["x"], at[1] - houses[0]["y"]) < 60:
         return {**out, "place": "home", "miles": 0.0}
     if home_town and town != home_town:
-        return {**out, "place": "away", "miles": None}
+        return {**out, "place": "unknown", "miles": None}
     return {**out, "place": None, "why": f"{person['name']}'s pin can't be measured on the map"}
 
 
@@ -244,15 +250,20 @@ def approaching(kept: dict, now: float) -> bool:
 def decide(kept: dict, now: float) -> str:
     """The house's state from what each phone last said, keeping the one it is in when that can't be told."""
     people = kept["people"].values()
-    placed = [p for p in people if p.get("place") and now - p.get("seen", 0) <= STALE]
+    placed = [p for p in people if p.get("place") in ("home", "away") and now - p.get("seen", 0) <= STALE]
+    unknown = [p for p in people if p.get("place") == "unknown" and now - p.get("seen", 0) <= STALE]
     house = kept.get("house")
-    if any(p["place"] == "home" for p in placed):
+    if any(p.get("place") == "home" for p in people):   # home holds until a reading clearly says otherwise
         kept.pop("lost", None)
         kept.pop("empty", None)
         return "here"
     if any(approaching(p, now) for p in placed):
         kept.pop("lost", None)
         return "coming"
+    if unknown:                         # away with no distance may be on the way, never empty
+        kept.pop("lost", None)
+        kept.pop("empty", None)
+        return "here" if house == "here" else "coming"
     if len(placed) < len(kept["people"]):
         kept.setdefault("lost", now)
         return "here" if now - kept["lost"] >= LOST_AFTER else house or "here"
@@ -266,12 +277,45 @@ def note(kept: dict, person: dict, r: dict, now: float) -> None:
     p["why"] = r.get("why")
     if not r["place"]:
         return
+    if p.get("place") == "home" and r["place"] != "home" and not clearly_out(r):
+        p["held"] = f"read {r['place']}" + (f" at {r['miles']} miles" if r.get("miles") is not None else "")
+        return
+    p.pop("held", None)
     trail = [e for e in p.get("trail", []) if now - e[0] <= 30 * MINUTE]
     if r["place"] == "away" and r.get("miles") is not None and (not trail or r["seen"] > trail[-1][0] + 30):
         trail.append([round(r["seen"]), r["miles"]])
     p.update(place=r["place"], seen=r["seen"], off=r.get("off", 0), trail=[] if r["place"] == "home" else trail)
     if r["place"] == "home" and r["town"] != "Home":
         p["home_town"] = r["town"]
+
+
+def clearly_out(r: dict) -> bool:
+    """A reading that puts the phone outside home beyond what the reading itself may be off by."""
+    return r["place"] == "away" and r.get("miles") is not None and r["miles"] - r.get("off", 0) > CLEARLY_OUT
+
+
+def home_point_wrong(settings: dict, kept: dict) -> str | None:
+    """Why the saved home point can't be trusted: over HOME_MILES from the street address in presence.json.
+    The address is placed by Apple's geocoder once and kept."""
+    address = settings.get("address")
+    if not address:
+        return None
+    home = read_json(OWNER, {})["home"]
+    at = float(home["lat"]), float(home["lon"])
+    placed = kept.get("address") or {}
+    if placed.get("text") != address or not placed.get("at"):
+        try:
+            found = reader("places", *at, address).get(address)
+        except Unread as e:
+            return f"the street address in presence.json couldn't be placed: {e}"
+        if not found:
+            return "the street address in presence.json couldn't be placed"
+        kept["address"] = placed = {"text": address, "at": [float(found[0]), float(found[1])]}
+    lat, lon = placed["at"]
+    miles = 69.17 * math.hypot(lat - at[0], (lon - at[1]) * math.cos(math.radians(at[0])))
+    if miles > HOME_MILES:
+        return f"the saved home point is {miles:.1f} miles from the street address in presence.json"
+    return None
 
 
 def look(settings: dict, kept: dict, now: float) -> None:
@@ -333,6 +377,12 @@ def tick(dry: bool = False, force: bool = False) -> dict:
     kept.setdefault("people", {})
     wait = EVERY_HERE if kept.get("house") == "here" else EVERY_AWAY
     problems = []
+    wrong_home = home_point_wrong(settings, kept)
+    if wrong_home:
+        if not dry:
+            write_json(KEPT, kept)
+        return {"house": kept.get("house"), "say": "The thermostats aren't being set: the saved home point "
+                "doesn't match the house's address.", "problems": [f"{wrong_home}, so no thermostat is set"]}
     if force or now - kept.get("read", 0) >= wait - 30:
         look(settings, kept, now)
         house = decide(kept, now)
@@ -358,7 +408,7 @@ def tick(dry: bool = False, force: bool = False) -> dict:
     if not dry:
         write_json(KEPT, kept)
     said = {"here": "Someone is home", "coming": "Someone is on the way home", "gone": "Nobody is home"}[kept["house"]]
-    who = {k: {f: v.get(f) for f in ("place", "why")} | {"miles": v["trail"][-1][1] if v.get("trail") else None}
+    who = {k: {f: v.get(f) for f in ("place", "why", "held")} | {"miles": v["trail"][-1][1] if v.get("trail") else None}
            for k, v in kept["people"].items()}
     return {"house": kept["house"], "since": kept.get("since"), "people": who,
             "targets": {n: t[kept["house"]] for n, t in settings["thermostats"].items()},
