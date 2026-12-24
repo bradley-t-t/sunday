@@ -47,8 +47,12 @@ final class SundayContext {
     /// The finger that is down: since when, and what it came down on.
     private var touch: (at: Date, answering: Bool, hearing: Bool)?
     private var opening: Task<Void, Never>?
-    /// A tapped follow-up that waits for the question begun after it.
-    private var waitingFollowUp: Int?
+    /// When the question or follow-up being answered or said began.
+    private var beganAt = Date.distantPast
+    /// When a finger or Stop last stopped an answer: a follow-up tapped before that isn't said.
+    private var stoppedAt = Date.distantPast
+    /// Tapped follow-ups that wait for what began after them, in the order they were tapped.
+    private var waitingFollowUps: [(n: Int, tapped: Date)] = []
 
     /// The app's one SundayContext, for the Live Activity's Stop button (StopSundayIntent).
     static weak var running: SundayContext?
@@ -163,7 +167,7 @@ final class SundayContext {
             } else if held {
                 voice.endHearing()
             } else if began.answering || began.hearing {
-                waitingFollowUp = nil
+                if began.answering { dropFollowUps() }
                 voice.cancelHearing()
             } else {
                 voice.letGo()
@@ -210,6 +214,7 @@ final class SundayContext {
         voice.hold()
         failedAt = nil
         exchange = Exchange(asked: text)
+        beganAt = Date()
         workBefore = Set(home.picture.working.map(\.id))
         busy = true
         updateActivity()
@@ -256,7 +261,7 @@ final class SundayContext {
         busy = false
         exchange?.speaking = false
         if resume {
-            waitingFollowUp = nil
+            dropFollowUps()
             voice.resume()
             updateActivity()
         }
@@ -322,15 +327,16 @@ final class SundayContext {
         FollowUpFeed.markSeen(item.n)
     }
 
-    /// Says a follow-up whose notification was tapped, over an older answer but not over a question
-    /// begun while its audio was on the way.
-    func say(followUp n: Int) async {
-        let before = exchange?.at
+    /// Says a follow-up whose notification was tapped, over what began before the tap but not over
+    /// what began after it: then it waits.
+    func say(followUp n: Int, tapped: Date) async {
         do {
             let wav = try await SundayClient().followUpAudio(n)
-            let isAnsweringNewer = exchange?.at != before && (busy || talking)
+            guard stoppedAt < tapped else { return }
+            let isAnsweringNewer = beganAt > tapped && (busy || talking)
             guard !isAnsweringNewer, voice.phase != .hearing, voice.phase != .dictating else {
-                waitingFollowUp = n
+                waitingFollowUps.append((n, tapped))
+                waitingFollowUps.sort { $0.tapped < $1.tapped }
                 return
             }
             stopSpeaking(resume: false)
@@ -338,16 +344,23 @@ final class SundayContext {
             say(wav)
         } catch {
             fail("reading a follow-up's audio", error.localizedDescription)
+            sayWaiting()
         }
     }
 
     private func sayWaiting() {
-        guard let n = waitingFollowUp, !busy, !talking, voice.phase == .waiting || voice.phase == .off else { return }
-        waitingFollowUp = nil
-        Task { await say(followUp: n) }
+        guard !waitingFollowUps.isEmpty, !busy, !talking, voice.phase == .waiting || voice.phase == .off else { return }
+        let next = waitingFollowUps.removeFirst()
+        Task { await say(followUp: next.n, tapped: next.tapped) }
+    }
+
+    private func dropFollowUps() {
+        stoppedAt = Date()
+        waitingFollowUps = []
     }
 
     private func say(_ wav: Data) {
+        beganAt = Date()
         voice.hold()
         player.enqueue(wav)
         current = Task {
