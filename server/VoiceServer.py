@@ -44,6 +44,7 @@ from constants.voices.VoiceConfig import (
 from services.actions.TurnFileService import note_turn, turn_who, whose_voice, write_turn
 from services.answers import FastAnswerService as fast
 from services.answers.CodeAnswerService import by_code, code_answers, instant_answer
+from services.answers.QuickVoiceService import may_race, quick_check, quick_checked, responder
 from services.answers.TruckAnswerService import run_truck, SUNDAY_CAR, truck_intent
 from services.barge_ins import BargeInService as bargein
 from services.claude_sessions import ClaudeCLIService as claude_cli
@@ -266,11 +267,6 @@ async def gated(answer: str, heard: str, tools: list, qid: str, again, retrying=
     return answer
 
 
-# The quick voice: a small model with no tools that answers what needs no lookup, raced
-# against the agent on questions (fast.Responder).
-responder = fast.Responder(QUICK_MODEL, lambda: owner_config.render(fast.RESPONDER_PROMPT), count=2, reuse=3) if RESPONDER else None
-# Its own short check (fast.QuickCheck), so its answer isn't held for the full gate's judge.
-quick_check = fast.QuickCheck(QUICK_MODEL, count=2, reuse=4) if RESPONDER else None
 # The split judge (SplitService.py): whether a request is several separate things, worked on side by side.
 SPLIT = env_flag("VOICE_SPLIT", True)
 splitter = split.Splitter(QUICK_MODEL, count=1, reuse=4) if RESPONDER and SPLIT and split is not None else None
@@ -321,13 +317,6 @@ def start_jobs():
     except Exception:
         log.exception("the job runner could not start")
         job_runner = None
-
-
-def may_race(heard: str, redirect_note: str = "") -> bool:
-    """Whether the quick voice races the agent on this: a question, not a request, a correction,
-    the truck or something code answers on its own."""
-    return not (responder is None or redirect_note or not fast.races(heard) or truck_intent(heard)
-                or code_answers(heard))
 
 
 def may_split(heard: str, redirect_note: str = "") -> bool:
@@ -450,43 +439,6 @@ async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list
         for thread, pooled in picked:
             if pooled:
                 asking.discard(thread)
-
-
-async def quick_checked(text: str, heard: str, now_entry: str, qid: str, ms: int, voice: bool = False,
-                        message: str = "") -> str:
-    """The quick voice's answer once cleared, or "" for the agent. Rule E goes to fast.QuickCheck; other
-    flags, or a judge out of time, go to the full speech gate."""
-    qtools = [now_entry] if now_entry else []
-    prog = in_progress()
-    text = sayable(text)
-    if not text:
-        return ""
-    said0 = first_said(text, heard) if voice else ""
-    prefetch_voice(said0)
-    out = voice_rules(text, True)
-    verdict = None
-    if quick_check is not None and not spoken.machine(out):
-        flags = speech_gate.prefilter(out, prog, speech_gate.rules_for("reply"))
-        if not flags:
-            verdict = {"verdict": "ok", "rule": "", "why": "", "by": "prefilter", "flags": [], "ms": 0}
-        elif flags == ["E"]:
-            qv = await quick_check.verdict(message or heard, text)
-            if qv["ok"] is not None:
-                verdict = {"verdict": "ok" if qv["ok"] else "broken", "rule": "" if qv["ok"] else "E",
-                           "why": "settled, or from the live picture" if qv["ok"] else "it states something that needs a live check",
-                           "by": "quick judge", "flags": flags, "ms": qv["ms"]}
-            else:
-                log.info("the quick judge could not tell (%s); the full gate decides", qv["why"])
-    if verdict is None:
-        verdict = await speech_gate.check(out, heard, qtools, prog, "reply", context=just_before(heard))
-    gate_log(verdict, text, qid, "quick", 0, heard, qtools, prog)
-    if verdict["verdict"] == "broken":
-        drop_prefetch(said0)
-        log.info("quick voice on %s: %r refused by the %s (%s); the agent answers", qid, text[:120],
-                 verdict.get("by"), verdict.get("rule"))
-        return ""
-    log.info("quick voice on %s in %d ms, %s %d ms: %r", qid, ms, verdict.get("by"), verdict.get("ms", 0), text[:120])
-    return text
 
 
 class Ask:
