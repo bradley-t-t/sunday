@@ -71,6 +71,7 @@ from services.outputs.SpeechOutService import (
     _seqs, active, broadcast, gate_log, guard, in_progress, late_add, late_busy, late_find, late_items, late_join,
     late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, repeat_refused, SPEECH_LOG, speech_log,
     talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+from services.phones.PhoneJobService import phone_find, PHONE_FIND_LABEL, phone_jobs, phone_recall, phone_unanswered
 from services.pictures.LiveNowService import keep_live, live_now, with_now
 from services.pronunciations import PronunciationService as pronounce
 from services.repeats import RepeatGuardService as repeats
@@ -165,18 +166,8 @@ PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone wait
 # "What did you find": the phone's latest late answer, or that it's still coming.
 PHONE_RECALL = re.compile(r"\bwhat (?:did|have) you (?:find|found)\b|\bwhat(?:'s| is| was) the answer\b"
                           r"|\bany answer\b|\bdid you find\b|\bwhat you found\b", re.I)
-phone_recall: dict = {"work": None, "said": "", "job": None}
 PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
-# A phone question whose answer failed or broke the gate's rules goes to a job, whose report goes
-# to the phone as the follow-up.
-PHONE_JOB = ("A question asked on {his} phone, still waiting on its answer: \"%s\". The quick answer couldn't "
-             "find it, so find the real answer now. Check live sources (the web, status pages, the services "
-             "themselves) rather than going by memory. End with the answer itself in one to three plain "
-             "sentences, as you'd tell {him}: what you found, or plainly that it isn't known yet and what you "
-             "checked. No promises of more work.")
 PHONE_GAVE_UP = "I couldn't find an answer to that one."
-PHONE_FIND_LABEL = "finding that answer"
-phone_jobs: dict = {}       # job id -> the phone question it answers, so its report goes to the phone
 phone_live: set = set()     # the ids of phone questions still being answered, for the popups' sync
 phone_work: set = set()     # their answers still coming after the phone stopped waiting
 
@@ -416,29 +407,6 @@ def phone_noted(heard: str, said: str) -> bool:
     broadcast(type="heard", id=qid, text=heard)
     broadcast(type="reply", id=qid, text=said)
     broadcast(type="done", id=qid)
-    return True
-
-
-def phone_unanswered(said: str) -> bool:
-    """The answer path came to nothing: no answer, or the gate's line for when every answer broke its rules."""
-    flat = " ".join((said or "").split()).lower()
-    return not flat or flat in {speech_gate.fallback_line().lower(), voice_rules(speech_gate.fallback_line(), True).lower()}
-
-
-def phone_find(heard: str, qid: str) -> bool:
-    """Start a job that finds the answer to a phone question; its report goes to the phone
-    (job_report). False when none could be started."""
-    if voice_jobs.job_runner is None:
-        return False
-    try:
-        rec = voice_jobs.job_runner.start(PHONE_JOB % heard.replace('"', "'"), asked=heard, qid=qid, label=PHONE_FIND_LABEL,
-                               source="phone")
-    except Exception:
-        log.exception("phone: no job could be started to answer %r", heard[:80])
-        return False
-    phone_jobs[rec["id"]] = heard
-    phone_recall["job"] = rec["id"]
-    log.info("phone: %r came to no answer; job %s is finding it", heard[:80], rec["id"])
     return True
 
 
