@@ -10,7 +10,7 @@ from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
 from services.answers.CodeAnswerService import by_code
 from services.answers.QuickVoiceService import may_race, quick_checked, responder
-from services.claude_sessions.AskSessionService import ask_session, ask_sessions, asking
+from services.claude_sessions.AskSessionService import ask_session, ask_sessions, let_go
 from services.claude_sessions.VoiceSessionService import Claude, shared_context
 from services.outputs.SpeechOutService import new_qid
 from services.pictures.LiveNowService import with_now
@@ -81,7 +81,7 @@ async def answer_parts(parts: list, heard: str, qid: str, sessions, say) -> list
             t.cancel()
         for thread, pooled in picked:
             if pooled:
-                asking.discard(thread)
+                let_go(thread)
 
 
 class Ask:
@@ -161,7 +161,7 @@ async def ask_text(heard: str, thread: "Claude | None" = None, qid: str | None =
         if own:
             write_turn(thread.name, None)
         if pooled:
-            asking.discard(thread)
+            let_go(thread)
     return ask_out(ask, answer, timing)
 
 
