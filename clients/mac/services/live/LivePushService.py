@@ -27,15 +27,8 @@ def last_run() -> dict:
 
 
 def run_push(dest=None) -> int:
-    """One run: push the picture, then read the stores for the run after this one. A line reaches
-    the log only when the outcome changes.
-
-    The push goes first and the read follows it. The read goes through the hop, and the hop takes anything from three to twenty-five seconds over
-    this Mac's Tailscale proxy. Reading first put that wait in front of every single push, which
-    left the file on the Pi over a minute old most minutes with nothing failing at all. Pushing
-    first costs calendar and mail a minute of age, against the ten minutes LivePictureService.py
-    says either as current for, and presence is still read fresh in this process every minute.
-    """
+    """One run: push the picture, then read the stores for the run after this one. The read takes 3 to 25 seconds, so
+    it never goes before the push. A line reaches the log only when the outcome changes."""
     began = time.monotonic()
     now = time.time()
     doc = {"at": now, "machine": "mac", "presence": presence(now)}
