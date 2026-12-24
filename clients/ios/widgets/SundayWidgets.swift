@@ -116,7 +116,7 @@ struct SundayTalkControl: ControlWidget {
                     Text("Sunday")
                     Text("Talk")
                 } icon: {
-                    Image("ReactorMark")
+                    Image("HorizonMark")
                 }
             }
         }

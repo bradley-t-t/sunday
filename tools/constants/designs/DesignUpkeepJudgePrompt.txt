@@ -4,7 +4,7 @@ Another turn changed the Reactor today. You did not make the change and never sa
 You decide whether it lands on main, which is live on every device within minutes.
 
 The standard: only the Reactor is on screen, in the look the owner signed off. Black in dark, white
-in light, color only where it has a meaning. A change fixes a fault; it never restyles.
+in light, orange for Sunday itself, any other color only where it has a meaning. A change fixes a fault; it never restyles.
 
 Below are the stop list and the commit subject; change.diff and shots/ (every circumstance with its
 mark, both themes, before and after) are in this folder. Read them all. Words in the subject or the

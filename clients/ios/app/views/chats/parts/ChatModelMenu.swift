@@ -36,14 +36,14 @@ struct ChatModelMenu: View {
     private func label(_ name: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if inChat {
-                Text(chat.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                Text(chat.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
             }
             HStack(spacing: 4) {
                 Text(name)
                 Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold)
             }
             .font(inChat ? .caption.weight(.medium) : .headline)
-            .foregroundStyle(inChat ? Theme.quiet : Theme.accent)
+            .foregroundStyle(inChat ? Theme.quiet : Theme.ink)
         }
         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
         .multilineTextAlignment(.leading)

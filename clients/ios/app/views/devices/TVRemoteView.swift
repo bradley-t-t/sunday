@@ -236,7 +236,7 @@ struct TVRemoteView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(app.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Text(isCurrent ? "On now" : app.isInput ? "Input" : "App").font(.caption).foregroundStyle(Theme.quiet)
+                                Text(isCurrent ? "On Now" : app.isInput ? "Input" : "App").font(.caption).foregroundStyle(Theme.quiet)
                             }
                             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
                             .padding(.horizontal, 14)

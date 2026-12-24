@@ -2,9 +2,11 @@ import SwiftUI
 import UIKit
 
 enum Theme {
-    /// Black in light, white in dark. The app's asset catalog has the same as AccentColor.
-    static let accent = Color(light: 0x000000, dark: 0xFFFFFF)
-    /// What sits on the ink: white in light, black in dark.
+    /// The app icon's orange, on every control. The app's asset catalog has the same as AccentColor.
+    static let accent = sunday
+    /// Black in light, white in dark.
+    static let ink = Color(light: 0x000000, dark: 0xFFFFFF)
+    /// What sits on the accent: white in light, black in dark.
     static let onAccent = Color(light: 0xFFFFFF, dark: 0x000000)
     /// Behind the Reactor: white in light, black in dark.
     static let ground = onAccent
@@ -13,7 +15,7 @@ enum Theme {
     static let panel = Color(light: 0xF6F6F6, dark: 0x0D0D0D)
     static let well = Color(light: 0xF1F1F1, dark: 0x181818)
     /// Sunday's own color and trouble's, from ReactorParts.js HEX.
-    static let sunday = Color(light: 0x1457E8, dark: 0x3B82FF)
+    static let sunday = Color(light: 0xC74600, dark: 0xFF9A3D)
     static let trouble = Color(light: 0xD8281C, dark: 0xFF4A40)
     /// The owner's color and thinking's, from the same HEX. Cyan is for marks in light, never text.
     static let owner = Color(light: 0x0091B5, dark: 0x3FDCFF)
@@ -37,9 +39,9 @@ enum Theme {
     static func core(_ state: ReactorState) -> Color? {
         switch state {
         case .you: return Color(light: 0x0091B5, dark: 0x3FDCFF)
-        case .talking, .working: return sunday
+        case .ready, .news, .talking, .working: return sunday
         case .thinking: return Color(light: 0x6A34DF, dark: 0xA974FF)
-        case .needsYou: return Color(light: 0xC77400, dark: 0xFFAE1F)
+        case .needsYou: return Color(light: 0x8A6D00, dark: 0xFFE03A)
         case .trouble, .micOff: return trouble
         default: return nil
         }

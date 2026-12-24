@@ -7,7 +7,7 @@ const looks = cva(
   {
     variants: {
       variant: {
-        solid: "bg-ink text-ground hover:opacity-85",
+        solid: "bg-sunday text-ground hover:opacity-85",
         outline: "border border-edge text-ink hover:bg-well",
         ghost: "text-soft hover:bg-well hover:text-ink data-[state=open]:bg-well data-[state=open]:text-ink",
         trouble: "text-trouble-ink hover:bg-trouble/10",

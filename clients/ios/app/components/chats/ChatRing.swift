@@ -2,7 +2,7 @@ import MetalKit
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
-/// A living ring of light: white ink at rest, violet while Sunday thinks, blue while it writes, and
+/// A living ring of light: orange at rest and while Sunday writes, violet while it thinks, and
 /// cyan and moving to the voice while the owner dictates. Without Metal it is a plain drawn ring.
 /// It holds still where it is disabled, and comes to rest when nothing has changed for a while.
 struct ChatRing: View {
