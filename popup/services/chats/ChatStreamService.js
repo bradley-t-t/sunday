@@ -1,7 +1,7 @@
 // What Claude Code says while it writes a reply, read line by line into the answer: its words, steps and files.
 
 const { stepLabel } = require("../../utils/chats/StepLabelUtility.js");
-const { callStripper } = require("./ChatMarkupService.js");
+const { callStripper } = require("../../utils/chats/ChatMarkupUtility.js");
 const { HELP } = require("./ChatSearchService.js");
 
 const ASK_CLAUDE = `mcp__web__${HELP.name}`;

@@ -46,7 +46,7 @@ Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one t
     something else, or to stop, gets Sunday back. First the story's essentials are settled, then Sunday narrates and
     plays every character but the owner's. Plain text is the owner's character; text in brackets or parentheses is
     direction to the narrator.
-  - A tool call a model writes out as text never ran, so `ChatMarkupService.js` takes it out of the
+  - A tool call a model writes out as text never ran, so `ChatMarkupUtility.js` takes it out of the
     answer, except in a code block. A reply that was nothing else fails.
   - What a chat says of the routines comes from `RoutineService.py brief` on the Pi, which every reply may run.
   - Each answer keeps the model that wrote it, and a chat the last one. A Claude Code session is picked
