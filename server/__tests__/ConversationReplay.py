@@ -55,7 +55,7 @@ def _offline_spoken():
 
 def _offline_history():
     """What the conversation carries into the next question."""
-    # 1:16 and 1:24: what was set aside and what was said on its own are in front of the next question.
+    # What was set aside and what was said on its own are in front of the next question.
     h = DAY["history"]
     base = time.time() - 200
     rows = [(base + at, role, text) for at, role, text in h["rows"]]
