@@ -102,18 +102,21 @@ class Ear:
             fired = self.wake_word.wake.process_streaming(feats)
             self.wake_word.track_near_miss(fired)
             if fired and now > self.cooldown_until and self.state == "idle":
-                self.cooldown_until = now + 1.5
                 p = self.wake_word.wake_probability()
                 level = max(self.mic.levels) if self.mic.levels else -90.0
-                self.button = False
                 with self.lock:
-                    self.state = "pending"
-                    self.pending_since = now
-                    # This frame is already in recent, and joins held below with the rest.
-                    before = self.recent[:len(self.recent) - len(pcm)]
-                    self.held = bytearray(before[-int(LEAD_S * RATE) * 2:])
-                    self.wake_pcm = bytes(self.recent)
-                self.loop.call_soon_threadsafe(self.on_wake_word, p, level)
+                    is_new = self.state == "idle"     # the loop may have opened the mic since the check above
+                    if is_new:
+                        self.button = False
+                        self.state = "pending"
+                        self.pending_since = now
+                        # This frame is already in recent, and joins held below with the rest.
+                        before = self.recent[:len(self.recent) - len(pcm)]
+                        self.held = bytearray(before[-int(LEAD_S * RATE) * 2:])
+                        self.wake_pcm = bytes(self.recent)
+                if is_new:
+                    self.cooldown_until = now + 1.5
+                    self.loop.call_soon_threadsafe(self.on_wake_word, p, level)
         with self.lock:
             if self.state == "pending":
                 self.held += pcm
@@ -159,16 +162,18 @@ class Ear:
         if not self.ws:
             log("mic button, not connected: dropped")
             return
-        if self.state != "idle":
-            log(f"mic button while {self.state}: ignored")
-            return
         with self.lock:
-            self.state = "pending"
-            self.pending_since = time.monotonic()
-            self.held = bytearray()
-            self.wake_pcm = b""
+            was = self.state
+            if was == "idle":
+                self.state = "pending"
+                self.pending_since = time.monotonic()
+                self.held = bytearray()
+                self.wake_pcm = b""
+                self.button = True
+        if was != "idle":
+            log(f"mic button while {was}: ignored")
+            return
         self.sure = True
-        self.button = True
         log("mic button: asking the brain")
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps(
             {"type": "wake", "word": True, "sure": True, "by": "button", "lead": 0, "idle": idle_seconds()}))))
@@ -182,10 +187,13 @@ class Ear:
 
     async def pending_watchdog(self, since):
         await asyncio.sleep(PENDING_LIMIT)
-        if self.state == "pending" and self.pending_since == since:
+        with self.lock:
+            is_late = self.state == "pending" and self.pending_since == since
+            if is_late:
+                self.state = "idle"
+                self.held = bytearray()
+        if is_late:
             log("no verdict on the wake, dropped")
-            self.state = "idle"
-            self.held = bytearray()
 
     async def go(self, hold: bool = False):
         """The brain cleared the wake: chime, send what was held, keep streaming. With hold, the
@@ -222,20 +230,24 @@ class Ear:
         spawn(self.listen_watchdog(self.listen_since))
 
     def standdown(self, why: str = ""):
-        if self.state != "idle":
+        with self.lock:
+            was, self.state = self.state, "idle"
+            self.held = bytearray()
+            self.wake_pcm = b""
+        if was != "idle":
             log("stood down" + (f" ({why})" if why else "") + ", nothing sent")
         if self.speaker.ducked:
             self.speaker.duck(False, "stood down")
-        self.state = "idle"
-        self.held = bytearray()
-        self.wake_pcm = b""
         self.chime_pending = False
 
     def start_followup(self):
         """The reply asked something: open the mic without the wake word, as the cube does."""
-        if not self.ws or self.state != "idle":
+        if not self.ws:
             return
-        self.state = "listening"
+        with self.lock:
+            if self.state != "idle":
+                return
+            self.state = "listening"
         self.listen_since = time.monotonic()
         self.sent_bytes = 0
         asyncio.ensure_future(self._safe(self.ws.send(json.dumps({"type": "wake", "word": False, "sure": False, "idle": idle_seconds()}))))
@@ -295,7 +307,7 @@ class Ear:
         elif t == "stop_listening":
             if self.state == "listening":
                 log(f"mic closed: {self.sent_bytes} bytes sent")
-            self.state = "idle" if self.state == "listening" else self.state
+                self.state = "idle"
             self.chime_pending = False
         elif t == "sentence":
             self.speaker.tag = bool(TRIGGER_WORDS.search(m.get("text", "").lower()))
