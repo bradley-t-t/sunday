@@ -6,7 +6,7 @@ phone reaches it on cellular with no VPN. Every route but `/car/health` needs th
 phone key in `X-Sunday-Key`.
 
 - `server/VoiceServer.py` also loads `CarGateway.py`, for `truck_intent`, beside the server's own modules, so no
-  file under `phone/` may have the same path as one under `server/`.
+  file under `phone/` but `requirements.txt` may share a path with one under `server/`.
 - `phone/services/trucks/TruckService.py`: one truck command or status read through Uconnect
   (py-uconnect); prints one JSON line. `phone/utils/trucks/TruckStatusUtility.py` words a status read.
 - `phone/services/briefings/`: the spoken drive briefing, built with no model.
