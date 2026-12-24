@@ -6,7 +6,7 @@ import time
 from constants.voices.VoiceConfig import log
 from services.actions.TurnFileService import turn_who
 from services.follow_ups.LateAnswerService import tell_late
-from services.outputs.SpeechOutService import late_targets, LateItem
+from services.outputs.SpeechOutService import LateItem
 from services.phones.PhoneJobService import PHONE_FIND_LABEL, phone_jobs, phone_recall
 
 
@@ -41,10 +41,9 @@ async def job_report(items: list):
         got = await tell_late(about, answer, asked, source="phone" if phone else "")
         if isinstance(got, LateItem):
             await got.done.wait()
-        elif got is not None:
-            await asyncio.shield(got)
+        elif got is not None and not await asyncio.shield(got):
+            raise RuntimeError("the phone did not keep it")
     except Exception:
+        # Raised so the pickup says it again: neither the house nor the phone has it.
         log.exception("a job's report could not be said: %s", answer[:200])
-        # Raised so the pickup says it again; otherwise the phone already has it.
-        if not phone and late_targets():
-            raise
+        raise
