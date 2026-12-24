@@ -53,6 +53,7 @@ phone key in `X-Sunday-Key`.
 - `phone/services/chats/LocalChatService.py` keeps every device's chats and runs the chat engine, one
   command (`popup/services/chats/ChatCommandService.js`) for each call. `deploy/deploy-phone.sh`
   copies the engine to `~/sunday-phone/popup`. The chats are in `state/chat`.
+  A call that changes a chat holds its `turn()`: every engine command writes the whole chat.
 - A `model` is an id from the list. Without one it is the local model, and a private chat has no other.
   A wake for a Claude model is answered at once and leaves the PC alone.
 - A reply's events are `chat`, `status`, `token`, `step`, `file`, `answer`, then `done` or `error`. `answer`
