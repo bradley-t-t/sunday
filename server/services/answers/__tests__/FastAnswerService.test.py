@@ -18,7 +18,7 @@ LINE_CASES = [
     ('Bash: ~/voice-assistant/services/relays/RelayService.py ask desk "What did Stripe pay out this week?"', "Checking Stripe."),
     ("Bash: cd ~/voice-assistant && python3 FactService.py voice 2>&1 | head -20", "Checking my own fixes."),
     ("Bash: ~/sunday-phone/services/trucks/TruckService.py status", "Checking the truck."),
-    ("Bash: ~/sunday-phone/services/trucks/TruckService.py lock", None),
+    ("Bash: ~/sunday-phone/services/trucks/TruckService.py lock", "Sending that to the truck."),
     ("Bash: curl -sL https://taylorurl.com | head", "Checking taylorurl.com."),
     ("Bash: curl -s localhost:8794/health", None),
     ("Bash: ssh trenton-mac 'osascript -e \"output volume of (get volume settings)\"'", "Checking your Mac's volume."),
