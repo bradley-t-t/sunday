@@ -9,7 +9,6 @@
   `.github/workflows/ci.yml` runs the shared check on every pull request. It builds the chat window
   again and fails when `popup/views/chats` differs from what was committed.
 - `main` is live within a minute on the Pi and the iPhone, and within three on the Mac and the PC.
-  So every change gets its review before it lands.
 
 ## What deploys what
 
