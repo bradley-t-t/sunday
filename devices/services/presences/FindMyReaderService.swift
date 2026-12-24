@@ -3,14 +3,17 @@
 // this over SSH, has it compiled once, and does the working out. Prints one JSON line and leaves no
 // picture behind.
 //
-//   read                       the People and Devices lists and their maps
+//   read                       the People and Devices lists and their maps, and the Devices map zoomed out
+//                              WIDE steps, whose town names measure it when the close map has too few
 //   places <lat> <lon> <town>  where each town is, by Apple's geocoder, nearest that point
+//   address <lat> <lon> <text> where each street address is, the same way
 
 import AppKit
 import CoreLocation
 import Vision
 
 let app = "com.apple.findmy"
+let WIDE = 4
 
 func fail(_ why: String) -> Never { say(["error": why]); exit(1) }
 
@@ -42,13 +45,13 @@ func windows() -> [(id: Int, width: Double)] {
     }.sorted { $0.width > $1.width }
 }
 
-func show(_ tab: String) -> Bool {
-    run("/usr/bin/osascript", ["-e", """
+func show(_ tab: String, times: Int = 1) -> Bool {
+    (0..<times).allSatisfy { _ in run("/usr/bin/osascript", ["-e", """
         with timeout of 10 seconds
         tell application "System Events" to tell process "FindMy" to click menu item "\(tab)" of menu 1 \
         of menu bar item "View" of menu bar 1
         end timeout
-        """]) == 0
+        """]) == 0 }
 }
 
 func picture(_ window: Int) -> CGImage? {
@@ -116,8 +119,9 @@ func close() {
     }
 }
 
-/// One tab's list and map, once two pictures in a row read the same and the list says how old it is.
-func settled(_ tab: String) -> [String: Any] {
+/// One tab's list and map, once two pictures in a row read the same (the map's names too when `map`) and
+/// the list says how old it is.
+func settled(_ tab: String, map: Bool = false) -> [String: Any] {
     guard show(tab) else { fail("Find My's menu doesn't answer") }
     let end = Date() + 25
     var last = "", image: CGImage?, seen: [[String: Any]] = []
@@ -129,7 +133,7 @@ func settled(_ tab: String) -> [String: Any] {
         image = picture(window.id)
         guard let image else { continue }
         seen = texts(image)
-        let list = seen.filter { ($0["x"] as! Double) < 300 }.map { $0["text"] as! String }.joined(separator: "|")
+        let list = seen.filter { map || ($0["x"] as! Double) < 300 }.map { $0["text"] as! String }.joined(separator: "|")
         let dated = list.range(of: "Now|ago|Live", options: .regularExpression) != nil
         if dated && list == last { break }
         last = list
@@ -149,19 +153,24 @@ func read() {
     guard run("/usr/bin/open", ["-b", app]) == 0 else { fail("Find My won't open") }
     let end = Date() + 30
     while windows().isEmpty && Date() < end { usleep(200_000) }
-    let out = ["devices": settled("Devices"), "people": settled("People")]
+    var out = ["devices": settled("Devices"), "people": settled("People")]
+    // Zoomed back in after, since the app keeps the map where it was left.
+    if show("Devices"), show("Zoom Out", times: WIDE) {
+        out["devices_wide"] = settled("Devices", map: true)
+        _ = show("Zoom In", times: WIDE)
+    }
     close()
     say(out)
 }
 
-func places(_ args: [String]) {
+func places(_ args: [String], streets: Bool = false) {
     let home = CLLocation(latitude: Double(args[0])!, longitude: Double(args[1])!)
     let near = CLCircularRegion(center: home.coordinate, radius: 400_000, identifier: "home")
     var out: [String: Any] = [:]
     for town in args.dropFirst(2) {
         var done = false
         CLGeocoder().geocodeAddressString(town, in: near) { found, _ in
-            let towns = (found ?? []).filter { $0.thoroughfare == nil && $0.location != nil }
+            let towns = (found ?? []).filter { (streets || $0.thoroughfare == nil) && $0.location != nil }
             if let best = towns.min(by: { $0.location!.distance(from: home) < $1.location!.distance(from: home) }) {
                 out[town] = [best.location!.coordinate.latitude, best.location!.coordinate.longitude]
             }
@@ -176,4 +185,5 @@ func places(_ args: [String]) {
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "read" { read() }
 else if args.first == "places", args.count > 3 { places(Array(args.dropFirst())) }
-else { fail("read or places") }
+else if args.first == "address", args.count > 3 { places(Array(args.dropFirst()), streets: true) }
+else { fail("read, places or address") }

@@ -7,7 +7,8 @@
 
 FindMy on the Mac mini shows the phones: the owner's in Devices, and in People the ones shared with the owner.
 FindMyReaderService.swift pictures and reads its window there. A list row says "Home" or a town and how old that is; how far away a
-phone is comes from its pin, on a map measured from the towns named on it.
+phone is comes from its pin, on a map measured from the towns named on it, or on the Devices map zoomed out
+when the close one names too few.
 
 The house is `here` when anyone is home, `coming` when nobody is but someone is getting closer, and
 `gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
@@ -77,7 +78,7 @@ def reader(*args) -> dict:
     script = REMOTE.format(version=hashlib.sha256(code.encode()).hexdigest()[:12], args=quoted)
     status, out = ssh(HOST, script, 150, code)
     answer = last_json(out)
-    if not answer:
+    if answer is None:
         raise Unread("the Mac mini isn't answering" if status == 255 else f"the Find My reader failed: {out[-200:]}")
     if answer.get("error"):
         raise Unread(answer["error"])
@@ -211,6 +212,10 @@ def reading(person: dict, seen: dict, home, state: str, now: float, home_town: s
         return {**out, "place": "home", "miles": 0.0}
     scale = measure(tab, home, town_places({n for n, _ in town_names(tab)}, home, state))
     at = pin(tab, person, title, home, scale)
+    wide = seen.get(f"{person['list']}_wide")
+    if not (scale and at) and wide:     # the close map names too few towns to measure; the wide one names more
+        scale = measure(wide, home, town_places({n for n, _ in town_names(wide)}, home, state))
+        at = pin(wide, person, title, home, scale)
     if scale and at:
         miles, off = miles_from_home(*at, home, scale)
         return {**out, "place": "home" if miles <= HOME_MILES + off else "away", "miles": round(miles, 2), "off": round(off, 2)}
@@ -305,7 +310,7 @@ def home_point_wrong(settings: dict, kept: dict) -> str | None:
     placed = kept.get("address") or {}
     if placed.get("text") != address or not placed.get("at"):
         try:
-            found = reader("places", *at, address).get(address)
+            found = reader("address", *at, address).get(address)
         except Unread as e:
             return f"the street address in presence.json couldn't be placed: {e}"
         if not found:
