@@ -119,6 +119,9 @@ phone key in `X-Sunday-Key`.
   it can't say, the phone is at work.
 - Home and work are in `state/places.json`, on the Pi only. A failing Ram service is retried for
   about two minutes. Each slot runs once a day.
+- A run holds `state/routine-<slot>.lock` while it lives and writes each command down before sending it. The
+  Pi's clock waits up to half an hour for a run already going, then asks again. When that run died, the next
+  one does it, or, once a start or unlock may have been sent, sends nothing and ends `unknown`.
 - A run on the Pi's clock sends what it did to the phone as a follow-up (a skip only shows in the
   list). A run that can't tell where the truck is ends `unknown`, not skipped: it goes to the phone
   and prints a `decision` status, so the ledger raises it. The app's Run Truck Routine action asks the same way, with where the phone is:
@@ -127,7 +130,7 @@ phone key in `X-Sunday-Key`.
       GET /car/routine/result?id=<run>&wait=20
 
 - `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`, each
-  claimed there before it starts.
+  real one from before it starts.
 
 ## What the app draws from
 
