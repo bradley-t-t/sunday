@@ -12,6 +12,7 @@ interface ChatListProps {
   chats: ChatSummary[];
   openId: string;
   isPrivate: boolean;
+  isLocked: boolean;          // the private chats are, and none can be listed
   isMac: boolean;
   onNew: () => void;
   onOpen: (id: string) => void;
@@ -20,7 +21,7 @@ interface ChatListProps {
 
 type Entry = { key: string; day: string } | { key: string; chat: ChatSummary };
 
-export const ChatList = memo(function ChatList({ chats, openId, isPrivate, isMac, onNew, onOpen, onRemove }: ChatListProps) {
+export const ChatList = memo(function ChatList({ chats, openId, isPrivate, isLocked, isMac, onNew, onOpen, onRemove }: ChatListProps) {
   const [words, setWords] = useState("");
   const entries = useMemo(() => {
     const sought = words.trim().toLowerCase(), found: Entry[] = [];
@@ -51,7 +52,7 @@ export const ChatList = memo(function ChatList({ chats, openId, isPrivate, isMac
         </label>
       </div>
       <ScrollArea className="mt-1 flex-1" viewportClassName="px-2.5 pb-3">
-        {!entries.length && <p className="px-2.5 pt-4 text-row text-soft">{words ? "No matches" : isPrivate ? "No private chats yet" : "No chats yet"}</p>}
+        {!entries.length && <p className="px-2.5 pt-4 text-row text-soft">{isLocked ? "Locked" : words ? "No matches" : isPrivate ? "No private chats yet" : "No chats yet"}</p>}
         <AnimatePresence initial={false} mode="popLayout">
           {entries.map((entry) => (
             <motion.div key={entry.key} layout="position" layoutDependency={order} variants={rise} initial="hidden" animate="shown" exit="gone">

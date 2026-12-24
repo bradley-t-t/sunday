@@ -59,8 +59,17 @@ struct ChatView: View {
             if phase == .active { Task { await chat.catchUp() } }
             // A file's preview lies over the cover.
             else if chat.isPrivate { file = nil }
+            if phase == .background { chat.relock() }
         }
-        .onDisappear { dictation.cancel() }
+        .onChange(of: chat.lock) { was, _ in
+            guard was == .open else { return }
+            text = ""
+            dictation.cancel()
+        }
+        .onDisappear {
+            dictation.cancel()
+            chat.relock()
+        }
     }
 
     private var slide: CGFloat { min(Self.menuWidth, max(0, (menuOpen ? Self.menuWidth : 0) + pull)) }
@@ -83,7 +92,11 @@ struct ChatView: View {
         .overlay { ChatGreeting(chat: chat, dictation: dictation, isShown: !inChat) { typing = false } }
         .safeAreaBar(edge: .top, spacing: 0) { header }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            ChatComposer(chat: chat, dictation: dictation, text: $text, typing: $typing, inChat: inChat, onTalk: onTalk)
+            if chat.isPrivate, chat.lock != .open {
+                PrivateLock(chat: chat)
+            } else {
+                ChatComposer(chat: chat, dictation: dictation, text: $text, typing: $typing, inChat: inChat, onTalk: onTalk)
+            }
         }
         .background(Theme.ground, ignoresSafeAreaEdges: .all)
         .gesture(edgeSwipe)
@@ -295,13 +308,21 @@ private struct ChatGreeting: View {
                 .minimumScaleFactor(0.8)
                 .accessibilityAddTraits(.isHeader)
             if chat.isPrivate {
-                Text("Kept here until you delete it, then gone for good.")
+                Text(lockWords)
                     .font(.subheadline).lineSpacing(3).foregroundStyle(Theme.quiet).minimumScaleFactor(0.5)
                     .frame(width: 224)
             }
         }
         .multilineTextAlignment(.center)
         .contentTransition(.opacity)
+    }
+
+    private var lockWords: String {
+        switch chat.lock {
+        case .unknown: return "Sunday is out of reach."
+        case .new: return "Choose a passphrase of 16 or more characters. Nothing else opens these chats, so if you forget it they are gone."
+        case .locked, .open: return "Only your passphrase or your face opens these chats."
+        }
     }
 
     private static func hello(_ now: Date) -> String {

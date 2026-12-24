@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { LOCAL_MODEL, STATUSES } from "@/models/chats/Chat";
-import type { ChatModel, ChatSummary, Draft, Line, SavedChat, SavedLine, Status, Trouble } from "@/models/chats/Chat";
+import type { ChatModel, ChatSummary, Draft, Line, Lock, SavedChat, SavedLine, Status, Trouble } from "@/models/chats/Chat";
 
 interface ChatState {
   chats: ChatSummary[];       // private ones too, newest first
@@ -8,6 +8,7 @@ interface ChatState {
   status: Status;
   openId: string;             // "" for a new chat
   isPrivate: boolean;
+  lock: Lock;                 // the private chats'
   lines: Line[];
   count: number;              // how many lines the saved chat has
   writing: { id: string; key: string } | null;
@@ -27,7 +28,7 @@ function startChat(draw: (state: ChatState) => void) {
   const drafts = new Map<string, string>();
   let woken = remembered();   // wakeRemembered() has asked for it
   let state: ChatState = {
-    chats: [], models: [], status: "waking", openId: "", isPrivate: false, lines: [], count: 0, writing: null,
+    chats: [], models: [], status: "waking", openId: "", isPrivate: false, lock: "unknown", lines: [], count: 0, writing: null,
     model: remembered(), thread: 0,
   };
   const change = (next: Partial<ChatState>) => draw(state = { ...state, ...next });
@@ -51,6 +52,7 @@ function startChat(draw: (state: ChatState) => void) {
 
   // `typed` goes into the new chat's field when that one is empty.
   function startOver(isPrivate = state.isPrivate, typed = "") {
+    if (!isPrivate && state.isPrivate) window.chat.lock();
     window.chat.open("");
     home = { slot: isPrivate ? "new private" : "new" };
     if (typed && !drafts.has(home.slot)) drafts.set(home.slot, typed);
@@ -87,7 +89,19 @@ function startChat(draw: (state: ChatState) => void) {
     change({ lines, writing: null, count: trouble === "unsent" ? state.count - 2 : state.count });
   }
 
+  // Nothing of the private chats stays on the page once they are locked.
+  function relock(lock: Lock) {
+    const wasOpen = state.lock === "open";
+    change({ lock });
+    if (!wasOpen || lock === "open") return;
+    if (state.isPrivate) drafts.delete(home.slot);
+    for (const slot of ["new private", ...state.chats.filter((c) => c.private).map((c) => c.id)]) drafts.delete(slot);
+    change({ chats: state.chats.filter((c) => !c.private) });
+    if (state.isPrivate) startOver(true);
+  }
+
   function listen() {
+    window.chat.onLock(relock);
     window.chat.onOpened(show);
     window.chat.onStarted((id, chatId) => {
       if (!isWriting(id)) return;

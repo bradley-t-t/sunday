@@ -1,0 +1,2 @@
+# No swap file on the card.
+CONF_SWAPSIZE=0

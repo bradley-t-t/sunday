@@ -19,6 +19,7 @@ import { ChatHeader } from "./parts/ChatHeader";
 import { ChatList } from "./parts/ChatList";
 import { Composer } from "./parts/Composer";
 import { Conversation } from "./parts/Conversation";
+import { PrivateLock } from "./parts/PrivateLock";
 import { SidePanel } from "./parts/SidePanel";
 
 const isMac = window.chat.platform === "darwin";
@@ -32,6 +33,7 @@ function ChatView() {
   const field = useRef<HTMLDivElement>(null);
 
   const { startOver, stop, writing, isPrivate, lines, open } = chat;
+  const isLocked = isPrivate && chat.lock !== "open";
   const isWriting = !!writing, isGreeting = !lines.length;
   const isCovered = side.isOpen && side.isOver || detail.isOpen && detail.isOver;
   const key = writing?.key ?? "";
@@ -73,7 +75,7 @@ function ChatView() {
   return (
     <div className="relative flex h-full">
       <SidePanel label="Chats" side="left" width={264} isOpen={side.isOpen} isOver={side.isOver}>
-        <ChatList chats={chat.chats} openId={chat.openId} isPrivate={isPrivate} isMac={isMac} onNew={onNew} onOpen={onOpen} onRemove={chat.remove} />
+        <ChatList chats={chat.chats} openId={chat.openId} isPrivate={isPrivate} isLocked={isLocked} isMac={isMac} onNew={onNew} onOpen={onOpen} onRemove={chat.remove} />
       </SidePanel>
 
       <motion.main initial={false} animate={{ "--open": isGreeting ? 1 : 0 }} transition={isStill ? { duration: 0 } : spring} className="group/main relative flex min-w-0 flex-1 flex-col">
@@ -90,14 +92,14 @@ function ChatView() {
               <LightRing activity={activity} level={readLevel} size={isGreeting ? "large" : "small"} className="size-full" />
             </motion.div>
             <div className="absolute inset-0">
-              <Conversation lines={lines} writing={key} isWaking={isWaking} greeting={isPrivate ? "Private Mode" : greetingAt(new Date().getHours())} isPrivate={isPrivate} onRetry={chat.retry} onReveal={chat.reveal} />
+              <Conversation lines={lines} writing={key} isWaking={isWaking} greeting={isPrivate ? "Private Mode" : greetingAt(new Date().getHours())} lock={isPrivate ? chat.lock : undefined} onRetry={chat.retry} onReveal={chat.reveal} />
             </div>
           </div>
         </div>
 
         <div className="room-composer relative z-10 mx-auto w-full max-w-195 shrink-0 px-6">
           <div className="pl-[calc((1-var(--open))*52px)]">
-            <div ref={field}><Composer isWriting={isWriting} isPrivate={isPrivate} draft={chat.draft} onSend={chat.send} onStop={stop} onActivity={onActivity} /></div>
+            <div ref={field}>{isLocked ? <PrivateLock lock={chat.lock} /> : <Composer isWriting={isWriting} isPrivate={isPrivate} draft={chat.draft} onSend={chat.send} onStop={stop} onActivity={onActivity} />}</div>
             <motion.p initial={false} animate={{ opacity: isWriting ? 1 : 0 }} transition={fade} aria-hidden={!isWriting} className="h-8 pt-1.5 text-center text-label text-soft">Esc to Stop</motion.p>
           </div>
         </div>

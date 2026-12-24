@@ -3,6 +3,9 @@ export type Trouble = "unreachable" | "failed" | "unsent" | "signedOut" | "limit
 export const STATUSES = ["ready", "waking", "unreachable"] as const;
 export type Status = (typeof STATUSES)[number];
 
+// The private chats' lock: `new` until they are given a passphrase, `unknown` until the Core has said.
+export type Lock = "unknown" | "new" | "locked" | "open";
+
 export interface ChatModel {
   id: string;
   name: string;

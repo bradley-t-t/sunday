@@ -5,6 +5,8 @@
 - `deploy/pi/`: settings files at the paths they have on the machine, and `packages.txt`, the packages
   installed by hand. `deploy/deploy-pi.sh` puts both in place and changes nothing that already matches.
 - A setting changed on the Pi by hand goes into `deploy/pi/` in the same piece of work.
+- Swap is compressed memory (`dev-zram0.swap`), so no private chat reaches the card. Never add a swap file, encrypted
+  or not: one behind `dm-crypt` hung the Pi while memory was short.
 - `deploy/*.service` are the services this repo owns. The deploy scripts fill in `@USER@` and `@HOME@`.
 - The crontab, the error reporter, the uptime monitor and the device guard belong to the `intelligence`
   repo, whose `routine-install.sh` installs them. The credential vault is `cryptofort`.
