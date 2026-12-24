@@ -80,9 +80,8 @@ GATE_CLASSIFY = env_flag("VOICE_GATE_CLASSIFY", True)
 # listen it is dropped unless Sunday's last words were a question.
 ACKS = set(env_str("VOICE_ACK_WORDS", "okay ok k alright right cool thanks thank you got it sure yeah yep yes "
                    "no nope nah fine good great perfect awesome nice").split())
-# Always listening: once the judge has read ROOM_TALK_LINES lines in ROOM_TALK_WITHIN seconds as said
-# to someone else, the newest of them under ROOM_TALK_GAP seconds ago, the speaker is on a call or talking to
-# someone in the room, and lines without its name are part of that talk.
+# Always listening: ROOM_TALK_LINES lines read as said to someone else within ROOM_TALK_WITHIN seconds, the newest
+# under ROOM_TALK_GAP seconds ago, mean a call or a talk in the room, and lines without its name are part of it.
 ROOM_TALK_LINES = env_int("VOICE_ROOM_TALK_LINES", 2)
 ROOM_TALK_WITHIN = env_float("VOICE_ROOM_TALK_WITHIN", 60)
 ROOM_TALK_GAP = env_float("VOICE_ROOM_TALK_GAP", 30)
@@ -155,14 +154,11 @@ ENROLL_ASK = ("To make sure I only answer you, and not the TV or your phone, I n
 THREADS = env_int("VOICE_THREADS", 3)   # questions that can be worked on at once
 RATE = 16000
 GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back this many times
-# How long /ask waits for an answer, and the clock the gate's retries are held to: a retry that
-# would not be judged before it is dropped for the line that claims nothing, so a question whose
-# every answer breaks the rules comes back answered instead of not at all.
+# How long /ask waits for an answer. A gate retry that would land past it is dropped for the line that claims
+# nothing, so a question whose every answer breaks the rules still comes back answered.
 ASK_LIMIT = env_float("VOICE_ASK_LIMIT", 85)
-# A spoken turn's own budget, from the speaker's last word - the clock the first sound is timed from. Past
-# this the gate stops rewriting and says the line that claims nothing, because a rewrite lands in
-# front of nothing but silence: the retry is not announced aloud, so no answer is heard at all
-# while it runs. Twice the three-second goal.
+# Seconds from the speaker's last word, twice the three-second goal. Past it the gate says the line that claims
+# nothing instead of rewriting, because a rewrite is not announced and all that is heard is silence.
 SPEAK_LIMIT = env_float("VOICE_SPEAK_LIMIT", 6)
 OUT_RATE = 48000             # the cube's speaker runs at 48 kHz; resample here, where CPU is cheap
 # The cube reconnects after 15 s of silence, so pings keep the link busy. PING_TIMEOUT is long enough

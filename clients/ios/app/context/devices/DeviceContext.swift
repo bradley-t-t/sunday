@@ -25,6 +25,7 @@ final class DeviceContext {
     struct DeviceFailure: Error { let say: String }
 
     @ObservationIgnored private let client = DeviceClient()
+    @ObservationIgnored private let volumes = DeviceVolumeService.shared
     @ObservationIgnored private var settles: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var queued: [String: [String]] = [:]
     @ObservationIgnored private var flying: Set<String> = []
@@ -134,16 +135,19 @@ final class DeviceContext {
         let before = statuses[id]
         if var expected = before, expect(tool, arguments, &expected) { statuses[id] = expected }
         sending += 1
-        Task {
-            var args = arguments
-            args["device"] = id
-            let answer = try? await client.call(tool, args)
-            if !tell(answer, quietly: false) {
+        let finish = { [self] (outcome: DeviceVolumeService.Outcome) in
+            if case .answered(let answer) = outcome, !tell(answer, quietly: false) {
                 failed = ((arguments["action"] as? String) ?? tool, .now)
                 if let before { statuses[id] = before }
             }
             sending -= 1
             askSoon(id)
+        }
+        if tool == "set_volume" { return volumes.send(arguments, to: id, then: finish) }
+        Task {
+            var args = arguments
+            args["device"] = id
+            finish(.answered(try? await client.call(tool, args)))
         }
     }
 

@@ -15,7 +15,7 @@ from services.phones.PhoneJobService import phone_find, phone_jobs, phone_recall
 from services.phones.PhonePromiseService import phone_kept, phone_promise
 from services.phones.PhoneVoiceService import PHONE_NO_ANSWER
 from services.phones.TwinQuestionService import twin_logged, twin_note, twin_of
-from services.voices.VoiceModelService import notes
+from services.memories.VoiceNotesService import notes
 from services.waits.WaitGivenService import (
     wait_feedback, wait_given, wait_line_for, wait_line_got, wait_line_left, waits_given)
 from utils.replies import BrevityUtility as brevity
@@ -51,6 +51,7 @@ async def phone_answer(heard: str) -> str | None:
         return None
     notes.log("user", heard)
     inflight[heard] = asked = time.time()
+    began = time.monotonic()
     note_turn(qid, source="phone", heard=heard)
     phone_live.add(qid)
     broadcast(type="heard", id=qid, text=heard)
@@ -77,16 +78,19 @@ async def phone_answer(heard: str) -> str | None:
         log.info("phone: %r still being answered after %d s: said late (%r)", heard[:80], PHONE_ANSWER_S, line)
         phone_promise(qid, heard, asked)
         phone_shown(qid, line)
-        phone_recall.update(work=work, said="", job=None)
+        if began >= phone_recall["began"]:
+            phone_recall.update(work=work, said="", job=None, began=began)
         wait_given(qid, heard, line, work)
         later = spawn(phone_late(heard, work, asked, qid))
         phone_work.add(later)
         later.add_done_callback(phone_work.discard)
         return line
     said = phone_said(heard, work)
-    if phone_unanswered(said) and phone_find(heard, qid):
+    latest = began >= phone_recall["began"]
+    if phone_unanswered(said) and phone_find(heard, qid, latest):
         line = wait_line_got(line_task, heard)
-        phone_recall.update(work=work, said="")
+        if latest:
+            phone_recall.update(work=work, said="", began=began)
         phone_shown(qid, line)
         wait_given(qid, heard, line, None)
         return line
@@ -141,7 +145,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     said = phone_said(heard, work)
     # An answer that lands before its wait line plays is played in the line's place (wait_landed):
     # then nothing goes out late.
-    w = next((x for x in waits_given.values() if x["qid"] == qid), None)
+    w = waits_given.get(qid)
     if w is not None:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(w["voiced"].wait(), WAIT_VOICED_S)
@@ -162,7 +166,7 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
             return
     try:
         if phone_unanswered(said):
-            if not phone_find(heard, qid):
+            if not phone_find(heard, qid, latest=phone_recall["work"] is work):
                 await tell_late(heard, PHONE_GAVE_UP, asked, source="phone")
         else:
             if phone_recall["work"] is work:

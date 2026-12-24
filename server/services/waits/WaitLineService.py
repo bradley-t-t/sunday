@@ -14,8 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the top of server/, for the imports below
 from utils.files.FileUtility import prompt_text, read_json, write_json
 
-# wait_lines.json keeps the last RECENT lines said (try counts its own) and at most BANNED banned
-# openings, a new ban pushing out the oldest.
+# wait_lines.json keeps the last RECENT lines said and at most BANNED banned openings, a new ban pushing out
+# the oldest. Only the voice server writes it: try saves nothing, or its old copy would undo a new ban.
 RECENT = 30
 BANNED = 40
 MAX_WORDS = 10
@@ -233,7 +233,6 @@ def main():
         print(lines.vary(a.fact, a.question))
         return
     line, how = asyncio.run(lines.write(a.question, seconds=a.seconds, device=a.device, phone_ok=a.device == "phone"))
-    lines.said(line)
     print(f"{line}    ({how})")
 
 

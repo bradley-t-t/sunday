@@ -5,15 +5,15 @@
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { TooltipProvider } from "@/components/controls/Tooltip";
-import { LightRing } from "@/components/drawings/LightRing";
+import { TooltipProvider } from "./parts/Tooltip";
+import { LightRing } from "./parts/LightRing";
 import { useChat, wakeRemembered } from "@/hooks/chats/useChat";
 import { usePanels } from "@/hooks/chats/usePanels";
 import type { Activity } from "@/models/chats/Chat";
 import "@/styles/ChatTheme.css";
 import { greetingAt } from "@/utils/chats/ChatDayUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade, spring, travel } from "@/utils/motions/MotionUtility";
+import { fade, spring, travel } from "@/constants/motions/MotionConstants";
 import { ChatDetails } from "./parts/ChatDetails";
 import { ChatHeader } from "./parts/ChatHeader";
 import { ChatList } from "./parts/ChatList";

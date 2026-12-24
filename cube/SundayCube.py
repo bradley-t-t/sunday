@@ -11,7 +11,6 @@ from services.audio.CubeAudioService import EchoCanceller, Sound, Speaker, chime
 from services.audio.EchoMeterService import EchoMeter
 from services.audio.MicService import Mic
 from services.ducking.DuckingService import Ducking
-from services.injections.SoundInjectionService import SoundInjection
 from services.links.BrainLinkService import BrainLink
 from services.listening.ListenerService import Listener
 from services.messages.BrainMessageService import BrainMessages
@@ -34,17 +33,15 @@ class Cube:
         self.state = CubeState()
         sound = Sound()             # its own speaker audible in the room, by the loopback
         echo = EchoMeter()
-        self.injection = SoundInjection()
-        self.wakes = WakeWords(self.cfg, self.state, self.speaker, sound, echo, self.injection, TFLITE)
+        self.wakes = WakeWords(self.cfg, self.state, self.speaker, sound, echo, TFLITE)
         self.ring = RingLight(self.state, self.speaker)
         self.ducking = Ducking(self.cfg, self.state, self.speaker)
         self.link = BrainLink(self.cfg, self.state, self.speaker, sound, self.ring)
-        self.listener = Listener(self.cfg, self.state, self.speaker, self.ring, self.ducking, self.wakes,
-                                 self.injection, self.link)
+        self.listener = Listener(self.cfg, self.state, self.speaker, self.ring, self.ducking, self.wakes, self.link)
         self.wakes.on_wake_word = self.listener.on_wake_word
         self.wakes.on_stop_word = self.listener.on_stop_word
-        self.messages = BrainMessages(self.state, self.speaker, self.ring, self.ducking, self.listener, self.injection)
-        self.mic = Mic(self.cfg, self.state, self.speaker, aec, sound, echo, self.wakes, self.injection, self.link)
+        self.messages = BrainMessages(self.state, self.speaker, self.ring, self.ducking, self.listener)
+        self.mic = Mic(self.cfg, self.state, self.speaker, aec, sound, echo, self.wakes, self.link)
 
     def on_key(self, key: str):
         log("key", key)
@@ -97,8 +94,7 @@ class Cube:
         self.set_muted(False)
         threading.Thread(target=self.mic.mic_thread, daemon=True).start()
         await asyncio.gather(self.link.connect_forever(self.messages, self.listener.release_held_wake),
-                             self.keys(), self.ducking.duck_watchdog(),
-                             self.injection.inject(self.wakes, self.listener))
+                             self.keys(), self.ducking.duck_watchdog())
 
 
 if __name__ == "__main__":

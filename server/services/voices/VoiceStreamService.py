@@ -5,9 +5,10 @@ import time
 
 from constants.voices.VoiceConfig import DATA, log, OUT_RATE
 from services.outputs.SpeechOutService import broadcast
-from services.pronunciations import PronunciationService as pronounce
 from services.voices import ElevenTTSService as eleven_tts
-from services.voices.VoiceModelService import speakable, synthesize, take_speakable, voice_rules
+from services.voices.VoiceModelService import synthesize
+from utils.replies.SpokenReplyUtility import speakable, take_speakable, voice_rules
+from utils.pronunciations import PronunciationUtility as pronounce
 from utils.spoken_forms import SpokenFormUtility as spoken
 from utils.spoken_forms.SpokenFormUtility import brief
 

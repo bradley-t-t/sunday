@@ -10,8 +10,9 @@ from collections import deque
 
 from services.jobs.JobHookService import JOBS_FILE
 from utils.commands.CommandUtility import ssh_argv
-from utils.jobs.JobUtility import (MAC_HOURS, MAC_RETRY_S, MAC_WAITING, MAC_WAIT_HOURS, _Live, _config, _error_code,
-                       _read_errs, _token, log)
+from constants.jobs.JobConfig import MAC_HOURS, MAC_RETRY_S, MAC_WAITING, MAC_WAIT_HOURS, log
+from services.jobs.JobProcessService import _Live, _error_code, _read_errs, _token
+from utils.jobs.JobPhraseUtility import _config
 
 
 class JobMac:

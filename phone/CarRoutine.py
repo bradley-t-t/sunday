@@ -11,14 +11,18 @@ import time
 import traceback
 import uuid
 
-from utils.cars.CarUtility import CT, STATE, ask_truck, clock, log as _log, read_json, voice_request, write_json
+from constants.cars.CarConfig import CT, STATE
+from services.files.CarFileService import log as _log, read_json
+from services.trucks.TruckCommandService import ask_truck
+from services.trucks.TruckRunService import keep_run, kept_runs, put_run, runs_locked, take_slot, wait_slot
+from services.voices.PhoneVoiceService import voice_request
+from utils.clocks.ClockUtility import clock
 
 USAGE = """    CarRoutine.py run morning|evening                     a run on the Pi's clock
     CarRoutine.py status                                  what the app's Truck screen is shown
     CarRoutine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]
                                                        what a run would decide, without Ram's service"""
 PLACES = STATE / "places.json"
-RUNS = STATE / "routine.json"
 
 SLOTS = ("morning", "evening")
 RADIUS_M = 400            # this close to home or work counts as there
@@ -29,10 +33,18 @@ TRY_GAP_S = 30            # ... this far apart, about two minutes in all
 WHERE_TRIES = 2
 WAIT_MAX_S = 25           # the longest one request is held open
 FOLLOWUP_AFTER_S = 20     # a result not collected this long after it's ready goes to the follow-ups
-KEEP_RUNS = 100
+RUN_MAX_S = 30 * 60       # longer than every try of a whole run takes: another run is waited for this long
 
 _cond = threading.Condition()
 jobs: dict = {}           # id -> the run, while this process is up
+watched: set = set()      # the slots whose run, in another process, this one is waiting out
+
+GOING = {"title": "Truck routine already running", "body": "You'll hear how it went once it's finished."}
+CUT_OFF = {               # the last command a run sent before it died -> what is known of the truck
+    "start": "It stopped while asking the truck to start, so the truck may be off. I didn't ask again.",
+    "unlock": "The truck started, but it stopped while asking for the unlock, so the truck may be locked. "
+              "I didn't ask again.",
+}
 
 
 def log(text):
@@ -98,9 +110,8 @@ def places() -> dict:
 
 
 def plan(slot, phone, when, where_truck, known=None) -> dict:
-    """{"go": bool, "why": str} for this run, with "blind" set when it skips only because nobody could
-    say where the truck is. phone is (lat, lon) or None; when is an aware datetime; where_truck()
-    returns where the truck last parked, or None."""
+    """{"go", "why"} for this run, and "blind" when it skips only because nobody could say where the truck is. phone is
+    (lat, lon) or None, when an aware datetime, and where_truck() where the truck last parked, or None."""
     p = places() if known is None else known
     radius = float(p.get("radius_m") or RADIUS_M)
     day = when.astimezone(CT).date()
@@ -165,8 +176,15 @@ def where_truck():
     return None
 
 
-def start_then_unlock() -> tuple:
+def _sending(job, action):
+    """Written down before the command goes out, so a run that takes over from this one never sends it twice."""
+    job["sent"] = action
+    keep_run(_claim(job))
+
+
+def start_then_unlock(job) -> tuple:
     """(outcome, title, body) for starting the truck and, once it's running, unlocking it."""
+    _sending(job, "start")
     start = truck("start", START_CONFIRM_S)
     if not start.get("ok"):
         why = start.get("say") or "It didn't answer."
@@ -177,6 +195,7 @@ def start_then_unlock() -> tuple:
         return ("unconfirmed", "Truck may not be running",
                 "I asked it to start, but it never confirmed, so I left it locked.")
     started = clock(time.time(), CT)
+    _sending(job, "unlock")
     unlock = truck("unlock", UNLOCK_CONFIRM_S)
     if unlock.get("ok") and unlock.get("confirmed"):
         return "done", "Truck's running and unlocked", "It started at %s, then unlocked." % started
@@ -188,15 +207,12 @@ def start_then_unlock() -> tuple:
 
 
 def _runs() -> list:
-    got = read_json(RUNS).get("runs")
-    return [r for r in got if isinstance(r, dict)] if isinstance(got, list) else []
+    return [r for r in kept_runs() if r.get("finished")]
 
 
-def _keep(run):
-    try:
-        write_json(RUNS, {"runs": (_runs() + [run])[-KEEP_RUNS:]}, indent=1)
-    except OSError as e:
-        log("run not kept: %s" % e)
+def _claim(job) -> dict:
+    """What RUNS says of a run that isn't finished: that it is at its slot, and the last command it sent."""
+    return {k: job.get(k) for k in ("id", "slot", "day", "test", "asked", "sent")}
 
 
 def view(job, repeat=False) -> dict:
@@ -214,9 +230,15 @@ def view(job, repeat=False) -> dict:
 
 def _kept_view(run) -> dict:
     """The same about a run read back from RUNS."""
-    return {"ok": True, "id": run.get("id"), "slot": run.get("slot"), "test": run.get("test"), "stage": "done",
-            "done": True, "outcome": run.get("outcome"), "title": run.get("title") or "",
+    return {"ok": True, "id": run.get("id"), "slot": run.get("slot"), "test": run.get("test"),
+            "stage": "done", "done": True, "outcome": run.get("outcome"), "title": run.get("title") or "",
             "body": run.get("body") or "", "repeat": False}
+
+
+def _going(run) -> dict:
+    """The same to whoever asks for a run that is still going."""
+    return dict({"ok": True, "id": run.get("id") or "", "slot": run["slot"], "test": False, "stage": "checking",
+                 "done": False, "outcome": None, "repeat": True}, **GOING)
 
 
 def _finish(job, outcome, title, body):
@@ -224,8 +246,10 @@ def _finish(job, outcome, title, body):
         job.update(done=True, stage="done", outcome=outcome, title=title, body=body, finished=time.time())
         _cond.notify_all()
     log("%s%s %s: %s / %s" % (job["slot"], " test" if job["test"] else "", outcome, title, body))
-    _keep({k: job.get(k) for k in ("id", "slot", "day", "test", "asked", "finished", "outcome", "title", "body",
+    keep_run({k: job.get(k) for k in ("id", "slot", "day", "test", "asked", "finished", "outcome", "title", "body",
                                     "why", "phone_m")})
+    if job.get("lock"):
+        job["lock"].close()     # after the result is kept: whoever waited for the slot reads it next
     if job.get("scheduled"):
         # Nobody is waiting on a run the Pi's clock started: what it did goes to the phone now.
         # A skip (a day off, the truck elsewhere) is only in the Truck screen's list.
@@ -254,6 +278,8 @@ def _follow_up(job):
 
 def _work(job):
     try:
+        if job["sent"]:         # by a run that died: the truck may have done it, so it is told and not sent again
+            return _finish(job, "unknown", "Truck routine stopped partway", CUT_OFF[job["sent"]])
         decided = plan(job["slot"], job["phone"], datetime.datetime.fromtimestamp(job["asked"], CT), where_truck)
         job["why"] = decided["why"]
         if not decided["go"]:
@@ -271,7 +297,7 @@ def _work(job):
         with _cond:
             job["stage"] = "starting"
             _cond.notify_all()
-        _finish(job, *start_then_unlock())
+        _finish(job, *start_then_unlock(job))
     except Exception as e:  # a run always ends with something to tell the owner
         log("%s failed: %s: %s\n%s" % (job["slot"], type(e).__name__, e, traceback.format_exc()))
         _finish(job, "error", "Truck routine failed", "Something went wrong before the truck was asked anything.")
@@ -286,8 +312,6 @@ def _held(job, wait, until_stage):
             if left <= 0:
                 break
             _cond.wait(left)
-        if job.get("done"):
-            job["collected"] = True
         return view(job)
 
 
@@ -297,19 +321,33 @@ def ask(slot, phone=None, test=False, wait=20.0, now=None, scheduled=False) -> d
         return {"ok": False, "error": "slot is morning or evening"}
     now = now or time.time()
     day = datetime.datetime.fromtimestamp(now, CT).date().isoformat()
-    with _cond:
+    held = sent = None
+    with _cond, runs_locked():
         if not test:
             for job in jobs.values():
                 if job["slot"] == slot and job["day"] == day and not job["test"]:
-                    return dict(view(job), repeat=True)
-            for run in reversed(_runs()):
-                if run.get("slot") == slot and run.get("day") == day and not run.get("test"):
+                    return dict(view(job), repeat=True) if job["done"] else _going(job)
+            today = [r for r in reversed(kept_runs())
+                     if r.get("slot") == slot and r.get("day") == day and not r.get("test")]
+            for run in today:
+                if run.get("finished"):
                     return dict(_kept_view(run), test=False, repeat=True)
+            last = today[0] if today else {"slot": slot}
+            try:
+                held = take_slot(slot)
+            except BlockingIOError:
+                if not scheduled and slot not in watched:
+                    watched.add(slot)
+                    threading.Thread(target=_watch, args=(slot, phone), daemon=True).start()
+                return _going(last)
+            sent = last.get("sent")
         home = _point(places().get("home"))
         job = {"id": uuid.uuid4().hex[:12], "slot": slot, "day": day, "test": bool(test), "asked": now,
                "phone": phone, "stage": "checking", "done": False, "why": "", "scheduled": scheduled,
-               "phone_m": round(meters(phone, home)) if phone and home else None}
+               "lock": held, "sent": sent, "phone_m": round(meters(phone, home)) if phone and home else None}
         jobs[job["id"]] = job
+        if not test:
+            put_run(_claim(job))
         for old in [k for k, v in jobs.items() if v.get("done") and now - v.get("finished", now) > 86400]:
             jobs.pop(old, None)
     log("%s%s %s, phone %s" % (slot, " test" if test else "", "on the Pi's clock" if scheduled else "asked",
@@ -317,6 +355,32 @@ def ask(slot, phone=None, test=False, wait=20.0, now=None, scheduled=False) -> d
                                   ("given" if phone else "not given")))
     threading.Thread(target=_work, args=(job,), daemon=True).start()
     return _held(job, wait, until_stage=True)
+
+
+def _outlast(slot, phone=None, scheduled=False) -> dict:
+    """Wait for another process's run to end, then ask again, since it may have died. A run still going after
+    RUN_MAX_S is left alone, and the owner is told."""
+    end = time.monotonic() + RUN_MAX_S
+    while wait_slot(slot, end - time.monotonic()):
+        got = ask(slot, phone, wait=0, scheduled=scheduled)
+        if got["done"] or not got["repeat"]:
+            return got
+    out = {"ok": True, "slot": slot, "outcome": "unknown", "title": "Truck routine is stuck",
+           "body": "It hasn't finished after half an hour, so I can't say whether the truck is running or unlocked."}
+    _follow_up(dict(out, scheduled=True, asked=time.time()))
+    return out
+
+
+def _watch(slot, phone):
+    """For someone told the slot's run was already going. That run tells the phone how it went, except a skip, which is
+    told here. When it died, the run that takes over tells."""
+    try:
+        got = _outlast(slot, phone)
+        if got.get("repeat") and got["outcome"] == "skipped":
+            _follow_up(dict(got, scheduled=True, asked=time.time()))
+    finally:
+        with _cond:
+            watched.discard(slot)
 
 
 def result(run_id, wait=20.0) -> dict:
@@ -328,6 +392,13 @@ def result(run_id, wait=20.0) -> dict:
                 return _kept_view(run)
         return {"ok": False, "error": "no such run"}
     return _held(job, wait, until_stage=False)
+
+
+def collected(run_id):
+    """The app has this run's result, so it gets no follow-up. Called once the answer is written out."""
+    with _cond:
+        if run_id in jobs:
+            jobs[run_id]["collected"] = True
 
 
 # When the Pi runs each one on its own clock (cron).
@@ -374,6 +445,8 @@ def run_now(slot) -> dict:
     """A run on the Pi's clock: decided by where the truck is, waited out, and its result sent
     to the phone."""
     got = ask(slot, None, wait=0, scheduled=True)
+    if got["repeat"] and not got["done"]:
+        got = _outlast(slot, scheduled=True)
     job = jobs.get(got.get("id"))
     if job is None:
         return got                      # already ran today

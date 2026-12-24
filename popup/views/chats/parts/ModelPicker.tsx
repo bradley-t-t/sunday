@@ -1,6 +1,6 @@
 import { ChevronDown, Lock } from "lucide-react";
 import { Button } from "@/components/controls/Button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/controls/DropdownMenu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "./DropdownMenu";
 import type { ChatModel } from "@/models/chats/Chat";
 
 interface ModelPickerProps {

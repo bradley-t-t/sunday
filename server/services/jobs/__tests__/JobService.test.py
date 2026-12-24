@@ -170,7 +170,6 @@ async def _check_stop_and_failures(check: _Check, r):
 
 
 async def _check_routes(check: _Check, r):
-    """The routes."""
     work, expect, expect_true, until = check.work, check.expect, check.expect_true, check.until
     out = await r.handle("/health", {})
     expect("other paths are left to the server", out, None)

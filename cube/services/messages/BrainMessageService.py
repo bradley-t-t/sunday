@@ -10,13 +10,12 @@ TRIGGER_WORDS = re.compile(r"\b(sunday|stop)\b")
 
 
 class BrainMessages:
-    def __init__(self, state, speaker, ring, ducking, listener, injection):
+    def __init__(self, state, speaker, ring, ducking, listener):
         self.state = state
         self.speaker = speaker
         self.ring = ring
         self.ducking = ducking
         self.listener = listener
-        self.injection = injection
         self.out_pending = bytearray()
         self.cur_seq = -1                # the brain's sentence its audio belongs to now
 
@@ -77,7 +76,6 @@ class BrainMessages:
     def told_stop_listening(self, m):
         self.listener.chime_pending = False
         self.state.listening = False
-        self.injection.injected.clear()
         if not self.listener.held_wake:
             self.ring.led("speaking" if (self.state.speaking or self.speaker.busy()) else "thinking")
             spawn(self.ring.thinking_watchdog())
@@ -113,7 +111,7 @@ class BrainMessages:
 
     def told_stop_audio(self, m):
         self.listener.followup_gen += 1
-        self.speaker.stop("server" + self.injection.since_injection())
+        self.speaker.stop("server")
         self.ducking.unduck("stopped")
         self.state.speaking = False
 
@@ -121,7 +119,7 @@ class BrainMessages:
         if m.get("on"):
             self.ducking.duck(m.get("why") or "he is talking to another device")
         else:
-            self.ducking.unduck("the brain says it carries on" + self.injection.since_injection())
+            self.ducking.unduck("the brain says it carries on")
 
     def told_mute(self, m):
         self.state.voice_muted = bool(m.get("muted"))

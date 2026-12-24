@@ -7,7 +7,12 @@ DEST=$HOME/sunday-devices
 failed=
 restart=
 tracked=$(git ls-files devices | sed 's|^devices/||')
+# Files DEST does not have go first, so nothing already there names one that has not landed.
+missing=
 for f in $tracked; do
+  [ -e "$DEST/$f" ] || missing="$missing $f"
+done
+for f in $missing $tracked; do
   cmp -s "devices/$f" "$DEST/$f" && continue
   mkdir -p "$DEST/$(dirname "$f")" && cp "devices/$f" "$DEST/$f" \
     || { echo "$(date -Is) devices: copy of $f failed"; failed=1; continue; }

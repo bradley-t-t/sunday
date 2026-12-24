@@ -6,13 +6,14 @@ import re
 import time
 import numpy as np
 from services.claude_sessions import ClaudeCLIService as claude_cli
-from services.conversations import HistoryService as history
+from utils.conversations import HistoryUtility as history
 from services.modes import TalkModeService as talk
 from utils.files.FileUtility import prompt_text
 from constants.voices.VoiceConfig import (
     ACKS, AUDIO_GATE, DATA, DIRECTED_MODEL, FILLER, FOLLOWED_UP, GATE_CLASSIFY, GATE_MIN_WORDS, log, OWN_PLAYBACK_DB,
     ROOM_TALK_GAP, ROOM_TALK_LINES, ROOM_TALK_WITHIN, SESSION_IDLE, spawn, SPEAKER, SPEAKER_AT_IT, SPEAKER_BARGE_SLACK, SPEAKER_NOT_HIS)
-from services.voices.VoiceModelService import HEAVY, notes, voiceprint
+from services.memories.VoiceNotesService import notes
+from services.voices.VoiceModelService import HEAVY, voiceprint
 from services.devices.CubeRegistryService import at_it_now, cubes
 
 
@@ -204,7 +205,7 @@ room_talk_at: list = []       # always listening: when lines were read as said t
 
 
 def room_talk(now: float) -> bool:
-    """He is talking to someone else (a call, the room): enough overheard lines lately, the last one recent."""
+    """The speaker is talking to someone else (a call, the room): enough overheard lines lately, the last one recent."""
     room_talk_at[:] = [t for t in room_talk_at if now - t <= ROOM_TALK_WITHIN]
     return len(room_talk_at) >= ROOM_TALK_LINES and now - room_talk_at[-1] <= ROOM_TALK_GAP
 

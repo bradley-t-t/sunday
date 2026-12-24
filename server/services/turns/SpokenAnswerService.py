@@ -21,7 +21,9 @@ from services.speakers.WhoseVoiceService import passive, stamped
 from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
 from services.turns.HeardTurnService import HeardTurn
-from services.voices.VoiceModelService import notes, take_speakable, voice_rules, voiceprint
+from services.memories.VoiceNotesService import notes
+from services.voices.VoiceModelService import voiceprint
+from utils.replies.SpokenReplyUtility import take_speakable, voice_rules
 from services.waits.WaitGivenService import wait_lines
 from utils.replies import BrevityUtility as brevity
 from utils.spoken_forms.SpokenFormUtility import brief
@@ -111,9 +113,8 @@ class SpokenAnswer:
                     t.cancel()
             raise
         if not self.quick_said and not self.parts:       # those answers have already passed the gate
-            # Held to the clock the first sound is timed from, the way /ask holds it to its own wait:
-            # a rewrite that would land past SPEAK_LIMIT is dropped for the line that claims nothing,
-            # which is heard now instead of silence while the gate works on an answer it already has.
+            # Held to the clock the first sound is timed from: a rewrite that would land past SPEAK_LIMIT is dropped
+            # for the line that claims nothing, heard now instead of silence.
             asked_end = getattr(self.said, "t_end0", 0.0) or 0.0
             answer = await gated(answer, heard, tools, qid, self.collect, self.retrying, voice=True,
                                  deadline=asked_end + SPEAK_LIMIT if asked_end else None,
@@ -178,9 +179,8 @@ class SpokenAnswer:
         await self.release(text, briefed=True)
 
     async def filler(self):
-        # A slow lookup gets one wait line named from the running command (fast.waiting_line), so it
-        # is true. Any answer not begun by WAIT_LINE_BY after the question ended gets a line by then:
-        # the named one when a tool has one, else a plain one, so a lookup is never silent past 3 s.
+        # A slow lookup gets one line named from the running command (fast.waiting_line), so it is true. Any answer not
+        # begun by WAIT_LINE_BY gets that line or a plain one by then, so a lookup is never silent past 3 s.
         utt, spoken, heard, qid = self.utt, self.spoken, self.heard, self.qid
         sentences, tools, looking = self.sentences, self.tools, self.looking
         began = time.monotonic()

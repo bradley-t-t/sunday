@@ -37,9 +37,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from services.connections.ConnectionService import ssh  # noqa: E402
 from services.discoveries.DiscoveryService import neighbours  # noqa: E402
 from services.thermostats.SensiService import SensiService  # noqa: E402
-from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, last_json, log, read_json, ssh, write_json  # noqa: E402
+from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, last_json, log, read_json, write_json  # noqa: E402
 
 READER = Path(__file__).with_name("FindMyReaderService.swift")
 SETTINGS = REGISTRY.with_name("presence.json")
@@ -84,8 +85,6 @@ def reader(*args) -> dict:
         raise Unread(answer["error"])
     return answer
 
-
-# The map
 
 def flat(lat: float, lon: float) -> tuple[float, float]:
     """Mercator degrees, east and south, which a map's pixels are proportional to."""
@@ -157,8 +156,6 @@ def miles_from_home(x: float, y: float, home: tuple[float, float], scale) -> tup
     return math.hypot(x - scale[1] - scale[0] * hx, y - scale[2] - scale[0] * hy) * per_pixel, 3 * per_pixel
 
 
-# The lists
-
 def age(text: str) -> float | None:
     """How old a row's place is, in seconds, from "Home • 3 min. ago"."""
     if re.search(r"\b(Now|Live)\b", text):
@@ -219,7 +216,7 @@ def reading(person: dict, seen: dict, home, state: str, now: float, home_town: s
     if scale and at:
         miles, off = miles_from_home(*at, home, scale)
         return {**out, "place": "home" if miles <= HOME_MILES + off else "away", "miles": round(miles, 2), "off": round(off, 2)}
-    if person["list"] == "devices":     # his own list says Home by name, so any town is not home
+    if person["list"] == "devices":     # Devices says Home by name, so any town is not home
         return {**out, "place": "unknown", "miles": None}
     houses = [m for m in tab["marks"] if m["kind"] == "house"]
     if at and houses and math.hypot(at[0] - houses[0]["x"], at[1] - houses[0]["y"]) < 60:
@@ -234,8 +231,6 @@ def on_wifi(mac: str) -> bool:
     ip = neighbours().get(mac.lower())
     return bool(ip) and subprocess.run(["ping", "-c", "3", "-W", "1", ip], capture_output=True).returncode == 0
 
-
-# The rule
 
 def approaching(kept: dict, now: float) -> bool:
     """Whether a phone that is away is on its way home, from its distances over the last half hour."""
@@ -395,13 +390,13 @@ def tick(dry: bool = False, force: bool = False) -> dict:
             log(f"house: {kept.get('house')} -> {house}")
             kept.update(house=house, since=now)
             kept.pop("set", None)
-    if kept.get("set") != kept["house"]:
-        wrong = apply(settings, kept, list(settings["thermostats"]), now, dry)
-        if not wrong:
-            kept["set"] = kept["house"]
-        problems += wrong
-    else:
-        problems += apply(settings, kept, due_today(settings, kept, now), now, dry)
+    owed = [] if kept.get("set") == kept["house"] else [
+        n for n in settings["thermostats"] if kept.get("set_at", {}).get(n, 0) < kept.get("since", now)]
+    names = owed + [n for n in due_today(settings, kept, now) if n not in owed]
+    wrong = apply(settings, kept, names, now, dry)
+    if not wrong:
+        kept["set"] = kept["house"]
+    problems += wrong
     if kept.get("lost") and now - kept["lost"] >= LOST_AFTER:
         why = "; ".join(p["why"] for p in kept["people"].values() if p.get("why"))
         problems.append(f"who is home can't be told, so the thermostats are set as if someone is: {why}")

@@ -1,4 +1,4 @@
-// Sunday written to instead of spoken to, as a local model on the PC or as Claude (ChatModelService.js).
+// Sunday written to instead of spoken to, as a local model on the PC or as Claude (ChatModelConstants.js).
 // The Mac and Windows run this for what is written on them (ChatHostService.js), and the Core for the
 // iPhone (ChatCommandService.js). Each message runs Claude Code headless on the computer this file runs
 // on, which gives the model Claude Code's tools (shell, files, edits, search, the web).
@@ -15,7 +15,7 @@ const { STALLED, RETRIES, refused, NUDGE } = require("../../utils/chats/RefusalU
 const { stepLabel } = require("../../utils/chats/StepLabelUtility.js");
 const { slipOf, ASIDE, SLIP_FIX } = require("../../utils/chats/StoryUtility.js");
 const chatLocalModel = require("./ChatLocalModelService.js");
-const { modelOf, GATE } = require("./ChatModelService.js");
+const { modelOf, GATE } = require("../../constants/chats/ChatModelConstants.js");
 const chatPrivateHome = require("./ChatPrivateHomeService.js");
 const { PROMPT, CLAUDE_PROMPT, LOCAL_HELP, CHANGE_GATE, ROLEPLAY, ROLEPLAY_GATE, withFound, withLines } = require("./ChatPromptService.js");
 const { search } = require("./ChatSearchService.js");

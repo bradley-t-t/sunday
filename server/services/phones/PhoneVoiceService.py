@@ -11,11 +11,12 @@ import soxr
 
 from constants.voices.VoiceConfig import log, OUT_RATE
 from services.modes import TalkModeService as talk
-from services.pronunciations import PronunciationService as pronounce
 from services.voices import ElevenTTSService as eleven_tts
-from services.voices.VoiceModelService import synthesize, voice_rules
+from services.voices.VoiceModelService import synthesize
+from utils.replies.SpokenReplyUtility import voice_rules
 from services.voices.VoiceStreamService import eleven, ElevenFail
 from services.waits import WaitLineService as waits
+from utils.pronunciations import PronunciationUtility as pronounce
 
 PHONE_NO_ANSWER = "Sorry, I couldn't get you an answer just now."
 # The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses

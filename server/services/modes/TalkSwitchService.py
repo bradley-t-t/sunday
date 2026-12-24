@@ -16,7 +16,8 @@ async def talk_upkeep():
     while True:
         await asyncio.sleep(30)
         for name, brain in talk_brains.items():
-            if brain.is_open() and (name != talk_mode.mode or time.time() - brain.last_used > talk.TALK_IDLE):
+            if brain.is_open() and (name != talk_mode.mode or
+                                    not brain.lock.locked() and time.time() - brain.last_used > talk.TALK_IDLE):
                 await brain.close("idle" if name == talk_mode.mode else "not the talk mode now")
 
 

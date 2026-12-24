@@ -175,10 +175,8 @@ def sync(args):
     dropped = drop_visitors(c, visitors)
     if dropped:
         read.append(f"{dropped} visitor chats dropped from the index")
-    # routine-deliver.py closes the routine's ticket only on a log it reads as ok, from this line.
-    # The laptop asleep stays ok by design. This machine's own transcripts failing to read is not,
-    # and neither is the always-on Mac going unread past DESK_SILENCE: it never sleeps, so its
-    # silence means its chats have stopped reaching the index.
+    # routine-deliver.py closes the ticket only on a line that says ok. A sleeping laptop is ok; this machine unread, or
+    # the always-on Mac silent past DESK_SILENCE, is not: its chats have stopped reaching the index.
     desk_quiet = 0
     if "mac" in missed:
         row = c.execute("select since from sync_state where machine = 'mac'").fetchone()

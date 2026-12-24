@@ -1,10 +1,10 @@
 import { Lock, PanelLeft, PanelRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/controls/Button";
-import { Tooltip } from "@/components/controls/Tooltip";
+import { Tooltip } from "./Tooltip";
 import type { ChatModel } from "@/models/chats/Chat";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade } from "@/utils/motions/MotionUtility";
+import { fade } from "@/constants/motions/MotionConstants";
 import { ModelPicker } from "./ModelPicker";
 
 interface ChatHeaderProps {

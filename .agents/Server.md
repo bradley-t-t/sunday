@@ -24,7 +24,7 @@ It starts everything and takes the connections; the work is in `server/services/
   processes ahead of time. `FastAnswerService.py`'s quick voice answers settled knowledge while the
   full agent starts. `SplitService.py` answers a request that is really several separate things as
   parts side by side. Claude Code on the Pi answers the rest, with the recent conversation from
-  `memory.sqlite3` (`HistoryService.py`).
+  `memory.sqlite3` (`HistoryUtility.py`).
 - **Jobs.** Real work (a fix, research, a change to a site) never runs inside a spoken turn.
   `JobService.py` starts a job, the turn says what started, and the job's result is said when it
   lands. Jobs run on the Pi or on the Mac, side by side, and are kept in `data/jobs.sqlite3`; work
@@ -33,9 +33,9 @@ It starts everything and takes the connections; the work is in `server/services/
 - **Before anything is spoken.** `SpeechGateService.py` checks every answer against Sunday's
   speaking rules (code first, a Haiku judge for the rest). `BrevityUtility.py` holds a reply to four
   English sentences. `RepeatGuardService.py` stops anything being said twice. `SpokenFormUtility.py`
-  and `PronunciationService.py` rewrite a line the way a person says it. Nothing is ever shown: an
+  and `PronunciationUtility.py` rewrite a line the way a person says it. Nothing is ever shown: an
   answer too big for a voice is its gist and an offer to go on, and `sayable()`
-  (`VoiceModelService.py`) cuts any canvas block or fenced code a model still writes.
+  (`SpokenReplyUtility.py`) cuts any canvas block or fenced code a model still writes.
 - **Acting.** `ActionGateService.py` is a PreToolUse hook on Sunday's own sessions. A send, a
   payment or a deletion runs without a spoken yes only when the owner's words started it (the
   voiceprint's verdict, or a question from the owner's phone or keyboard) and a separate model,
@@ -47,7 +47,7 @@ It starts everything and takes the connections; the work is in `server/services/
 ## Dictation
 
 What someone dictates in a chat is written down here and is never a question. Both addresses answer
-this machine only, with the phone key; the car gateway is their caller (Car.md).
+this machine only, with the phone key; the car gateway is their caller (Phone.md).
 
 - `ws /dictate`: one binary message of 16 kHz mono s16le, at most 15 s, answered `{"text"}` or
   `{"error"}`. It is a websocket because `websockets` reads no request body. The same recognizer

@@ -121,7 +121,7 @@ struct DeviceRemoteView: View {
                 TVRemoteView(context: context, device: device)
             } else {
                 ScrollView {
-                    ComputerPanelView(context: context, device: device)
+                    ComputerPanel(context: context, device: device)
                         .padding(.horizontal, 20)
                         .padding(.top, 8)
                         .padding(.bottom, 80)

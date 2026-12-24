@@ -85,7 +85,7 @@ export function ComputerPanel({ device, status, failed, onRun }: ComputerPanelPr
           <div className="flex items-center gap-3">
             {power.charging ? <BatteryCharging className="size-4 text-soft" strokeWidth={1.75} /> : <Battery className="size-4 text-soft" strokeWidth={1.75} />}
             <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-well">
-              {/* Under a fifth and not charging, the battery needs him: amber. */}
+              {/* Under a fifth and not charging, the battery needs plugging in: amber. */}
               <span className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", power.level <= 20 && !power.charging ? "bg-needs" : "bg-ink")}
                 style={{ width: `${power.level}%` }} />
             </span>

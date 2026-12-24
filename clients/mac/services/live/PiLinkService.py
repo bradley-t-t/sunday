@@ -12,20 +12,12 @@ DEFAULT_DEST = "voice-assistant/data/live-mac.json"
 PUSH_TRIES, PUSH_TIMEOUT = 2, 12
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5",
        "-o", "ServerAliveCountMax=2"]
-# Both asks to the Pi leave this Mac through tailscaled's SOCKS proxy, and the proxy, not the
-# route, is what loses them: its dial fails with "socks5: client connection failed: context
-# deadline exceeded" in bursts two and three minutes long, while the Pi's own ssh into this Mac
-# completes right through them. A dial costs five to twenty seconds when it works at all, and a
-# fresh one every minute is a fresh chance to be inside a burst, so the asks share one connection
-# that outlives the run: a reused one lands in well under a second. The path is short on purpose -
-# a control socket has to fit in sun_path, and TMPDIR on macOS leaves no room for one.
+# tailscaled's SOCKS proxy drops dials in bursts of 2 to 3 minutes and a dial takes 5 to 20 s, so the asks share one
+# connection that outlives the run. Its path is short to fit in sun_path, and TMPDIR on macOS is too long for it.
 MUX = "/tmp/.sunday-live-%d" % os.getuid()
 MUX_PERSIST = 10 * 60
-# ssh keeps the first value it is given for an option, so these stand in front of SSH's own and
-# replace its keepalives. Five seconds twice is right for an ask that must not hang; it is far too
-# short for a connection meant to outlive the run, because ten seconds of the proxy's ordinary
-# jitter then kills the master and the next run pays for a dial again. A run stays bounded by
-# PUSH_TIMEOUT whatever the master does, and hang_up() clears one that has stopped carrying.
+# ssh keeps an option's first value, so these go before SSH's, whose 5 s twice would drop the shared connection in the
+# proxy's ordinary jitter. PUSH_TIMEOUT still bounds a run, and hang_up() closes a connection that stopped carrying.
 TO_PI = ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
          "-o", "ControlMaster=auto", "-o", "ControlPath=" + MUX,
          "-o", "ControlPersist=%d" % MUX_PERSIST]
@@ -39,12 +31,8 @@ def to_pi(*args) -> list:
 
 
 def hang_up():
-    """Close the shared connection to the Pi, so the next ask dials one of its own.
-
-    Called wherever an ask fails. Sharing a connection is worth a minute of pushes only while it is
-    one that carries: a master left wedged on a route that went would otherwise cost every run
-    after it its whole timeout, which is the one failure this sharing could add.
-    """
+    """Close the shared connection to the Pi. Called wherever an ask fails, so the next one dials again instead of
+    waiting out its timeout on a stuck connection."""
     try:
         subprocess.run(["ssh", "-o", "ControlPath=" + MUX, "-O", "exit", PI],
                        capture_output=True, timeout=5)
@@ -58,15 +46,8 @@ def remote_path(dest) -> str:
 
 
 def push(doc, dest=None):
-    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>.
-
-    Tried twice. The proxy's usual failure is a connection it closes at once, which costs nothing
-    to ask again over, and the second ask lands; a minute that gives up on the first ask instead
-    leaves the Pi a picture two minutes old. A failed ask closes the shared connection first, so
-    the second one dials rather than reusing what has just shown it will not carry. Both asks
-    together are bounded well inside the minute between runs, so a slow leg can never cost the
-    next run its turn.
-    """
+    """Write the doc on the Pi whole: into <path>.tmp, then moved over <path>. Raises when both tries fail.
+    Tried twice, because the proxy often closes a connection at once and the second dial lands."""
     path = shlex.quote(remote_path(dest))
     body = json.dumps(doc, separators=(",", ":"))
     why = None

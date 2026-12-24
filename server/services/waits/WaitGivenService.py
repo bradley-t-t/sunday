@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections import OrderedDict
+from contextvars import ContextVar
 
 from constants.voices.VoiceConfig import DATA, log, QUICK_MODEL
 from services.claude_sessions import ClaudeCLIService as claude_cli
@@ -13,7 +14,11 @@ from utils.replies import BrevityUtility as brevity
 
 # What Sunday says while something takes longer (WaitLineService.py).
 wait_lines = waits.WaitLines(DATA, lambda p, s: claude_cli.ask_async(p, QUICK_MODEL, s, timeout=20, cwd=str(DATA)))
-waits_given: "OrderedDict[str, dict]" = OrderedDict()   # wait line -> the question it covers, while it plays
+waits_given: "OrderedDict[str, dict]" = OrderedDict()   # question id -> the wait line covering it, while it plays
+# The line this request was given. Set in phone_answer and read in wait_landed, which must be awaited in
+# one task: under wait_for or in a task of its own, phone_answer sets it in a copy of the context, the
+# value is lost, and an answer that landed in time is heard twice.
+given_here: ContextVar[dict | None] = ContextVar("given_here", default=None)
 WAITS_KEPT = 32
 # Seconds a due wait line is held for a nearly-in answer: about what saying the line costs, and
 # the listener is spared hearing both.
@@ -43,23 +48,20 @@ def wait_line_got(task, heard: str) -> str:
 def wait_given(qid: str, heard: str, line: str, work):
     """Keep what `line` is covering until the phone has it (wait_landed), so an answer that lands meanwhile
     is played instead of the line and isn't also sent late."""
-    waits_given[line] = {"qid": qid, "heard": heard, "line": line, "work": work, "at": time.time(),
-                         "voiced": asyncio.Event(), "here": False}
+    w = {"qid": qid, "heard": heard, "line": line, "work": work, "at": time.time(),
+         "voiced": asyncio.Event(), "here": False}
+    waits_given[qid] = w
+    given_here.set(w)
     while len(waits_given) > WAITS_KEPT:
         waits_given.popitem(last=False)
     speech_log({"kind": "wait", "at": time.time(), "qid": qid, "device": "phone", "heard": heard, "line": line})
 
 
-def phone_waiting(line: str) -> bool:
-    """Whether `line` is a wait line the phone was given."""
-    return (line or "") in waits_given
-
-
 async def wait_landed(line: str) -> str:
     """Once wait line `line` is made: the answer to play in its place if it landed (then nothing is
     sent late), else "". Waits up to WAIT_SWAP_GRACE_S for an answer seconds away."""
-    w = waits_given.get(line or "")
-    if w is None:
+    w = given_here.get()
+    if w is None or w["line"] != line:
         return ""
     said = ""
     work = w["work"]
@@ -90,7 +92,7 @@ def wait_line_left(w: dict) -> float:
 
 
 def wait_feedback(heard: str):
-    """He told Sunday to stop saying something: its last wait line's opening isn't said again."""
+    """On "stop saying that", the last wait line's opening is banned and isn't said again."""
     if banned := wait_lines.ban_from(heard):
         log.info("wait lines: %r is no longer said (%r)", banned, heard[:80])
         speech_log({"kind": "wait_banned", "at": time.time(), "heard": heard, "banned": banned})

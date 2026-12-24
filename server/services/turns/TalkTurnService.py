@@ -9,7 +9,7 @@ from constants.voices.VoiceConfig import last_turn, log, spawn
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers.AskService import ask_text
 from services.claude_sessions.VoiceSessionService import free_thread
-from services.conversations import HistoryService as history
+from utils.conversations import HistoryUtility as history
 from services.events.TaskService import task
 from services.follow_ups.LateAnswerService import tell_late
 from services.modes import TalkModeService as talk
@@ -17,7 +17,7 @@ from services.modes.TalkSwitchService import convo
 from services.outputs.SpeechOutService import broadcast, log_said, talk_brains, talk_mode
 from services.pictures.LiveNowService import live_now
 from services.speakers.WhoseVoiceService import turns_since
-from services.voices.VoiceModelService import notes
+from services.memories.VoiceNotesService import notes
 from utils.environments.EnvironmentUtility import env_float
 
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands

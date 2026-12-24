@@ -3,12 +3,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/controls/Button";
-import { Tooltip } from "@/components/controls/Tooltip";
+import { Tooltip } from "./Tooltip";
 import { useDictation } from "@/hooks/dictations/useDictation";
 import type { Draft } from "@/models/chats/Chat";
 import { spaced } from "@/utils/audio/TranscriptUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { morph } from "@/utils/motions/MotionUtility";
+import { morph } from "@/constants/motions/MotionConstants";
 import { DictationNote } from "./DictationNote";
 
 interface ComposerProps {

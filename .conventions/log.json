@@ -1,0 +1,1600 @@
+{
+  "ran": "2026-12-24",
+  "rules": {
+    "folders": 1,
+    "names": 1,
+    "migrations": 1,
+    "shared-state": 1,
+    "tests": 1,
+    "comments": 1,
+    "md-files": 1,
+    "what-stays-as-it-is": 1
+  },
+  "files": {
+    ".agents/Deploy.md": "a14eb6daf1b2 md-files:59b511a81140",
+    ".agents/Design.md": "8af578bf536e md-files:6845ee6e7dfa",
+    ".agents/Devices.md": "ecbadd8e2ecd md-files:46d7f350963a",
+    ".agents/IOS.md": "6e3d8df6553f md-files:2776717094a3",
+    ".agents/Phone.md": "8b3c41581f8d md-files:c1a477c53c36",
+    ".agents/Pi.md": "cee39d99475a md-files:e962807e00e4",
+    ".agents/Project.md": "678df6faece0 md-files:25c8b483875c",
+    ".agents/Server.md": "33e97931af0d md-files:42cbc90d2736",
+    "README.md": "fcafe40ccba8",
+    "clients/desktop/services/ears/MicEarService.py": "62a9cd8ca2e4",
+    "clients/ios/app-group/components/reactors/ReactorMark.swift": "ddc310048ea4",
+    "clients/ios/app-group/constants/themes/ThemeConstants.swift": "54960e3cf1fe",
+    "clients/ios/app-group/models/activities/ListeningAttributes.swift": "9d19ce692728",
+    "clients/ios/app-group/models/reactors/ReactorState.swift": "84472da6ba1d",
+    "clients/ios/app-group/models/statuses/StatusSnapshot.swift": "4cc17c513232",
+    "clients/ios/app-group/services/intents/TalkIntentService.swift": "a3b22be555c4 shared-state:304878cdd3f0",
+    "clients/ios/app-group/services/keychains/KeychainService.swift": "5440dd0a6ecd",
+    "clients/ios/app-group/services/statuses/StatusService.swift": "77a0eb23059a shared-state:0de94df3185d",
+    "clients/ios/app-group/services/stores/SharedStoreService.swift": "2ede1ffc663e shared-state:ca83338bb43f",
+    "clients/ios/app-group/utils/answers/LooseAnswerUtility.swift": "bf895d25af24",
+    "clients/ios/app-group/utils/logs/LogUtility.swift": "781c385cb059",
+    "clients/ios/app-group/views/widgets/WidgetFaceView.swift": "5f75782abc99",
+    "clients/ios/app/AppDelegate.swift": "236b039d2624 shared-state:63cd8533199a",
+    "clients/ios/app/SundayApp.swift": "6b5c850634e9 shared-state:a411a8b5522c",
+    "clients/ios/app/components/chats/ChatButtonStyle.swift": "00dbf5df314c",
+    "clients/ios/app/components/chats/ChatFade.swift": "1963f6a1e63b",
+    "clients/ios/app/components/chats/ChatPresence.swift": "856beeb494ca",
+    "clients/ios/app/components/chats/ChatRing.swift": "8dbb8d58882c",
+    "clients/ios/app/components/chats/ChatSteps.swift": "214bc0441f8f",
+    "clients/ios/app/components/devices/RemoteKey.swift": "6de6266119c2",
+    "clients/ios/app/components/reactors/ReactorCanvas.swift": "73a278e89f31",
+    "clients/ios/app/constants/demos/DemoConstants.swift": "991fcd0e5db5",
+    "clients/ios/app/constants/settings/SettingsConfig.swift": "d7d6fbc2877a shared-state:76277d1915ae",
+    "clients/ios/app/context/chats/ChatContext.swift": "88840bb76642",
+    "clients/ios/app/context/chats/DictationContext.swift": "fca6e474bfcf",
+    "clients/ios/app/context/devices/DeviceContext.swift": "a322368208dd",
+    "clients/ios/app/context/reactors/ReactorContext.swift": "227f80485766",
+    "clients/ios/app/context/sunday/SundayContext.swift": "2a07d0a1fc30 shared-state:b1abaea1bce3",
+    "clients/ios/app/models/chats/Chat.swift": "37736fb09633",
+    "clients/ios/app/models/chats/ChatModel.swift": "484798e75199",
+    "clients/ios/app/models/devices/Device.swift": "a18c59a83e90",
+    "clients/ios/app/models/feeds/HomePicture.swift": "c4cd088573a6",
+    "clients/ios/app/models/routines/RoutineList.swift": "c0bdac9fb77d",
+    "clients/ios/app/models/voices/Transcript.swift": "60161d8fa87f",
+    "clients/ios/app/services/audio/PlayerService.swift": "f8c5cd11556d",
+    "clients/ios/app/services/chats/ChatService.swift": "bb4b28018fa7",
+    "clients/ios/app/services/devices/DeviceService.swift": "fc99ac27481d",
+    "clients/ios/app/services/devices/DeviceVolumeService.swift": "1265d061fe71",
+    "clients/ios/app/services/feeds/HomeFeedService.swift": "3cba955e757a",
+    "clients/ios/app/services/follow-ups/FollowUpService.swift": "c1029f2916b3 shared-state:9a5fc6184efc",
+    "clients/ios/app/services/intents/IntentService.swift": "feddd642b3d0 shared-state:0fe71ae4d111",
+    "clients/ios/app/services/sunday/SundayService.swift": "628eea133256",
+    "clients/ios/app/services/trucks/TruckRoutineService.swift": "88e81a82928d",
+    "clients/ios/app/services/voices/MicrophoneService.swift": "2699a41a563b",
+    "clients/ios/app/services/voices/VoiceService.swift": "5d87ab799e00",
+    "clients/ios/app/utils/audio/LevelUtility.swift": "53aaa90e3c69",
+    "clients/ios/app/utils/reactors/ReactorStateUtility.swift": "564776781e9e",
+    "clients/ios/app/utils/voices/WakeWordUtility.swift": "d2c44c18e20b",
+    "clients/ios/app/views/chats/ChatDetailsView.swift": "62b172a6200d",
+    "clients/ios/app/views/chats/ChatView.swift": "2b7a22e6c61d",
+    "clients/ios/app/views/chats/parts/ChatComposer.swift": "374d878c7b78",
+    "clients/ios/app/views/chats/parts/ChatLineRow.swift": "8b5756f72098",
+    "clients/ios/app/views/chats/parts/ChatMenu.swift": "368e35c68ecf",
+    "clients/ios/app/views/chats/parts/ChatModelMenu.swift": "e40c4b00a502",
+    "clients/ios/app/views/chats/parts/MarkdownText.swift": "4aec97245222",
+    "clients/ios/app/views/demos/WidgetGalleryView.swift": "4f8f5b081c01",
+    "clients/ios/app/views/devices/DevicesView.swift": "0a5eb1954769",
+    "clients/ios/app/views/devices/TVRemoteView.swift": "b7c97bdfb34a",
+    "clients/ios/app/views/devices/parts/ComputerPanel.swift": "b8c3291f04e8",
+    "clients/ios/app/views/reactors/ReactorView.swift": "913cb6285565",
+    "clients/ios/scripts/gui-run.sh": "98bbb5f2868c",
+    "clients/ios/scripts/install.sh": "bdd9f16744d9",
+    "clients/ios/scripts/mac-install-main.sh": "1fd8caee6f36",
+    "clients/ios/scripts/phone-key.sh": "2ea933bd80ca",
+    "clients/ios/widgets/SundayWidgets.swift": "a65cceae9d1d",
+    "clients/mac/constants/live/LiveConstants.py": "1dec9a5646e6",
+    "clients/mac/services/live/LaunchAgentService.py": "8020a34c3533",
+    "clients/mac/services/live/LivePushService.py": "0c8c767c4ea2",
+    "clients/mac/services/live/PiLinkService.py": "719ffc0c2fdb",
+    "clients/mac/services/live/PresenceReadService.py": "fe98ef5016c9",
+    "clients/mac/services/live/StoreHopService.py": "f72fc42d1b01",
+    "clients/mac/services/live/StoreReadService.py": "7b85467cd657",
+    "cube/SundayCube.py": "3f0e2e070568 shared-state:287cd9479a4d",
+    "cube/services/audio/CubeAudioService.py": "6e5f3e3b62bd",
+    "cube/services/audio/EchoMeterService.py": "f5471016abf5",
+    "cube/services/audio/MicService.py": "42d86141bd9b shared-state:b11f6fcb6b08",
+    "cube/services/ducking/DuckingService.py": "17d8ebae2d09",
+    "cube/services/links/BrainLinkService.py": "6a47f221e862 shared-state:d8ba4d3e7ddb",
+    "cube/services/links/WebSocketService.py": "c15b0d3136cd",
+    "cube/services/listening/ListenerService.py": "6869c56a378c shared-state:1706da10f601",
+    "cube/services/messages/BrainMessageService.py": "58b1e8f500e8 shared-state:e6489c795ab9",
+    "cube/services/rings/RingLightService.py": "1989a0bce3f3",
+    "cube/services/settings/CubeSettingService.py": "ac3843d569ff shared-state:c57f25aac93d",
+    "cube/services/states/CubeStateService.py": "485a0f003c30",
+    "cube/services/tasks/BackgroundTaskService.py": "8f2af561e94e",
+    "cube/services/wakes/WakeWordService.py": "d0a5fbb7cd0b shared-state:d3839b61cc53",
+    "deploy/cube/S99sunday": "a7ea0697b6ab",
+    "deploy/cube/adckey_function.sh": "fb16cf14ad56",
+    "deploy/cube/cube-color.sh": "e4309db0815c",
+    "deploy/cube/retire-factory.sh": "2bcb657b379f",
+    "deploy/cube/swap-agent.sh": "dab4d22c4f5f shared-state:c57f25aac93d",
+    "deploy/deploy-cube.sh": "fe7a042d8b05 shared-state:9bf655465f3f",
+    "deploy/deploy-devices.sh": "b97d2f252fb8 shared-state:1efb503c358a",
+    "deploy/deploy-phone.sh": "e9be457d468d shared-state:3bed1fa34517",
+    "deploy/deploy-pi.sh": "5aff986cf377",
+    "deploy/deploy-server.sh": "5984ecb962a9 shared-state:2c9503f7f67f",
+    "deploy/deploy-site.sh": "2719c5ff512a shared-state:254b020ebdc8",
+    "deploy/voice-start.sh": "7bf096ea35a6",
+    "devices/DeviceMCPServer.py": "0e486be9673f",
+    "devices/services/computers/MacService.py": "b0a27d029fc9",
+    "devices/services/computers/WindowsService.py": "34b7da173278",
+    "devices/services/connections/ConnectionService.py": "7e42fa3718e9",
+    "devices/services/devices/DeviceService.py": "00f69497c240",
+    "devices/services/discoveries/DiscoveryService.py": "b986c9dbf54a",
+    "devices/services/presences/FindMyReaderService.swift": "4221a5d9a6e1",
+    "devices/services/presences/PresenceService.py": "5a88ff52d9c5 shared-state:079cde1f6c7f",
+    "devices/services/televisions/RokuService.py": "35028f58ae1c",
+    "devices/services/televisions/WebOSService.py": "5b5b872e4370",
+    "devices/services/thermostats/SensiService.py": "e76eea23523b shared-state:d20000333675",
+    "devices/utils/devices/DeviceUtility.py": "6196c1d7ff19",
+    "ops/design-upkeep-run.sh": "83f8d1e1fffe shared-state:2c9503f7f67f",
+    "ops/popup-preview/shot.sh": "802a3930c742",
+    "ops/services/device_checks/CheckCommandService.py": "828784c0d2ad",
+    "ops/services/device_checks/CubeCheckService.py": "35062071739f",
+    "ops/services/device_checks/DeviceToolsService.py": "00d8dc5bd45a",
+    "ops/services/device_checks/MacCheckService.py": "f5198df3094b",
+    "ops/services/device_checks/PiCheckService.py": "d6eb1c7f7a8d",
+    "ops/services/device_checks/PopupReleaseService.py": "45ee976883ed shared-state:2c9503f7f67f",
+    "ops/services/device_checks/WindowsCheckService.py": "e953f9cbdd01 shared-state:a9b28978f552",
+    "ops/speech-audit-run.sh": "ccae8b45c850",
+    "ops/sunday-device-check.py": "1a526bb2e74a shared-state:947a8cbe7a10",
+    "ops/supabase-mcp-refresh.py": "92512b3ef6d1",
+    "ops/voice-autodeploy.sh": "98eb7442be8d shared-state:8df9eb77adce",
+    "ops/work-pickup.py": "960e2e47dfdb",
+    "phone/CarGateway.py": "1d241fc0a442 shared-state:1c59f0a540bb",
+    "phone/CarRoutine.py": "3e8356f8406e shared-state:92623d7f3e13",
+    "phone/constants/briefings/BriefingConfig.py": "a338d09b1172",
+    "phone/constants/cars/CarConfig.py": "f08555584ae0",
+    "phone/services/answers/PhoneAnswerService.py": "80df0ca1f60b shared-state:91f525c69590",
+    "phone/services/answers/PhoneStreamService.py": "aabee1f25148 shared-state:906fbd2a187a",
+    "phone/services/briefings/BriefingService.py": "8f6febe37737",
+    "phone/services/briefings/BriefingSourceService.py": "54f207d6f652",
+    "phone/services/chats/ChatRouteService.py": "add2593ff67e",
+    "phone/services/chats/LocalChatService.py": "9efc5c72d705 shared-state:4966bba6a646",
+    "phone/services/devices/DeviceLinkService.py": "f1c7c2957f4e",
+    "phone/services/feeds/HomeFeedService.py": "513ba8849d6d",
+    "phone/services/files/CarFileService.py": "81338cf95e0e",
+    "phone/services/follow_ups/PhoneFollowUpService.py": "ec63b1d46305",
+    "phone/services/trucks/TruckCommandService.py": "7df36373f8ba",
+    "phone/services/trucks/TruckEventService.py": "06451433dc77 shared-state:ce6d85398f1d",
+    "phone/services/trucks/TruckRunService.py": "140c42a0d456 shared-state:5b16f9c9be4a",
+    "phone/services/trucks/TruckService.py": "2833b040e9b5",
+    "phone/services/voices/PhoneVoiceService.py": "ebaa5807eb42",
+    "phone/services/widgets/WidgetStatusService.py": "66cc7271577a",
+    "phone/utils/answers/AnswerPieceUtility.py": "ab2d15263ff5",
+    "phone/utils/briefings/BriefingTextUtility.py": "d4d561d98266",
+    "phone/utils/clips/DictationClipUtility.py": "921862e0a4d4",
+    "phone/utils/clocks/ClockUtility.py": "a4cca05542cb",
+    "phone/utils/trucks/TruckIntentUtility.py": "e69ed5257a7e",
+    "phone/utils/trucks/TruckStatusUtility.py": "51a5d69a3f8c",
+    "popup/components/controls/Button.tsx": "3d8f4110659f",
+    "popup/components/drawings/ReactorParts.js": "ee333fca2f8f",
+    "popup/constants/chats/ChatConstants.js": "49d3be7dbd57",
+    "popup/constants/chats/ChatModelConstants.js": "39000a3d50f7",
+    "popup/constants/ears/EarConfig.py": "102c674f5dad",
+    "popup/constants/motions/MotionConstants.ts": "70fa8036185e",
+    "popup/hooks/chats/useChat.ts": "915659b4317a",
+    "popup/hooks/chats/usePanels.ts": "5b51a9f9406f",
+    "popup/hooks/devices/useDevices.ts": "485b8132f2ec",
+    "popup/hooks/dictations/useDictation.ts": "b429da6964c7",
+    "popup/main.js": "08925d928d33 shared-state:1a914430f545",
+    "popup/models/chats/Chat.ts": "b0638eac7c69",
+    "popup/models/chats/ChatBridge.ts": "d5248483e395",
+    "popup/models/devices/Device.ts": "3742f8001292",
+    "popup/services/audio/AudioPlayingService.swift": "e8dd366c5dcf",
+    "popup/services/bridges/AppBridgeService.js": "26a1287fb458",
+    "popup/services/bridges/ChatBridgeService.js": "96b5bac2d346",
+    "popup/services/bridges/DeviceBridgeService.js": "fde0316ad74c",
+    "popup/services/builds/HostBakeService.js": "227463215bd4",
+    "popup/services/builds/IconService.py": "f0d933bbc442",
+    "popup/services/builds/MacSignService.js": "bb7a39065d6d",
+    "popup/services/builds/PageBuildService.js": "0bdb0d7ea6a7",
+    "popup/services/chats/ChatCommandService.js": "b2d3b8fe2798 shared-state:c674a5c6ae69",
+    "popup/services/chats/ChatDeviceService.js": "f3ef47037cc1",
+    "popup/services/chats/ChatEngineService.js": "6b39d47a6451 shared-state:403b8df1d511",
+    "popup/services/chats/ChatHostService.js": "bc970734bea6 shared-state:541248d0fd35",
+    "popup/services/chats/ChatLinkService.js": "b116eaa5b416",
+    "popup/services/chats/ChatLocalModelService.js": "9ecb35d1deae",
+    "popup/services/chats/ChatPrivateHomeService.js": "38949cf97378",
+    "popup/services/chats/ChatPromptService.js": "2c8c1f2cd422",
+    "popup/services/chats/ChatSearchService.js": "be35b244567d",
+    "popup/services/chats/ChatSignInService.js": "36537409650e",
+    "popup/services/chats/ChatStoreService.js": "39799c49f4a6 shared-state:a5ddcedcb816",
+    "popup/services/chats/ChatStreamService.js": "106e7c7b8285 shared-state:e53fe5452cba",
+    "popup/services/chats/ChatToolService.js": "1cabb8cf7bf8",
+    "popup/services/chats/LocalChatService.js": "8fcfb6cf9f0d shared-state:909be1821d6c",
+    "popup/services/devices/LocalDeviceService.js": "b9cb820d4b49",
+    "popup/services/dictations/DictationService.js": "a98b12cbd777",
+    "popup/services/ears/EarAudioService.swift": "b973345fdc4f",
+    "popup/services/ears/EarDingService.py": "20aca341ec3d",
+    "popup/services/ears/EarHelperService.py": "bc3be3da3ef9",
+    "popup/services/ears/EarLevelService.py": "2cc9d23f5bc9 shared-state:b121dc30b6ad",
+    "popup/services/ears/EarLogService.py": "3a19c911aea4",
+    "popup/services/ears/EarSpeakerService.py": "10314ae8b482 shared-state:242e45a7c374",
+    "popup/services/ears/EarWakeWordService.py": "7ace4a7863ef shared-state:99806c598087",
+    "popup/services/ears/MacEarService.py": "42a20b209bb0 shared-state:b9428bed7add",
+    "popup/services/menus/MenuBarService.js": "15547710be57 shared-state:30418a77eb95",
+    "popup/services/presences/MacPresenceService.py": "20fd2385dc9f",
+    "popup/utils/audio/PhraseUtility.ts": "1881f3f21f1c",
+    "popup/utils/audio/TranscriptUtility.ts": "3d8f966fefc8",
+    "popup/utils/audio/WAVUtility.ts": "9c6b71e0b33b",
+    "popup/utils/chats/ChatDayUtility.ts": "a6f698c666ec",
+    "popup/utils/chats/ChatMarkupUtility.js": "38b577b2d652",
+    "popup/utils/chats/RefusalUtility.js": "259ff1c5cfcc",
+    "popup/utils/chats/StepLabelUtility.js": "26865106b941",
+    "popup/utils/chats/StoryUtility.js": "15bd853c0f5d",
+    "popup/utils/chats/TroubleUtility.ts": "5268dfd91789",
+    "popup/utils/circumstances/CircumstanceUtility.js": "cd316c8853e2",
+    "popup/utils/classes/ClassNameUtility.ts": "e5a37512b4fa",
+    "popup/utils/markdowns/MarkdownUtility.ts": "060d1492d7fc",
+    "popup/views/chats/ChatView.tsx": "afadb9a2b747",
+    "popup/views/chats/DictationWorklet.js": "eea4e3e3a222",
+    "popup/views/chats/parts/ChatDetails.tsx": "66d5ec55f4f5",
+    "popup/views/chats/parts/ChatHeader.tsx": "554c40180c32",
+    "popup/views/chats/parts/ChatList.tsx": "2d3922a132a8",
+    "popup/views/chats/parts/CodeBlock.tsx": "eaecb2e04f8b",
+    "popup/views/chats/parts/Collapsible.tsx": "1833fcc737fc",
+    "popup/views/chats/parts/Composer.tsx": "47eee8fd0b8f",
+    "popup/views/chats/parts/Conversation.tsx": "a625f1774a34",
+    "popup/views/chats/parts/DictationNote.tsx": "beef49892388",
+    "popup/views/chats/parts/DropdownMenu.tsx": "211cba5a57c0",
+    "popup/views/chats/parts/FileChips.tsx": "c434e69a5759",
+    "popup/views/chats/parts/LightRing.tsx": "5ab4bde0e2ad",
+    "popup/views/chats/parts/LightRingDrawing.ts": "18aed7e154e8",
+    "popup/views/chats/parts/LightRingShader.ts": "c21c634e0e50",
+    "popup/views/chats/parts/Line.tsx": "8782df403773",
+    "popup/views/chats/parts/Markdown.tsx": "75ba95563040",
+    "popup/views/chats/parts/ModelPicker.tsx": "6e7123202d2d",
+    "popup/views/chats/parts/ScrollArea.tsx": "89593cce07fb",
+    "popup/views/chats/parts/SidePanel.tsx": "451f0dd36ace",
+    "popup/views/chats/parts/Steps.tsx": "2746eca29d43",
+    "popup/views/chats/parts/Tooltip.tsx": "93b51217385c",
+    "popup/views/devices/DeviceView.tsx": "e682f68efa04",
+    "popup/views/devices/parts/ComputerPanel.tsx": "1f354f13bb47",
+    "popup/views/devices/parts/DeviceList.tsx": "70b9bb4dc726",
+    "popup/views/devices/parts/RemoteKey.tsx": "85890bcaabb0",
+    "popup/views/devices/parts/TVRemote.tsx": "7cbb95c96329",
+    "popup/views/popups/PopupView.js": "5b8183c0e705",
+    "server/VoiceServer.py": "046232ff7179 shared-state:6b02b53243ae",
+    "server/__tests__/ConversationReplay.py": "b328f6ce95bd tests:4fa758259dc1",
+    "server/__tests__/MacWakeCheck.py": "b16b27323781 tests:8a8a013b7a9b",
+    "server/__tests__/MacWakeReplay.py": "d1dcfbbb8888 tests:0eb92f6b5868",
+    "server/__tests__/OneAnswerCheck.py": "3c3736393a31 tests:323d5fac0a9d",
+    "server/__tests__/PhoneAnswerCheck.py": "9c9d4a2b0fe9 tests:237f7083d58c",
+    "server/__tests__/VoiceServer.test.py": "2bd05f119b82 tests:24d6527d88dc",
+    "server/constants/commands/SpokenCommandConstants.py": "8d39c9bc7aad",
+    "server/constants/jobs/JobConfig.py": "dab82fb98fda",
+    "server/constants/profiles/OwnerConfig.py": "3769ac04735c",
+    "server/constants/prompts/RelayPromptConstants.py": "7de12aa29f2b",
+    "server/constants/relays/RelayConfig.py": "d74502d86d1f",
+    "server/constants/servers/ServerConstants.py": "c6ed28992aad",
+    "server/constants/voices/VoiceConfig.py": "eb68edde098e",
+    "server/services/actions/ActionGateService.py": "0f67d04bd478",
+    "server/services/actions/TurnFileService.py": "081f9ed93a5c shared-state:ec44460c73a2",
+    "server/services/actions/__tests__/ActionGateService.test.py": "a3182eafa9f4 tests:5461658c5f2a",
+    "server/services/answers/AgentAnswerService.py": "8feb004ae961 shared-state:cb3554284011",
+    "server/services/answers/AskService.py": "188d23fd3717 shared-state:fc079ebfe78d",
+    "server/services/answers/CodeAnswerService.py": "911941c74a98 shared-state:5e47da11a7c3",
+    "server/services/answers/FastAnswerService.py": "3b315c5df33d",
+    "server/services/answers/InstantAnswerService.py": "d85fbe393d4d",
+    "server/services/answers/InstantWeatherService.py": "ea1e16b69e86",
+    "server/services/answers/QuickVoiceService.py": "3b490a0f07dc",
+    "server/services/answers/TruckAnswerService.py": "535d744a8b76",
+    "server/services/answers/__tests__/FastAnswerService.test.py": "560d24c14c1b tests:ff9c6792851c",
+    "server/services/answers/__tests__/InstantAnswerService.test.py": "c675a11c1370 tests:36e197b99673",
+    "server/services/audits/SpeechAuditService.py": "bf79342c9985",
+    "server/services/audits/__tests__/SpeechAuditService.test.py": "94580438d9b2 tests:e417a5c628ab",
+    "server/services/barge_ins/BargeInService.py": "79b41e7a9c06",
+    "server/services/barge_ins/CubeBargeService.py": "b72a9667c334 shared-state:02801d26f981",
+    "server/services/chats/ChatScanService.py": "855043873d8e",
+    "server/services/chats/ChatService.py": "0a903061fc7f shared-state:36f38ddbe386",
+    "server/services/claude_sessions/AskSessionService.py": "295448adfae4 shared-state:49689daa2c84",
+    "server/services/claude_sessions/ClaudeCLIService.py": "9765309de207",
+    "server/services/claude_sessions/UsageLimitService.py": "4520abf9d28d",
+    "server/services/claude_sessions/VoiceSessionService.py": "c88b0c5f4328 shared-state:08aac7ea8e31",
+    "server/services/cubes/CubeSessionService.py": "f499ce6d8017 shared-state:1497e9e64a2b",
+    "server/services/devices/CubeRegistryService.py": "823da20e657d shared-state:7072a05ba316",
+    "server/services/devices/MuteService.py": "04f9da36287c shared-state:42f228e6328e",
+    "server/services/dictations/HouseDictationService.py": "e4dbed0ad9e8",
+    "server/services/events/PopupSyncService.py": "28254460146e shared-state:8d13df1624c6",
+    "server/services/events/TaskService.py": "3b677a812559 shared-state:ca2d07010d4e",
+    "server/services/facts/FactService.py": "45a242068469",
+    "server/services/follow_ups/FollowUpService.py": "eb56a9a5655f",
+    "server/services/follow_ups/LateAnswerService.py": "8a8c3e67d5e9 shared-state:9a8b2efa07a0",
+    "server/services/jobs/JobCLIService.py": "712d1ab0446b",
+    "server/services/jobs/JobHookService.py": "5ba53307aed1",
+    "server/services/jobs/JobMacService.py": "4225fe69e164 shared-state:7297933fc3df",
+    "server/services/jobs/JobPickupService.py": "91903f5bb913 shared-state:28ec93edd263",
+    "server/services/jobs/JobProcessService.py": "f67648b2f959",
+    "server/services/jobs/JobReportService.py": "0aa4678cadb6 shared-state:054ada120fd4",
+    "server/services/jobs/JobRouteService.py": "88e060bdcc16",
+    "server/services/jobs/JobService.py": "f57b73c8a22e shared-state:f563e8df0aed",
+    "server/services/jobs/JobSessionService.py": "917935f884b1 shared-state:15bad783315e",
+    "server/services/jobs/JobSteerService.py": "caf0c277d147 shared-state:93b5ebae1918",
+    "server/services/jobs/JobStoreService.py": "a0a80f57f28f shared-state:b274e60b6c71",
+    "server/services/jobs/JobTurnService.py": "d3474754021e shared-state:27ffed018d16",
+    "server/services/jobs/VoiceJobReportService.py": "f54b0abd6083 shared-state:0883d66697cb",
+    "server/services/jobs/VoiceJobService.py": "f71223eacaa5",
+    "server/services/jobs/__tests__/JobHookService.test.py": "c257fa597a6e tests:e94032383603",
+    "server/services/jobs/__tests__/JobService.test.py": "f87640a6a35d tests:c6706d40fe5a",
+    "server/services/listens/MicService.py": "8c54f624bc10 shared-state:af882a3bfa25",
+    "server/services/listens/PauseService.py": "7c2ed507415e shared-state:0a391536c8c7",
+    "server/services/memories/MemoryService.py": "10c1c993317d shared-state:76157f41a13d",
+    "server/services/memories/VoiceNotesService.py": "72b2c9261dd2",
+    "server/services/modes/AlwaysDeviceService.py": "447be77fe7a0 shared-state:ec482b64a40c",
+    "server/services/modes/ElevenBrainService.py": "cfd79401a3ea shared-state:bb415590a859",
+    "server/services/modes/GrokBrainService.py": "72422e111f04 shared-state:f25abdc46e05",
+    "server/services/modes/TalkBrainService.py": "07b72c8539a4 shared-state:2e063eeb8940",
+    "server/services/modes/TalkModeService.py": "6bb00aa12730 shared-state:45f40f1cebc6",
+    "server/services/modes/TalkSwitchService.py": "ae114b2470df shared-state:68db1d3520e3",
+    "server/services/open_ears/OpenEarService.py": "a1875d7516ea shared-state:5e64564c21e9",
+    "server/services/open_ears/OverheardService.py": "2b69e084e7c5 shared-state:129d09e54022",
+    "server/services/open_ears/QuietEarService.py": "fbeac2064719 shared-state:2ec491f6e799",
+    "server/services/outputs/AnnouncementService.py": "4730621a62cb shared-state:23b1464974e5",
+    "server/services/outputs/AnnouncerService.py": "72c55179648f shared-state:ec3ab12a543a",
+    "server/services/outputs/CubeSpeakerService.py": "bfbad96ffaef shared-state:88ac73a38a20",
+    "server/services/outputs/OutboxService.py": "e03cf08f116c shared-state:aa7fabbd70c0",
+    "server/services/outputs/SpeechOutService.py": "c7484385df8d shared-state:8213bed7012d",
+    "server/services/phones/PhoneAnswerService.py": "ee6ea5694c60 shared-state:2b8547736cce",
+    "server/services/phones/PhoneJobService.py": "96f2bdd2a76f shared-state:9a12dc0de4d8",
+    "server/services/phones/PhoneKeyService.py": "f2dd7d8a9e04",
+    "server/services/phones/PhonePromiseService.py": "559860e5d8ee",
+    "server/services/phones/PhoneVoiceService.py": "3a72c261906a",
+    "server/services/phones/TwinQuestionService.py": "52342c3cea7e",
+    "server/services/pictures/LiveNowService.py": "7495ff03392d",
+    "server/services/pictures/LivePictureService.py": "d28fa735424e",
+    "server/services/pictures/LiveSourceService.py": "30927977eee5",
+    "server/services/pictures/__tests__/LivePictureService.test.py": "a8c177e5b7e7 tests:17b88e6e7851",
+    "server/services/relays/AskRecordService.py": "23b5f430ca42",
+    "server/services/relays/RelayChatService.py": "1df41cc26768",
+    "server/services/relays/RelayMachineService.py": "fc5fe96118c3",
+    "server/services/relays/RelayService.py": "b7fbb567e95f",
+    "server/services/repeats/RepeatGuardService.py": "0bf191b6a765 shared-state:3097dfe64c16",
+    "server/services/repeats/RepeatJudgeService.py": "484f612e000f",
+    "server/services/routes/HTTPRouteService.py": "531c08fb5db5 shared-state:0a0369dd8163",
+    "server/services/routines/RoutineService.py": "323ae6424ecb shared-state:2c9503f7f67f",
+    "server/services/speakers/SpeakerIDService.py": "92efe4579ccb shared-state:c8cb8d399df7",
+    "server/services/speakers/VoiceEnrollmentService.py": "51de374c0ad2 shared-state:54da9c137b48",
+    "server/services/speakers/WhoseVoiceService.py": "61b6b2df6136 shared-state:15f8158c20ed",
+    "server/services/speech_gates/ReplyGateService.py": "1c7221db51fc shared-state:73500c464ae5",
+    "server/services/speech_gates/SpeechGateService.py": "d0d48dadff44",
+    "server/services/speech_gates/__tests__/SpeechGateService.test.py": "a7a2fffb70cf tests:1b8eb62b47d5",
+    "server/services/splits/SplitService.py": "72e5de5803fe",
+    "server/services/splits/SplitTurnService.py": "922c13c8a084",
+    "server/services/splits/__tests__/SplitService.test.py": "0497bc69cdcc tests:7cc1c790a055",
+    "server/services/startups/OptionalPartService.py": "09f42000887f",
+    "server/services/transcripts/TranscriptService.py": "97d245e394a1",
+    "server/services/turns/HeardTurnService.py": "0210b891c0aa shared-state:2bdaf887bc58",
+    "server/services/turns/SpokenAnswerService.py": "70ae1762a9e3 shared-state:023fe4b1e175",
+    "server/services/turns/SpokenCommandService.py": "a96326636964 shared-state:4fa2a20a85ab",
+    "server/services/turns/TalkTurnService.py": "12c84c7ccb9d shared-state:d7fab747f0ac",
+    "server/services/turns/TurnService.py": "2a90944a7aa8 shared-state:41781cb77343",
+    "server/services/utterances/NonspeechService.py": "809de5899c80",
+    "server/services/utterances/TurnEndService.py": "80d153f4e2bb",
+    "server/services/utterances/__tests__/TurnEndService.test.py": "1b0292066e25 tests:bda9c85b455a",
+    "server/services/voices/ElevenTTSService.py": "554789e42bba shared-state:2e9f98a9c445",
+    "server/services/voices/VoiceModelService.py": "c21a25e8eb75",
+    "server/services/voices/VoiceStreamService.py": "6a966cc4878f shared-state:bfa47a305eab",
+    "server/services/waits/WaitGivenService.py": "e2144f7f8de3 shared-state:104045a921a8",
+    "server/services/waits/WaitLineService.py": "c9bb9693a2db shared-state:c867bfd4ef17",
+    "server/services/wakes/WakeArbiterService.py": "ce2ce49b5c9b shared-state:04d849280d50",
+    "server/services/wakes/WakeCheckService.py": "af9beb73610f shared-state:120617690fc4",
+    "server/services/watches/GarminService.py": "41ccb596a867",
+    "server/utils/answers/InstantAnswerUtility.py": "6bef46b9f7f0",
+    "server/utils/answers/InstantCalendarUtility.py": "fe6e8f392d1a",
+    "server/utils/answers/InstantClockUtility.py": "4a3e18a3eb10",
+    "server/utils/answers/InstantMathUtility.py": "0b5f3f01365b",
+    "server/utils/answers/InstantTimerUtility.py": "cd5f3a19dac7",
+    "server/utils/barge_ins/BargeInPhraseUtility.py": "804286a7e9f8",
+    "server/utils/barge_ins/OwnVoiceUtility.py": "c98688c272be",
+    "server/utils/commands/CommandUtility.py": "3036d1eae076",
+    "server/utils/conversations/HistoryUtility.py": "1f82c59317e2",
+    "server/utils/environments/EnvironmentUtility.py": "98ccefd13dfc",
+    "server/utils/files/FileUtility.py": "0759c135464e",
+    "server/utils/jobs/JobPhraseUtility.py": "bdd8ff948fde",
+    "server/utils/jobs/ShellWorkUtility.py": "dbe54acb75e0",
+    "server/utils/jobs/__tests__/JobCheckUtility.py": "07453c33808b",
+    "server/utils/modes/TalkPhraseUtility.py": "e35b01463e9a",
+    "server/utils/pictures/LivePictureTextUtility.py": "87b01be347c0",
+    "server/utils/pictures/LivePictureUtility.py": "b607b7196d83",
+    "server/utils/pronunciations/PronunciationUtility.py": "46093dbc04c5",
+    "server/utils/repeats/LineKindUtility.py": "3acb5b62317f",
+    "server/utils/repeats/SpokenLineUtility.py": "89594eda0016",
+    "server/utils/replies/BrevityUtility.py": "0bee89913b5d",
+    "server/utils/replies/SpokenReplyUtility.py": "3d54fb0baf00",
+    "server/utils/responses/HTTPResponseUtility.py": "771f3e10d2b6",
+    "server/utils/routines/RoutineNameUtility.py": "e03e56d96c72",
+    "server/utils/routines/RoutineScheduleUtility.py": "aa0da062f717",
+    "server/utils/spoken_forms/ComparedWordUtility.py": "05fc24b01568",
+    "server/utils/spoken_forms/SpokenFormUtility.py": "be90d57225bf",
+    "server/utils/spoken_forms/__tests__/SpokenFormUtility.test.py": "8570b69c0201 tests:d5f753f18c93",
+    "server/utils/texts/TextUtility.py": "283e79eaa940",
+    "server/utils/voices/LoudnessUtility.py": "6513da990163",
+    "site/LiveChatServer.py": "d39cf1f71b19",
+    "tools/Ask.sh": "f6d65a5af362",
+    "tools/services/cubes/FakeCubeService.py": "2c6c4240ce04",
+    "tools/services/shortcuts/PhoneShortcutService.py": "eb8c62c6b36b"
+  },
+  "states": {
+    "status snapshot (app-group UserDefaults key \"snapshot\")": {
+      "writers": "clients/ios/app-group/services/stores/SharedStoreService.swift, clients/ios/app-group/services/statuses/StatusService.swift, clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "one lock file held by both processes over the read, the change and the write, clients/ios/app-group/services/stores/SharedStoreService.swift:59",
+      "verdict": "guarded"
+    },
+    "the question being answered and the tapped follow-ups waiting (exchange, busy, current, beganAt, stoppedAt, waitingFollowUps)": {
+      "writers": "clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "main actor; after the wait for the audio a stop since the tap drops it, clients/ios/app/context/sunday/SundayContext.swift:335, and anything begun since the tap makes it wait, clients/ios/app/context/sunday/SundayContext.swift:336, to be said in turn, clients/ios/app/context/sunday/SundayContext.swift:352",
+      "verdict": "guarded"
+    },
+    "the player's queue and current piece": {
+      "writers": "clients/ios/app/services/audio/PlayerService.swift",
+      "guard": "only the current piece's end moves the queue on, clients/ios/app/services/audio/PlayerService.swift:76",
+      "verdict": "guarded"
+    },
+    "follow-ups seen (UserDefaults \"followups-seen\")": {
+      "writers": "clients/ios/app/services/follow-ups/FollowUpService.swift, clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "marked only after it is shown (clients/ios/app/context/sunday/SundayContext.swift:326), and both use one notification id for one follow-up, so the second replaces the first (clients/ios/app/services/follow-ups/FollowUpService.swift:63)",
+      "verdict": "harmless"
+    },
+    "listen request (app-group UserDefaults \"listen-request\")": {
+      "writers": "clients/ios/app-group/services/stores/SharedStoreService.swift",
+      "guard": "both mean start listening now, and the intent also sets the bridge (clients/ios/app-group/services/intents/TalkIntentService.swift:14)",
+      "verdict": "harmless"
+    },
+    "phone key (Keychain)": {
+      "writers": "clients/ios/app-group/services/stores/SharedStoreService.swift, clients/ios/app/constants/settings/SettingsConfig.swift",
+      "guard": "both save the same built-in key, and a read between delete and add falls back to it (clients/ios/app/constants/settings/SettingsConfig.swift:9)",
+      "verdict": "harmless"
+    },
+    "always-listen setting (UserDefaults)": {
+      "writers": "clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "one writer on the main actor",
+      "verdict": "one writer"
+    },
+    "pending intent (IntentBridge.pending)": {
+      "writers": "clients/ios/app-group/services/intents/TalkIntentService.swift, clients/ios/app/services/intents/IntentService.swift, clients/ios/app/AppDelegate.swift, clients/ios/app/SundayApp.swift",
+      "guard": "all on the main actor, and clients/ios/app/SundayApp.swift:54 reads and clears with no await between; the later request is the one just made",
+      "verdict": "harmless"
+    },
+    "open chat (openID, lines, activity, reply, following)": {
+      "writers": "clients/ios/app/context/chats/ChatContext.swift",
+      "guard": "main actor, and each checks again after its await: clients/ios/app/context/chats/ChatContext.swift:104, clients/ios/app/context/chats/ChatContext.swift:175, clients/ios/app/context/chats/ChatContext.swift:269, clients/ios/app/context/chats/ChatContext.swift:294; sending is refused while a reply is written, clients/ios/app/context/chats/ChatContext.swift:231",
+      "verdict": "guarded"
+    },
+    "list of chats and models": {
+      "writers": "clients/ios/app/context/chats/ChatContext.swift",
+      "guard": "the Core holds the list and the menu reads it again each time it opens (clients/ios/app/views/chats/parts/ChatMenu.swift:41)",
+      "verdict": "harmless"
+    },
+    "chosen model (UserDefaults \"chat-model\" and modelID)": {
+      "writers": "clients/ios/app/context/chats/ChatContext.swift",
+      "guard": "main actor with no await between read and write; an open superseded by a later pick stops at clients/ios/app/context/chats/ChatContext.swift:175",
+      "verdict": "guarded"
+    },
+    "computer and Core reachability (computer, isAway)": {
+      "writers": "clients/ios/app/context/chats/ChatContext.swift",
+      "guard": "a status word that the next request corrects",
+      "verdict": "harmless"
+    },
+    "a chat's file shown on the phone (temporary folder chat-files)": {
+      "writers": "clients/ios/app/services/chats/ChatService.swift",
+      "guard": "a copy of a file the Core keeps; a second tap fetches it again (clients/ios/app/services/chats/ChatService.swift:69)",
+      "verdict": "harmless"
+    },
+    "dictation (phase, words, refusal)": {
+      "writers": "clients/ios/app/context/chats/DictationContext.swift",
+      "guard": "main actor; phase is checked again after the await, clients/ios/app/context/chats/DictationContext.swift:80",
+      "verdict": "guarded"
+    },
+    "hold on the other devices": {
+      "writers": "clients/ios/app/context/chats/DictationContext.swift",
+      "guard": "each waits for the one before, so a release is always last, clients/ios/app/context/chats/DictationContext.swift:120 and clients/ios/app/context/chats/DictationContext.swift:131",
+      "verdict": "guarded"
+    },
+    "keys waiting for a TV (queued, flying)": {
+      "writers": "clients/ios/app/context/devices/DeviceContext.swift",
+      "guard": "one call at a time for each device, clients/ios/app/context/devices/DeviceContext.swift:116",
+      "verdict": "guarded"
+    },
+    "device statuses, apps and what is known (UserDefaults \"devices.known\")": {
+      "writers": "clients/ios/app/context/devices/DeviceContext.swift",
+      "guard": "the device is asked again 1.2 s after the last call, clients/ios/app/context/devices/DeviceContext.swift:144",
+      "verdict": "harmless"
+    },
+    "Live Activity (activity, sent)": {
+      "writers": "clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "one function on the main actor that never awaits",
+      "verdict": "one writer"
+    },
+    "finger, moments and work before (touch, interruptedAt, namedAt, failedAt, newsAt, workBefore)": {
+      "writers": "clients/ios/app/context/sunday/SundayContext.swift",
+      "guard": "main actor; a lift waits for the opening, clients/ios/app/context/sunday/SundayContext.swift:164",
+      "verdict": "guarded"
+    },
+    "live picture (picture, steps, misses, finishedAt)": {
+      "writers": "clients/ios/app/services/feeds/HomeFeedService.swift",
+      "guard": "one stream at a time from one task, and receive never awaits",
+      "verdict": "one writer"
+    },
+    "Reactor state and level": {
+      "writers": "clients/ios/app/context/reactors/ReactorContext.swift",
+      "guard": "one loop on the main actor",
+      "verdict": "one writer"
+    },
+    "reply and chime still to play (MicEarService)": {
+      "writers": "clients/desktop/services/ears/MicEarService.py",
+      "guard": "one lock over every read and write, clients/desktop/services/ears/MicEarService.py:82, clients/desktop/services/ears/MicEarService.py:101, clients/desktop/services/ears/MicEarService.py:105, clients/desktop/services/ears/MicEarService.py:109, clients/desktop/services/ears/MicEarService.py:116",
+      "verdict": "guarded"
+    },
+    "speaker gain (MicEarService)": {
+      "writers": "clients/desktop/services/ears/MicEarService.py",
+      "guard": "one number set by the event loop",
+      "verdict": "one writer"
+    },
+    "held_audio and held_since, what is said while the cube has no brain": {
+      "writers": "cube/services/links/BrainLinkService.py, cube/services/listening/ListenerService.py, cube/SundayCube.py",
+      "guard": "live frames join the held ones until the last is sent, cube/services/links/BrainLinkService.py:28, cube/services/listening/ListenerService.py:119",
+      "verdict": "guarded"
+    },
+    "Voice's phase, request and transcript": {
+      "writers": "clients/ios/app/services/voices/VoiceService.swift",
+      "guard": "main actor, the generation drops an old task's words and the phase is read again after each wait, clients/ios/app/services/voices/VoiceService.swift:338",
+      "verdict": "guarded"
+    },
+    "Sink's request and loudness": {
+      "writers": "clients/ios/app/services/voices/MicrophoneService.swift",
+      "guard": "one lock, clients/ios/app/services/voices/MicrophoneService.swift:49",
+      "verdict": "guarded"
+    },
+    "a device's volume, set while the slider moves": {
+      "writers": "clients/ios/app/services/devices/DeviceVolumeService.swift",
+      "guard": "the app keeps one line per device: one call at a time, in order, a set replaces what waits, clients/ios/app/services/devices/DeviceVolumeService.swift:25, called from clients/ios/app/context/devices/DeviceContext.swift:146",
+      "verdict": "guarded"
+    },
+    "the kept calendar and mail (com.sunday.live.stores.json)": {
+      "writers": "clients/mac/services/live/StoreHopService.py",
+      "guard": "launchd runs one push at a time and either reading is current, clients/mac/services/live/StoreHopService.py:85",
+      "verdict": "harmless"
+    },
+    "the live push's last run (com.sunday.live.json)": {
+      "writers": "clients/mac/services/live/LivePushService.py",
+      "guard": "only the launchd job writes it, one run at a time, clients/mac/services/live/LaunchAgentService.py:23",
+      "verdict": "one writer"
+    },
+    "the Pi's data/live-mac.json, as pushed": {
+      "writers": "clients/mac/services/live/PiLinkService.py",
+      "guard": "the second try writes the same picture and the next minute replaces it, clients/mac/services/live/PiLinkService.py:54",
+      "verdict": "harmless"
+    },
+    "the live push's LaunchAgent plist": {
+      "writers": "clients/mac/services/live/LaunchAgentService.py",
+      "guard": "every install writes the same file, clients/mac/services/live/LaunchAgentService.py:40",
+      "verdict": "harmless"
+    },
+    "the cube's config.json": {
+      "writers": "cube/services/settings/CubeSettingService.py, deploy/deploy-cube.sh",
+      "guard": "the deploy writes it only when it is missing, deploy/deploy-cube.sh:33",
+      "verdict": "one writer"
+    },
+    "CubeState's listening, speaking and mute flags": {
+      "writers": "cube/SundayCube.py, cube/services/links/BrainLinkService.py, cube/services/listening/ListenerService.py, cube/services/messages/BrainMessageService.py, cube/services/audio/MicService.py",
+      "guard": "the mic thread writes only ear_on and hands every action to the loop, cube/services/audio/MicService.py:80",
+      "verdict": "guarded"
+    },
+    "the speaker's queue, partial frame and overlay": {
+      "writers": "cube/services/audio/CubeAudioService.py",
+      "guard": "one lock, cube/services/audio/CubeAudioService.py:140",
+      "verdict": "guarded"
+    },
+    "the wake's audio, level and score": {
+      "writers": "cube/services/wakes/WakeWordService.py, cube/services/listening/ListenerService.py",
+      "guard": "a wake waits 1.5 s and not while listening, cube/services/wakes/WakeWordService.py:124",
+      "verdict": "guarded"
+    },
+    "last-state.log and last-reboot on the cube": {
+      "writers": "deploy/cube/S99sunday",
+      "guard": "both hold the same moment's state, and only the Wi-Fi watch writes the reboot mark, deploy/cube/S99sunday:75",
+      "verdict": "harmless"
+    },
+    "/tmp/sunday-keys on the cube": {
+      "writers": "deploy/cube/adckey_function.sh",
+      "guard": "a press is a moment of work and the button is pressed again, cube/SundayCube.py:87",
+      "verdict": "harmless"
+    },
+    "the phone key in the built app": {
+      "writers": "clients/ios/scripts/phone-key.sh",
+      "guard": "each build writes its own folder, clients/ios/scripts/phone-key.sh:6",
+      "verdict": "one writer"
+    },
+    "Windows desktop actions (%LOCALAPPDATA%\\Sunday\\actions\\*.ps1, device-action.ps1 from a process on the older code, and the one SundayDevice task)": {
+      "writers": "devices/services/computers/WindowsService.py",
+      "guard": "each action is a file of its own, devices/services/computers/WindowsService.py:78, the task queues its starts, devices/services/computers/WindowsService.py:52, and it runs the older code's file too, devices/services/computers/WindowsService.py:48",
+      "verdict": "guarded"
+    },
+    "thermostat set points (held by Sensi) with set, set_at and since in ~/sunday-devices/state/presence.json": {
+      "writers": "devices/services/presences/PresenceService.py, devices/services/thermostats/SensiService.py",
+      "guard": "only a thermostat not set since the house changed is tried again, devices/services/presences/PresenceService.py:393-395",
+      "verdict": "guarded"
+    },
+    "~/.claude/.credentials.json on the Pi": {
+      "writers": "ops/supabase-mcp-refresh.py",
+      "guard": "only the Supabase records go in, and the write starts over when the file changed since it was read, ops/supabase-mcp-refresh.py:102-113; the new sign-in is kept in .credentials.json.supabase-held until it is in, ops/supabase-mcp-refresh.py:190",
+      "verdict": "guarded"
+    },
+    "voice-autodeploy's run: the ~/voice-src/Sunday checkout, deploy/.autodeploy.sh, the deploy and rollback marks, the *.sha files": {
+      "writers": "ops/voice-autodeploy.sh, deploy/deploy-server.sh",
+      "guard": "the script takes voice-autodeploy-run.lock itself and exits 75 when it is held, ops/voice-autodeploy.sh:16-17",
+      "verdict": "guarded"
+    },
+    "iPhone install marks (ios-install.failed, .waiting, .unconfirmed, ios-installed.sha)": {
+      "writers": "ops/voice-autodeploy.sh",
+      "guard": "the install holds ios-install.lock, ops/voice-autodeploy.sh:125, and inherits cron's lock, so no later cron run starts under it; a hand run takes the run's own lock, ops/voice-autodeploy.sh:17",
+      "verdict": "guarded"
+    },
+    "judged replay marks (voice-replay.failed, .unconfirmed, voice-replay.log)": {
+      "writers": "ops/voice-autodeploy.sh",
+      "guard": "flock on voice-replay.lock, ops/voice-autodeploy.sh:260, ops/voice-autodeploy.sh:383",
+      "verdict": "guarded"
+    },
+    "refs of ~/voice-src/Sunday (git fetch)": {
+      "writers": "ops/voice-autodeploy.sh, ops/services/device_checks/PopupReleaseService.py",
+      "guard": "both take sunday-src-fetch.lock, ops/voice-autodeploy.sh:98, ops/services/device_checks/PopupReleaseService.py:67",
+      "verdict": "guarded"
+    },
+    "~/.config/owner/sensi.json": {
+      "writers": "devices/services/thermostats/SensiService.py",
+      "guard": "one flock over the read, the renewal and the write, devices/services/thermostats/SensiService.py:37; the renewal ends within its 15 second timeout",
+      "verdict": "guarded"
+    },
+    "~/sunday-devices/state/addresses.json": {
+      "writers": "devices/services/discoveries/DiscoveryService.py",
+      "guard": "none needed: a lost address is found again by hardware address on the next command, devices/services/discoveries/DiscoveryService.py:69",
+      "verdict": "harmless"
+    },
+    "~/sunday-devices/state/towns.json": {
+      "writers": "devices/services/presences/PresenceService.py",
+      "guard": "none needed: a lost town is asked of the geocoder again, devices/services/presences/PresenceService.py:107",
+      "verdict": "harmless"
+    },
+    "~/sunday-devices/state/presence.json as a file": {
+      "writers": "devices/services/presences/PresenceService.py",
+      "guard": "one caller, ops/services/device_checks/PiCheckService.py:53",
+      "verdict": "one writer"
+    },
+    "~/sunday-devices/state/webos-<id>.json": {
+      "writers": "devices/services/televisions/WebOSService.py",
+      "guard": "none needed: each key the TV gave works, so whichever is kept is good, devices/services/televisions/WebOSService.py:65",
+      "verdict": "harmless"
+    },
+    "~/sunday-devices/state/webos-<id>.pairing": {
+      "writers": "devices/services/televisions/WebOSService.py",
+      "guard": "none needed: pressing Allow on either pairs it, and it happens once in a TV's life, devices/services/televisions/WebOSService.py:78",
+      "verdict": "harmless"
+    },
+    "LG TV volume (read, then set)": {
+      "writers": "devices/services/televisions/WebOSService.py",
+      "guard": "none needed: the step is seen and pressed again, devices/services/televisions/WebOSService.py:144",
+      "verdict": "harmless"
+    },
+    "aiowebostv RECEIVE_TIMEOUT": {
+      "writers": "devices/services/televisions/WebOSService.py",
+      "guard": "a process of its own, devices/services/televisions/WebOSService.py:82",
+      "verdict": "one writer"
+    },
+    "~/sunday-devices/devices.log": {
+      "writers": "devices/utils/devices/DeviceUtility.py",
+      "guard": "appended a line at a time, devices/utils/devices/DeviceUtility.py:36",
+      "verdict": "harmless"
+    },
+    "~/sunday-device-check (state.json, report.md, win-stage)": {
+      "writers": "ops/sunday-device-check.py, ops/services/device_checks/WindowsCheckService.py",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "Sunday.app on the Mac": {
+      "writers": "ops/services/device_checks/MacCheckService.py",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "Sunday's app.asar and resources on the PC": {
+      "writers": "ops/services/device_checks/WindowsCheckService.py",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "the Mac's sunday checkout": {
+      "writers": "ops/services/device_checks/MacCheckService.py",
+      "guard": "git merge --ff-only refuses to overwrite an edit and only moves a branch forward, ops/services/device_checks/MacCheckService.py:96",
+      "verdict": "harmless"
+    },
+    "the devices entry in each computer's ~/.claude.json": {
+      "writers": "ops/services/device_checks/DeviceToolsService.py",
+      "guard": "none here: the change goes through Claude Code's own command line and the entry is checked again every run, ops/services/device_checks/DeviceToolsService.py:22",
+      "verdict": "harmless"
+    },
+    "~/voice-assistant on the Pi (code, data/deployed.txt)": {
+      "writers": "deploy/deploy-server.sh",
+      "guard": "none needed: each copies its whole tree, so the later one stands just as it would run one after the other, deploy/deploy-server.sh:55",
+      "verdict": "harmless"
+    },
+    "the Pi's crontab": {
+      "writers": "deploy/deploy-server.sh",
+      "guard": "the grep before it, deploy/deploy-server.sh:145",
+      "verdict": "one writer"
+    },
+    "~/bin/design-upkeep-run.sh": {
+      "writers": "ops/voice-autodeploy.sh, ops/design-upkeep-run.sh",
+      "guard": "none needed: both install main's copy, by rename from temporary names of their own, ops/voice-autodeploy.sh:462, ops/design-upkeep-run.sh:98",
+      "verdict": "harmless"
+    },
+    "~/bin/services/device_checks": {
+      "writers": "ops/voice-autodeploy.sh",
+      "guard": "none needed: it finds the modules in the checkout, ops/sunday-device-check.py:10, and runs again in 3 minutes",
+      "verdict": "harmless"
+    },
+    "~/sunday-phone, ~/sunday-devices, ~/live-agent code and their services": {
+      "writers": "deploy/deploy-phone.sh, deploy/deploy-devices.sh, deploy/deploy-site.sh",
+      "guard": "the autodeploy's lock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "design-upkeep's clone, history and status files": {
+      "writers": "ops/design-upkeep-run.sh",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "speech-audit's log, status and hold files": {
+      "writers": "ops/speech-audit-run.sh",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "work-pickup's status and log": {
+      "writers": "ops/work-pickup.py",
+      "guard": "cron's flock, .agents/Deploy.md:56",
+      "verdict": "one writer"
+    },
+    "/data/sunday on the cube": {
+      "writers": "deploy/deploy-cube.sh, deploy/cube/swap-agent.sh",
+      "guard": "the settings are only installed when missing, deploy/deploy-cube.sh:33; a deploy that finds another one changing over stops, deploy/cube/swap-agent.sh:14, and the agent changes over by one rename, deploy/cube/swap-agent.sh:45",
+      "verdict": "guarded"
+    },
+    "the day's truck run, state/routine.json and the jobs in memory": {
+      "writers": "phone/services/trucks/TruckRunService.py, phone/CarRoutine.py",
+      "guard": "the slot's lock, held for the run's whole life, phone/services/trucks/TruckRunService.py:61, taken at phone/CarRoutine.py:337 with the read and the write of the list under phone/services/trucks/TruckRunService.py:22; each command is written down before it is sent, phone/CarRoutine.py:179; whoever found a run going waits up to 30 min and asks again, phone/CarRoutine.py:360",
+      "verdict": "guarded"
+    },
+    "a truck run's collected mark, in memory": {
+      "writers": "phone/CarRoutine.py",
+      "guard": "set only after the answer was written out, phone/CarGateway.py:247",
+      "verdict": "guarded"
+    },
+    "state/briefing.json": {
+      "writers": "phone/services/briefings/BriefingService.py",
+      "guard": "_state_lock over each read and write, phone/services/briefings/BriefingService.py:47 and phone/services/briefings/BriefingService.py:72; armed before gathering, phone/services/briefings/BriefingService.py:74; marked once sent, phone/CarGateway.py:290; an arm still gathering is no sign of getting in, phone/services/trucks/TruckEventService.py:72",
+      "verdict": "guarded"
+    },
+    "state/truck-events.json": {
+      "writers": "phone/services/trucks/TruckEventService.py",
+      "guard": "a file lock over the read and the write, phone/services/trucks/TruckEventService.py:24",
+      "verdict": "guarded"
+    },
+    "state/truck-status.json and state/last-answer.json, through one .tmp name": {
+      "writers": "phone/services/trucks/TruckEventService.py, phone/services/answers/PhoneAnswerService.py",
+      "guard": "each writer has its own temporary file, phone/services/files/CarFileService.py:34",
+      "verdict": "guarded"
+    },
+    "replies, in memory": {
+      "writers": "phone/services/chats/LocalChatService.py",
+      "guard": "lock on the map, phone/services/chats/LocalChatService.py:90, and each reply's cond on its lines, phone/services/chats/LocalChatService.py:80",
+      "verdict": "guarded"
+    },
+    "the chat list kept from the engine, in memory": {
+      "writers": "phone/services/chats/LocalChatService.py",
+      "guard": "the list is stamped with the count from before the read, so a change makes it stale, phone/services/chats/LocalChatService.py:139",
+      "verdict": "guarded"
+    },
+    "streams, the streaming answers in memory": {
+      "writers": "phone/services/answers/PhoneStreamService.py, phone/CarGateway.py",
+      "guard": "lock, phone/services/answers/PhoneStreamService.py:26",
+      "verdict": "guarded"
+    },
+    "one streaming answer's pieces, in memory": {
+      "writers": "phone/services/answers/PhoneStreamService.py",
+      "guard": "its cond, phone/services/answers/PhoneStreamService.py:78",
+      "verdict": "guarded"
+    },
+    "strikes, the wrong keys in memory": {
+      "writers": "phone/CarGateway.py",
+      "guard": "lock over the read and the write, phone/CarGateway.py:85",
+      "verdict": "guarded"
+    },
+    "the one live feed, in memory": {
+      "writers": "phone/CarGateway.py",
+      "guard": "_feed_lock, phone/CarGateway.py:335",
+      "verdict": "guarded"
+    },
+    "the live picture's sources and data, in memory": {
+      "writers": "phone/services/feeds/HomeFeedService.py",
+      "guard": "self.lock, phone/services/feeds/HomeFeedService.py:72",
+      "verdict": "guarded"
+    },
+    "the live picture's subscribers, in memory": {
+      "writers": "phone/services/feeds/HomeFeedService.py",
+      "guard": "self.lock, phone/services/feeds/HomeFeedService.py:190; a full queue only skips a picture the next one replaces",
+      "verdict": "guarded"
+    },
+    "car-gateway.log": {
+      "writers": "phone/services/files/CarFileService.py",
+      "guard": "each line is one append, phone/services/files/CarFileService.py:14",
+      "verdict": "harmless"
+    },
+    "settings.json of the desktop app": {
+      "writers": "popup/main.js",
+      "guard": "requestSingleInstanceLock keeps one app and the write is synchronous, popup/main.js:48",
+      "verdict": "one writer"
+    },
+    "the ear's Python environment and its marker": {
+      "writers": "popup/main.js",
+      "guard": "a failed setup is tried again in a minute and a crashed ear comes back, popup/main.js:248",
+      "verdict": "harmless"
+    },
+    "the ear, the meter, the tunnel and the frames, variables in the main process": {
+      "writers": "popup/main.js",
+      "guard": "startEar looks again before it spawns, popup/main.js:264",
+      "verdict": "harmless"
+    },
+    "ear.log": {
+      "writers": "popup/main.js",
+      "guard": "requestSingleInstanceLock, popup/main.js:48",
+      "verdict": "one writer"
+    },
+    "the closed panels, localStorage \"closed\"": {
+      "writers": "popup/hooks/chats/usePanels.ts",
+      "guard": "read and written in one synchronous step, popup/hooks/chats/usePanels.ts:32",
+      "verdict": "one writer"
+    },
+    "the picked model, localStorage \"model\"": {
+      "writers": "popup/hooks/chats/useChat.ts",
+      "guard": "a whole value, popup/hooks/chats/useChat.ts:139",
+      "verdict": "one writer"
+    },
+    "the open chat's state and drafts, in the page": {
+      "writers": "popup/hooks/chats/useChat.ts",
+      "guard": "the state is kept outside React and each change starts from the newest, popup/hooks/chats/useChat.ts:33",
+      "verdict": "guarded"
+    },
+    "the devices last seen and the one picked, localStorage": {
+      "writers": "popup/hooks/devices/useDevices.ts",
+      "guard": "whole values, popup/hooks/devices/useDevices.ts:54",
+      "verdict": "one writer"
+    },
+    "each device's status and presses, in the page": {
+      "writers": "popup/hooks/devices/useDevices.ts",
+      "guard": "flying holds back a second send of presses and the device is asked again 1.2 s later, popup/hooks/devices/useDevices.ts:97",
+      "verdict": "harmless"
+    },
+    "the dictation in progress, in the page": {
+      "writers": "popup/hooks/dictations/useDictation.ts",
+      "guard": "start returns while a session is held, popup/hooks/dictations/useDictation.ts:49",
+      "verdict": "guarded"
+    },
+    "the meter's loudest level and last callback": {
+      "writers": "popup/services/audio/AudioPlayingService.swift",
+      "guard": "levelLock, popup/services/audio/AudioPlayingService.swift:136",
+      "verdict": "guarded"
+    },
+    "a saved chat's file on the Core (state/chat/chats/<id>.json, state/chat/private/<id>/chat and key)": {
+      "writers": "popup/services/chats/ChatStoreService.js, popup/services/chats/ChatCommandService.js, popup/services/chats/ChatEngineService.js, phone/services/chats/LocalChatService.py",
+      "guard": "one lock per chat, turn() at phone/services/chats/LocalChatService.py:37, held at phone/services/chats/LocalChatService.py:112, phone/services/chats/LocalChatService.py:156, phone/services/chats/LocalChatService.py:178, phone/services/chats/LocalChatService.py:212, phone/services/chats/LocalChatService.py:230 and phone/services/chats/LocalChatService.py:253; is_held() at phone/services/chats/LocalChatService.py:49 keeps a save off a chat a Core reply holds",
+      "verdict": "guarded"
+    },
+    "the ear's state, held audio and wake word (Ear.state, held, wake_pcm, button)": {
+      "writers": "popup/services/ears/MacEarService.py",
+      "guard": "Ear.lock, popup/services/ears/MacEarService.py:53, held at popup/services/ears/MacEarService.py:107, popup/services/ears/MacEarService.py:120, popup/services/ears/MacEarService.py:165, popup/services/ears/MacEarService.py:190, popup/services/ears/MacEarService.py:215, popup/services/ears/MacEarService.py:233 and popup/services/ears/MacEarService.py:247; the other writes are on the event loop in a state the mic thread never leaves",
+      "verdict": "guarded"
+    },
+    "the open ear's flag, batch and count (Ear.ear_on, ear_batch, ear_bytes)": {
+      "writers": "popup/services/ears/MacEarService.py",
+      "guard": "ear_on is written only by the mic thread, the rest only on the loop, in the order popup/services/ears/MacEarService.py:136 and popup/services/ears/MacEarService.py:138 queue them",
+      "verdict": "guarded"
+    },
+    "the ear's recent audio, levels and microphone choice (Ear.recent, plain_at, on_plain, cooldown_until, talked_at, MicLevel, WakeWord)": {
+      "writers": "popup/services/ears/MacEarService.py, popup/services/ears/EarLevelService.py, popup/services/ears/EarWakeWordService.py",
+      "guard": "popup/services/ears/EarHelperService.py:20 starts one reader",
+      "verdict": "one writer"
+    },
+    "the ear's follow-up count, mute, always, presence and socket": {
+      "writers": "popup/services/ears/MacEarService.py",
+      "guard": "popup/services/ears/MacEarService.py:383 handles one message at a time",
+      "verdict": "one writer"
+    },
+    "what the ear's speaker is playing (Speaker)": {
+      "writers": "popup/services/ears/EarSpeakerService.py, popup/services/ears/MacEarService.py",
+      "guard": "popup/services/ears/MacEarService.py:143 queues the helper's events onto the loop",
+      "verdict": "one writer"
+    },
+    "when the ding last played, and its sound file": {
+      "writers": "popup/services/ears/EarDingService.py",
+      "guard": "popup/services/ears/MacEarService.py:214 and popup/services/ears/MacEarService.py:304",
+      "verdict": "one writer"
+    },
+    "the ear's background tasks": {
+      "writers": "popup/services/ears/EarLogService.py",
+      "guard": "popup/services/ears/EarLogService.py:16",
+      "verdict": "one writer"
+    },
+    "the pipe to the audio helper": {
+      "writers": "popup/services/ears/EarHelperService.py",
+      "guard": "one lock over each whole frame, popup/services/ears/EarHelperService.py:48",
+      "verdict": "guarded"
+    },
+    "the audio helper's pipe out": {
+      "writers": "popup/services/ears/EarAudioService.swift",
+      "guard": "outLock over each whole frame, popup/services/ears/EarAudioService.swift:14",
+      "verdict": "guarded"
+    },
+    "the audio helper's playing counts and last microphone sound": {
+      "writers": "popup/services/ears/EarAudioService.swift",
+      "guard": "one lock at every writer, and generation drops late callbacks, popup/services/ears/EarAudioService.swift:225",
+      "verdict": "guarded"
+    },
+    "the audio helper's engine, player and converter": {
+      "writers": "popup/services/ears/EarAudioService.swift",
+      "guard": "popup/services/ears/EarAudioService.swift:311, popup/services/ears/EarAudioService.swift:325 and popup/services/ears/EarAudioService.swift:343 all run on main",
+      "verdict": "one writer"
+    },
+    "the id a new chat gets": {
+      "writers": "popup/services/chats/ChatStoreService.js",
+      "guard": "one person sends from one device at a time, popup/services/chats/ChatStoreService.js:69",
+      "verdict": "harmless"
+    },
+    "a computer's work folder for a chat (work/<id>)": {
+      "writers": "popup/services/chats/ChatEngineService.js, popup/services/chats/ChatStoreService.js, popup/services/chats/ChatHostService.js, popup/services/chats/LocalChatService.js",
+      "guard": "only a folder older than the list it is judged by goes, popup/services/chats/ChatStoreService.js:123; the other removals follow the chat's own deletion; the sweep on the Core, popup/services/chats/ChatStoreService.js:116, takes only work whose chat is gone, and a chat is saved before its work begins",
+      "verdict": "guarded"
+    },
+    "the chats a desktop kept for itself, handed to the Core": {
+      "writers": "popup/services/chats/LocalChatService.js",
+      "guard": "the handing flag is taken before the first await, popup/services/chats/LocalChatService.js:137 and popup/services/chats/LocalChatService.js:139, and a chat goes only after the Core has it, popup/services/chats/LocalChatService.js:147",
+      "verdict": "guarded"
+    },
+    "a private reply's own folder": {
+      "writers": "popup/services/chats/ChatPrivateHomeService.js",
+      "guard": "the folder is named for its process and stays while that lives, popup/services/chats/ChatPrivateHomeService.js:26",
+      "verdict": "guarded"
+    },
+    "the chat window's followed reply, picked model and message on its way": {
+      "writers": "popup/services/chats/LocalChatService.js",
+      "guard": "each start aborts the one before and checks its own signal after every await, popup/services/chats/LocalChatService.js:71, popup/services/chats/LocalChatService.js:98 and popup/services/chats/LocalChatService.js:121",
+      "verdict": "guarded"
+    },
+    "the desktop's tunnel to the Core": {
+      "writers": "popup/services/chats/ChatLinkService.js",
+      "guard": "the calls on it still finish, and the far end ends with this program, popup/services/chats/ChatLinkService.js:10",
+      "verdict": "harmless"
+    },
+    "the way to the local model and its waking": {
+      "writers": "popup/services/chats/ChatLocalModelService.js",
+      "guard": "one shared promise, set before any await, popup/services/chats/ChatLocalModelService.js:93",
+      "verdict": "guarded"
+    },
+    "the local model's server on the PC": {
+      "writers": "popup/services/chats/ChatLocalModelService.js",
+      "guard": "every caller goes on to wait for whichever answers on the port, popup/services/chats/ChatLocalModelService.js:103",
+      "verdict": "harmless"
+    },
+    "one reply's answer, steps and process in the engine": {
+      "writers": "popup/services/chats/ChatEngineService.js, popup/services/chats/ChatStreamService.js",
+      "guard": "popup/services/chats/ChatEngineService.js:97, popup/services/chats/ChatEngineService.js:132, popup/services/chats/ChatEngineService.js:138 and popup/services/chats/ChatEngineService.js:144",
+      "verdict": "one writer"
+    },
+    "the events a hosted reply has still to send": {
+      "writers": "popup/services/chats/ChatHostService.js",
+      "guard": "the Core's own count says where the next push starts, popup/services/chats/ChatHostService.js:40, and it adds only from that count, phone/services/chats/LocalChatService.py:178",
+      "verdict": "guarded"
+    },
+    "the wake word's hold while dictating": {
+      "writers": "popup/services/dictations/DictationService.js",
+      "guard": "calls go one at a time and each checks that it still holds, popup/services/dictations/DictationService.js:22",
+      "verdict": "guarded"
+    },
+    "the menu bar's live values and the app's settings file": {
+      "writers": "popup/services/menus/MenuBarService.js, popup/main.js",
+      "guard": "popup/main.js:48",
+      "verdict": "one writer"
+    },
+    "the app icons in popup/build and the iPhone's icon set": {
+      "writers": "popup/services/builds/IconService.py",
+      "guard": "popup/services/builds/IconService.py:165",
+      "verdict": "one writer"
+    },
+    "the server address baked into a build (popup/host.json)": {
+      "writers": "popup/services/builds/HostBakeService.js",
+      "guard": "ops/services/device_checks/MacCheckService.py:117",
+      "verdict": "one writer"
+    },
+    "the Mac mini's cache of the app it signs (Library/Caches/sunday-sign)": {
+      "writers": "popup/services/builds/MacSignService.js",
+      "guard": "only a build made by hand on another Mac comes here, and a mixed copy fails the build to be run again, popup/services/builds/MacSignService.js:50",
+      "verdict": "harmless"
+    },
+    "the pages' built files beside their sources": {
+      "writers": "popup/services/builds/PageBuildService.js",
+      "guard": "popup/services/builds/PageBuildService.js:12",
+      "verdict": "one writer"
+    },
+    "the message field's text and what dictation does to it": {
+      "writers": "popup/views/chats/parts/Composer.tsx",
+      "guard": "the words go to the chat they were spoken into, popup/views/chats/parts/Composer.tsx:40, and phrases are placed one after another, popup/hooks/dictations/useDictation.ts:72",
+      "verdict": "guarded"
+    },
+    "a computer's volume, set from the Devices window": {
+      "writers": "popup/services/devices/LocalDeviceService.js",
+      "guard": "the main process keeps one line per device: one call at a time, in order, a set replaces what waits, popup/services/devices/LocalDeviceService.js:29",
+      "verdict": "guarded"
+    },
+    "a long-lived Claude session's unread result and its turn file, data/turns/<thread>.json": {
+      "writers": "server/services/claude_sessions/VoiceSessionService.py, server/services/claude_sessions/AskSessionService.py, server/services/actions/TurnFileService.py, server/services/answers/AskService.py",
+      "guard": "unread results are counted and read under the lock first, server/services/claude_sessions/VoiceSessionService.py:108, for 5 s at most, server/services/claude_sessions/VoiceSessionService.py:165, and every start after the first is under the lock, server/services/claude_sessions/AskSessionService.py:91",
+      "verdict": "guarded"
+    },
+    "asking and ask_pool, the /ask sessions in use": {
+      "writers": "server/services/claude_sessions/AskSessionService.py, server/services/answers/AskService.py",
+      "guard": "questions are counted per session, server/services/claude_sessions/AskSessionService.py:50, and a failed or cancelled split lets go of all of them, server/services/claude_sessions/AskSessionService.py:34",
+      "verdict": "guarded"
+    },
+    "turn_who, whose voice asked each turn": {
+      "writers": "server/services/actions/TurnFileService.py, server/services/turns/SpokenAnswerService.py, server/services/turns/TalkTurnService.py, server/services/answers/AskService.py, server/services/phones/PhoneAnswerService.py",
+      "guard": "keyed by turn, written and trimmed with no await on the one event loop, server/services/actions/TurnFileService.py:37",
+      "verdict": "harmless"
+    },
+    "data/action_gate_settings.json": {
+      "writers": "server/services/actions/TurnFileService.py",
+      "guard": "the same text every time, server/services/actions/TurnFileService.py:30",
+      "verdict": "harmless"
+    },
+    "data/decisions.jsonl": {
+      "writers": "server/services/actions/ActionGateService.py",
+      "guard": "each appends one short line and none reads before writing, server/services/actions/ActionGateService.py:172",
+      "verdict": "harmless"
+    },
+    "by_code, the turns answered without a model": {
+      "writers": "server/services/answers/CodeAnswerService.py, server/services/answers/AgentAnswerService.py",
+      "guard": "each adds only its own turn id on the one event loop, server/services/answers/CodeAnswerService.py:44",
+      "verdict": "harmless"
+    },
+    "timers": {
+      "writers": "server/services/answers/CodeAnswerService.py",
+      "guard": "added and removed with no await between, server/services/answers/CodeAnswerService.py:61",
+      "verdict": "harmless"
+    },
+    "claude_limited": {
+      "writers": "server/services/claude_sessions/UsageLimitService.py",
+      "guard": "both write the same limit, server/services/claude_sessions/UsageLimitService.py:46",
+      "verdict": "harmless"
+    },
+    "_car, the truck's module": {
+      "writers": "server/services/answers/TruckAnswerService.py",
+      "guard": "loaded with no await, server/services/answers/TruckAnswerService.py:35",
+      "verdict": "harmless"
+    },
+    "viewers, overlays and computers, the connected windows": {
+      "writers": "server/VoiceServer.py, server/services/devices/CubeRegistryService.py, server/services/outputs/SpeechOutService.py",
+      "guard": "each connection adds and removes only itself on the one event loop, server/VoiceServer.py:80",
+      "verdict": "harmless"
+    },
+    "cubes": {
+      "writers": "server/VoiceServer.py, server/services/cubes/CubeSessionService.py",
+      "guard": "one event loop, each session removes only itself, server/VoiceServer.py:118",
+      "verdict": "harmless"
+    },
+    "spawned, the background tasks": {
+      "writers": "server/constants/voices/VoiceConfig.py",
+      "guard": "each adds and discards only itself, server/constants/voices/VoiceConfig.py:183",
+      "verdict": "harmless"
+    },
+    "last_turn": {
+      "writers": "server/services/outputs/CubeSpeakerService.py, server/services/turns/SpokenAnswerService.py, server/services/turns/TalkTurnService.py",
+      "guard": "read only by the status page, server/constants/voices/VoiceConfig.py:174",
+      "verdict": "harmless"
+    },
+    "the owner profile kept in memory, _CACHE": {
+      "writers": "server/constants/profiles/OwnerConfig.py",
+      "guard": "every load gives the same file's values, server/constants/profiles/OwnerConfig.py:149",
+      "verdict": "harmless"
+    },
+    "a barge-in and the speech it cuts, cube.barge, cut_cause and play_until": {
+      "writers": "server/services/barge_ins/CubeBargeService.py, server/services/cubes/CubeSessionService.py, server/services/outputs/CubeSpeakerService.py",
+      "guard": "one event loop, and the cause is set before the first await of a cut, server/services/barge_ins/CubeBargeService.py:44",
+      "verdict": "harmless"
+    },
+    "data/speech-audit.md": {
+      "writers": "server/services/audits/SpeechAuditService.py",
+      "guard": "the cron line runs it under flock -n, deploy/deploy-server.sh:145",
+      "verdict": "one writer"
+    },
+    "the popup page's socket, shown and timers": {
+      "writers": "popup/views/popups/PopupView.js",
+      "guard": "one page thread; at worst two drawing loops until it hides, popup/views/popups/PopupView.js:171",
+      "verdict": "harmless"
+    },
+    "jobs.reported in data/jobs.sqlite3": {
+      "writers": "server/services/jobs/JobReportService.py, server/services/jobs/JobService.py, server/services/jobs/JobPickupService.py, server/services/jobs/JobSteerService.py",
+      "guard": "marked only after it is settled in the house, server/services/jobs/VoiceJobReportService.py:43, or kept for the phone, server/services/jobs/VoiceJobReportService.py:44, and only for the same end, server/services/jobs/JobReportService.py:70",
+      "verdict": "guarded"
+    },
+    "data/followups.json": {
+      "writers": "server/services/follow_ups/FollowUpService.py",
+      "guard": "flock over the read and the write, server/services/follow_ups/FollowUpService.py:57",
+      "verdict": "guarded"
+    },
+    "data/jobs.sqlite3, every column but reported": {
+      "writers": "server/services/jobs/JobStoreService.py, server/services/jobs/JobService.py",
+      "guard": "one voice server holds it and each read, decision and write runs on its event loop with no await between, server/services/jobs/JobService.py:252",
+      "verdict": "one writer"
+    },
+    "turns/job-<id>.json": {
+      "writers": "server/services/jobs/JobTurnService.py, server/services/jobs/JobService.py, server/services/jobs/JobPickupService.py",
+      "guard": "all on the one event loop; the refresh reads the status and writes with no await between, server/services/jobs/JobSessionService.py:312",
+      "verdict": "one writer"
+    },
+    "data/job_settings.json": {
+      "writers": "server/services/jobs/JobSessionService.py",
+      "guard": "same text every time, written before the session starts, on the one event loop, server/services/jobs/JobSessionService.py:56",
+      "verdict": "one writer"
+    },
+    "data/jobs-hook.log": {
+      "writers": "server/services/jobs/JobHookService.py",
+      "guard": "only a diagnostic traceback, also written to stderr, server/services/jobs/JobHookService.py:206",
+      "verdict": "harmless"
+    },
+    "JobRunner.live, its _Live records and the waker": {
+      "writers": "server/services/jobs/JobService.py, server/services/jobs/JobPickupService.py, server/services/jobs/JobSteerService.py, server/services/jobs/JobSessionService.py, server/services/jobs/JobMacService.py",
+      "guard": "one event loop; the run rereads stopping and the row after its awaits, server/services/jobs/JobSessionService.py:194",
+      "verdict": "guarded"
+    },
+    "JobReports.pending and sending": {
+      "writers": "server/services/jobs/JobReportService.py",
+      "guard": "the second copy joins the one waiting, server/services/follow_ups/LateAnswerService.py:115",
+      "verdict": "harmless"
+    },
+    "job_runner": {
+      "writers": "server/services/jobs/VoiceJobService.py",
+      "guard": "server/services/jobs/VoiceJobService.py:9",
+      "verdict": "one writer"
+    },
+    "data/muted.json and MuteService.muted": {
+      "writers": "server/services/devices/MuteService.py, server/services/routes/HTTPRouteService.py, server/services/turns/SpokenCommandService.py, server/services/cubes/CubeSessionService.py, server/VoiceServer.py",
+      "guard": "compared, set and saved with no await on one event loop, server/services/devices/MuteService.py:18",
+      "verdict": "one writer"
+    },
+    "Spares.spares, filling and _busy": {
+      "writers": "server/services/claude_sessions/ClaudeCLIService.py",
+      "guard": "at worst one spare process too many; a spare is popped with no await, server/services/claude_sessions/ClaudeCLIService.py:158",
+      "verdict": "harmless"
+    },
+    "inflight": {
+      "writers": "server/services/turns/SpokenAnswerService.py, server/services/phones/PhoneAnswerService.py, server/services/turns/TurnService.py",
+      "guard": "only a context line about what another session is on, server/utils/conversations/HistoryUtility.py:73",
+      "verdict": "harmless"
+    },
+    "dictating_until": {
+      "writers": "server/services/dictations/HouseDictationService.py",
+      "guard": "documented lease, back at the other's next renewal, server/services/dictations/HouseDictationService.py:19",
+      "verdict": "harmless"
+    },
+    "Chats.seen and rows, and chat_list": {
+      "writers": "server/services/chats/ChatService.py, server/services/events/PopupSyncService.py",
+      "guard": "one keeper loop, server/services/chats/ChatService.py:111",
+      "verdict": "one writer"
+    },
+    "active, the work the popups draw": {
+      "writers": "server/services/events/TaskService.py, server/services/turns/TurnService.py, server/services/turns/SpokenAnswerService.py, server/services/turns/TalkTurnService.py, server/services/routes/HTTPRouteService.py, server/services/events/PopupSyncService.py",
+      "guard": "each change is made with no await on one event loop, server/services/events/TaskService.py:43",
+      "verdict": "one writer"
+    },
+    "cubes and orphans": {
+      "writers": "server/VoiceServer.py, server/services/cubes/CubeSessionService.py",
+      "guard": "the expiry checks successor and identity with no await before it cancels, server/services/cubes/CubeSessionService.py:239",
+      "verdict": "guarded"
+    },
+    "over_claims": {
+      "writers": "server/services/devices/CubeRegistryService.py",
+      "guard": "read and claimed with no await, server/services/devices/CubeRegistryService.py:73",
+      "verdict": "guarded"
+    },
+    "computers and overlays": {
+      "writers": "server/services/devices/CubeRegistryService.py, server/VoiceServer.py",
+      "guard": "each popup connection writes its own key, server/services/devices/CubeRegistryService.py:210",
+      "verdict": "one writer"
+    },
+    "/tmp/over and data/closed-wakes": {
+      "writers": "server/services/devices/CubeRegistryService.py, server/services/listens/MicService.py",
+      "guard": "tuning audio capped at 30, server/services/listens/MicService.py:138",
+      "verdict": "harmless"
+    },
+    "a device's open listen (vad, qid, partial and pause fields)": {
+      "writers": "server/services/listens/MicService.py, server/services/listens/PauseService.py, server/services/devices/MuteService.py, server/services/wakes/WakeCheckService.py, server/services/wakes/WakeArbiterService.py",
+      "guard": "each check compares qid and vad after its awaits and stops, server/services/listens/PauseService.py:72",
+      "verdict": "guarded"
+    },
+    "speech sent to a cube (Outbox and cursor)": {
+      "writers": "server/services/cubes/CubeSessionService.py",
+      "guard": "pump_lock, server/services/cubes/CubeSessionService.py:180",
+      "verdict": "guarded"
+    },
+    "phone_jobs and phone_recall": {
+      "writers": "server/services/phones/PhoneJobService.py, server/services/phones/PhoneAnswerService.py, server/services/jobs/VoiceJobReportService.py",
+      "guard": "only a question asked no earlier than the one recalled takes its place, server/services/phones/PhoneAnswerService.py:81, server/services/phones/PhoneAnswerService.py:89, and only its job is recalled, server/services/phones/PhoneAnswerService.py:169, server/services/phones/PhoneJobService.py:40; the job's id is compared with no await before the write, server/services/jobs/VoiceJobReportService.py:24",
+      "verdict": "guarded"
+    },
+    "cube.voice, the lock on one device's speaker": {
+      "writers": "server/services/outputs/CubeSpeakerService.py, server/services/cubes/CubeSessionService.py",
+      "guard": "the hold is on record the moment the lock is taken, so a cancel gives it back, server/services/outputs/CubeSpeakerService.py:73",
+      "verdict": "guarded"
+    },
+    "a talk brain's link (ws, reader, events, last_used)": {
+      "writers": "server/services/modes/GrokBrainService.py, server/services/modes/ElevenBrainService.py, server/services/modes/TalkBrainService.py",
+      "guard": "one link is opened at a time, server/services/modes/GrokBrainService.py:71; close takes the link and its reader together, server/services/modes/TalkBrainService.py:228; a brain in a turn is never idle, server/services/modes/TalkSwitchService.py:20",
+      "verdict": "guarded"
+    },
+    "data/replies/ask-<key>.json, one lookup's record": {
+      "writers": "server/services/relays/RelayService.py",
+      "guard": "under the file lock an answer already there stands, server/services/relays/RelayService.py:373; an asking that found nothing closes only its own record and keeps where it was asked last, server/services/relays/RelayService.py:378; an answer the server never got is tried again, server/services/relays/RelayService.py:388",
+      "verdict": "guarded"
+    },
+    "data/replies/<rid>.txt, a live chat's posted answer": {
+      "writers": "server/services/relays/RelayService.py",
+      "guard": "each asking has its own name and the read comes half a second after it has text, server/services/relays/RelayService.py:359",
+      "verdict": "harmless"
+    },
+    "data/relay.log": {
+      "writers": "server/services/relays/RelayService.py",
+      "guard": "append only, server/services/relays/RelayService.py:74",
+      "verdict": "harmless"
+    },
+    "data/memory.sqlite3, turns": {
+      "writers": "server/services/memories/MemoryService.py, server/services/turns/HeardTurnService.py, server/services/turns/TurnService.py, server/services/turns/SpokenAnswerService.py, server/services/turns/TalkTurnService.py, server/services/outputs/SpeechOutService.py, server/services/follow_ups/LateAnswerService.py, server/services/phones/PhoneAnswerService.py",
+      "guard": "the fold deletes only turns it has read and that are a week old, server/services/memories/MemoryService.py:57",
+      "verdict": "guarded"
+    },
+    "data/memory.sqlite3, notes and folded": {
+      "writers": "server/services/memories/MemoryService.py",
+      "guard": "only the first pool session folds, inside its own lock, server/services/claude_sessions/VoiceSessionService.py:101",
+      "verdict": "one writer"
+    },
+    "data/talk_mode.json and talk_mode": {
+      "writers": "server/services/modes/TalkModeService.py, server/services/modes/TalkSwitchService.py, server/services/routes/HTTPRouteService.py, server/services/turns/SpokenCommandService.py",
+      "guard": "compared, set and saved with no await on one event loop, server/services/modes/TalkModeService.py:87",
+      "verdict": "one writer"
+    },
+    "data/always_listen.json and listen_always": {
+      "writers": "server/services/modes/TalkModeService.py, server/services/modes/AlwaysDeviceService.py, server/services/routes/HTTPRouteService.py, server/services/turns/SpokenCommandService.py, server/VoiceServer.py",
+      "guard": "compared, set and saved with no await on one event loop, server/services/modes/TalkModeService.py:107",
+      "verdict": "one writer"
+    },
+    "data/talk_elevenlabs.json": {
+      "writers": "server/services/modes/ElevenBrainService.py",
+      "guard": "both agents have the same setup and either id works; one is left unused, server/services/modes/ElevenBrainService.py:88",
+      "verdict": "harmless"
+    },
+    "the xAI token": {
+      "writers": "server/services/modes/GrokBrainService.py",
+      "guard": "any fresh token opens the link, and an empty one is fetched again, server/services/modes/GrokBrainService.py:50",
+      "verdict": "harmless"
+    },
+    "a talk brain's hold-off (failed_until, why, billing, probing)": {
+      "writers": "server/services/modes/TalkBrainService.py, server/services/modes/GrokBrainService.py, server/services/modes/ElevenBrainService.py",
+      "guard": "the last result stands and a wrong one lasts one try, server/services/modes/TalkBrainService.py:173",
+      "verdict": "harmless"
+    },
+    "convo, whether a conversation is open": {
+      "writers": "server/services/modes/TalkModeService.py, server/services/turns/TurnService.py, server/services/turns/TalkTurnService.py, server/services/listens/MicService.py",
+      "guard": "each change is made with no await on one event loop, server/services/modes/TalkModeService.py:130",
+      "verdict": "one writer"
+    },
+    "always_state and always_sent": {
+      "writers": "server/services/modes/AlwaysDeviceService.py",
+      "guard": "one upkeep loop, server/services/modes/AlwaysDeviceService.py:44",
+      "verdict": "one writer"
+    },
+    "last_spoke_to": {
+      "writers": "server/services/listens/MicService.py",
+      "guard": "the newest stands, server/services/modes/AlwaysDeviceService.py:18",
+      "verdict": "harmless"
+    },
+    "an open ear's stretch of speech (over_seg, over_live, over_audio, over_idle, ducked)": {
+      "writers": "server/services/open_ears/OpenEarService.py, server/services/open_ears/OverheardService.py, server/services/open_ears/QuietEarService.py",
+      "guard": "it rereads dropped, stopped and ended_at after its await, server/services/open_ears/OpenEarService.py:184",
+      "verdict": "guarded"
+    },
+    "what always listening weighs (idle_vad, idle_heard, idle_skip)": {
+      "writers": "server/services/open_ears/OpenEarService.py, server/services/open_ears/QuietEarService.py",
+      "guard": "the score is written on its own record, not on the current one, server/services/open_ears/QuietEarService.py:76",
+      "verdict": "guarded"
+    },
+    "data/speech.jsonl and its rotated copies": {
+      "writers": "server/services/outputs/SpeechOutService.py",
+      "guard": "checked, rotated and appended with no await on one event loop, server/services/outputs/SpeechOutService.py:62",
+      "verdict": "one writer"
+    },
+    "late_items, late_ready and each item's state": {
+      "writers": "server/services/outputs/SpeechOutService.py",
+      "guard": "it is looked for again after the last await, right before it is added, server/services/outputs/AnnouncementService.py:52",
+      "verdict": "guarded"
+    },
+    "recorded, the announcements already in the conversation": {
+      "writers": "server/services/outputs/SpeechOutService.py",
+      "guard": "read and claimed with no await, server/services/outputs/SpeechOutService.py:157",
+      "verdict": "guarded"
+    },
+    "heard_on and last_turn": {
+      "writers": "server/services/outputs/SpeechOutService.py, server/services/outputs/CubeSpeakerService.py, server/services/turns/SpokenAnswerService.py, server/services/turns/TalkTurnService.py",
+      "guard": "heard_on has a key per device and last_turn is a status figure, server/services/routes/HTTPRouteService.py:264",
+      "verdict": "harmless"
+    },
+    "viewers and sounding": {
+      "writers": "server/VoiceServer.py, server/services/outputs/SpeechOutService.py, server/services/outputs/CubeSpeakerService.py",
+      "guard": "counted up and down with no await, server/services/outputs/CubeSpeakerService.py:98",
+      "verdict": "guarded"
+    },
+    "a device's playback clock (play_until, trigger_until, timeline, last_utt)": {
+      "writers": "server/services/outputs/CubeSpeakerService.py, server/services/barge_ins/CubeBargeService.py, server/services/cubes/CubeSessionService.py",
+      "guard": "the answer is cancelled before the reset, server/services/barge_ins/CubeBargeService.py:45",
+      "verdict": "guarded"
+    },
+    "announcing and turns, a device's running work": {
+      "writers": "server/services/outputs/AnnouncerService.py, server/services/open_ears/OverheardService.py, server/services/turns/TurnService.py",
+      "guard": "each adds and removes only itself, server/services/outputs/AnnouncerService.py:21",
+      "verdict": "guarded"
+    },
+    "Outbox frames, base, floor and ends": {
+      "writers": "server/services/outputs/OutboxService.py, server/services/outputs/CubeSpeakerService.py",
+      "guard": "each change is made with no await, and sending is under pump_lock, server/services/cubes/CubeSessionService.py:180",
+      "verdict": "guarded"
+    },
+    "data/phone_open.json, answers still owed to the phone": {
+      "writers": "server/services/phones/PhonePromiseService.py",
+      "guard": "read and written with no await on the one voice server's event loop, server/services/phones/PhonePromiseService.py:28",
+      "verdict": "one writer"
+    },
+    "data/phone_key": {
+      "writers": "server/services/phones/PhoneKeyService.py",
+      "guard": "only the voice server makes it, at its first start, server/VoiceServer.py:148",
+      "verdict": "one writer"
+    },
+    "phone_live and phone_work": {
+      "writers": "server/services/phones/PhoneAnswerService.py",
+      "guard": "each adds and removes only its own, server/services/phones/PhoneAnswerService.py:56",
+      "verdict": "guarded"
+    },
+    "twins, a question heard on the phone and in the house": {
+      "writers": "server/services/phones/TwinQuestionService.py",
+      "guard": "looked for and noted with no await between, server/services/phones/PhoneAnswerService.py:48",
+      "verdict": "guarded"
+    },
+    "phone_voices, lines kept as sound": {
+      "writers": "server/services/phones/PhoneVoiceService.py",
+      "guard": "the same line either way, server/services/phones/PhoneVoiceService.py:59",
+      "verdict": "harmless"
+    },
+    "data/live.json": {
+      "writers": "server/services/pictures/LivePictureService.py",
+      "guard": "both read the same sources, and the loop writes again within a minute, server/services/pictures/LivePictureService.py:324",
+      "verdict": "harmless"
+    },
+    "data/live-mac-ages.json": {
+      "writers": "server/services/pictures/LivePictureService.py",
+      "guard": "at most one of 120 age samples is lost, server/services/pictures/LivePictureService.py:66",
+      "verdict": "harmless"
+    },
+    "Live.doc, tried, done, errors and busy": {
+      "writers": "server/services/pictures/LivePictureService.py",
+      "guard": "busy keeps a second read from starting, and the thread writes nothing else, server/services/pictures/LivePictureService.py:175",
+      "verdict": "guarded"
+    },
+    "data/voiceprint/samples.json, candidates.json, state.json and the SpeakerCheck held in memory": {
+      "writers": "server/services/speakers/SpeakerIDService.py, server/services/speakers/VoiceEnrollmentService.py, server/services/speakers/WhoseVoiceService.py",
+      "guard": "every command that writes refuses unless systemd says voice-assistant is inactive or failed, asked before it reads the files (line 440) and again at every save (_ByHand.save, line 431): _server_stopped, server/services/speakers/SpeakerIDService.py:414",
+      "verdict": "guarded"
+    },
+    "data/voiceprint/impostors.npz": {
+      "writers": "server/services/speakers/SpeakerIDService.py",
+      "guard": "the server only reads it, server/services/speakers/SpeakerIDService.py:133",
+      "verdict": "one writer"
+    },
+    "data/voiceprint/wakes/": {
+      "writers": "server/services/speakers/SpeakerIDService.py",
+      "guard": "each file is named by time and question id, and the trim uses missing_ok, server/services/speakers/SpeakerIDService.py:371-377",
+      "verdict": "harmless"
+    },
+    "SpeakerCheck._ext": {
+      "writers": "server/services/speakers/SpeakerIDService.py",
+      "guard": "made and used under self.lock, server/services/speakers/SpeakerIDService.py:167",
+      "verdict": "guarded"
+    },
+    "Guard.lines, requests, calls, judged, version (the repeat guard)": {
+      "writers": "server/services/repeats/RepeatGuardService.py, server/services/outputs/SpeechOutService.py, server/services/outputs/AnnouncementService.py",
+      "guard": "REPEAT_LOCK covers vet_line and precheck, server/services/outputs/SpeechOutService.py:196 and 230; each announced line is decided again beside its reservation with no await between, server/services/outputs/AnnouncementService.py:56; of two reserved at once only the later is held against the other, server/services/repeats/RepeatGuardService.py:142",
+      "verdict": "guarded"
+    },
+    "data/voiceprint/asked.json": {
+      "writers": "server/services/routes/HTTPRouteService.py",
+      "guard": "the check and the write run with no await between them on one event loop, server/services/routes/HTTPRouteService.py:135-147",
+      "verdict": "guarded"
+    },
+    "data/crontab.txt": {
+      "writers": "server/services/routines/RoutineService.py, ops/voice-autodeploy.sh",
+      "guard": "both write the same crontab -l whole, by a move into place, server/services/routines/RoutineService.py:42",
+      "verdict": "harmless"
+    },
+    "RoutineService._cache": {
+      "writers": "server/services/routines/RoutineService.py",
+      "guard": "either result is the list as just read, server/services/routines/RoutineService.py:267-273",
+      "verdict": "harmless"
+    },
+    "data/transcripts.sqlite3": {
+      "writers": "server/services/transcripts/TranscriptService.py",
+      "guard": "each ingest is one transaction, and since is set to that run's own start less 120 s, so an older read landing last is read again, server/services/transcripts/TranscriptService.py:168-172",
+      "verdict": "harmless"
+    },
+    "WhoseVoiceService.directed_asked": {
+      "writers": "server/services/speakers/WhoseVoiceService.py",
+      "guard": "looked up and set with no await between, and shielded, server/services/speakers/WhoseVoiceService.py:237-241",
+      "verdict": "guarded"
+    },
+    "WhoseVoiceService.room_talk_at": {
+      "writers": "server/services/speakers/WhoseVoiceService.py",
+      "guard": "each change is one step on the event loop, server/services/speakers/WhoseVoiceService.py:207-210",
+      "verdict": "harmless"
+    },
+    "WhoseVoiceService.speaker_last": {
+      "writers": "server/services/speakers/WhoseVoiceService.py",
+      "guard": "only the latest decision shown on /health",
+      "verdict": "harmless"
+    },
+    "WhoseVoiceService.passive": {
+      "writers": "server/services/speakers/WhoseVoiceService.py, server/services/turns/SpokenAnswerService.py",
+      "guard": "the later replaces the earlier: one voice sample fewer, which later turns supply, server/services/speakers/WhoseVoiceService.py:269",
+      "verdict": "harmless"
+    },
+    "CubeSession.barge": {
+      "writers": "server/services/turns/TurnService.py, server/services/wakes/WakeArbiterService.py, server/services/barge_ins/CubeBargeService.py, server/services/open_ears/QuietEarService.py",
+      "guard": "read and cleared in one statement, server/services/turns/TurnService.py:34",
+      "verdict": "guarded"
+    },
+    "CubeSession.enroll_until": {
+      "writers": "server/services/turns/TurnService.py, server/services/speakers/VoiceEnrollmentService.py, server/services/listens/MicService.py",
+      "guard": "read and cleared with no await between, server/services/turns/TurnService.py:39-40",
+      "verdict": "guarded"
+    },
+    "CubeSession.unsaid": {
+      "writers": "server/services/turns/SpokenAnswerService.py, server/services/cubes/CubeSessionService.py",
+      "guard": "read and cleared with no await between, server/services/turns/SpokenAnswerService.py:71-74",
+      "verdict": "harmless"
+    },
+    "VoiceStreamService.prefetched": {
+      "writers": "server/services/voices/VoiceStreamService.py, server/services/speech_gates/ReplyGateService.py",
+      "guard": "a missing one is made again, server/services/voices/VoiceStreamService.py:70-77",
+      "verdict": "harmless"
+    },
+    "TurnEnd._cache": {
+      "writers": "server/services/utterances/TurnEndService.py",
+      "guard": "self._cache_lock, server/services/utterances/TurnEndService.py:355 and 359; a double miss only computes twice",
+      "verdict": "guarded"
+    },
+    "models/smart-turn model file": {
+      "writers": "server/services/utterances/TurnEndService.py",
+      "guard": "checked by hash and moved into place, server/services/utterances/TurnEndService.py:415-420",
+      "verdict": "one writer"
+    },
+    "wait_lines.json (lines said lately, banned openings)": {
+      "writers": "server/services/waits/WaitLineService.py",
+      "guard": "try no longer saves, so no other process can put an old copy back, server/services/waits/WaitLineService.py:235",
+      "verdict": "guarded"
+    },
+    "waits_given (wait lines the phone was given)": {
+      "writers": "server/services/waits/WaitGivenService.py",
+      "guard": "keyed by question id, and each request reads its own entry from a context variable, server/services/waits/WaitGivenService.py:54, server/services/waits/WaitGivenService.py:63",
+      "verdict": "guarded"
+    },
+    "wait lines in memory (WaitLines.recent, WaitLines.banned)": {
+      "writers": "server/services/waits/WaitLineService.py, server/services/turns/SpokenAnswerService.py, server/services/waits/WaitGivenService.py",
+      "guard": "each change is one step with no await, server/services/waits/WaitLineService.py:125",
+      "verdict": "guarded"
+    },
+    "voice_mode.json and ElevenLabs.on": {
+      "writers": "server/services/voices/ElevenTTSService.py, server/services/routes/HTTPRouteService.py, server/services/turns/SpokenCommandService.py, server/VoiceServer.py",
+      "guard": "only the voice server writes it, on its event loop, with no await between the compare and the write, server/services/voices/ElevenTTSService.py:61",
+      "verdict": "guarded"
+    },
+    "ElevenLabs failure and usage counters": {
+      "writers": "server/services/voices/ElevenTTSService.py",
+      "guard": "each change is one step; a late failure only moves a back-off that expires, server/services/voices/ElevenTTSService.py:85",
+      "verdict": "harmless"
+    },
+    "ElevenLabs quota": {
+      "writers": "server/services/voices/ElevenTTSService.py",
+      "guard": "one task, server/services/voices/ElevenTTSService.py:265",
+      "verdict": "one writer"
+    },
+    "last_heard.wav and keep_heard_warned": {
+      "writers": "server/services/voices/VoiceModelService.py",
+      "guard": "a debugging copy that no code reads; at worst it is garbled until the next utterance, server/services/voices/VoiceModelService.py:97",
+      "verdict": "harmless"
+    },
+    "speech recognizer": {
+      "writers": "server/services/voices/VoiceModelService.py",
+      "guard": "the HEAVY lock over each decode, server/services/voices/VoiceModelService.py:85",
+      "verdict": "guarded"
+    },
+    "local voice busy count": {
+      "writers": "server/services/voices/VoiceStreamService.py",
+      "guard": "one-step changes on one event loop, released in finally, server/services/voices/VoiceStreamService.py:44",
+      "verdict": "guarded"
+    },
+    "wake arbiter (arb)": {
+      "writers": "server/services/wakes/WakeArbiterService.py",
+      "guard": "one event loop; the time is stamped before the event is set, a set wakes every waiter already waiting, and the time is read again after the wait, server/services/wakes/WakeArbiterService.py:50",
+      "verdict": "guarded"
+    },
+    "one listen's checks (WakeCheck)": {
+      "writers": "server/services/wakes/WakeCheckService.py, server/services/listens/MicService.py, server/services/wakes/WakeArbiterService.py, server/services/open_ears/QuietEarService.py",
+      "guard": "the listen's id and detector are compared again after each wait; a second \"speech\" message does nothing on the device, server/services/wakes/WakeCheckService.py:46",
+      "verdict": "guarded"
+    },
+    "Garmin token": {
+      "writers": "server/services/watches/GarminService.py",
+      "guard": "one lock over the check and the renewal, which ends after at most 20 s, server/services/watches/GarminService.py:89",
+      "verdict": "guarded"
+    },
+    "temporary file of an atomic write": {
+      "writers": "server/utils/files/FileUtility.py",
+      "guard": "both threads write the same setup; the later one can fail with nothing lost, server/services/modes/ElevenBrainService.py:89",
+      "verdict": "harmless"
+    },
+    "names-failure notice (_render_logged)": {
+      "writers": "server/utils/jobs/JobPhraseUtility.py",
+      "guard": "at worst one extra log line, server/utils/jobs/JobPhraseUtility.py:25",
+      "verdict": "harmless"
+    },
+    "TURNS, the turns counted per chat session in the live chat server's memory": {
+      "writers": "site/LiveChatServer.py",
+      "guard": "TURNS_LOCK holds the read, the ceiling check and the write, site/LiveChatServer.py:111 and site/LiveChatServer.py:221",
+      "verdict": "guarded"
+    },
+    "TURN_SLOTS, the live chat server's count of turns running at once": {
+      "writers": "site/LiveChatServer.py",
+      "guard": "a BoundedSemaphore, released in a finally on both routes, site/LiveChatServer.py:311 and site/LiveChatServer.py:360",
+      "verdict": "guarded"
+    },
+    "live chat session transcripts, <transcripts_dir>/<scratch project>/<session>.jsonl, written by the Claude CLI that run_turn starts": {
+      "writers": "site/LiveChatServer.py",
+      "guard": "RUNNING under RUNNING_CHANGED lets one turn run per session, site/LiveChatServer.py:338, released in a finally, site/LiveChatServer.py:363. The prune only takes what is already past retention, site/LiveChatServer.py:210",
+      "verdict": "guarded"
+    },
+    "sunday-reply.wav in the temp folder": {
+      "writers": "tools/services/cubes/FakeCubeService.py",
+      "guard": "a scratch playback file, written and played by one run by hand, tools/services/cubes/FakeCubeService.py:77",
+      "verdict": "harmless"
+    },
+    "the built .shortcut file at out_path": {
+      "writers": "tools/services/shortcuts/PhoneShortcutService.py",
+      "guard": "none needed, tools/services/shortcuts/PhoneShortcutService.py:181",
+      "verdict": "one writer"
+    }
+  },
+  "kept": {
+    "popup/build": "d9e280b32ef6",
+    "cube/lib": "622e3140c205",
+    "clients/ios/app/Assets.xcassets": "e4b7d9f13772",
+    "clients/MacLive.py": "4f0e15e3fb9a",
+    "popup/services/audio/AudioPlayingService": "0a31a699204c",
+    "popup/services/ears/EarAudioService": "3fc15f5d91ed",
+    "popup/services/menus/MenuBarInkService.node": "2bc23c5b54ba"
+  },
+  "misses": [],
+  "seal": "fa2d38ab0d13"
+}

@@ -8,7 +8,8 @@ import threading
 import time
 import traceback
 
-from utils.cars.CarUtility import HOME, read_json
+from constants.cars.CarConfig import HOME
+from services.files.CarFileService import read_json
 
 UPTIME = HOME / "uptime-monitor"
 VOICE_WS = "ws://127.0.0.1:8794/events"

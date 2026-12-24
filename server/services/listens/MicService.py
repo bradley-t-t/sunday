@@ -16,7 +16,8 @@ from services.modes.AlwaysDeviceService import last_spoke_to
 from services.modes.TalkSwitchService import convo
 from services.outputs.SpeechOutService import broadcast, new_qid
 from services.utterances import NonspeechService as nonspeech
-from services.voices.VoiceModelService import go_on, new_vad, transcribe_scored, turn_ender, voiceprint
+from services.voices.VoiceModelService import new_vad, transcribe_scored, turn_ender, voiceprint
+from utils.barge_ins.BargeInPhraseUtility import go_on
 
 
 class Mic:

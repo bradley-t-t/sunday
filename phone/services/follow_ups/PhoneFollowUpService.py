@@ -1,7 +1,8 @@
 """Sunday's follow-ups for the phone, from the file the voice server keeps them in."""
 import time
 
-from utils.cars.CarUtility import VOICE_DATA, read_json
+from constants.cars.CarConfig import VOICE_DATA
+from services.files.CarFileService import read_json
 
 FOLLOWUPS = VOICE_DATA / "followups.json"      # the voice server's FollowUpService.py writes it
 FOLLOWUP_WAIT_S = 25    # the longest /followups holds a request open waiting for a new one

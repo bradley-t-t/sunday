@@ -12,7 +12,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from utils.jobs.JobUtility import FINAL, PORT, render
+from constants.jobs.JobConfig import FINAL, PORT
+from utils.jobs.JobPhraseUtility import render
 from utils.environments.EnvironmentUtility import env_float
 
 

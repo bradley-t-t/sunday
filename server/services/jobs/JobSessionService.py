@@ -11,9 +11,11 @@ from collections import deque
 
 from services.claude_sessions.ClaudeCLIService import first_json, once_argv
 from services.jobs.JobHookService import JOBS_FILE
-from utils.jobs.JobUtility import (CHANGE_GRACE, CHECKS, JOB_HOURS, JUDGE_MODEL, JUDGE_PROMPT, NO_SESSION, NUDGES,
-                       RESUME_DELAY, TURN_REFRESH, UNFINISHED, _Live, _claude_env, _end_group, _error_code,
-                       _read_errs, _succeeded, log, render)
+from constants.jobs.JobConfig import (
+    CHANGE_GRACE, CHECKS, JOB_HOURS, JUDGE_MODEL, JUDGE_PROMPT, NO_SESSION, NUDGES, RESUME_DELAY, TURN_REFRESH,
+    UNFINISHED, log)
+from services.jobs.JobProcessService import _Live, _claude_env, _end_group, _error_code, _read_errs, _succeeded
+from utils.jobs.JobPhraseUtility import render
 
 
 class JobSession:

@@ -9,7 +9,7 @@ from services.outputs.SpeechOutService import gate_log, in_progress, lookups_out
 from services.pictures.LiveNowService import LIVE_ENTRY
 from services.speakers.WhoseVoiceService import just_before, stamped
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import voice_rules
+from utils.replies.SpokenReplyUtility import voice_rules
 from services.voices.VoiceStreamService import drop_prefetch, first_said, prefetch_voice
 from utils.spoken_forms import SpokenFormUtility as spoken
 
@@ -33,12 +33,8 @@ async def reply_check(answer: str, heard: str, tools: list, prog: list, context:
 
 async def gated(answer: str, heard: str, tools: list, qid: str, again, retrying=None, voice: bool = False,
                 deadline: float | None = None, answer_s: float = 0.0) -> str:
-    """The answer once the gate passes. A broken answer goes back to its session up to twice; if it
-    still breaks the rules, a line that claims nothing replaces it. deadline is the monotonic clock
-    the caller is waiting on (ask_text sets it): a retry that would not be answered and judged
-    before it is dropped for that line, since a caller cut off mid-retry is told nothing at all.
-    answer_s is what producing this answer already cost, which is what the first retry costs: with
-    nothing measured yet the first one is the only try the deadline cannot hold."""
+    """The answer once the gate passes, sent back up to twice when broken, else a line that claims nothing. deadline
+    (monotonic) drops a retry that would land past it; answer_s, what this answer cost, estimates the first."""
     if qid in by_code:
         # The truck's own sentence, or the limit line while Claude is out: the gate's judge is
         # Claude, so there is nothing to check it with, and a retry would only ask again.

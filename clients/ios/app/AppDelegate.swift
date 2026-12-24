@@ -22,6 +22,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// A tapped follow-up is said in full: its notification has two sentences at most.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let n = FollowUpFeed.number(response.notification.request.identifier) else { return }
-        await MainActor.run { IntentBridge.shared.pending = .followUp(n) }
+        await MainActor.run { IntentBridge.shared.pending = .followUp(n, tapped: Date()) }
     }
 }

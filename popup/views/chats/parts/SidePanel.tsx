@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade, spring } from "@/utils/motions/MotionUtility";
+import { fade, spring } from "@/constants/motions/MotionConstants";
 
 interface SidePanelProps {
   label: string;

@@ -7,15 +7,15 @@ three zero" and "00:00" as four zeros, and ElevenLabs Flash, a small model, does
 normalize numbers reliably either. So dates, times, money, units, symbols and the
 written shorthand are turned into words here, the way someone would say them across
 the room. This goes to the voice alone: the events, the logs and the speech gate see the
-line as written, and PronunciationService.py respells the result for each engine after this.
+line as written, and PronunciationUtility.py respells the result for each engine after this.
 
 It never adds a fact. A year is dropped only when it is this year, a time zone only
 when it follows a clock time, and a written aside in brackets becomes a spoken one
 between commas.
 
 The answer to a yes or no question is said as the word and a few words at most (brief):
-"Yes, every two hours." What else was written is left unsaid; he
-asks if he wants it. An answer to anything else, and an announcement, is said whole.
+"Yes, every two hours." The rest is left unsaid until it is asked for.
+An answer to anything else, and an announcement, is said whole.
 
 Machine text - a shell's error line, a stack trace, an exit code, a path - is never said
 (machine): the speech gate refuses a reply that holds it, and /say an announcement.
@@ -378,9 +378,6 @@ def machine(text: str) -> str:
     """The first stretch of machine text in what would be said, or "" when there is none."""
     m = _MACHINE.search(text or "")
     return m.group(0).strip() if m else ""
-
-
-# Each line, and whether it holds machine text.
 
 
 if __name__ == "__main__":

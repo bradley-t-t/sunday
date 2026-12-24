@@ -52,7 +52,7 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 - The title opens the models the Pi lists. The choice is kept on the phone, and an open chat brings its own. Private
   Mode always uses the local one, and a gateway that sends no list gets no menu. A reply comes from its chat's model:
   a Claude model, or the local one, the only one that needs the PC on. Only the title names it. The Pi runs the
-  desktop's own chat engine for the phone (`/car/chat/...`, Car.md), so its tools work on the Pi. The chats are the
+  desktop's own chat engine for the phone (`/car/chat/...`, Phone.md), so its tools work on the Pi. The chats are the
   same ones the Mac and the PC show (Project.md). A file written on another computer is listed and can't be opened.
 - Once the Pi has the message the reply goes on without the phone. Opening the chat, or a broken stream, picks it up.
 - Private Mode's chats are kept on the Pi like the others, encrypted (Project.md), and nothing of them is kept on the
@@ -85,10 +85,10 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 - An answer that takes longer than its question can wait (a lookup, a job, a phone question past
   15 seconds, `PHONE_ANSWER_S`) comes back as a follow-up. The app holds a request open on
   `/car/followups`.
-- It is said aloud, after the news waves, only while the app is in front, nothing else is being
-  said or heard, and it answers the last question asked on this phone in the last three minutes.
-  Otherwise it is a notification of at most two sentences (the Pi's `brief`), with the app in
-  front too. Tapping the notification says the whole answer.
+- It is said aloud, after the news waves, only while the app is in front, nothing else is being said or heard, and it
+  answers the last question asked on this phone in the last three minutes. Otherwise it is a notification of at most
+  two sentences (the Pi's `brief`), with the app in front too. Tapping it says the whole answer, over anything begun
+  before the tap and after anything begun since; Stop, or a tap that stops an answer, drops those tapped before it.
 - The app never starts talking on its own. An answer that came to nothing is never sent: the Pi
   starts a job that finds the real answer.
 - While the app is asleep a background refresh (`com.trentontaylor.sunday.followups`) checks now
@@ -99,16 +99,15 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 
 A Vocal Shortcut that hears "Sunday" runs the Sunday shortcut, built by
 `tools/services/shortcuts/PhoneShortcutService.py`. It dictates the question, asks `/phone` (at
-home) or the car gateway, and plays the answer. An answer past 15 seconds (`PHONE_ANSWER_S`) is one
-sentence saying it will follow, then a follow-up in the app.
+home) or the car gateway, and plays the answer.
 
 ## Truck routine
 
-- The routine runs on the Pi's own clock (Car.md) and its result comes to the app as a follow-up.
 - Run Truck Routine is a Shortcuts action for a run by hand. It hands the Pi where the phone is (in
   headers, never the URL) and the Pi decides the rest (`phone/CarRoutine.py`). The answer is a
   notification: "Starting your truck", replaced by how it ended. If iOS stops the action early,
   the result comes as a follow-up. With no location from the automation, the app asks for one.
+  While a run is already going it says so, and how that one went comes as a follow-up, a skip included.
 - `sunday://truck-test?slot=morning` (or evening) runs it with Test on: every check and the
   notification, nothing sent to the truck.
 
@@ -138,7 +137,6 @@ scripts/install.sh                        # from Terminal
 scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the keychain
 ```
 
-- Or open `clients/ios/Sunday.xcodeproj` in Xcode and run it.
 - The Xcode project lists files by name and is generated from `clients/ios/project.yml` by
   XcodeGen. It takes whole folders, so a new, moved or deleted file needs only `xcodegen generate`; commit
   the project with it.

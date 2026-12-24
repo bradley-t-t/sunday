@@ -3,9 +3,10 @@
 from constants.voices.VoiceConfig import log
 from services.jobs import VoiceJobService as voice_jobs
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import voice_rules
+from utils.replies.SpokenReplyUtility import voice_rules
 
-phone_recall: dict = {"work": None, "said": "", "job": None}
+# began: when the recalled question was asked, so an older one never takes its place.
+phone_recall: dict = {"work": None, "said": "", "job": None, "began": 0.0}
 # A phone question whose answer failed or broke the gate's rules goes to a job, whose report goes
 # to the phone as the follow-up.
 PHONE_JOB = ("A question asked on {his} phone, still waiting on its answer: \"%s\". The quick answer couldn't "
@@ -23,9 +24,10 @@ def phone_unanswered(said: str) -> bool:
     return not flat or flat in {speech_gate.fallback_line().lower(), voice_rules(speech_gate.fallback_line(), True).lower()}
 
 
-def phone_find(heard: str, qid: str) -> bool:
+def phone_find(heard: str, qid: str, latest: bool = True) -> bool:
     """Start a job that finds the answer to a phone question; its report goes to the phone
-    (job_report). False when none could be started."""
+    (job_report). False when none could be started. latest: this is the question the phone recalls, so
+    its job is too."""
     if voice_jobs.job_runner is None:
         return False
     try:
@@ -35,6 +37,7 @@ def phone_find(heard: str, qid: str) -> bool:
         log.exception("phone: no job could be started to answer %r", heard[:80])
         return False
     phone_jobs[rec["id"]] = heard
-    phone_recall["job"] = rec["id"]
+    if latest:
+        phone_recall["job"] = rec["id"]
     log.info("phone: %r came to no answer; job %s is finding it", heard[:80], rec["id"])
     return True

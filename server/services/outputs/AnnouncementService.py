@@ -7,10 +7,11 @@ import time
 
 from constants.voices.VoiceConfig import log, spawn
 from services.outputs.SpeechOutService import (
-    broadcast, gate_log, guard, in_progress, late_add, late_find, late_join, LateItem, new_qid, precheck, SPEECH_LOG)
+    broadcast, gate_log, guard, in_progress, late_add, late_find, late_join, LateItem, new_qid, precheck,
+    repeat_refused, SPEECH_LOG)
 from services.repeats import RepeatGuardService as repeats
 from services.speech_gates import SpeechGateService as speech_gate
-from services.voices.VoiceModelService import speakable
+from utils.replies.SpokenReplyUtility import speakable
 from utils.spoken_forms import SpokenFormUtility as spoken
 from utils.texts.TextUtility import clock, sentences
 
@@ -52,6 +53,19 @@ async def announce_news(text: str, targets: list, checked: bool = False, answer:
             return late_join(item, "/say")
         late_add(LateItem(qid, text, raw, source, since, "", asked))
         return text, ""
+    # No await from here to reserve: two copies reserved together each refuse the other at the speaker.
+    now, fresh, matched = time.time(), [], None
+    for part in sentences(text):
+        line = repeats.Line(speakable(part), now, qid, "", repeats.kind_of(part), source)
+        verdict = guard.decide(line, since, repeats.greeting_since(guard, now))
+        if verdict["say"]:
+            fresh.append(part)
+        else:
+            matched = verdict["matched"]
+            repeat_refused(verdict, line, None, since)
+    if not fresh:
+        return "", f"repeat: he already heard it at {clock(matched.at)}: \"{matched.text[:200]}\""
+    text = " ".join(fresh)
     broadcast(type="announce", id=qid, text=text, source=source)
     if targets:
         reserve(text, qid, source)

@@ -23,7 +23,7 @@ def _default_server() -> str:
 os.environ.setdefault("SUNDAY_EAR_SERVER", _default_server())
 os.environ.setdefault("SUNDAY_EAR_DEVICE", "mic")
 os.environ.setdefault("SUNDAY_EAR_PLAIN_GAIN_DB", "0")
-# mac_ear reads its helper and wake model from argv; the helper is not used here.
+# MacEarService reads its helper and wake model from argv; the helper is not used here.
 sys.argv = [sys.argv[0], "", str(EAR_DIR)]
 
 import numpy as np          # noqa: E402

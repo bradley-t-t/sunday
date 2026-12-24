@@ -21,7 +21,7 @@ failures = []
 
 def _replay_load():
     global history, owner_config, nonspeech, spoken, VOICE_PORT_DEFAULT, DAY
-    from services.conversations import HistoryService as history
+    from utils.conversations import HistoryUtility as history
     from constants.profiles import OwnerConfig as owner_config
     from services.utterances import NonspeechService as nonspeech
     from utils.spoken_forms import SpokenFormUtility as spoken
@@ -42,12 +42,12 @@ def homes(text: str) -> str:
 
 def _offline_spoken():
     """The spoken form, and the names that open a follow-up."""
-    # The spoken form, the cut to a yes or no (1:16 and 1:27 among its cases) and machine text (1:17).
+    # The spoken form, the cut to a yes or no and machine text.
     out = subprocess.run([sys.executable, str(HERE / "utils" / "spoken_forms" / "__tests__" / "SpokenFormUtility.test.py")], capture_output=True, text=True)
     check("SpokenFormUtility.test.py: the yes-or-no cut, machine text and the spoken form", out.returncode == 0,
           out.stdout.strip()[-600:])
 
-    # 1:15: a follow-up that opens with its name, as the recognizer wrote it, is never put to the judge.
+    # A follow-up that opens with its name, as the recognizer wrote it, is never put to the judge.
     for case in DAY["followups"]:
         got = nonspeech.opens_with_name(case["heard"])
         check(f"opens with its name = {case['named']}: {case['heard'][:60]}", got == case["named"])
@@ -55,7 +55,7 @@ def _offline_spoken():
 
 def _offline_history():
     """What the conversation carries into the next question."""
-    # 1:16 and 1:24: what was set aside and what was said on its own are in front of the next question.
+    # What was set aside and what was said on its own are in front of the next question.
     h = DAY["history"]
     base = time.time() - 200
     rows = [(base + at, role, text) for at, role, text in h["rows"]]
@@ -143,7 +143,7 @@ def offline():
     _offline_spoken()
     _offline_history()
 
-    # 1:17: the folder as the Mac names it, and a failure said in words.
+    # The folder as the Mac names it, and a failure said in words.
     import importlib.util
     spec = importlib.util.spec_from_file_location("relay", str(HERE / "services" / "relays" / "RelayService.py"))
     relay = importlib.util.module_from_spec(spec)
@@ -177,7 +177,7 @@ def judged(reps: int):
 def live():
     out = subprocess.run([sys.executable, str(HERE / "services" / "relays" / "RelayService.py"), "doctor"], capture_output=True, text=True)
     check("the desk is found on the host", out.returncode == 0, (out.stdout + out.stderr).strip())
-    # The 4:22 question, put so it stands alone: the facts map sends it to `FactService.py voice`.
+    # A question put so it stands alone: the facts map sends it to `FactService.py voice`.
     q = urllib.parse.urlencode({"text": "Sunday, are your own fixes finished and live?"})
     try:
         got = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('VOICE_PORT', VOICE_PORT_DEFAULT)}/ask?{q}", timeout=100).read())

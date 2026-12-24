@@ -19,7 +19,8 @@ from services.speakers.WhoseVoiceService import directed, followed_up, words_dec
 from services.turns.HeardTurnService import HeardTurn
 from services.turns.SpokenAnswerService import SpokenAnswer
 from services.utterances import NonspeechService as nonspeech
-from services.voices.VoiceModelService import go_on, notes
+from services.memories.VoiceNotesService import notes
+from utils.barge_ins.BargeInPhraseUtility import go_on
 from services.waits.WaitGivenService import wait_feedback
 
 
