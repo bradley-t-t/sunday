@@ -5,8 +5,8 @@
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { TooltipProvider } from "@/components/controls/Tooltip";
-import { LightRing } from "@/components/drawings/LightRing";
+import { TooltipProvider } from "./parts/Tooltip";
+import { LightRing } from "./parts/LightRing";
 import { useChat, wakeRemembered } from "@/hooks/chats/useChat";
 import { usePanels } from "@/hooks/chats/usePanels";
 import type { Activity } from "@/models/chats/Chat";

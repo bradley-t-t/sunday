@@ -1,7 +1,7 @@
 import { FileText } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, type ReactNode, useMemo } from "react";
-import { ScrollArea } from "@/components/controls/ScrollArea";
+import { ScrollArea } from "./ScrollArea";
 import type { ChatModel, Line, Status } from "@/models/chats/Chat";
 import { placeName } from "@/utils/chats/TroubleUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";

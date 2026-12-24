@@ -1,8 +1,8 @@
 import { ArrowDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ScrollArea } from "@/components/controls/ScrollArea";
-import { Tooltip } from "@/components/controls/Tooltip";
+import { ScrollArea } from "./ScrollArea";
+import { Tooltip } from "./Tooltip";
 import { Button } from "@/components/controls/Button";
 import type { Line as ChatLine } from "@/models/chats/Chat";
 import { rise } from "@/utils/motions/MotionUtility";

@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/controls/Collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./Collapsible";
 import { rise } from "@/utils/motions/MotionUtility";
 
 // One row that names the step being taken, or how many there were, and opens to show them all.
