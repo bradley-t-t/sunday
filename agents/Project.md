@@ -26,7 +26,8 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   - `ChatModelService.js` is the one list of models. Every device's picker is fed from it: the Pi
     sends it with the chats. A message that names no model, or one not listed, gets the local model.
     So does every message in a private chat, whatever it names.
-  - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless. The local model
+  - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless, and `ChatStreamService.js`
+    reads what it says. The prompts are in `ChatPromptService.js`. The local model (`ChatLocalModelService.js`)
     is served by llama.cpp on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
     from anywhere else), started by the engine when it isn't running. Claude needs no PC: it answers
     through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
@@ -60,7 +61,7 @@ Assistant and no cloud speech service. Sunday shows one thing everywhere: the Re
   - A chat's files are written in `work/<chat>` on the computer that answered. That folder goes when
     the chat is deleted, or when the app there next fetches the chats.
 - `clients/ios/`: the iPhone app, its widgets and its Control Center control.
-- `clients/MacLive.py`: the Mac's push to the Pi every minute (LaunchAgent): the owner's presence there, and
+- `clients/MacLive.py`, with its parts in `clients/mac/`: the Mac's push to the Pi every minute (LaunchAgent): the owner's presence there, and
   the calendar and mail read on the Mac mini. The Pi asks the mini itself while the Mac sleeps.
 - `clients/desktop/services/ears/MicEarService.py`: any other computer's mic and speaker as one more ear.
 - `phone/`: the car gateway (the iPhone's way in from anywhere, the truck, the drive briefing, the
