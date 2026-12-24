@@ -83,8 +83,8 @@ def check_mac(state, tree, app, files):
     return out
 
 
-# MacLivePullService falls back to this checkout's clients/MacLive.py, and the app deploy builds
-# from a worktree. Fast-forward a clean main only; another branch or local edits are only reported.
+# The app deploy builds from a worktree of this checkout. Fast-forward a clean main only; another
+# branch or local edits are only reported.
 MAC_CHECKOUT_SYNC = r"""
 set -eu
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
