@@ -58,6 +58,8 @@ from services.devices.CubeRegistryService import (
     sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.modes import TalkModeService as talk
+from services.modes.AlwaysDeviceService import (
+    always_state, always_status, always_upkeep, last_spoke_to, listen_always, set_always)
 from services.outputs import OutboxService as outbox
 from services.outputs.SpeechOutService import (
     _seqs, active, broadcast, gate_log, guard, he_is_away, in_progress, late_add, late_busy, late_find, late_items,
@@ -107,15 +109,8 @@ convo = talk.Conversation(log)
 LEVEL_EVERY = 0.05           # the popups hear how loud the speaker is this often at most
 TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's answer is said when it lands
 
-# Always listening: one device (always_device) keeps its mic open like a follow-up window.
-# Never two at once, so nothing is answered twice.
-listen_always = talk.Always(DATA / "always_listen.json", log)
-ALWAYS_STICKY = env_float("VOICE_ALWAYS_STICKY", 600)
-ALWAYS_AT_MAC = env_float("VOICE_ALWAYS_AT_MAC", 900)   # used this recently: the speaker is at it
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
-last_spoke_to = {"device": "", "at": 0.0}
-always_state = {"dev": None}
 
 # Dictation: while someone dictates in a chat, what they say isn't for Sunday, so no wake word, follow-up
 # window or open ear starts a listen before this moment. A lease: whoever dictates keeps renewing it, and
@@ -128,57 +123,6 @@ dictate_turn = asyncio.Lock()    # one clip at a time, so dictation never has tw
 
 def dictating() -> bool:
     return time.monotonic() < dictating_until
-
-
-def always_device():
-    """The device listening all the time, or None: where the speaker was last (spoken to within
-    ALWAYS_STICKY, or used within ALWAYS_AT_MAC), else a home cube; never a cube while away."""
-    if not listen_always.on or mute.muted:
-        return None
-    live = [c for c in cubes if c.is_open() and c.successor is None and not c.hw_muted]
-    away = he_is_away()
-    now = time.time()
-    signs = []
-    spoke_ago = time.monotonic() - last_spoke_to["at"]
-    if spoke_ago < ALWAYS_STICKY:
-        signs += [(now - spoke_ago, c) for c in live if c.device == last_spoke_to["device"]]
-    signs += [(c.used_at, c) for c in live if c.ear and now - c.used_at < ALWAYS_AT_MAC]
-    for _, c in sorted(signs, key=lambda x: -x[0]):
-        if c.ear or not away:
-            return c
-    home_cubes = [c for c in live if not c.ear]
-    return home_cubes[0] if home_cubes and not away else None
-
-
-async def always_upkeep():
-    """Tell each device whether it is the one listening all the time, whenever that changes."""
-    while True:
-        try:
-            want = always_device()
-            if want is not always_state["dev"]:
-                log.info("always listening: %s", want.device if want else "nobody (" + (
-                    "off" if not listen_always.on else "muted" if mute.muted else "no device he is at") + ")")
-                always_state["dev"] = want
-            for c in list(cubes):
-                on = c is want
-                if c.always_sent != on and c.is_open():
-                    c.always_sent = on
-                    await c.send(type="always", on=on)
-        except Exception:
-            log.exception("always listening upkeep")
-        await asyncio.sleep(2)
-
-
-def set_always(on: bool, by: str) -> bool:
-    changed = listen_always.set(on, by)
-    if changed:
-        broadcast(type="always", on=listen_always.on)
-    return changed
-
-
-def always_status() -> dict:
-    dev = always_state["dev"]
-    return {"on": listen_always.on, "device": dev.device if dev else None}
 
 
 async def talk_upkeep():
