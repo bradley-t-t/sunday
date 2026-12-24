@@ -47,6 +47,8 @@ final class SundayContext {
     /// The finger that is down: since when, and what it came down on.
     private var touch: (at: Date, answering: Bool, hearing: Bool)?
     private var opening: Task<Void, Never>?
+    /// A tapped follow-up that waits for the question begun after it.
+    private var waitingFollowUp: Int?
 
     /// The app's one SundayContext, for the Live Activity's Stop button (StopSundayIntent).
     static weak var running: SundayContext?
@@ -58,7 +60,10 @@ final class SundayContext {
         player.onChange = { [weak self] playing in self?.speaking = playing }
         voice.onHeard = { [weak self] question in self?.ask(question) }
         voice.onWake = { [weak self] in self?.heardName() }
-        voice.onPhase = { [weak self] in self?.updateActivity(after: 0) }
+        voice.onPhase = { [weak self] in
+            self?.updateActivity(after: 0)
+            self?.sayWaiting()
+        }
         voice.onMic = { [weak self] in self?.updateActivity(after: Voice.shutGrace) }
         home.onChange = { [weak self] in self?.homeChanged() }
         #if DEBUG
@@ -158,6 +163,7 @@ final class SundayContext {
             } else if held {
                 voice.endHearing()
             } else if began.answering || began.hearing {
+                waitingFollowUp = nil
                 voice.cancelHearing()
             } else {
                 voice.letGo()
@@ -249,7 +255,11 @@ final class SundayContext {
         player.stop()
         busy = false
         exchange?.speaking = false
-        if resume { voice.resume(); updateActivity() }
+        if resume {
+            waitingFollowUp = nil
+            voice.resume()
+            updateActivity()
+        }
     }
 
     private var followUpTask: Task<Void, Never>?
@@ -312,16 +322,29 @@ final class SundayContext {
         FollowUpFeed.markSeen(item.n)
     }
 
-    /// Says a follow-up whose notification was tapped.
+    /// Says a follow-up whose notification was tapped, over an older answer but not over a question
+    /// begun while its audio was on the way.
     func say(followUp n: Int) async {
+        let before = exchange?.at
         do {
             let wav = try await SundayClient().followUpAudio(n)
+            let isAnsweringNewer = exchange?.at != before && (busy || talking)
+            guard !isAnsweringNewer, voice.phase != .hearing, voice.phase != .dictating else {
+                waitingFollowUp = n
+                return
+            }
             stopSpeaking(resume: false)
             exchange = nil
             say(wav)
         } catch {
             fail("reading a follow-up's audio", error.localizedDescription)
         }
+    }
+
+    private func sayWaiting() {
+        guard let n = waitingFollowUp, !busy, !talking, voice.phase == .waiting || voice.phase == .off else { return }
+        waitingFollowUp = nil
+        Task { await say(followUp: n) }
     }
 
     private func say(_ wav: Data) {
