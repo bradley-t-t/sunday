@@ -14,6 +14,13 @@ final class ChatContext {
     /// The chat that is open, "" for a new one.
     private(set) var openID = ""
     private(set) var isPrivate = false
+    /// The private chats: `new` until they are given a passphrase, `unknown` until the Core has said.
+    enum Lock { case unknown, new, locked, open }
+    var lock: Lock { key != nil ? .open : vault.map { $0 == nil ? .new : .locked } ?? .unknown }
+    /// Their lock, once the Core has said, nil inside when they have none yet.
+    private var vault: ChatVault??
+    /// What opens them, held only here and only while they are open.
+    private var key: Data?
     /// What the open chat's reply is doing. Set only as it changes, so reading it isn't reading every word.
     private(set) var activity = Activity.resting
     /// The models to choose from, empty until the Core has sent them.
@@ -100,7 +107,7 @@ final class ChatContext {
         let id = openID
         guard !id.isEmpty, !isWriting else { return }
         do {
-            let saved = try await client.open(id)
+            let saved = try await client.open(id, key: key)
             guard id == openID, !isWriting else { return }
             guard let saved else { return startOver(private: isPrivate) }
             if !saved.reply.isEmpty || placed(saved.lines) != lines { show(saved.lines, reply: saved.reply, by: saved.model) }
@@ -134,9 +141,14 @@ final class ChatContext {
     private func isLocal(_ id: String?) -> Bool { models.first { $0.id == id }?.isLocal ?? true }
 
     func refresh() async {
+        let own = key
         do {
-            (chats, models) = try await client.list()
+            let read = try await client.list(key: own)
+            guard own == key else { return }        // opened or locked meanwhile, which asks again
+            (chats, models) = (read.chats, read.models)
+            vault = .some(read.vault)
             isAway = false
+            if let own, read.vault?.opens(with: own) != true { relock() }
         } catch {
             guard !Task.isCancelled else { return }
             Log.failed("reading the chats", error)
@@ -144,7 +156,58 @@ final class ChatContext {
         }
     }
 
+    /// Opens the private chats, or gives them their lock when they have none. Returns what went wrong, in words.
+    func unlock(_ passphrase: String) async -> String? {
+        do {
+            if vault == .some(nil) {
+                let made = try await ChatVault.make(passphrase)
+                guard try await client.make(made.vault, key: made.key) else {
+                    await refresh()       // made on another device meanwhile
+                    return "These chats already have a passphrase."
+                }
+                vault = made.vault
+                await opened(made.key)
+            } else if case .some(.some(let vault)) = vault {
+                guard let key = try await vault.unlock(passphrase) else { return "That isn't the passphrase." }
+                await opened(key)
+            }
+            if let key { ChatFaceKey.keep(key) }
+            return nil
+        } catch {
+            Log.failed("opening the private chats", "\(type(of: error))")
+            return "Sunday couldn't be reached. Try again."
+        }
+    }
+
+    /// Opens them with the key this phone keeps behind Face ID.
+    func unlockWithFace() async -> Bool {
+        guard let kept = await ChatFaceKey.read(), case .some(.some(let vault)) = vault else { return false }
+        guard vault.opens(with: kept) else {
+            ChatFaceKey.forget()
+            return false
+        }
+        await opened(kept)
+        return true
+    }
+
+    private func opened(_ key: Data) async {
+        // Left, or put in the background, while the passphrase was being worked out.
+        guard isPrivate, UIApplication.shared.applicationState != .background else { return }
+        self.key = key
+        await refresh()
+    }
+
+    /// Forgets the private chats' key and everything read with it. A reply being written goes on without the phone.
+    func relock() {
+        guard key != nil else { return }
+        key = nil
+        chats.removeAll(where: \.isPrivate)
+        client.forgetFiles()
+        if isPrivate { clear(private: true) }
+    }
+
     func startOver(private isPrivate: Bool) {
+        if !isPrivate { relock() }
         let before = model
         clear(private: isPrivate)
         modelID = UserDefaults.standard.string(forKey: Self.modelKey)
@@ -171,7 +234,7 @@ final class ChatContext {
         opening = id
         guard id != openID else { return }
         do {
-            let saved = try await client.open(id)
+            let saved = try await client.open(id, key: key)
             guard id == opening else { return }
             guard let saved else { return await refresh() }
             let before = model
@@ -213,14 +276,14 @@ final class ChatContext {
     func delete(_ id: String) async {
         if id == openID { startOver(private: isPrivate) }
         chats.removeAll { $0.id == id }
-        do { chats = try await client.delete(id) } catch {
+        do { chats = try await client.delete(id, key: key) } catch {
             Log.failed("deleting a chat", error)
             await refresh()
         }
     }
 
     func file(_ path: String) async -> URL? {
-        do { return try await client.file(path, of: openID) } catch {
+        do { return try await client.file(path, of: openID, key: key) } catch {
             Log.failed("opening a chat's file", error)
             return nil
         }
@@ -229,14 +292,14 @@ final class ChatContext {
     func send(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isWriting else { return }
-        let (id, isPrivate, model) = (openID, isPrivate, asked)
+        let (id, isPrivate, model, key) = (openID, isPrivate, asked, isPrivate ? key : nil)
         lines += [ChatLine(who: .you, text: text), ChatLine(who: .sunday, model: model)]
         // A task of its own, so leaving the chat doesn't call back a message on its way, and iOS gives
         // it time to arrive when the app is left right after.
         follow(Task {
             let time = UIApplication.shared.beginBackgroundTask()
             defer { UIApplication.shared.endBackgroundTask(time) }
-            return try await client.send(text, in: id, private: isPrivate, model: model)
+            return try await client.send(text, in: id, private: isPrivate, key: key, model: model)
         })
     }
 
@@ -290,7 +353,7 @@ final class ChatContext {
     private func recover() async {
         guard !openID.isEmpty else { return finish(.failed) }
         do {
-            let saved = try await client.open(openID)
+            let saved = try await client.open(openID, key: key)
             guard !Task.isCancelled else { return }
             guard let saved else { return startOver(private: isPrivate) }      // deleted on another device
             lines = placed(saved.lines)

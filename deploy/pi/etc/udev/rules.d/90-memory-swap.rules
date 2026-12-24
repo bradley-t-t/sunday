@@ -1,0 +1,2 @@
+# Sizes the compressed swap and turns it on (dev-zram0.swap). No swap file on the card: it kept memory in the clear.
+ACTION=="add", KERNEL=="zram0", ATTR{initstate}=="0", ATTR{comp_algorithm}="zstd", ATTR{disksize}="6G", RUN+="/sbin/mkswap /dev/%k", TAG+="systemd", ENV{SYSTEMD_WANTS}+="dev-zram0.swap"

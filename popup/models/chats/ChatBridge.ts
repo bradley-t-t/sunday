@@ -1,4 +1,4 @@
-import type { ChatModel, ChatSummary, Place, SavedChat, Status, Trouble } from "./Chat";
+import type { ChatModel, ChatSummary, Lock, Place, SavedChat, Status, Trouble } from "./Chat";
 
 // What services/bridges/ChatBridgeService.js gives the page as window.chat.
 export interface ChatBridge {
@@ -11,6 +11,9 @@ export interface ChatBridge {
   reveal(chatId: string, file: string): void;
   open(id: string): void;
   remove(id: string): Promise<boolean>;
+  unlock(passphrase: string): Promise<"" | "wrong" | "failed">;
+  lock(): void;
+  onLock(fn: (lock: Lock) => void): void;
   onOpened(fn: (chat: SavedChat, replyId: string) => void): void;
   onList(fn: (chats: ChatSummary[], models?: ChatModel[]) => void): void;
   onStarted(fn: (id: string, chatId: string) => void): void;

@@ -38,24 +38,41 @@ struct ChatClient {
         return data
     }
 
-    private struct Entries: Decodable { let chats: [ChatEntry] }
+    private struct Entries: Decodable { let chats: [ChatEntry]; let vault: ChatVault? }
 
-    /// The chats, and the models to choose from (none from a Core that doesn't send them).
-    func list() async throws -> (chats: [ChatEntry], models: [ChatModel]) {
-        let data = try await data("/list")
-        return (try JSONDecoder().decode(Entries.self, from: data).chats,
-                Loose.list(Loose.object(data)?["models"]).compactMap(ChatModel.init(json:)))
+    /// A request's body with the private chats' key, for as long as they are open.
+    private func keyed(_ body: [String: Any], _ key: Data?) -> [String: Any] {
+        var body = body
+        body["key"] = key?.base64EncodedString()
+        return body
     }
 
-    func delete(_ id: String) async throws -> [ChatEntry] {
-        try? FileManager.default.removeItem(at: Self.files)
-        return try JSONDecoder().decode(Entries.self, from: await data("/delete", body: ["id": id])).chats
+    /// The chats, the private ones only with their key, their lock (nil until they have one), and the models to
+    /// choose from (none from a Core that doesn't send them).
+    func list(key: Data?) async throws -> (chats: [ChatEntry], vault: ChatVault?, models: [ChatModel]) {
+        let data = try await data("/list", body: keyed(["list": true], key))
+        let entries = try JSONDecoder().decode(Entries.self, from: data)
+        return (entries.chats, entries.vault, Loose.list(Loose.object(data)?["models"]).compactMap(ChatModel.init(json:)))
     }
+
+    /// Gives the private chats their lock. False when they have one already.
+    func make(_ vault: ChatVault, key: Data) async throws -> Bool {
+        let body: [String: Any] = ["vault": ["salt": vault.salt.base64EncodedString(), "rounds": vault.rounds,
+                                             "sealed": vault.sealed.base64EncodedString(), "check": vault.check.base64EncodedString()]]
+        return Loose.object(try await data("/vault", body: keyed(body, key)))?["ok"] as? Bool ?? false
+    }
+
+    func delete(_ id: String, key: Data?) async throws -> [ChatEntry] {
+        forgetFiles()
+        return try JSONDecoder().decode(Entries.self, from: await data("/delete", body: keyed(["id": id], key))).chats
+    }
+
+    func forgetFiles() { try? FileManager.default.removeItem(at: Self.files) }
 
     /// A chat's lines, the reply being written in it ("" for none) and the id of its last model, or nil when
     /// the Core no longer has it.
-    func open(_ id: String) async throws -> (lines: [ChatLine], reply: String, model: String?)? {
-        let answer = Loose.object(try await data("/open", body: ["id": id]))
+    func open(_ id: String, key: Data?) async throws -> (lines: [ChatLine], reply: String, model: String?)? {
+        let answer = Loose.object(try await data("/open", body: keyed(["id": id], key)))
         guard let chat = answer?["chat"] as? [String: Any] else { return nil }
         return (Loose.list(chat["lines"]).compactMap(ChatLine.init(json:)), Loose.string(answer?["reply"]) ?? "",
                 Loose.string(chat["model"]))
@@ -65,8 +82,8 @@ struct ChatClient {
     private static let files = FileManager.default.temporaryDirectory.appending(path: "chat-files", directoryHint: .isDirectory)
 
     /// A file that chat wrote, put where the phone can show it.
-    func file(_ path: String, of id: String) async throws -> URL {
-        let data = try await data("/file", body: ["id": id, "file": path])
+    func file(_ path: String, of id: String, key: Data?) async throws -> URL {
+        let data = try await data("/file", body: keyed(["id": id, "file": path], key))
         try? FileManager.default.removeItem(at: Self.files)
         try FileManager.default.createDirectory(at: Self.files, withIntermediateDirectories: true)
         let url = Self.files.appending(path: (path as NSString).lastPathComponent)
@@ -83,10 +100,10 @@ struct ChatClient {
 
     /// Sends a message in a chat ("" for a new one) and returns the reply to follow. Without a model the
     /// Core uses its own.
-    func send(_ text: String, in id: String, private isPrivate: Bool, model: String?) async throws -> String {
+    func send(_ text: String, in id: String, private isPrivate: Bool, key: Data?, model: String?) async throws -> String {
         var body: [String: Any] = ["id": id, "text": text, "private": isPrivate]
         body["model"] = model
-        return try await reply("/send", body)
+        return try await reply("/send", keyed(body, key))
     }
 
     /// Gets the model ready. What comes of it is followed like a reply.

@@ -7,13 +7,15 @@
 const { fork } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeTheme, powerMonitor, shell } = require("electron");
 const chatEngine = require("./ChatEngineService.js");
 const chatLink = require("./ChatLinkService.js");
+const vaults = require("./ChatVaultService.js");
 const { modelOf } = require("../../constants/chats/ChatModelConstants.js");
 
 const TUNNEL_PORT = 18795;         // the Mac's end of the tunnel, so one left by a crash is used again
 const LIST_MS = 5000;              // how often the list is fetched while the window is in front
+const LOCK_MS = 300000;            // the private chats lock after this long with the window unused
 const TRIES = 15;                  // in a row at a reply's stream before it counts as out of reach
 const isMac = process.platform === "darwin";
 const { PLACE } = chatEngine;
@@ -24,6 +26,9 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
   let win = null;
   let followed = null;             // ends the following of the open chat's reply
   let sending = Promise.resolve(); // the message on its way to the Core
+  let vault;                       // the private chats' lock (ChatVaultService.js), null when they have none yet
+  let key = "";                    // what opens them, held only here and only while they are open
+  let used = 0;                    // when the window was last used
   let picked = null;               // the model the window said it writes to, null until it has
 
   const window = () => (win && !win.isDestroyed() ? win : null);
@@ -41,11 +46,59 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
     if (picked === mine) status(ok ? "ready" : "unreachable");
   }
 
-  const listed = ({ chats, models }) => send("chat:list", chats, models);
-  async function refresh() {
-    const asked = Date.now();
+  // A question about the chats, with the private ones' key while they are open.
+  const ask = (where, body = {}) => link.ask(where, key ? { ...body, key } : body);
+  const tellLock = () => send("chat:lock", vault === undefined ? "unknown" : key ? "open" : vault ? "locked" : "new");
+
+  function listed({ chats, models, vault: now = null, open }) {
+    vault = now;
+    if (key && !open) return lock();       // not this vault's key any more
+    tellLock();
+    send("chat:list", key ? chats : chats.filter((c) => !c.private), models);
+  }
+
+  // Forgets the key. A private reply being written goes on, and is there when they are opened again.
+  function lock() {
+    if (!key) return;
+    key = "";
+    followed?.abort();
+    window()?.setContentProtection(false);
+    tellLock();
+    refresh();
+  }
+
+  function unlocked(opened) {
+    if (!window()) return;
+    key = opened;
+    used = Date.now();
+    window()?.setContentProtection(true);      // no other program gets a picture of the window
+    tellLock();
+    return refresh();
+  }
+
+  // Opens the private chats, or gives them their lock when they have none. Says what went wrong, "" for nothing.
+  async function unlock(passphrase) {
     try {
-      const list = await link.ask("/chat/list");
+      if (vault) {
+        const opened = await vaults.unlock(vault, passphrase);
+        if (!opened) return "wrong";
+        await unlocked(opened);
+        return "";
+      }
+      if (vault === undefined || passphrase.trim().length < vaults.PASSPHRASE_MIN) return "failed";
+      const made = await vaults.make(passphrase);
+      if (!(await link.ask("/chat/vault", made)).ok) { await refresh(); return "failed"; }   // made on another device meanwhile
+      vault = made.vault;
+      await unlocked(made.key);
+      return "";
+    } catch (e) { console.warn("opening the private chats failed", e.code || e.name); return "failed"; }
+  }
+
+  async function refresh() {
+    const asked = Date.now(), own = key;
+    try {
+      const list = await ask("/chat/list");
+      if (own !== key) return;             // opened or locked meanwhile, which asks again
       store.prune(list.chats.map((c) => c.id), asked);
       listed(list);
       if (await handOver()) return refresh();
@@ -55,7 +108,7 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
   // Shows a chat as the Core has it, after a reply whose words changed on the way.
   async function reread(id, signal) {
     try {
-      const { chat } = await link.ask("/chat/open", { id });
+      const { chat } = await ask("/chat/open", { id });
       if (chat && !signal.aborted) send("chat:opened", chat, "");
     } catch (e) { console.warn("reading a chat again failed", e.message); }
   }
@@ -94,7 +147,7 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
     if (!id) return;
     const { signal } = followed = new AbortController();
     try {
-      const { chat, reply: writing } = await link.ask("/chat/open", { id });
+      const { chat, reply: writing } = await ask("/chat/open", { id });
       if (signal.aborted) return;
       if (!chat) return refresh();
       // The reply is followed from its start, so its line starts empty.
@@ -109,23 +162,25 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
     followed?.abort();
     const { signal } = followed = new AbortController();
     let chat;
-    try { ({ chat } = await link.ask("/chat/begin", { reply: id, id: chatId, text, model, private: isPrivate, place: PLACE })); } catch (e) {
+    const own = isPrivate ? { key } : {};
+    try { ({ chat } = await link.ask("/chat/begin", { ...own, reply: id, id: chatId, text, model, private: isPrivate, place: PLACE })); } catch (e) {
       console.warn("sending a message failed", e.message);
       return send("chat:error", id, "unsent");
     }
     send("chat:started", id, chat.id);
     const host = fork(path.join(__dirname, "ChatHostService.js"), [dataDir], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
     host.on("error", (e) => console.warn("starting a reply failed", e.message));
-    host.send({ ssh, reply: id, chat, text, model }, () => { host.disconnect(); host.unref(); });
+    host.send({ ssh, reply: id, chat, text, model, ...own }, () => { host.disconnect(); host.unref(); });
     refresh();
     if (!signal.aborted) follow(id, chat.id);       // another chat may be open by now
   }
 
   async function remove(id) {
+    const own = key;
     try {
-      const list = await link.ask("/chat/delete", { id });
+      const list = await ask("/chat/delete", { id });
       store.removeWork(id);
-      listed(list);
+      if (own === key) listed(list);
       return true;
     } catch (e) { console.warn("deleting a chat failed", e.message); return false; }
   }
@@ -172,7 +227,7 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.once("ready-to-show", () => { win.maximize(); win.show(); win.focus(); });
     win.on("focus", refresh);
-    win.on("closed", () => { followed?.abort(); win = null; picked = null; if (isMac && !others().some((w) => w && !w.isDestroyed())) app.dock?.hide(); });
+    win.on("closed", () => { lock(); followed?.abort(); win = null; picked = null; if (isMac && !others().some((w) => w && !w.isDestroyed())) app.dock?.hide(); });
     win.webContents.on("did-finish-load", () => { refresh(); if (!picked) wake(); });
     win.loadFile(path.join(__dirname, "..", "..", "views", "chats", "ChatView.html")).catch((e) => console.error("loading the chat failed", e));
     if (isMac) app.dock?.show().catch(() => {});
@@ -185,17 +240,24 @@ module.exports = function startLocalChat({ ssh, others = () => [] }) {
     link.ask("/chat/stop", { reply: id }).catch((e) => console.warn("stopping a reply failed", e.message));
   });
   ipcMain.on("chat:open", (_e, id) => openChat(id));
+  ipcMain.handle("chat:unlock", (_e, passphrase) => unlock(String(passphrase)));
+  ipcMain.on("chat:lock", lock);
   ipcMain.handle("chat:delete", (_e, id) => remove(id));
   // Shows a file in its folder, and only one that chat wrote on this computer.
   ipcMain.on("chat:reveal", async (_e, id, file) => {
-    const { chat } = await link.ask("/chat/open", { id }).catch(() => ({}));
+    const { chat } = await ask("/chat/open", { id }).catch(() => ({}));
     if (chat?.lines.some((l) => l.place === PLACE && l.files?.includes(file))) shell.showItemInFolder(path.normalize(file));
   });
   ipcMain.on("chat:close", () => win?.close());
   nativeTheme.on("updated", () => win?.setBackgroundColor(ground()));
   app.on("before-quit", () => { engine.close(); link.close(); });
   engine.sweep();
-  setInterval(() => { if (win?.isFocused()) refresh(); }, LIST_MS);
+  setInterval(() => {
+    if (win?.isFocused()) used = Math.max(used, Date.now() - powerMonitor.getSystemIdleTime() * 1000);
+    if (Date.now() - used > LOCK_MS) lock();
+    if (win?.isFocused()) refresh();
+  }, LIST_MS);
+  for (const event of ["lock-screen", "suspend"]) powerMonitor.on(event, lock);
   refresh();
 
   return { open, link, window };

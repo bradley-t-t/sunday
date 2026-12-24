@@ -15,16 +15,19 @@ from services.files.CarFileService import log
 ENGINE = "popup/services/chats/ChatCommandService.js"     # deploy-phone.sh puts popup/'s part inside ~/sunday-phone
 DATA = STATE / "chat"
 QUICK_S = 20            # list, open and delete read files only
-KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream
+KEEP_S = 600            # a finished reply stays this long for a phone that lost the stream ...
+PRIVATE_KEEP_S = 30     # ... and a private one this long, in memory only
 GONE_S = 90             # a reply from a computer that has said nothing this long has been cut off
 FILE_MAX = 25_000_000   # the largest file sent to the phone
 PING_S = 12             # a silent stream says it is still there this often
 # The service holds the truck's login in its environment, which is none of the engine's business.
 PASSED = ("HOME", "USER", "LOGNAME", "PATH", "LANG")
 
-replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over", "told", "seen"}; "proc" is None
-                        # for one written on another computer, "told" what it is to do and "seen" its last word
+replies: dict = {}      # reply id -> {"lines", "cond", "proc", "chat", "over", "told", "seen", "key"}; "proc" is None
+                        # for one written on another computer, "told" what it is to do and "seen" its last word.
+                        # "key" is the private chats', held in memory while such a reply is written and nowhere else
 lock = threading.Lock()
+vault_turn = threading.Lock()     # held while private chats may be moved into their vault
 listing = {"moves": 0, "at": -1, "said": {}}     # the engine's list, kept until a chat changes
 # Held by whatever changes a chat, since the engine reads a chat whole and saves it whole. Never two at once.
 turns = [threading.Lock() for _ in range(32)]
@@ -32,6 +35,10 @@ turns = [threading.Lock() for _ in range(32)]
 
 class Busy(ValueError):
     """The chat is being answered, maybe from another device."""
+
+
+class Locked(ValueError):
+    """The private chats are asked for without their key."""
 
 
 def turn(chat_id):
@@ -84,9 +91,9 @@ def add(reply, *events, over=False):
         reply["cond"].notify_all()
 
 
-def new_reply(reply_id, chat_id, proc=None):
+def new_reply(reply_id, chat_id, proc=None, key=""):
     reply = {"lines": [], "cond": threading.Condition(), "proc": proc, "chat": chat_id, "over": False,
-             "told": "", "seen": time.time()}
+             "told": "", "seen": time.time(), "key": key}
     with lock:
         replies[reply_id] = reply
     return reply
@@ -97,7 +104,10 @@ def let_go(reply_id):
     def forget():
         with lock:
             replies.pop(reply_id, None)
-    timer = threading.Timer(KEEP_S, forget)
+    with lock:
+        reply = replies.get(reply_id) or {}
+        private, reply["key"] = bool(reply.get("key")), ""
+    timer = threading.Timer(PRIVATE_KEEP_S if private else KEEP_S, forget)
     timer.daemon = True
     timer.start()
 
@@ -119,7 +129,7 @@ def give_up():
                 elif e.get("type") in said:
                     said[e["type"]].append(e["text"])
             add(r, {"type": "error", "why": "unreachable"}, over=True)
-            ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable",
+            ask("finish", {"id": r["chat"], "reply": reply_id, "trouble": "unreachable", "key": r["key"],
                            "answer": {"text": "".join(said["token"]), "steps": said["step"], "files": said["file"]}})
             moved()
             let_go(reply_id)
@@ -132,26 +142,44 @@ def writing():
         return {r["chat"]: k for k, r in replies.items() if r["chat"] and not r["over"]}
 
 
-def list_chats():
-    """The chats, newest first, each with whether a reply is being written in it, and the models."""
+def list_chats(key=""):
+    """The chats, newest first, each with whether a reply is being written in it, the models, and the private
+    chats' lock. The private ones are listed only for their key, and that list is never kept."""
     now = writing()
+    if key:
+        with vault_turn:
+            said = ask("list", {"key": key})
+        return marked(said, now)
     with lock:
         moves, said = listing["moves"], listing["said"] if listing["at"] == listing["moves"] else None
     if said is None:
         said = ask("list", {})
         with lock:
             listing.update(at=moves, said=said)
+    return marked(said, now)
+
+
+def marked(said, now):
+    """The engine's list, with whether each chat is being answered."""
     return {**said, "chats": [{**chat, "writing": chat["id"] in now} for chat in said["chats"]]}
 
 
-def open_chat(chat_id):
+def make_vault(body):
+    """Lock the private chats: {"vault", "key"}. False when they have a lock already."""
+    with vault_turn:
+        made = ask("vault", {"vault": body["vault"], "key": str(body["key"])})["made"]
+    moved()
+    return made
+
+
+def open_chat(chat_id, key=""):
     """One chat, and the id of the reply being written in it, "" when there is none. That reply's own
     line is in the chat only once it is over, so it is followed from its start."""
     reply_id = writing().get(chat_id, "")     # before the read: a reply that ends in between is followed, not lost
-    return {"chat": ask("open", {"id": chat_id}).get("chat"), "reply": reply_id}
+    return {"chat": ask("open", {"id": chat_id, "key": key}).get("chat"), "reply": reply_id}
 
 
-def delete(chat_id):
+def delete(chat_id, key=""):
     """Delete one chat, after ending any reply still being written in it, and return the rest."""
     with turn(chat_id):
         with lock:
@@ -166,7 +194,7 @@ def delete(chat_id):
             for k in its:
                 replies.pop(k, None)     # a computer still writing in it hears that on its next word
     moved()
-    return list_chats()
+    return list_chats(key)
 
 
 def begin(body):
@@ -181,8 +209,11 @@ def begin(body):
         if known is None:
             if chat_id and unfinished(chat_id):
                 raise Busy("the chat is being answered")
-            chat = ask("begin", body)["chat"]
-            known = new_reply(reply_id, chat["id"])
+            said = ask("begin", body)
+            if said.get("locked"):
+                raise Locked("the private chats are locked")
+            chat = said["chat"]
+            known = new_reply(reply_id, chat["id"], key=str(body.get("key") or ""))
             known["before"] = chat
             moved()
     return {"chat": known["before"]}
@@ -195,9 +226,10 @@ def push(body):
         reply = replies.get(str(body["reply"]))
     if reply is None:
         # Deleted, or the gateway started again since and is sent the reply from its start.
-        if not ask("open", {"id": str(body["id"])}).get("chat"):
+        key = str(body.get("key") or "")
+        if not ask("open", {"id": str(body["id"]), "key": key}).get("chat"):
             return {"have": 0, "told": "delete"}
-        reply = new_reply(str(body["reply"]), str(body["id"]))
+        reply = new_reply(str(body["reply"]), str(body["id"]), key=key)
     reply["seen"] = time.time()
     have = len(reply["lines"])
     if body["from"] == have and body["events"]:
@@ -212,7 +244,10 @@ def finish(body):
     with turn(str(body["id"])):
         if is_held(str(body["id"])):
             raise Busy("the Core is writing in the chat")
-        if not ask("finish", body)["found"]:
+        said = ask("finish", body)
+        if said.get("locked"):
+            raise Locked("the private chats are locked")
+        if not said["found"]:
             return False
         with lock:
             reply = replies.get(str(body["reply"]))
@@ -233,9 +268,9 @@ def take(body):
     return {"ok": found}
 
 
-def read_file(chat_id, name):
+def read_file(chat_id, name, key=""):
     """The bytes of a file that chat wrote on the Core, or None for any other file."""
-    chat = ask("open", {"id": chat_id}).get("chat") or {}
+    chat = ask("open", {"id": chat_id, "key": key}).get("chat") or {}
     if not any(name in (line.get("files") or []) and line.get("place", "core") == "core" for line in chat.get("lines") or []):
         return None
     path = Path(name)
@@ -256,7 +291,7 @@ def send(body, what="reply"):
         DATA.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(**engine(what), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         reply_id = uuid.uuid4().hex
-        reply = new_reply(reply_id, chat_id, proc)
+        reply = new_reply(reply_id, chat_id, proc, str(body.get("key") or ""))
 
     def read():
         last = ""

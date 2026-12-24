@@ -34,7 +34,7 @@ export function ChatHeader({ title, isPrivate, isSideOpen, isDetailOpen, isCover
         </AnimatePresence>
       </h1>
       {model && <ModelPicker models={models} model={model} isPrivate={isPrivate} onPick={onPick} />}
-      <Tooltip label="Private Mode has chats of its own. Deleting one removes it for good.">
+      <Tooltip label="Private Mode has chats of its own, which only your passphrase opens.">
         <Button variant={isPrivate ? "solid" : "ghost"} aria-pressed={isPrivate} onClick={onPrivate} className="gap-1.5 rounded-full px-3"><Lock className="size-3.5" strokeWidth={2} />Private</Button>
       </Tooltip>
       <Tooltip label="Details">

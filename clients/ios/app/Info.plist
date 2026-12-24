@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Sunday opens your private chats with your face.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Sunday checks whether you're home or at work before it starts the truck.</string>
 	<key>NSMicrophoneUsageDescription</key>

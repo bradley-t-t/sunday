@@ -56,9 +56,12 @@ Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one t
   - On the Mac and the PC each reply is a process of its own (`ChatHostService.js`) that hands the Pi
     each word. It goes on when its chat, the window or the app is closed, and any device can follow it.
     A computer asleep writes nothing, and the Pi counts its reply as cut off after 90 quiet seconds.
-  - Private Mode has chats of its own, listed only while it is on. Each is a folder on the Pi with the
-    chat encrypted and its key. Deleting one overwrites the key and removes the folder. What Claude
-    Code keeps while it runs is in the system's temporary folder and goes with each reply.
+  - Private Mode has chats of its own, listed only while it is unlocked with the owner's passphrase
+    (`ChatVaultService.js`, and `.swift` on the iPhone: the two must agree). Each chat's key is sealed with one vault
+    key, which the Pi stores only sealed with the passphrase. The passphrase never leaves the device and nothing can
+    recover it. A device sends the vault key in a request's body while it is open; never log, print or store it.
+  - A private reply gets no tool that changes anything. What it needs while it runs is in a temporary folder, in memory
+    on the Pi, and goes with the reply. The Pi has no swap file, so memory is never written to its card (Pi.md).
   - A chat's files are written in `work/<chat>` on the computer that answered. That folder goes when
     the chat is deleted, or when the app there next fetches the chats.
 - `clients/ios/`: the iPhone app, its widgets and its Control Center control.
