@@ -94,7 +94,7 @@ def wait_line_left(w: dict) -> float:
 
 
 def wait_feedback(heard: str):
-    """He told Sunday to stop saying something: its last wait line's opening isn't said again."""
+    """On "stop saying that", the last wait line's opening is banned and isn't said again."""
     if banned := wait_lines.ban_from(heard):
         log.info("wait lines: %r is no longer said (%r)", banned, heard[:80])
         speech_log({"kind": "wait_banned", "at": time.time(), "heard": heard, "banned": banned})
