@@ -31,12 +31,8 @@ def to_pi(*args) -> list:
 
 
 def hang_up():
-    """Close the shared connection to the Pi, so the next ask dials one of its own.
-
-    Called wherever an ask fails. Sharing a connection is worth a minute of pushes only while it is
-    one that carries: a master left wedged on a route that went would otherwise cost every run
-    after it its whole timeout, which is the one failure this sharing could add.
-    """
+    """Close the shared connection to the Pi. Called wherever an ask fails, so the next one dials again instead of
+    waiting out its timeout on a stuck connection."""
     try:
         subprocess.run(["ssh", "-o", "ControlPath=" + MUX, "-O", "exit", PI],
                        capture_output=True, timeout=5)
