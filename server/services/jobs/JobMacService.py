@@ -46,7 +46,7 @@ class JobMac:
         resume = f" --resume {shlex.quote(rec['session'])}" if rec.get("cut") and rec.get("session") else ""
         script = (f"cd {shlex.quote(ev.get('folder') or rec['folder'])} && claude -p{resume} --input-format stream-json "
                   "--output-format stream-json --verbose --replay-user-messages --permission-mode bypassPermissions")
-        # As RelayService.py's on(): the Pi's token goes over stdin, never on a command line.
+        # As RelayMachineService.py's on(): the Pi's token goes over stdin, never on a command line.
         remote = ("IFS= read -r CLAUDE_CODE_OAUTH_TOKEN; export CLAUDE_CODE_OAUTH_TOKEN; exec zsh -lc "
                   + shlex.quote(script))
         return ssh_argv(mac, remote, alive=30)

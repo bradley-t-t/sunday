@@ -101,7 +101,7 @@ Run them with `~/sunday-devices/venv/bin/python ~/sunday-devices/services/device
   fails. A device is asked again 1.2 seconds after the last thing done to it, and the open one every 10.
   A key press that worked says nothing, since the TV shows it; anything else shows what the tool said.
 - Claude Code on each computer has it as the user-scoped MCP server `devices`. The device check
-  (`ops/sunday-device-check.py`, `DEVICE_TOOLS`) puts back an entry that is missing or changed:
+  (`DEVICE_TOOLS` in `ops/services/device_checks/DeviceToolsService.py`) puts back an entry that is missing or changed:
   - the Pi: stdio, `~/sunday-devices/venv/bin/python ~/sunday-devices/DeviceMCPServer.py`.
   - the Mac: the same through `/usr/bin/ssh -o BatchMode=yes sunday`. Its Tailscale runs in userspace with no
     route to the tailnet, so it can't reach the HTTP port; its SSH goes through the SOCKS proxy.
