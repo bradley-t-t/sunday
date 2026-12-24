@@ -1,6 +1,7 @@
 """The long-lived Claude Code sessions that answer, and the questions they are on."""
 
 import asyncio
+import contextlib
 import itertools
 import json
 import os
@@ -16,6 +17,7 @@ from services.voices.VoiceModelService import fold_notes, notes
 
 _thread_names = itertools.count()
 DEVICES = Path.home() / "sunday-devices"
+INTERRUPT_WAIT = 5.0     # seconds an interrupted turn has to send its result
 
 
 def device_tools() -> list:
@@ -39,6 +41,7 @@ class Claude:
         self.last_used = 0.0
         self.owner = None
         self.unread = 0    # messages written whose result line has not been read
+        self.read_by = 0.0    # when an interrupted turn's result is given up on, by the event loop's clock
         self.name = f"t{next(_thread_names)}"   # SUNDAY_THREAD: which turn file is this session's
 
     def system_prompt(self) -> str:
@@ -151,16 +154,26 @@ class Claude:
         req = {"type": "control_request", "request_id": f"int-{time.time_ns()}",
                "request": {"subtype": "interrupt"}}
         self.proc.stdin.write((json.dumps(req) + "\n").encode())
+        self.read_by = asyncio.get_running_loop().time() + INTERRUPT_WAIT
 
     async def _read_unread(self):
-        """Read past the results of turns given up on. The caller holds the lock."""
-        while self.unread and self.proc and self.proc.returncode is None:
-            line = await self.proc.stdout.readline()
-            if not line:
-                await self.proc.wait()
-                return
-            if json.loads(line).get("type") == "result":
-                self.unread -= 1
+        """Read past the result of a turn given up on. The caller holds the lock. When the result does not
+        come by `read_by`, or the output ends, the process is killed and ensure() starts another."""
+        if not self.unread or not self.proc or self.proc.returncode is not None:
+            return
+        try:
+            async with asyncio.timeout_at(self.read_by):
+                while self.unread and (line := await self.proc.stdout.readline()):
+                    if json.loads(line).get("type") == "result":
+                        self.unread -= 1
+        except (TimeoutError, ValueError) as e:
+            log.warning("an interrupted turn did not end cleanly (%s)", type(e).__name__)
+        if self.unread:
+            log.warning("claude session replaced: its interrupted turn sent no result")
+            # Dropped, not waited for: wait() can last as long as a child that still holds the pipes.
+            old, self.proc = self.proc, None
+            with contextlib.suppress(ProcessLookupError):
+                old.kill()
 
     async def drain(self):
         """Wait for the result of an interrupted turn."""
