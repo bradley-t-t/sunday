@@ -13,26 +13,43 @@ if [ -d "$OLD" ] && [ ! -e "$DEST" ]; then
   mv "$OLD" "$DEST" && rm -f "$DEST/sunday-car.service" "$HOME/voice-assistant/data/car-deployed.sha" && echo "$(date -Is) phone: moved $OLD to $DEST" && restart=1 \
     || { echo "$(date -Is) phone: moving $OLD to $DEST failed"; exit 1; }
 fi
-for f in $(git ls-files phone | sed 's|^phone/||'); do
-  case $f in *.py|requirements.txt) ;; *) continue ;; esac
-  cmp -s "phone/$f" "$DEST/$f" && continue
-  mkdir -p "$DEST/$(dirname "$f")" && cp "phone/$f" "$DEST/$f" \
-    || { echo "$(date -Is) phone: copy of $f failed"; failed=1; continue; }
-  echo "$(date -Is) phone: updated $f"
-  case $f in *.py) restart=1 ;; esac
+modules=
+starts=
+for f in $(git ls-files phone); do
+  case $f in
+    phone/*/*.py) modules="$modules $f" ;;
+    phone/*.py|phone/requirements.txt) starts="$starts $f" ;;
+  esac
 done
 # The chat engine the gateway runs, which the desktop app shares. It is started
 # fresh for each message, so a new copy needs no restart.
-for f in $(git ls-files popup/services/chats popup/constants/prompts); do
+for f in $(git ls-files popup/services/chats popup/constants/prompts popup/constants/chats 'popup/utils/chats/*.js'); do
   case $f in */LocalChatService.js|*/ChatHostService.js|*/ChatLinkService.js) continue ;; esac
-  cmp -s "$f" "$DEST/$f" && continue
-  mkdir -p "$DEST/$(dirname "$f")" && cp "$f" "$DEST/$f" \
-    || { echo "$(date -Is) phone: copy of $f failed"; failed=1; continue; }
-  echo "$(date -Is) phone: updated $f"
+  case $f in
+    */ChatCommandService.js) starts="$f $starts" ;;
+    *) modules="$modules $f" ;;
+  esac
 done
-# Code files under services/ and utils/ that the repo no longer has, then the folders left with nothing but __pycache__.
+# Files DEST does not have go first, then the changed ones, then the start-up files, so nothing already
+# there names a file that has not landed: a truck command, a chat or the voice server can load it at any
+# moment. A failed copy stops the rest for the same reason.
+missing=
+for f in $modules; do
+  [ -e "$DEST/${f#phone/}" ] || missing="$missing $f"
+done
+for f in $missing $modules $starts; do
+  to=${f#phone/}
+  cmp -s "$f" "$DEST/$to" && continue
+  mkdir -p "$DEST/$(dirname "$to")" && cp "$f" "$DEST/$to" \
+    || { echo "$(date -Is) phone: copy of $to failed"; failed=1; break; }
+  echo "$(date -Is) phone: updated $to"
+  case $f in phone/*.py) restart=1 ;; esac
+done
+# Code files under constants/, services/ and utils/ that the repo no longer has, then the folders left with nothing but __pycache__.
+# Kept after a failed copy: the files still in place may need them.
 tracked=$(git ls-files phone | sed 's|^phone/||')
-for d in services utils; do
+for d in constants services utils; do
+  [ -z "$failed" ] || break
   [ -d "$DEST/$d" ] || continue
   for p in $(cd "$DEST" && find "$d" -name __pycache__ -prune -o -name '*.py' -print); do
     printf '%s\n' "$tracked" | grep -qxF "$p" && continue

@@ -14,7 +14,7 @@ from constants.voices.VoiceConfig import (
     DATA, END_SILENCE, KOKORO, log, MAX_UTTERANCE, MODELS, NOTES_MODEL, OUT_RATE, RATE, TTS_CLAUSES, TTS_THREADS,
     VAD_THRESHOLD, VOICE, VOICE_SID, VOICE_SPEED)
 
-# VoiceServer has already tried this one and logged it if it is missing: here it is read, or left out.
+# OptionalPartService has already tried this one and logged it if it is missing: here it is read, or left out.
 try:
     from services.utterances import TurnEndService as turn_end
 except Exception:

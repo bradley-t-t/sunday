@@ -2,9 +2,12 @@
 # Install the Sunday agent on the cube and make it the only application there.
 set -e
 cd "$(dirname "$0")/.."
-ssh cube 'mkdir -p /data/sunday/lib /data/sunday/wake /data/sunday/services/audio'
+ssh cube 'mkdir -p /data/sunday/lib /data/sunday/wake'
+# The start-up file goes last: one restarted before the modules it imports are there would not start.
+for f in $(git ls-files 'cube/*/*.py' | sed 's|^cube/||'); do
+  cat "cube/$f" | ssh cube "mkdir -p /data/sunday/$(dirname "$f") && cat > /data/sunday/$f"
+done
 cat cube/SundayCube.py | ssh cube 'cat > /data/sunday/SundayCube.py'
-cat cube/services/audio/CubeAudioService.py | ssh cube 'cat > /data/sunday/services/audio/CubeAudioService.py'
 # The settings are only installed when missing: the volume buttons write to them. The
 # server is the host's LAN address and voice port from the owner's profile.
 HOST=$(python3 server/constants/profiles/OwnerConfig.py get host.lan_ip "$(python3 server/constants/profiles/OwnerConfig.py get host.lan_name localhost)")

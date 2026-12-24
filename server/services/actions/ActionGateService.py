@@ -11,8 +11,8 @@ stands in front of each of those as it runs, in place of a spoken yes:
      exact action, and decides as he would: go, or stop with one plain reason. He wants it to
      act, so stopping what he asked for is a failure too.
 
-It runs as a PreToolUse hook on Sunday's own sessions only (VoiceServer.py starts them with
---settings pointing here and SUNDAY_THREAD naming the session). VoiceServer writes the
+It runs as a PreToolUse hook on Sunday's own sessions only (VoiceSessionService starts them with
+--settings pointing here and SUNDAY_THREAD naming the session). TurnFileService writes the
 question each session is answering to data/turns/<thread>.json the moment the turn starts,
 and every decision goes to data/decisions.jsonl, which `why` reads back in plain words.
 

@@ -1,5 +1,4 @@
 import AVFoundation
-import Accelerate
 import AudioToolbox
 import Speech
 
@@ -47,12 +46,11 @@ final class Voice {
     var alwaysListen = true
     var quietToFinish: Double = 1.4
 
-    private let engine = AVAudioEngine()
+    private let microphone = Microphone()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var request: SFSpeechAudioBufferRecognitionRequest? {
-        didSet { sink.set(request) }
+        didSet { microphone.sink.set(request) }
     }
-    private nonisolated let sink = Sink()
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
     private var heard = ""
@@ -84,18 +82,6 @@ final class Voice {
         }
     }
 
-    private static let wake = try! NSRegularExpression(pattern: "\\b(?:hey |ok |okay )?sunday\\b[,.!?]?\\s*",
-                                                       options: [.caseInsensitive])
-    /// "Sunday" counts only at the start of what was said or of a sentence, so "see you Sunday
-    /// at the game" in room talk isn't a wake.
-    private static let opening = try! NSRegularExpression(pattern: "(?:^|[.!?]\\s+)((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
-                                                          options: [.caseInsensitive])
-    private static let afterPause = try! NSRegularExpression(pattern: "[\\s,.!?]*((?:hey |ok |okay )?sunday\\b[,.!?]?\\s*)",
-                                                             options: [.caseInsensitive])
-    /// The day, not a name: "Sunday's", "Sunday night", "Sunday morning service".
-    private static let theDay = try! NSRegularExpression(
-        pattern: "^(?:['’]s\\b|(?:night|nights|morning|mornings|afternoon|evening|evenings|brunch|lunch|dinner|school|service|services|mass|church|football|game|games|paper|best|funday)\\b)",
-        options: [.caseInsensitive])
     /// How long nothing new was heard before "Sunday" for it to start something said to it.
     private static let wakePause: TimeInterval = 1.0
     /// Where the "Sunday" it is answering starts in the transcript, so the question is read
@@ -114,7 +100,7 @@ final class Voice {
                 } else if type == .ended { await self.revive() }
             }
         })
-        let stopped: [(Notification.Name, AVAudioEngine?)] = [(.AVAudioEngineConfigurationChange, engine),
+        let stopped: [(Notification.Name, AVAudioEngine?)] = [(.AVAudioEngineConfigurationChange, microphone.engine),
                                                               (AVAudioSession.mediaServicesWereResetNotification, nil)]
         for (name, object) in stopped {
             observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
@@ -138,7 +124,7 @@ final class Voice {
     static let shutGrace: TimeInterval = 1.5
 
     /// How loud the mic is right now, 0 to 1.
-    var level: Double { Level.from(decibels: sink.loudness) }
+    var level: Double { microphone.level }
 
     func startWaiting() async {
         guard await openMic() else { return }
@@ -205,7 +191,7 @@ final class Voice {
     }
 
     private func openToDictate() async -> DictationContext.Refusal? {
-        guard await authorized() else {
+        guard await microphone.authorized() else {
             return AVAudioApplication.shared.recordPermission == .granted ? .speech : .microphone
         }
         guard recognizer?.supportsOnDeviceRecognition == true else { return .unsupported }
@@ -262,17 +248,9 @@ final class Voice {
         }
     }
 
-    private func authorized() async -> Bool {
-        let speech = SFSpeechRecognizer.authorizationStatus() == .authorized ? .authorized : await withCheckedContinuation { c in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
-        }
-        let mic = await AVAudioApplication.requestRecordPermission()
-        return speech == .authorized && mic
-    }
-
     private func openMic() async -> Bool {
         if running { return true }
-        let opened = await startEngine()
+        let opened = await microphone.start(for: recognizer)
         if opened {
             running = true
             startTicker()
@@ -283,24 +261,6 @@ final class Voice {
         return opened
     }
 
-    private func startEngine() async -> Bool {
-        guard await authorized(), let recognizer, recognizer.isAvailable else { return false }
-        Player.activateSession(ducking: false)
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { return false }
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [sink] buffer, _ in
-            sink.append(buffer)
-        }
-        engine.prepare()
-        do { try engine.start() } catch {
-            Log.failed("starting the microphone", error)
-            return false
-        }
-        return true
-    }
-
     private func closeMic() {
         generation += 1
         task?.cancel()
@@ -308,8 +268,7 @@ final class Voice {
         request?.endAudio()
         request = nil
         if running {
-            engine.stop()
-            engine.inputNode.removeTap(onBus: 0)
+            microphone.stop()
         }
         running = false
         if shutSince == nil { shutSince = Date() }
@@ -322,8 +281,7 @@ final class Voice {
     /// After an interruption or a route change (CarPlay, a call), open the mic again.
     private func revive() async {
         guard phase != .off else { return }
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        microphone.stop()
         running = false
         if await openMic() {
             // Opening takes a moment, and the phase can change in it.
@@ -399,7 +357,7 @@ final class Voice {
         if dictatedAt != nil, phase != .hearing { return }
         switch phase {
         case .waiting:
-            if let (at, after) = Self.addressed(words, previous: previous, paused: paused) {
+            if let (at, after) = WakeWord.addressed(words, previous: previous, paused: paused) {
                 AudioServicesPlaySystemSound(1113)
                 onWake?()
                 wakeAt = at
@@ -409,13 +367,13 @@ final class Voice {
             }
         case .hearing:
             if needsWake {
-                heard = Self.afterWake(words, at: wakeAt) ?? heard
+                heard = WakeWord.afterWake(words, at: wakeAt) ?? heard
             } else {
                 heard = carried.isEmpty ? words : carried + " " + words
             }
         case .busy:
             // While Sunday talks, only "Sunday" itself interrupts it, said near the start.
-            if words.lowercased().hasPrefix("sunday"), let after = Self.afterWake(words, at: 0) {
+            if words.lowercased().hasPrefix("sunday"), let after = WakeWord.afterWake(words, at: 0) {
                 AudioServicesPlaySystemSound(1113)
                 onWake?()
                 needsWake = true
@@ -435,34 +393,6 @@ final class Voice {
         transcript.take(words, from: start, to: end, isOver: isOver)
         heard = carried.isEmpty ? transcript.text : carried + " " + transcript.text
         onDictated?(heard)
-    }
-
-    /// Returns where the addressed "Sunday" starts and the words after it, or nil when there's none
-    /// or it means the day ("Sunday night"). `previous` is the transcript before a pause.
-    static func addressed(_ words: String, previous: String, paused: Bool) -> (Int, String)? {
-        let ns = words as NSString
-        var found = opening.matches(in: words, range: NSRange(location: 0, length: ns.length)).last?.range(at: 1)
-        let start = (previous as NSString).length
-        if found == nil, paused, !previous.isEmpty, words.hasPrefix(previous), start < ns.length {
-            found = afterPause.firstMatch(in: words, options: .anchored,
-                                          range: NSRange(location: start, length: ns.length - start))?.range(at: 1)
-        }
-        guard let r = found else { return nil }
-        let after = ns.substring(from: r.location + r.length).trimmingCharacters(in: .whitespacesAndNewlines)
-        let a = after as NSString
-        if theDay.firstMatch(in: after, range: NSRange(location: 0, length: a.length)) != nil { return nil }
-        return (r.location, after)
-    }
-
-    /// The words after the "Sunday" that starts at `at`, or nil if it isn't there (the
-    /// transcript was rewritten); then the first "Sunday" near where it was.
-    static func afterWake(_ words: String, at: Int) -> String? {
-        let ns = words as NSString
-        guard at <= ns.length else { return nil }
-        let m = wake.firstMatch(in: words, options: .anchored, range: NSRange(location: at, length: ns.length - at))
-            ?? wake.firstMatch(in: words, range: NSRange(location: max(0, at - 12), length: ns.length - max(0, at - 12)))
-        guard let m else { return nil }
-        return ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func taskEnded(failed: Bool) {
@@ -533,92 +463,6 @@ final class Voice {
             else if text.count > 300, quiet > 1 { restartTask(needingWake: true) }
         default:
             break
-        }
-    }
-}
-
-/// All the words of one recognition task. Apple doesn't say whether the results after an utterance run on
-/// from it or begin again without it, so this takes either.
-struct Transcript {
-    private(set) var text = ""
-    /// The newest result, the words before it, and when in the audio it ends: 0 when iOS gave no times, as
-    /// it may in partial results.
-    private var words = "", before = "", end: TimeInterval = 0
-    /// The recognizer marked the newest result as the end of an utterance.
-    private var isOver = false
-    /// The last stretch that ended, and whether the results since then begin after it.
-    private var last: (words: String, before: String, end: TimeInterval)?
-    private var beginsAgain = false
-
-    mutating func take(_ new: String, from start: TimeInterval, to newEnd: TimeInterval, isOver newIsOver: Bool) {
-        let old = Self.split(words), now = Self.split(new)
-        let begins: Bool
-        // Times can say it begins again, never that it doesn't: doubled words can be deleted, lost ones are gone.
-        if end > 0, newEnd > 0, start > end {
-            begins = true
-        } else if isOver {
-            // Running on, it still has most of the utterance's words.
-            begins = old.filter(now.contains).count * 2 < old.count || now.count * 2 < old.count
-        } else {
-            // A correction never drops most of the words, except into digits.
-            begins = now.count * 2 < old.count && !new.contains(where: \.isNumber)
-        }
-        if isOver || begins {
-            last = (words, before, end)
-            beginsAgain = begins
-        } else if let last, last.end > 0, newEnd > 0, start > last.end {
-            beginsAgain = true
-        }
-        if let last { before = beginsAgain ? Self.join(last.before, last.words) : last.before }
-        (words, end, isOver) = (new, newEnd, newIsOver)
-        text = Self.join(before, new)
-    }
-
-    private static func join(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + " " + b }
-
-    private static func split(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }.map(String.init)
-    }
-}
-
-/// Hands the mic's buffers to the current recognition request from the audio thread, and keeps how
-/// loud the newest one was.
-final class Sink: @unchecked Sendable {
-    private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    /// The newest buffer in decibels, a piece at a time: iOS sends a tenth of a second at once,
-    /// which is too coarse to move to.
-    private var pieces: [Float] = []
-    private var arrived: TimeInterval = 0
-    private static let piece: TimeInterval = 0.025
-
-    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-
-    func append(_ b: AVAudioPCMBuffer) {
-        let loud = Self.measure(b)
-        lock.lock()
-        request?.append(b)
-        pieces = loud
-        arrived = ProcessInfo.processInfo.systemUptime
-        lock.unlock()
-    }
-
-    /// The newest buffer's loudness, played out over the time it lasts.
-    var loudness: Float {
-        lock.lock()
-        defer { lock.unlock() }
-        let age = ProcessInfo.processInfo.systemUptime - arrived
-        guard !pieces.isEmpty, age < 0.4 else { return -160 }
-        return pieces[min(pieces.count - 1, Int(age / Self.piece))]
-    }
-
-    private static func measure(_ b: AVAudioPCMBuffer) -> [Float] {
-        guard let samples = b.floatChannelData?[0] else { return [] }
-        let total = Int(b.frameLength), length = max(1, Int(b.format.sampleRate * piece))
-        return stride(from: 0, to: total, by: length).map { start in
-            var rms: Float = 0
-            vDSP_rmsqv(samples + start, 1, &rms, vDSP_Length(min(length, total - start)))
-            return rms > 0 ? 20 * log10(rms) : -160
         }
     }
 }

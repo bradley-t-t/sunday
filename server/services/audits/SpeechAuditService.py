@@ -307,7 +307,7 @@ def _stale(heard, said) -> list:
     return found
 
 
-# Reads sent_at, not answer_at: an answer landing mid-line is held (VoiceServer.wait_line_left), so
+# Reads sent_at, not answer_at: an answer landing mid-line is held (WaitGivenService.wait_line_left), so
 # only sending it early is the server's fault. A row with no sent_at falls back to answer_at.
 def _stale_waits(rows) -> list:
     """Wait lines still being heard when their answer was said: "still on it" under a done answer."""

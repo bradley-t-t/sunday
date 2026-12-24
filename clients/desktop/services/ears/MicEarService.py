@@ -29,12 +29,13 @@ sys.argv = [sys.argv[0], "", str(EAR_DIR)]
 import numpy as np          # noqa: E402
 import sounddevice as sd    # noqa: E402
 
-from services.ears import MacEarService as ear       # noqa: E402
+from constants.ears.EarConfig import OUT_RATE        # noqa: E402
+from services.ears import EarDingService, MacEarService as ear  # noqa: E402
 
 DUPLEX = os.environ.get("SUNDAY_EAR_DUPLEX") == "1"
 ECHO_TAIL_S = 0.3           # the room's echo of the last thing played, still not listened to
 MIC_FRAME = ear.FRAME_BYTES // 2        # 10 ms of 16 kHz samples
-OUT_FRAME = ear.OUT_RATE // 100         # 10 ms of 48 kHz samples
+OUT_FRAME = OUT_RATE // 100         # 10 ms of 48 kHz samples
 
 
 def _device(var: str):
@@ -59,7 +60,7 @@ class DeviceAudio:
         self.mic = sd.RawInputStream(samplerate=ear.RATE, channels=1, dtype="int16",
                                      blocksize=MIC_FRAME, device=_device("SUNDAY_EAR_INPUT"),
                                      callback=self._heard)
-        self.speaker = sd.RawOutputStream(samplerate=ear.OUT_RATE, channels=1, dtype="int16",
+        self.speaker = sd.RawOutputStream(samplerate=OUT_RATE, channels=1, dtype="int16",
                                           blocksize=OUT_FRAME, device=_device("SUNDAY_EAR_OUTPUT"),
                                           callback=self._play)
         self.mic.start()
@@ -102,7 +103,7 @@ class DeviceAudio:
 
     def ding(self):
         with self.lock:
-            self.chime += ear.chime_pcm()
+            self.chime += EarDingService.chime_pcm()
 
     def finish(self):
         with self.lock:
@@ -131,7 +132,7 @@ def _make_audio(on_audio, on_event):
 
 
 def _ding():
-    ear.dinged_at = time.monotonic()
+    EarDingService.dinged_at = time.monotonic()
     if _audio:
         _audio[0].ding()
 
