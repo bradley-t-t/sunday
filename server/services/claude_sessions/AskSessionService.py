@@ -25,8 +25,19 @@ async def his_sessions(n: int) -> list:
 
 async def ask_sessions(n: int) -> list:
     """Sessions for the parts of a typed request: /ask's own, as a timed question gets."""
-    got = await asyncio.gather(*(ask_session() for _ in range(n)))
-    return [(s, True) for s in got]
+    tasks = [asyncio.ensure_future(ask_session()) for _ in range(n)]
+    try:
+        return [(s, True) for s in await asyncio.gather(*tasks)]
+    except BaseException:
+        # A callback, not an await: a second cancel can't skip it, and it covers one still starting.
+        for t in tasks:
+            t.add_done_callback(_let_go_unused)
+        raise
+
+
+def _let_go_unused(t: asyncio.Task):
+    if not t.cancelled() and t.exception() is None:
+        let_go(t.result())
 
 
 ask_pool: list = []      # /ask's own warm sessions, out of the voice pool: their conversations are never the speaker's
