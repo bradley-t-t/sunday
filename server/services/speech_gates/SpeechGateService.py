@@ -215,11 +215,9 @@ def says_the_time(text: str, now: float) -> bool:
     return False
 
 
-# Rules A and E both exempt the assistant's own account of how it went wrong when asked, and the
-# prompt gives the replay's own-mistake sentence as ok, yet the judge refused it under E on 13 runs in
-# 15, and under A on 2 in 15 once E was settled. So after a how-or-why question, a reply whose every
-# sentence opens in the first person and stays in the past tense is not put to A or E. B, C and D are
-# still judged; a present-tense claim, a figure, or a sentence about anything else keeps both.
+# The judge refuses an honest account of its own mistake under E (13 runs in 15) and A (2 in 15), though the prompt
+# allows it. After a how-or-why question, a reply all in the first person and past tense skips both, never B, C or D;
+# a figure, a present claim or a sentence about anything else keeps both.
 OWN_ACCOUNT_QUESTION = re.compile(
     r"\b(?:how|why)\b[^?.!]*\b(?:happen\w*|wrong|old|stale|mistake\w*|miss\w*|give me|got that|get that|"
     r"said that|say that)\b|\bhow come\b|\bwhat went wrong\b", re.I)
