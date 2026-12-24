@@ -52,7 +52,7 @@ MAC_LIVE_FAIL=$HOME/routine-logs/mac-live-install.failed
 MAC_LIVE_TRIED=$HOME/routine-logs/mac-live-install.tried
 MAC_LIVE_RETRY=10     # minutes between tries; a Mac that doesn't answer is asleep, a wait
 MAC_LIVE_DIR=.sunday/live
-MAC_LIVE_FILES="clients/MacLive.py popup/services/presences/MacPresenceService.py"
+MAC_LIVE_PATHS="clients/MacLive.py clients/mac popup/services/presences/MacPresenceService.py"
 # A deploy whose gate gave the slot up because the host was too busy for its checks (exit 75) is a
 # release not yet tried: it is held here, retried every run, and raised only if the host never
 # quietens, since a busy minute is a wait and a wait raises nothing.
@@ -187,16 +187,18 @@ elif [ "$IOS_HAD" != "$IOS_NEW" ]; then
   rm -f "$IOS_FAIL" "$IOS_WAIT" "$IOS_UNSURE"
 fi
 # The Mac's live push: copied to the Mac when this release moved its code, or when no copy is
-# recorded yet, which is how the first run moves the LaunchAgent off the Mac's checkout.
+# recorded yet, which is how the first run moves the LaunchAgent off the Mac's checkout. MAC_LIVE_TRIED
+# names the paths too, so a release tried without all of them is tried again at once.
+MAC_LIVE_FILES=$(git -C "$SRC/Sunday" ls-tree -r --name-only "$WANT" -- $MAC_LIVE_PATHS)
 MAC_LIVE_HAD=$(cat "$MAC_LIVE_STATE" 2>/dev/null)
 if [ "$MAC_LIVE_HAD" != "$WANT" ]; then
   if [ -n "$MAC_LIVE_HAD" ] && git -C "$SRC/Sunday" cat-file -e "$MAC_LIVE_HAD" 2>/dev/null \
-     && git -C "$SRC/Sunday" diff --quiet "$MAC_LIVE_HAD" "$WANT" -- $MAC_LIVE_FILES; then
+     && git -C "$SRC/Sunday" diff --quiet "$MAC_LIVE_HAD" "$WANT" -- $MAC_LIVE_PATHS; then
     echo "$WANT" > "$MAC_LIVE_STATE"      # main moved without touching the push: the Mac's copy is still main's
     rm -f "$MAC_LIVE_FAIL"
-  elif [ "$(cat "$MAC_LIVE_TRIED" 2>/dev/null)" != "$WANT" ] \
+  elif [ "$(cat "$MAC_LIVE_TRIED" 2>/dev/null)" != "$WANT $MAC_LIVE_PATHS" ] \
        || [ -n "$(find "$MAC_LIVE_TRIED" -mmin "+$MAC_LIVE_RETRY" 2>/dev/null)" ]; then
-    echo "$WANT" > "$MAC_LIVE_TRIED"
+    echo "$WANT $MAC_LIVE_PATHS" > "$MAC_LIVE_TRIED"
     MAC_LIVE_TAR=$HOME/routine-logs/mac-live.tar
     MAC_LIVE_LOG=$HOME/routine-logs/mac-live-install.log
     MAC_LIVE_TMP=$(mktemp -d)
@@ -438,10 +440,20 @@ fi
 # The ~/bin jobs call server/ code by path, so update them only when this release's server/ was
 # installed. Copies are moved in by rename, so this running script finishes on the old file.
 if [ -n "$installed" ]; then
+  # The modules sunday-device-check.py imports go in before it, and it waits for a copy that failed.
+  CHECKS=services/device_checks
+  CHECKS_IN=1
+  if [ -d "ops/$CHECKS" ] && ! diff -rq -x __pycache__ "ops/$CHECKS" "$HOME/bin/$CHECKS" >/dev/null 2>&1; then
+    rm -rf "$HOME/bin/$CHECKS.new"
+    mkdir -p "$HOME/bin/services" && cp -Rp "ops/$CHECKS" "$HOME/bin/$CHECKS.new" && rm -rf "$HOME/bin/$CHECKS" \
+      && mv "$HOME/bin/$CHECKS.new" "$HOME/bin/$CHECKS" && echo "$(date -Is) updated ~/bin/$CHECKS" \
+      || { CHECKS_IN=; echo "$(date -Is) update of ~/bin/$CHECKS failed"; WHY="${WHY:-update of ~/bin/$CHECKS failed}"; }
+  fi
   for f in voice-autodeploy.sh work-pickup.py sunday-device-check.py speech-audit-run.sh design-upkeep-run.sh \
            claude-update-tick.sh supabase-mcp-refresh.py; do
     [ -f "ops/$f" ] && [ -f "$HOME/bin/$f" ] || continue
     cmp -s "ops/$f" "$HOME/bin/$f" && continue
+    [ "$f" = sunday-device-check.py ] && [ -z "$CHECKS_IN" ] && continue
     case $f in *.sh) bash -n "ops/$f" 2>/dev/null || { echo "$(date -Is) ops/$f does not parse; ~/bin keeps the old copy"
       WHY="${WHY:-ops/$f does not parse, so ~/bin kept the old copy}"; continue; } ;; esac
     cp -p "ops/$f" "$HOME/bin/$f.new" && chmod +x "$HOME/bin/$f.new" && mv "$HOME/bin/$f.new" "$HOME/bin/$f" \
