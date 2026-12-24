@@ -19,7 +19,7 @@ CODE_EXT = (".js", ".html", ".css", ".woff2")
 # Python as shipped (the scripts, and the modules mac_ear.py imports), and the audio helper's source, shipped beside the binary so a change is seen.
 # The Mac's icon is compiled into the app, so its sources are shipped beside it for the same reason.
 SHIPPED_RES = {"win": ["audio-playing.ps1", "icon.ico"], "mac": [
-    "icon.icon/icon.json", "icon.icon/Assets/sun.svg", "icon.icon/Assets/glass.svg",
+    "icon.icon/icon.json", "icon.icon/Assets/arcs.svg", "icon.icon/Assets/core.svg",
     "ear/mac_ear.py", "ear/mac_presence.py", "ear-audio.swift", "ear/constants/ears/EarConfig.py",
     *(f"ear/services/ears/{n}.py" for n in ("EarDingService", "EarHelperService", "EarLevelService", "EarLogService",
                                             "EarSpeakerService", "EarWakeWordService"))]}

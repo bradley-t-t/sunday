@@ -31,7 +31,7 @@ struct WidgetFaceView: View {
 
     private var talkSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HorizonMark(size: 46)
+            ReactorMark(size: 46)
             Spacer(minLength: 8)
             Text("Talk to Sunday")
                 .font(.headline)
@@ -68,7 +68,7 @@ struct WidgetFaceView: View {
     private var statusSmall: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                HorizonMark(size: 32)
+                ReactorMark(size: 32)
                 Spacer()
                 readyPill
             }
@@ -116,7 +116,7 @@ struct WidgetFaceView: View {
     private var medium: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                HorizonMark(size: 40)
+                ReactorMark(size: 40)
                 Spacer(minLength: 6)
                 Text("Sunday").font(.subheadline.weight(.semibold))
                 Text(readyWord)
@@ -184,7 +184,7 @@ struct WidgetFaceView: View {
             ZStack {
                 accessoryBackground
                 VStack(spacing: 1) {
-                    HorizonMark(size: 24)
+                    ReactorMark(size: 24)
                     Text(status.piOnline ? "On" : "Off").font(.system(size: 11, weight: .semibold))
                 }
             }
@@ -193,7 +193,7 @@ struct WidgetFaceView: View {
     }
 
     private func named(_ words: String) -> some View {
-        Label { Text(words) } icon: { HorizonMark(size: 17) }
+        Label { Text(words) } icon: { ReactorMark(size: 17) }
     }
 
     @ViewBuilder private var rectangular: some View {
@@ -226,7 +226,7 @@ struct WidgetFaceView: View {
     }
 
     private var inline: some View {
-        Label(status.lastAnswerAt.map { "Sunday · " + $0.shortTime } ?? "Sunday · \(onlineWord)", image: "HorizonMark")
+        Label(status.lastAnswerAt.map { "Sunday · " + $0.shortTime } ?? "Sunday · \(onlineWord)", image: "ReactorMark")
     }
 }
 
@@ -246,7 +246,7 @@ struct LiveActivityFace: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HorizonMark(size: markSize, ink: Theme.ink, sun: Theme.core(state))
+            ReactorMark(size: markSize, ink: Theme.ink, core: Theme.core(state))
             VStack(alignment: .leading, spacing: 1) {
                 Text(line)
                     .font(.headline)
@@ -279,7 +279,7 @@ struct LiveActivityFace: View {
 enum Island {
     struct Leading: View {
         var state: ReactorState
-        var body: some View { HorizonMark(size: 22, ink: .white, sun: Theme.core(state)) }
+        var body: some View { ReactorMark(size: 22, ink: .white, core: Theme.core(state)) }
     }
 
     struct Trailing: View {
