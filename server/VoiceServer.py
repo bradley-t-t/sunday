@@ -30,11 +30,11 @@ from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
     ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
     ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
-    NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD,
-    OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL,
-    OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn,
-    SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S,
-    VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+    NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB,
+    OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN,
+    OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT,
+    SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, TURN_CHECK, UNNAMED_CLOSE_S, VOICE,
+    WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, whose_voice
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -48,9 +48,9 @@ from services.conversations import HistoryService as history
 from services.devices import MuteService as mute
 from services.devices.CubeRegistryService import (
     arb, at_it_now, computer_playing, computers, cubes, cubes_hearing, cubes_listening, home_cubes, keep_over,
-    light_on, orphans, others_listening, others_saying_trigger, over_claim, over_live, over_woken, overlay_line,
-    overlays, playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state,
-    sounding, speakers, tell_computer_audio, TRIGGER_SAID, viewers, words_past_name)
+    light_on, orphans, others_saying_trigger, over_claim, over_live, over_woken, overlay_line, overlays,
+    playing_machines, said_around, said_lately, said_to_sunday, set_computer_audio, set_overlay_state, speakers,
+    tell_computer_audio, viewers, words_past_name)
 from services.devices.MuteService import set_muted
 from services.dictations.HouseDictationService import dictate, dictating, route_dictating
 from services.events.PopupSyncService import keep_in_sync, snapshot, start_chats
@@ -65,9 +65,10 @@ from services.modes.AlwaysDeviceService import (
 from services.modes.TalkSwitchService import convo, switch_talk, talk_status, talk_upkeep
 from services.outputs import OutboxService as outbox
 from services.outputs.AnnouncementService import announce_news, seed_repeats
+from services.outputs.CubeSpeakerService import CubeSpeaker
 from services.outputs.SpeechOutService import (
-    _seqs, active, broadcast, guard, late_busy, late_items, late_targets, late_worker, LateItem, log_said, new_qid,
-    queued, speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+    active, broadcast, guard, late_busy, late_items, late_targets, late_worker, LateItem, log_said, new_qid, queued,
+    speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance)
 from services.phones.PhoneAnswerService import phone_answer, phone_noted
 from services.phones.PhoneKeyService import phone_key, phone_keyed
 from services.phones.PhonePromiseService import phone_pickup
@@ -86,16 +87,14 @@ from services.startups.OptionalPartService import _missing, chats, jobs, live, r
 from services.utterances import NonspeechService as nonspeech
 from services.voices import ElevenTTSService as eleven_tts
 from services.voices.VoiceModelService import (
-    clauses, envelope, ENVELOPE_STEP, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE, quiet_tail,
-    speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed, TTS_RATE, turn_ender,
-    voice_rules, voiceprint)
-from services.voices.VoiceStreamService import eleven, kokoro, prefetched, prefetched_stream, tts_stream
+    go_on, loudness, new_vad, notes, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed,
+    TTS_RATE, turn_ender, voice_rules, voiceprint)
+from services.voices.VoiceStreamService import eleven, kokoro
 from services.waits.WaitGivenService import wait_feedback, wait_landed, wait_lines
 from utils.environments.EnvironmentUtility import env_float, env_int
 from utils.files.FileUtility import write_json
 from utils.replies import BrevityUtility as brevity
 from utils.responses.HTTPResponseUtility import respond
-from utils.spoken_forms import SpokenFormUtility as spoken
 from utils.spoken_forms.SpokenFormUtility import brief
 
 # Every model process (the sessions, the judges, the spares, the jobs) runs niced below the
@@ -118,17 +117,6 @@ TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's a
 
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
-
-
-class Speaking:
-    """Where one run of CubeSession.speak has got to."""
-
-    def __init__(self, turn, qid: str | None, utt: dict | None):
-        self.turn, self.qid, self.utt = turn, qid, utt
-        self.holding = False     # the speaker is held
-        self.said = False        # some of it has been sent to play
-        self.before = ""         # the sentence said just before, in this answer
-        self.last_tail = 0.0     # the silence the last clip sent ended on
 
 
 class Overheard:
@@ -174,7 +162,7 @@ class SpokenAnswer:
         self.cube, self.said, self.me, self.barge, self.segment = cube, said, me, barge, segment
         self.playing, self.redirect_note = playing, redirect_note
         self.qid, self.heard, self.spk = said.qid, said.heard, said.spk
-        self.sentences, self.utt, self.speaker = cube.start_speaker(self.qid, self.heard, said.followup, me,
+        self.sentences, self.utt, self.speaker = cube.speaker.start_speaker(self.qid, self.heard, said.followup, me,
                                                                     said.t_end0)
         self.spoken = []
         self.held = None         # what was written but not yet spoken, once a reply runs long
@@ -433,7 +421,7 @@ class SpokenAnswer:
         await sentences.put(None)
         await self.speaker
         # The stopwatch: every spoken turn's steps from the speaker's last word, in the speech log.
-        stopwatch = self.cube.stopwatch(qid, heard, utt, said.t_end0, said.t_text, t_ready, said.end_why0,
+        stopwatch = self.cube.speaker.stopwatch(qid, heard, utt, said.t_end0, said.t_text, t_ready, said.end_why0,
                                         "split" if self.parts else "quick" if self.quick_said else "code" if qid in by_code else "agent")
         log.info("stopwatch %s: text %s ms, first sound %s ms, answer %s ms (%s)%s", qid, stopwatch["text_ms"],
                  stopwatch["first_sound_ms"], stopwatch["answer_ms"], stopwatch["by"],
@@ -555,6 +543,7 @@ class CubeSession:
         self.turned_down = 0.0         # when what it was saying was last turned down or stopped
         self.turned_down_why = ""
         self.listen_due = 0.0          # when a reply last asked it for a follow-up window
+        self.speaker = CubeSpeaker(self)
 
     async def send(self, **msg):
         kind = msg.get("type")
@@ -2602,28 +2591,6 @@ class CubeSession:
 
         await SpokenAnswer(self, said, me, barge, segment, playing, redirect_note).run()
 
-    def start_speaker(self, qid, heard: str, followup: bool, me, asked_end: float = 0.0) -> tuple:
-        """(the queue an answer's sentences go into, its utterance record, the task saying them).
-        asked_end: when this turn's question ended (said.t_end0), the clock its first sound is timed from."""
-        sentences: asyncio.Queue = asyncio.Queue()
-        utt = utterance(qid, "followup" if followup else "reply", heard, me.heard_at)
-        utt["device"] = self.device
-        utt["_asked_end"] = asked_end
-        me.utt = utt
-        speaker = asyncio.create_task(self.speak(sentences, qid, utt))
-        speaker.turn = me
-        return sentences, utt, speaker
-
-    def stopwatch(self, qid, heard: str, utt: dict, t_end0: float, t_text: float, t_ready, end_check: str,
-                  by: str, **extra) -> dict:
-        """A spoken turn's steps from the last word, into the speech log."""
-        ms = lambda t: int((t - t_end0) * 1000) if t else None   # noqa: E731
-        rec = {"kind": "timing", "at": time.time(), "qid": qid, "device": self.device, "heard": heard,
-               "text_ms": ms(t_text), "first_sound_ms": ms(utt.get("_first")), "answer_ms": ms(t_ready),
-               "by": by, "waiting_line": (utt.get("filler") or [""])[0], "end_check": end_check, **extra}
-        speech_log(rec)
-        return rec
-
     async def follow_up(self, me, reply: str):
         """Open a follow-up window after a reply: FOLLOWUP_WINDOW, or TALK_WINDOW mid-conversation; none
         after a goodbye. An uncleared Mac listen defers it until that listen closes."""
@@ -2647,7 +2614,7 @@ class CubeSession:
         # Whose words these were, for anything Claude's answer sends, pays or deletes (action_gate).
         note_turn(qid, source="voice", heard=heard, device=self.device, score=spk.get("score"), why=spk_why,
                   voice=whose_voice(spk, action))
-        sentences, utt, speaker = self.start_speaker(qid, heard, followup, me, t_end0)
+        sentences, utt, speaker = self.speaker.start_speaker(qid, heard, followup, me, t_end0)
         answer = TalkAnswer(qid, me, sentences, utt)
         tools_ran: list = []          # (name, args, what it was told)
         audio = talk.pcm16(segment) if segment is not None and len(segment) else None
@@ -2695,7 +2662,7 @@ class CubeSession:
         await sentences.put(None)
         await speaker
         reply = " ".join(st.text.strip() for st in answer.stretches if st.text.strip()).strip()
-        stopwatch = self.stopwatch(qid, heard, utt, t_end0, t_text, answer.t_ready, end_why0, brain.name,
+        stopwatch = self.speaker.stopwatch(qid, heard, utt, t_end0, t_text, answer.t_ready, end_why0, brain.name,
                                    tools=[name for name, _, _ in tools_ran])
         log.info("stopwatch %s: text %s ms, first sound %s ms (%s%s)", qid, stopwatch["text_ms"],
                  stopwatch["first_sound_ms"], brain.name, ", asked Claude" if tools_ran else "")
@@ -2776,39 +2743,6 @@ class CubeSession:
             return "That couldn't be done just now."
         return (said or "There's nothing to say about that.") + (f" (More, only if he asks: {unsaid})" if unsaid else "")
 
-    async def speak_said(self, chunk, qid, utt, turn, holding: bool) -> tuple:
-        """Play a talk-brain audio stretch through the normal speaker path, unvetted since it is already
-        sound. Returns (speaker held, anything played)."""
-        stream = chunk.audio()
-        pcm = await anext(stream, b"")
-        if not pcm:
-            return holding, False
-        if not holding:
-            while self.live().vad is not None:      # never into an open mic
-                await asyncio.sleep(0.2)
-            await self.voice.acquire()
-            holding = True
-            await self.begin_speech(turn, utt, qid, talk_mode.mode)
-        seq = next(_seqs)
-        await self.speech(json.dumps({"type": "sentence", "text": "", "seq": seq, "boot": BOOT}), seq)
-        began = max(time.monotonic(), self.live().play_until)
-        while pcm:
-            dev = await self.play(pcm, seq, qid)
-            if utt is not None:
-                dev.last_utt = utt
-            chunk.played += len(pcm)
-            pcm = await anext(stream, b"")
-        text = chunk.text.strip()
-        dev = self.live()
-        dev.timeline.append((began, dev.play_until, text))
-        if TRIGGER_SAID.search(text.lower()):
-            dev.trigger_until = dev.play_until + 1.0
-        await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
-        await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
-        if utt is not None:
-            utt["_sent"].append((text, "sentence", dev.play_until))
-        return holding, True
-
     async def announce(self, text: str, qid: str, source: str = "say", since: float | None = None):
         """Speak an announcement the popups already know by qid. since: where the repeat guard starts
         comparing (repeat_guard.since_for)."""
@@ -2822,7 +2756,7 @@ class CubeSession:
         me.utt = utt
         self.t_end = time.monotonic()
         try:
-            await self.speak(queued(utt, text), qid, utt)
+            await self.speaker.speak(queued(utt, text), qid, utt)
             log_said(utt)
         except asyncio.CancelledError:
             log_said(utt, getattr(me, "cut_cause", "") or "disconnect")
@@ -2847,7 +2781,7 @@ class CubeSession:
         self.t_end = time.monotonic()
         why = ""
         try:
-            await self.speak(queued(utt, item.text), item.qid, utt)
+            await self.speaker.speak(queued(utt, item.text), item.qid, utt)
             began = utt.get("_first")
             if began is None:
                 log_said(utt)
@@ -2880,221 +2814,6 @@ class CubeSession:
         log_said(utt)
         broadcast(type="done", id=item.qid)
         return "heard"
-
-    async def spoken(self, qid: str, until: float):
-        """Tell the popups when this query's reply has finished playing on the cube, or
-        was cut off."""
-        sounding[qid] = sounding.get(qid, 0) + 1
-        try:
-            while (left := min(until, self.live().play_until) - time.monotonic()) > 0:
-                await asyncio.sleep(min(left, 0.5))
-        finally:
-            sounding[qid] -= 1
-            if sounding[qid] <= 0:
-                sounding.pop(qid, None)
-        broadcast(type="spoken", id=qid)
-
-    async def hush(self, seconds: float, seq: int):
-        """A pause in what the cube plays, sent as silence in the same stream."""
-        if seconds < 0.02:
-            return
-        await self.play(bytes(int(seconds * OUT_RATE) * 2), seq)
-
-    async def play(self, pcm: bytes, seq, qid=None) -> "CubeSession":
-        """Sends sentence seq and advances the playback clock (the cube never reports the end).
-        Returns the cube's connection now. qid: whose speech, for the popups; a pause has none."""
-        for i in range(0, len(pcm), 8192):
-            await self.speech(pcm[i:i + 8192], seq)
-        dev = self.live()
-        now = time.monotonic()
-        starts = max(now, dev.play_until)
-        dev.play_until = starts + len(pcm) / (OUT_RATE * 2)
-        self.box.ends[seq] = dev.play_until
-        if qid and viewers:
-            with contextlib.suppress(Exception):     # never in the way of the audio itself
-                broadcast(type="envelope", id=qid, step=ENVELOPE_STEP, v=envelope(pcm),
-                          **{"in": round(starts - now, 3)})
-        return dev
-
-    async def begin_speech(self, turn, utt: dict | None, qid, how: str = ""):
-        """The speaker is taken: the stopwatch's first sound, and speak_start to the cube."""
-        if turn:
-            turn.talking = True
-            turn.voiced = True
-        # Timed from this turn's last word, never self.t_end: that moves with every later listen,
-        # barge-in and announcement, so it reads seconds short. Speech with no question is untimed.
-        asked_end = (utt or {}).get("_asked_end") or 0.0
-        if asked_end:
-            ms = int((time.monotonic() - asked_end) * 1000)
-            last_turn.update(at=time.time(), latency_ms=ms)
-            log.info("audio %d ms after end of speech%s", ms, f" ({how})" if how else "")
-        else:
-            log.info("audio for unprompted speech%s", f" ({how})" if how else "")
-        if utt is not None:
-            utt.setdefault("_first", time.monotonic())
-        await self.speech(json.dumps({"type": "speak_start", "rate": OUT_RATE}))
-        broadcast(type="speaking", id=qid, device=self.device, ear=self.ear)
-
-    async def let_go(self, turn):
-        """Give the speaker back: speak_end to the cube."""
-        await self.speech(json.dumps({"type": "speak_end"}))
-        if turn:
-            turn.talking = False
-        self.voice.release()
-
-    async def speak(self, sentences: asyncio.Queue, qid: str | None = None, utt: dict | None = None):
-        """Speak sentences as they arrive, holding the speaker only while there is something to say and
-        never while someone talks, so another question can go first."""
-        me = asyncio.current_task()
-        turn = getattr(me, "turn", None)
-        qid = qid or getattr(turn, "qid", None)
-        line = Speaking(turn, qid, utt)
-        try:
-            while (chunk := await sentences.get()) is not None:
-                if isinstance(chunk, talk.Said):
-                    # The talk brain's own speech: sound it made, not words to voice here.
-                    line.holding, played = await self.speak_said(chunk, qid, utt, turn, line.holding)
-                    line.said = line.said or played
-                    if line.holding and sentences.empty():
-                        await self.let_go(turn)
-                        line.holding = False
-                    continue
-                await self.speak_line(line, chunk, sentences)
-            if line.holding:
-                await self.speech(json.dumps({"type": "speak_end"}))
-        finally:
-            if line.holding:
-                if turn:
-                    turn.talking = False
-                self.voice.release()
-            if line.said and qid:
-                spawn(self.spoken(qid, self.live().play_until))
-        if not self.turns - {turn} and self.live().vad is None:
-            await self.send(type="idle")
-            broadcast(type="idle")
-
-    async def speak_line(self, line: "Speaking", chunk, sentences: asyncio.Queue):
-        """One sentence of the answer, vetted and then played a piece at a time."""
-        utt = line.utt
-        text = speakable(chunk)
-        if not text:
-            return
-        # The repeat guard: a line that repeats what the listener has already heard is never said,
-        # whichever path sent it. First the free check, before any voice is made for it.
-        if not await vet_line(chunk, text, utt, self.device, final=False):
-            return
-        # The voice is given the line the way a person says it (SpokenFormUtility.py); the guard,
-        # the logs and the events keep it as written.
-        said_text = spoken.form(text)
-        # ElevenLabs phrases a whole sentence better and streams it fast; Kokoro makes a piece
-        # before playing any, so it gets one clause at a time.
-        pieces = [said_text] if not eleven.unavailable() else clauses(said_text)
-        cursor = 0
-        seq = None
-        vetted = refused = False
-        for n, piece in enumerate(pieces):
-            # Made while the cube is still playing the piece before it. ElevenLabs
-            # arrives in chunks and each goes to the cube as it lands; the local voice in one.
-            at = max(said_text.find(piece, cursor), 0)
-            cursor = at + len(piece)
-            audio = prefetched_stream(piece) if piece == said_text and piece in prefetched \
-                else tts_stream(piece, said_text, at, line.before)
-            continuing = line.holding and n == 0
-            pcm = await anext(audio, b"")
-            if not pcm:
-                continue
-            if not line.holding:
-                # Wait rather than play into an open mic; a late answer also waits for a newer
-                # question's answer.
-                await self.wait_to_speak(utt)
-                if utt is not None and chunk in utt.get("filler", ()) and utt.get("_answered"):
-                    # The answer was ready before the filler made a sound: it is never said.
-                    with contextlib.suppress(Exception):
-                        await audio.aclose()
-                    refused = True
-                    break
-                vetted = True
-                refused = await self.take_speaker(line, chunk, text)
-            elif not vetted:
-                vetted = True
-                refused = not await vet_line(chunk, text, utt, self.device)
-            if refused:
-                with contextlib.suppress(Exception):
-                    await audio.aclose()
-                break
-            if seq is None:
-                seq = next(_seqs)
-            following = pieces[n + 1] if n + 1 < len(pieces) else None
-            await self.play_piece(line, piece, following, pcm, audio, seq, continuing)
-        if refused:
-            # Not a sound of it went out. The speaker goes back if nothing else is ready.
-            if line.holding and sentences.empty():
-                await self.let_go(line.turn)
-                line.holding = False
-            return
-        if seq is not None:
-            # The cube plays a sentence it holds whole, and drops one it lost half of.
-            await self.speech(json.dumps({"type": "sentence_end", "seq": seq}), seq)
-        line.before = said_text
-        if utt is not None:
-            utt["_sent"].append((text, "filler" if chunk in utt["filler"] else "sentence",
-                                 self.live().play_until))
-        if sentences.empty():
-            # Nothing more ready: give the speaker back while the rest is worked out.
-            await self.let_go(line.turn)
-            line.holding = False
-
-    async def wait_to_speak(self, utt: dict | None):
-        """Holds an answer back while the speaker must stay quiet."""
-        since = time.monotonic()
-        while self.live().vad is not None or (others_listening(self.live()) and
-                                              time.monotonic() - since < OTHER_MIC_WAIT) \
-                or (utt is not None and "_wait" in utt and utt["_wait"]()):
-            await asyncio.sleep(0.2)
-
-    async def take_speaker(self, line: "Speaking", chunk, text: str) -> bool:
-        """Take the speaker and check the line a last time. True when the line is refused."""
-        await self.voice.acquire()
-        line.holding = True     # from here a cancel gives the speaker back (finally)
-        # Then the deciding check, with the speaker held and just before the
-        # first sound, against everything really said by now on every speaker.
-        refused = not await vet_line(chunk, text, line.utt, self.device)
-        if refused:
-            line.holding = False
-            self.voice.release()
-        else:
-            await self.begin_speech(line.turn, line.utt, line.qid)
-        return refused
-
-    async def play_piece(self, line: "Speaking", piece: str, following: str | None, pcm: bytes, audio, seq: int,
-                         continuing: bool):
-        """Play one clause as its audio arrives."""
-        # Tell the cube what it is about to say, so its own "Sunday" or "stop" is never taken for the speaker's.
-        await self.speech(json.dumps({"type": "sentence", "text": piece, "seq": seq, "boot": BOOT}), seq)
-        if continuing:
-            # The pause between two sentences of one answer, less any the cube has
-            # already sat through waiting for this one.
-            waited = max(0.0, time.monotonic() - self.live().play_until)
-            await self.hush(PAUSE_SENTENCE - line.last_tail - waited, seq)
-        tagged = bool(TRIGGER_SAID.search(piece.lower()))
-        began = max(time.monotonic(), self.live().play_until)
-        tail = 0.0
-        while pcm:
-            tail = quiet_tail(pcm, tail)
-            dev = await self.play(pcm, seq, line.qid)
-            if tagged:
-                # Another device's wake word can hear this one say "Sunday".
-                dev.trigger_until = dev.play_until + 1.0
-            line.said = True
-            if line.utt is not None:
-                dev.last_utt = line.utt
-            pcm = await anext(audio, b"")
-        if following is not None:
-            await self.hush(pause_between(piece, following) - tail, seq)
-        line.last_tail = tail
-        # When each clause plays, so what the open ear hears can be checked against it.
-        self.live().timeline.append((began, self.live().play_until, piece))
-        await self.speech(json.dumps({"type": "clause_end", "seq": seq}), seq)
 
 
 TOOL_LABELS = {
