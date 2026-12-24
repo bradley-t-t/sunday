@@ -24,7 +24,8 @@
 2. Clone this repo and run `deploy/deploy-pi.sh`.
 3. Put back `~/.config/owner/owner.json`, `~/.claude/config/machine.env` and the private files in `~/live-agent`.
 4. Copy the jobs in `ops/` to `~/bin`: the autodeploy only refreshes copies already there.
-5. Run `deploy/deploy-server.sh`, then `~/bin/voice-autodeploy.sh --force` for the rest.
+5. Run `deploy/deploy-server.sh`, then `~/bin/voice-autodeploy.sh --force` for the rest. Exit 75 means
+   another run, or an iPhone install or replay it started, is still going: run it again when that ends.
 
 ## Rebuilding the cube
 
