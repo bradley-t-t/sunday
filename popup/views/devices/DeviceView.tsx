@@ -1,6 +1,5 @@
-// Sunday's Devices window: every TV and computer in the house, and the one picked as a remote for its
-// kind. With room, the devices are a column on the left; in a narrow window they are a row of chips
-// over the remote. The devices and what they can do are the Core's.
+// Sunday's Devices window: every TV and computer in the house, and the one picked as a remote for its kind.
+// The devices and what they can do are the Core's.
 
 import { RefreshCw } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
