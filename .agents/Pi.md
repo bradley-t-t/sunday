@@ -19,9 +19,6 @@ Read before changing `deploy/pi/`, `site/`, or rebuilding the Pi or the cube.
   reveal them. `deploy/deploy-site.sh` stops when either is missing.
 - The cube's factory files and firmware: they belong to ThirdReality, Amlogic and their suppliers.
 
-The private originals of all of these are in the archived private repos `sunday-pi` (the Pi) and
-`sunday-cube` (the speaker). Neither is changed any more.
-
 ## Rebuilding the Pi
 
 1. Raspberry Pi OS 64-bit (Debian 12) with the user `sunday`, then add the NodeSource, Docker and
