@@ -71,6 +71,7 @@ from services.outputs.SpeechOutService import (
     talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
 from services.phones.PhoneJobService import phone_find, PHONE_FIND_LABEL, phone_jobs, phone_recall, phone_unanswered
 from services.phones.PhoneKeyService import phone_key, phone_keyed
+from services.phones.PhonePromiseService import phone_kept, phone_pickup, phone_promise
 from services.phones.TwinQuestionService import twin_claim, twin_logged, twin_note, twin_of
 from services.pictures.LiveNowService import keep_live, live_now, with_now
 from services.pronunciations import PronunciationService as pronounce
@@ -94,7 +95,7 @@ from services.waits import WaitLineService as waits
 from services.waits.WaitGivenService import (
     wait_feedback, wait_given, wait_landed, wait_line_for, wait_line_got, wait_line_left, wait_lines, waits_given)
 from utils.environments.EnvironmentUtility import env_float, env_int
-from utils.files.FileUtility import read_json, write_json
+from utils.files.FileUtility import write_json
 from utils.replies import BrevityUtility as brevity
 from utils.responses.HTTPResponseUtility import respond
 from utils.spoken_forms import SpokenFormUtility as spoken
@@ -310,49 +311,6 @@ async def phone_late(heard: str, work: asyncio.Future, asked: float, qid: str = 
     except Exception:
         log.exception("phone: the late answer to %r could not be sent", heard[:80])
     phone_kept(qid)
-
-
-# Phone answers still owed, kept until sent or handed to a job, so a restart can't drop them.
-PHONE_OPEN = DATA / "phone_open.json"
-PHONE_OPEN_HOURS = 6        # older than this, a promise isn't picked back up
-
-
-def _phone_open() -> dict:
-    return read_json(PHONE_OPEN)
-
-
-def _phone_open_put(open_: dict):
-    try:
-        write_json(PHONE_OPEN, open_)
-    except OSError:
-        log.exception("phone: the open questions could not be kept")
-
-
-def phone_promise(qid: str, heard: str, asked: float):
-    if qid:
-        _phone_open_put({**_phone_open(), qid: {"heard": heard, "asked": asked}})
-
-
-def phone_kept(qid: str):
-    open_ = _phone_open()
-    if qid and open_.pop(qid, None) is not None:
-        _phone_open_put(open_)
-
-
-def phone_pickup():
-    """At start, hand each phone answer the last run still owed to a job, unless it already has one."""
-    open_ = _phone_open()
-    if not open_ or voice_jobs.job_runner is None:
-        return
-    for qid, q in list(open_.items()):
-        heard, asked = str((q or {}).get("heard") or ""), float((q or {}).get("asked") or 0)
-        if heard and time.time() - asked < PHONE_OPEN_HOURS * 3600 and not voice_jobs.job_runner.for_question(qid):
-            if phone_find(heard, qid):
-                log.info("phone: %r was cut off by a restart before its answer was sent: picked back up", heard[:80])
-            else:
-                continue            # no job could start: tried again at the next start
-        open_.pop(qid, None)
-    _phone_open_put(open_)
 
 
 # The rates a phone WAV may be asked for. Both voices are made at 24 kHz, so 24 kHz loses
