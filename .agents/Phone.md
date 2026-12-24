@@ -9,9 +9,6 @@ phone key in `X-Sunday-Key`.
   file under `phone/` but `requirements.txt` may share a path with one under `server/`.
 - `phone/services/trucks/TruckService.py`: one truck command or status read through Uconnect
   (py-uconnect); prints one JSON line. `phone/utils/trucks/TruckStatusUtility.py` words a status read.
-- `phone/services/briefings/`: the spoken drive briefing, built with no model.
-- `phone/services/feeds/HomeFeedService.py`: the app's live picture, sent as it changes.
-- `phone/constants/cars/CarConfig.py`: shared paths and times. `phone/services/files/CarFileService.py`: JSON files and the log.
 
 ## Questions
 
@@ -25,8 +22,7 @@ phone key in `X-Sunday-Key`.
 - Anything else goes to the voice server's `/phone` (or `/phone/text` for the streaming routes).
   The gateway voices the words through the voice server's localhost-only `/speak`.
 - Shortcuts can't play audio while it downloads, so the streaming shortcut fetches the answer a
-  piece at a time. Each piece is voiced at 24 kHz as soon as its words are in, so the first
-  sentence plays without waiting on the rest.
+  piece at a time, each voiced at 24 kHz as soon as its words are in.
 
 ## Chats
 
@@ -71,8 +67,6 @@ phone key in `X-Sunday-Key`.
 
 ## The truck
 
-    GET /car/status    the widgets' JSON
-
 - `TruckService.py` reads its login from CryptoFort (`uconnect-email`, `uconnect-password`,
   `uconnect-pin`) through `~/bin/with-credential.py` and runs under `venv/`.
 - Uconnect's remote-status snapshot can stay stale for days, and this truck supports no live
@@ -83,7 +77,7 @@ phone key in `X-Sunday-Key`.
   minutes means the truck is being driven. Range and tires count as current only while their
   report is under two hours old and the truck hasn't been driven since. Every answer names its
   source and time.
-- `/car/status` answers from files only and never wakes the truck: the last status read
+- `GET /car/status`, the widgets' JSON, comes from files only and never wakes the truck: the last status read
   (`state/truck-status.json`), the last command, the last briefing's words and the last answer's
   words (`state/last-answer.json`).
 
@@ -129,8 +123,7 @@ phone key in `X-Sunday-Key`.
       GET /car/routine?slot=morning|evening&wait=20[&test=1]   headers X-Sunday-Lat, X-Sunday-Lon
       GET /car/routine/result?id=<run>&wait=20
 
-- `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`, each
-  real one from before it starts.
+- `test=1` makes every check and sends nothing to the truck. Runs are kept in `state/routine.json`.
 
 ## What the app draws from
 

@@ -99,12 +99,10 @@ behind Tailscale Funnel), the same door the Sunday shortcut uses. It opens on th
 
 A Vocal Shortcut that hears "Sunday" runs the Sunday shortcut, built by
 `tools/services/shortcuts/PhoneShortcutService.py`. It dictates the question, asks `/phone` (at
-home) or the car gateway, and plays the answer. An answer past 15 seconds (`PHONE_ANSWER_S`) is one
-sentence saying it will follow, then a follow-up in the app.
+home) or the car gateway, and plays the answer.
 
 ## Truck routine
 
-- The routine runs on the Pi's own clock (Phone.md) and its result comes to the app as a follow-up.
 - Run Truck Routine is a Shortcuts action for a run by hand. It hands the Pi where the phone is (in
   headers, never the URL) and the Pi decides the rest (`phone/CarRoutine.py`). The answer is a
   notification: "Starting your truck", replaced by how it ended. If iOS stops the action early,
@@ -139,7 +137,6 @@ scripts/install.sh                        # from Terminal
 scripts/gui-run.sh scripts/install.sh     # over SSH, so signing can use the keychain
 ```
 
-- Or open `clients/ios/Sunday.xcodeproj` in Xcode and run it.
 - The Xcode project lists files by name and is generated from `clients/ios/project.yml` by
   XcodeGen. It takes whole folders, so a new, moved or deleted file needs only `xcodegen generate`; commit
   the project with it.
