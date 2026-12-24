@@ -147,6 +147,7 @@ class _Brain:
         self.billing = False      # the last failure was about money, which no spoken turn can fix
         self.probing = None       # the background check of a billing refusal, while it runs
         self.lock = asyncio.Lock()
+        self.linking = asyncio.Lock()    # one link is opened at a time
 
     def unavailable(self) -> str:
         if time.time() < self.failed_until:
@@ -224,14 +225,13 @@ class _Brain:
         return json.loads(msg)
 
     async def close(self, why: str = ""):
-        ws, self.ws = self.ws, None
+        ws, self.ws, reader, self.reader = self.ws, None, self.reader, None
         if ws is not None:
             self.log.info("%s: closing (%s)", self.label, why or "done")
             with contextlib.suppress(Exception):
                 await ws.close()
-        if self.reader is not None:
-            self.reader.cancel()
-            self.reader = None
+        if reader is not None:
+            reader.cancel()
 
     async def _ready(self, timeout: float, *args):
         """Connected (connect(*args)) with nothing stale queued, or Unavailable."""
