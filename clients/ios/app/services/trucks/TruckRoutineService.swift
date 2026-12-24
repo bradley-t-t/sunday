@@ -50,7 +50,11 @@ enum TruckRoutine {
         let client = SundayClient()
         do {
             var got = try await client.routine(slot: slot.rawValue, at: place?.coordinate, test: test, wait: 20)
-            if got.repeat { return }
+            if got.repeat {
+                // One still going, started by the Pi's clock or an earlier tap: it tells how it went itself.
+                if !got.done, !got.title.isEmpty { await notify(id, got.title, got.body, quiet: false) }
+                return
+            }
             if !got.title.isEmpty { await notify(id, got.title, got.body, quiet: !got.done) }
             let deadline = Date().addingTimeInterval(240)
             while !got.done, Date() < deadline {

@@ -109,6 +109,7 @@ sentence saying it will follow, then a follow-up in the app.
   headers, never the URL) and the Pi decides the rest (`phone/CarRoutine.py`). The answer is a
   notification: "Starting your truck", replaced by how it ended. If iOS stops the action early,
   the result comes as a follow-up. With no location from the automation, the app asks for one.
+  While a run is already going it says so, and how that one went comes as a follow-up, a skip included.
 - `sunday://truck-test?slot=morning` (or evening) runs it with Test on: every check and the
   notification, nothing sent to the truck.
 
