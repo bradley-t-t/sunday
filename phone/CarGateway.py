@@ -242,7 +242,9 @@ class Handler(BaseHTTPRequestHandler):
             lat, lon = header("X-Sunday-Lat"), header("X-Sunday-Lon")
             phone = (lat, lon) if lat is not None and lon is not None else None
             out = routine.ask(arg(q, "slot"), phone, arg(q, "test").lower() in ("1", "true", "yes"), wait)
-        return self.send_json(out, 200 if out.get("ok") else 400)
+        self.send_json(out, 200 if out.get("ok") else 400)
+        if out.get("done") and not out.get("repeat"):
+            routine.collected(out["id"])
 
     def routines(self):
         """The widgets' routines: every one on the Core and in Claude."""

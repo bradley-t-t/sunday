@@ -319,8 +319,6 @@ def _held(job, wait, until_stage):
             if left <= 0:
                 break
             _cond.wait(left)
-        if job.get("done"):
-            job["collected"] = True
         return view(job)
 
 
@@ -367,6 +365,13 @@ def result(run_id, wait=20.0) -> dict:
                 return _kept_view(run)
         return {"ok": False, "error": "no such run"}
     return _held(job, wait, until_stage=False)
+
+
+def collected(run_id):
+    """The app has this run's result, so it gets no follow-up. Called once the answer is written out."""
+    with _cond:
+        if run_id in jobs:
+            jobs[run_id]["collected"] = True
 
 
 # When the Pi runs each one on its own clock (cron).
