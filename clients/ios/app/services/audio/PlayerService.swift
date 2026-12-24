@@ -85,13 +85,11 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        nonisolated(unsafe) let piece = player
-        Task { @MainActor in self.ended(piece) }
+        Task { @MainActor in self.ended(player) }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         if let error { Log.failed("decoding a piece of the reply", error) } else { Log.failed("decoding a piece of the reply", "no reason given") }
-        nonisolated(unsafe) let piece = player
-        Task { @MainActor in self.ended(piece) }
+        Task { @MainActor in self.ended(player) }
     }
 }
