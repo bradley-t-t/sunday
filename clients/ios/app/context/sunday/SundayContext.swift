@@ -335,26 +335,19 @@ final class SundayContext {
 
     /// Reads the Pi's status, then adds the routine lines when that slower request comes back.
     private func refreshStatus() async {
-        var s = await StatusFetch.fetch()
-        fillHomeLines(&s)
-        keep(s)
+        await StatusFetch.fetch()
+        keep { fillHomeLines(&$0) }
         guard let list = try? await SundayClient().routines() else { return }
-        var now = SharedStore.snapshot ?? s
-        fillRoutineLines(list, &now)
-        keep(now)
+        keep { fillRoutineLines(list, &$0) }
     }
 
     private func homeChanged() {
-        var s = SharedStore.snapshot ?? StatusSnapshot()
-        fillHomeLines(&s)
-        keep(s)
+        keep { fillHomeLines(&$0) }
         updateActivity()
     }
 
-    private func keep(_ s: StatusSnapshot) {
-        guard s != SharedStore.snapshot else { return }
-        SharedStore.snapshot = s
-        WidgetCenter.shared.reloadAllTimelines()
+    private func keep(_ edit: (inout StatusSnapshot) -> Void) {
+        if SharedStore.change(edit) { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     /// Fills what needs the owner and what's running from the Pi's live picture, keeping the routine

@@ -40,7 +40,7 @@ enum SharedStore {
         return request
     }
 
-    static var snapshot: StatusSnapshot? {
+    static private(set) var snapshot: StatusSnapshot? {
         get {
             guard let data = defaults.data(forKey: "snapshot") else { return nil }
             return try? JSONDecoder().decode(StatusSnapshot.self, from: data)
@@ -50,12 +50,35 @@ enum SharedStore {
         }
     }
 
+    /// Changes the snapshot in one step, with the app and its widgets, which are two processes, kept
+    /// out of each other's way. True when it changed.
+    @discardableResult
+    static func change(_ edit: (inout StatusSnapshot) -> Void) -> Bool {
+        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+            ?? FileManager.default.temporaryDirectory
+        let lock = open(folder.appendingPathComponent("snapshot.lock").path, O_CREAT | O_RDWR, 0o600)
+        if lock >= 0 { flock(lock, LOCK_EX) }
+        defer {
+            defaults.synchronize()
+            if lock >= 0 {
+                flock(lock, LOCK_UN)
+                close(lock)
+            }
+        }
+        let old = snapshot
+        var new = old ?? StatusSnapshot()
+        edit(&new)
+        guard new != old else { return false }
+        snapshot = new
+        return true
+    }
+
     /// Keeps the app's own last answer, which can be newer than the Pi's copy.
     static func rememberAnswer(said: String) {
-        var s = snapshot ?? StatusSnapshot()
-        s.lastAnswer = said
-        s.lastAnswerAt = Date()
-        snapshot = s
+        change {
+            $0.lastAnswer = said
+            $0.lastAnswerAt = Date()
+        }
     }
 
     static func requestListen() { defaults.set(Date().timeIntervalSince1970, forKey: "listen-request") }
@@ -182,26 +205,23 @@ enum Loose {
 
 /// The Pi's read-only status door.
 enum StatusFetch {
+    @discardableResult
     static func fetch(timeout: TimeInterval = 10) async -> StatusSnapshot {
-        let old = SharedStore.snapshot
-        guard let request = SharedStore.request("/car/status", timeout: timeout) else { return offline(old) }
+        guard let request = SharedStore.request("/car/status", timeout: timeout) else { return offline() }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return offline(old) }
-            let s = StatusSnapshot.parse(data, keeping: old)
-            SharedStore.snapshot = s
-            return s
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return offline() }
+            SharedStore.change { $0 = StatusSnapshot.parse(data, keeping: $0) }
+            return SharedStore.snapshot ?? StatusSnapshot()
         } catch {
             Log.failed("reading the status", error)
-            return offline(old)
+            return offline()
         }
     }
 
-    private static func offline(_ old: StatusSnapshot?) -> StatusSnapshot {
-        var s = old ?? StatusSnapshot()
-        s.piOnline = false
-        SharedStore.snapshot = s
-        return s
+    private static func offline() -> StatusSnapshot {
+        SharedStore.change { $0.piOnline = false }
+        return SharedStore.snapshot ?? StatusSnapshot()
     }
 }
 
