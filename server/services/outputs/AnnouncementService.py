@@ -7,8 +7,8 @@ import time
 
 from constants.voices.VoiceConfig import log, spawn
 from services.outputs.SpeechOutService import (
-    broadcast, gate_log, guard, in_progress, late_add, late_find, late_join, LateItem, new_qid, precheck, repeat_refused,
-    SPEECH_LOG)
+    broadcast, gate_log, guard, in_progress, late_add, late_find, late_join, LateItem, new_qid, precheck,
+    repeat_refused, SPEECH_LOG)
 from services.repeats import RepeatGuardService as repeats
 from services.speech_gates import SpeechGateService as speech_gate
 from services.voices.VoiceModelService import speakable
