@@ -42,6 +42,7 @@ from services.answers.AskService import answer_parts, ask_text
 from services.answers.CodeAnswerService import by_code
 from services.answers.QuickVoiceService import may_race, quick_check, quick_checked, responder
 from services.barge_ins import BargeInService as bargein
+from services.barge_ins.CubeBargeService import CubeBarge
 from services.claude_sessions.AskSessionService import his_sessions
 from services.claude_sessions.VoiceSessionService import free_thread, inflight, pool, shared_context
 from services.conversations import HistoryService as history
@@ -544,6 +545,7 @@ class CubeSession:
         self.turned_down = 0.0         # when what it was saying was last turned down or stopped
         self.turned_down_why = ""
         self.listen_due = 0.0          # when a reply last asked it for a follow-up window
+        self.barges = CubeBarge(self)
         self.speaker = CubeSpeaker(self)
         self.announcer = Announcer(self)
 
@@ -778,7 +780,7 @@ class CubeSession:
         # sending it the rest of whatever was being said.
         log.info("stopped on %s by %s", self.device, data.get("by", "stop"))
         self.box.forget()
-        self.cut_off("stop")
+        self.barges.cut_off("stop")
         self.play_until = time.monotonic()
 
     async def _on_preroll(self, data: dict):
@@ -826,7 +828,7 @@ class CubeSession:
         if self.vad is not None:
             self.vad = None
         if self.barge is not None:
-            await self.release_barge(self.barge, go_on("stood down: " + why), "", getattr(self, "qid", None))
+            await self.barges.release_barge(self.barge, go_on("stood down: " + why), "", getattr(self, "qid", None))
         await self.send(type="standdown", why=why)
         if any(c.barge and self in c.barge["devices"] for c in cubes if c is not self):
             # The other device took this wake and the speaker is talking over this one: stay ducked.
@@ -942,7 +944,7 @@ class CubeSession:
         # A barge-in ducks every talking device rather than cutting it off, until BargeInService.py
         # decides. Real words only: a cough turns nothing down.
         talking = [d for d in [self] + [c for c in cubes if c is not self] if d.is_talking()]
-        self.barge = self.barge_context(talking) if talking else None
+        self.barge = self.barges.barge_context(talking) if talking else None
         self.open_mic(followup=not word, sure=word and sure)
         self.duck_later = [d for d in talking if d is not self]
         if self.words_ok:
@@ -1022,7 +1024,7 @@ class CubeSession:
                      self.device, ms, text)
             self.log_heard(qid, text, discarded="no words: no name in a wake over its own reply")
             self.vad = None
-            await self.release_barge(self.barge, go_on("no name over its own reply"), "", qid)
+            await self.barges.release_barge(self.barge, go_on("no name over its own reply"), "", qid)
             await self.close_mic(qid)
         else:
             # Its name may still turn up in what the speaker goes on to say (words_in).
@@ -1158,80 +1160,6 @@ class CubeSession:
     def is_talking(self) -> bool:
         return bool(self.saying_now()) or self.voice.locked() or self.play_until > time.monotonic() \
             or bool(self.sounding)
-
-    def barge_context(self, devices: list) -> dict:
-        tasks = [(d, t) for d in devices for t in d.saying_now()]
-        utts = [getattr(t, "utt", None) or {} for _, t in tasks]
-        # All sent and still playing on the device: what it is saying is its last utterance.
-        utts += [d.last_utt for d in devices if d.last_utt and d.play_until > time.monotonic()
-                 and not any(x is d for x, _ in tasks)]
-        return {"at": time.time(), "devices": devices, "tasks": tasks, "early": "",
-                "question": " / ".join(u.get("question", "") for u in utts if u.get("question")),
-                "saying": " ".join((u.get("intended") or " ".join(u.get("sentences", []))) for u in utts).strip(),
-                "talking": [{"qid": getattr(t, "qid", None), "device": d.device, "source": (getattr(t, "utt", None)
-                             or {}).get("source", "")} for d, t in tasks]}
-
-    async def stop_everything(self, why: str):
-        """Cancel every answer and announcement on every device, not just what seems to be playing, so
-        nothing more is sent after a stop."""
-        me = asyncio.current_task()
-        everyone = list(dict.fromkeys([self] + list(cubes)))
-        cut = [(d, t) for d in everyone for t in list(d.turns) + list(d.announcing) if t is not me and not t.done()]
-        log.info("%s: silencing %s; cancelling %d answer(s) and announcement(s)", why,
-                 ", ".join(d.device for d in everyone), len(cut))
-        await self.silence(everyone, "stop", cut)
-
-    async def silence(self, devices: list, cause: str, tasks=()):
-        """Stop at once: every answer and announcement speaking on these devices."""
-        for _, t in tasks:
-            if not t.done():
-                t.cut_cause = cause
-                t.cancel()
-        for dev in devices:
-            dev.cut_off(cause)
-            await dev.send(type="stop_audio")
-            dev.play_until = time.monotonic()
-
-    async def release_barge(self, barge: dict, verdict: dict, heard: str, qid) -> str:
-        """Act on a barge-in decision and log it: "stop" silences, "redirect" cuts what was
-        being said so the speaker's correction is answered, "continue" puts the volume back."""
-        if self.barge is barge:
-            self.barge = None
-        devices = list(dict.fromkeys(barge["devices"] + [self]))
-        alive = [(d, t) for d, t in barge["tasks"] if not t.done()]
-        decision = verdict["decision"]
-        speech_log({"kind": "barge", "at": time.time(), "qid": qid, "device": self.device, "text": heard,
-                    "decision": decision, "reason": verdict.get("reason", ""), "by": verdict.get("by", ""),
-                    "ms": verdict.get("ms", 0), "echo_words": verdict.get("echo", 0), "talking": barge["talking"], "question": barge["question"],
-                    "saying": barge["saying"][-300:], "still_talking": [d.device for d in devices if d.is_talking()],
-                    "after_s": round(time.time() - barge["at"], 2), "wake": not barge.get("over")})
-        log.info("barge-in %s (%s, by %s in %d ms): %s", decision.upper(), verdict.get("reason", ""),
-                 verdict.get("by", ""), verdict.get("ms", 0), heard or "(nothing)")
-        if decision == "stop":
-            await self.silence(devices, "stop", alive)
-            return decision
-        if decision == "redirect":
-            for _, t in alive:
-                t.cut_cause = "redirect"
-                t.cancel()
-            for dev in devices:
-                if any(d is dev for d, _ in alive) or (dev.play_until > time.monotonic() and not dev.voice.locked()):
-                    await dev.send(type="stop_audio")
-                    dev.play_until = time.monotonic()
-            if alive:
-                # Let what was cut record itself, so the correction is answered knowing it.
-                await asyncio.wait([t for _, t in alive], timeout=3)
-        for dev in devices:
-            await dev.send(type="duck", on=False)
-        return decision
-
-    def cut_off(self, cause: str) -> list:
-        """Stop every answer that is speaking and every announcement, recording why."""
-        talking = [t for t in self.turns if getattr(t, "talking", False)] + list(self.announcing)
-        for t in talking:
-            t.cut_cause = cause
-            t.cancel()
-        return talking
 
     def over_open(self, on: bool):
         """The device started or stopped streaming its mic while it talks."""
@@ -1409,7 +1337,7 @@ class CubeSession:
         stop_only = (OVER_AUDIO_GATE if AUDIO_GATE and computer_playing() else
                      "another device is listening" if any(c.vad is not None for c in cubes) else "")
         seg = {"from": frm, "t0": now - (self.over_n - frm) / RATE, "t1": now, "qid": new_qid(), "ignore": ignore,
-               "ctx": {**self.barge_context(talking), "over": True} if not ignore else None,
+               "ctx": {**self.barges.barge_context(talking), "over": True} if not ignore else None,
                "gated": stop_only, "ducked": [], "stopped": "", "busy": False,
                "last_partial": now - OVER_PARTIAL_EVERY / 2, "ended_at": None, "dropped": "",
                "covered": frm, "gap": False, "his_seen": False, "loud_at": 0.0, "cue_at": 0.0,
@@ -1482,7 +1410,7 @@ class CubeSession:
                 seg["stopped"] = mine
                 log.info("heard over its speech: stopped at once on %r, %.2f s into it", mine,
                          time.monotonic() - seg["t0"])
-                await self.stop_everything("stop (heard over its speech)")
+                await self.barges.stop_everything("stop (heard over its speech)")
                 seg["ducked"] = []
         finally:
             seg["busy"] = False
@@ -1655,7 +1583,7 @@ class CubeSession:
         if decision == "stop":
             speech_log({**rec, "command": "stop",
                         "speaker": spk_done("stopped: a stop over its speech acts whoever says it", mine)})
-            await self.stop_everything("stop (heard over its speech)")
+            await self.barges.stop_everything("stop (heard over its speech)")
             seg["ducked"] = []
             return
         if decision == "redirect":
@@ -1698,7 +1626,7 @@ class CubeSession:
         if self.unmute_only:
             task = spawn(self.unmute_check(segment))
             if barge:
-                spawn(self.release_barge(barge, go_on("muted"), "", self.qid))
+                spawn(self.barges.release_barge(barge, go_on("muted"), "", self.qid))
         elif self.followup and time.monotonic() < self.enroll_until:
             self.enroll_until = 0.0
             task = asyncio.create_task(self.enroll_capture(segment, self.qid))
@@ -1793,7 +1721,7 @@ class CubeSession:
                 log.info("closing the mic: %d bytes of audio arrived, speech %s", self.audio_bytes, self.heard_speech)
                 self.vad = None
                 if self.barge:
-                    await self.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
+                    await self.barges.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
                 await self.close_mic(self.qid)
                 return
             await asyncio.sleep(1)
@@ -1838,7 +1766,7 @@ class CubeSession:
         self.log_heard(qid, text, discarded="no words: no name in the first seconds")
         self.vad = None
         if self.barge:
-            await self.release_barge(self.barge, go_on("no name heard"), "", qid)
+            await self.barges.release_barge(self.barge, go_on("no name heard"), "", qid)
         await self.close_mic(qid)
 
     async def end_utterance(self, heard: str | None = None, scored=None, spk_future=None):
@@ -2086,7 +2014,7 @@ class CubeSession:
             self.start_turn(audio)
             return
         if self.barge:
-            await self.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
+            await self.barges.release_barge(self.barge, go_on("no speech heard"), "", self.qid)
         await self.send(type="idle")
         broadcast(type="idle", id=self.qid)
         log.info("wake with no speech, peak %.0f dBFS", peak)
@@ -2114,35 +2042,15 @@ class CubeSession:
                     broadcast(type="partial", id=qid, text=text)
                 barge = self.barge
                 if barge and self not in barge["devices"] and not barge["early"] and self.words_ok:
-                    await self.barge_volume(barge, text)
+                    await self.barges.barge_volume(barge, text)
                 if barge and not barge["early"] and bargein.EARLY_STOP.match(" ".join(text.split())):
                     # "Stop", "hold on", "never mind" stay instant: cut now, while the speaker is still
                     # talking, and let the whole transcript decide whether anything follows.
                     barge["early"] = text
                     log.info("barge-in: stopped at once on %r", text)
-                    await self.silence(list(dict.fromkeys(barge["devices"] + [self])), "stop", barge["tasks"])
+                    await self.barges.silence(list(dict.fromkeys(barge["devices"] + [self])), "stop", barge["tasks"])
         finally:
             self.partial_busy = False
-
-    async def barge_volume(self, barge: dict, text: str):
-        """Woken while another device talks: restore that device's volume while only its voice is heard,
-        and duck it again once the speaker's words show up."""
-        rest, _ = bargein.strip_echo(text, barge["saying"])
-        his = bargein.his_words(rest, barge["saying"])
-        if not his and time.time() - barge["at"] > 1.5 and not barge.get("unducked"):
-            barge["unducked"] = True
-            log.info("barge-in on %s: only %s's voice so far, full volume while it listens", self.device,
-                     ", ".join(d.device for d in barge["devices"]))
-            for d in barge["devices"]:
-                if not any(c.over_seg is not None and d in c.over_seg["ducked"] for c in cubes):
-                    await d.send(type="duck", on=False)
-        elif his and barge.get("unducked"):
-            barge["unducked"] = False
-            log.info("barge-in on %s: his words over it (%s), ducked while they are decided", self.device,
-                     " ".join(his))
-            for d in barge["devices"]:
-                if d.is_talking():
-                    await d.send(type="duck", on=True)
 
     async def enroll_capture(self, segment: np.ndarray, qid: str):
         """The answer to the one spoken request for voice samples: kept as samples, never
@@ -2238,7 +2146,7 @@ class CubeSession:
             if spk_task:
                 spk_task.cancel()
             if barge:
-                await self.release_barge(barge, go_on("transcription failed"), "", qid)
+                await self.barges.release_barge(barge, go_on("transcription failed"), "", qid)
             raise
         said.t_text = time.monotonic()
         if spk_task:
@@ -2298,7 +2206,7 @@ class CubeSession:
         redirect_note = ""
         if enforce and action == "reject" and not always and not words_decide(spk, self):
             # Not the owner's voice over Sunday's: it keeps talking at full volume, and nothing is answered.
-            await self.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
+            await self.barges.release_barge(barge, {"decision": "continue", "reason": "not his voice: " + spk_why,
                                              "by": "speaker", "ms": spk.get("ms", 0)}, heard, qid)
             await self.ignore(qid, heard, followup, "not his voice", spk_done("ignored"))
             return None
@@ -2317,7 +2225,7 @@ class CubeSession:
         else:
             verdict = await bargein.decide(heard, barge["saying"], barge["question"], recent=recent,
                                            strict=strict)
-        decision = await self.release_barge(barge, verdict, heard, qid)
+        decision = await self.barges.release_barge(barge, verdict, heard, qid)
         if verdict.get("by") == "echo":
             # Nothing was said: the mic heard Sunday's own voice. Never answered.
             log.info("discarded (its own voice): %s", heard)
@@ -2329,7 +2237,7 @@ class CubeSession:
             log.info("took its own words out of what was heard: %s -> %s", heard, verdict["text"])
             heard = said.heard = verdict["text"]
         if decision == "stop":
-            await self.stop_everything("stop" if verdict["reason"] != "mute" else "mute")
+            await self.barges.stop_everything("stop" if verdict["reason"] != "mute" else "mute")
         if decision == "stop" and verdict["reason"] != "mute":
             self.log_heard(qid, heard, followup=followup, command="stop",
                            speaker=spk_done("stopped: a stop over its speech acts whoever says it"))
@@ -2461,7 +2369,7 @@ class CubeSession:
             if command == "mute":
                 set_muted(True, "voice")
             # Either way every speaker goes quiet now, whichever one heard it.
-            await self.stop_everything(command)
+            await self.barges.stop_everything(command)
             broadcast(type="done", id=qid, command=command)
             await self.send(type="idle")
             return True
@@ -2557,7 +2465,7 @@ class CubeSession:
             self.log_heard(qid, heard or "", followup=followup, discarded="no words: " + no_words,
                            speaker=spk_done("no words: " + no_words))
             if barge:
-                await self.release_barge(barge, go_on("no words: " + no_words), heard or "", qid)
+                await self.barges.release_barge(barge, go_on("no words: " + no_words), heard or "", qid)
             await self.dropped(qid)
             return
 
@@ -2876,7 +2784,7 @@ async def route_stop() -> Response:
     # Every speaker goes quiet and nothing pending is said.
     devs = list(cubes)
     if devs:
-        await devs[0].stop_everything("stop by endpoint")
+        await devs[0].barges.stop_everything("stop by endpoint")
     return respond(200, {"ok": bool(devs), "devices": [d.device for d in devs]})
 
 

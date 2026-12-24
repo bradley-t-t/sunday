@@ -27,7 +27,7 @@ def set_muted(on: bool, by: str):
     for cube in list(cubes):
         spawn(cube.send(type="mute", muted=on))
         if on:
-            cube.cut_off("mute")
+            cube.barges.cut_off("mute")
             if cube.vad is not None:
                 cube.vad = None
                 spawn(cube.send(type="stop_listening"))
