@@ -68,7 +68,10 @@ def load_briefing_times():
         except (TypeError, ValueError):
             return None
         return v if v > 0 else None
-    return {"armed_at": ts("armed_at"), "gathered_at": ts("gathered_at"), "last": ts("last")}
+    armed_at, gathered_at = ts("armed_at"), ts("gathered_at")
+    if armed_at and armed_at > (gathered_at or 0):
+        armed_at = None         # its briefing is still being gathered, by a read this arm would make stale
+    return {"armed_at": armed_at, "gathered_at": gathered_at, "last": ts("last")}
 
 
 def merge_events(*groups):

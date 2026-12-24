@@ -71,7 +71,7 @@ def arm_briefing(now=None):
     at = time.time()
     with _state_lock:
         st = _load_state()
-        st["armed_at"], st["gathered_at"] = at, 0
+        st["armed_at"] = at        # past gathered_at until the words are gathered
         _save_state(st)
     now = now or datetime.datetime.now()
     said = ""
@@ -83,7 +83,7 @@ def arm_briefing(now=None):
         st = _load_state()
         st["said"] = said
         if st.get("armed_at") == at:       # not played while the words were gathered
-            st["gathered_at"] = time.time() if said else 0
+            st["gathered_at"] = time.time()
         _save_state(st)
     return {"ok": True, "said": said, "skipped": "", "armed": True}
 
@@ -107,7 +107,7 @@ def build_briefing(force=False, now=None):
     st = _load_state()
     gathered_at = _stamp(st, "gathered_at")
     cached = (st.get("said") or "").strip()
-    if cached and gathered_at and (time.time() - gathered_at) < ARM_WINDOW_S:
+    if cached and gathered_at >= _stamp(st, "armed_at") and (time.time() - gathered_at) < ARM_WINDOW_S:
         return {"said": cached, "skipped": ""}
     parts = gather(now)
     said = compose(now=now, **parts)
