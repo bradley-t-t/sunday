@@ -16,6 +16,7 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from services.briefings import BriefingService as briefing
+from services.briefings import BriefingSourceService as briefing_sources
 from services.chats import LocalChatService as chats
 from services.devices import DeviceLinkService as devices
 from services.feeds import HomeFeedService as home_feed
@@ -729,8 +730,8 @@ def feed():
             _feed = home_feed.Feed(
                 status_fn=cached_status, jobs_fn=lambda: voice_json("/jobs", timeout=10),
                 routine_fn=routine.status,
-                calendar_fn=lambda: briefing.calendar_events(2),
-                mail_fn=lambda: briefing.important_mail([]), log=log)
+                calendar_fn=lambda: briefing_sources.calendar_events(2),
+                mail_fn=lambda: briefing_sources.important_mail([]), log=log)
             _feed.start()
         return _feed
 

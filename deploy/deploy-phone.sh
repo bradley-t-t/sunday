@@ -13,7 +13,9 @@ if [ -d "$OLD" ] && [ ! -e "$DEST" ]; then
   mv "$OLD" "$DEST" && rm -f "$DEST/sunday-car.service" "$HOME/voice-assistant/data/car-deployed.sha" && echo "$(date -Is) phone: moved $OLD to $DEST" && restart=1 \
     || { echo "$(date -Is) phone: moving $OLD to $DEST failed"; exit 1; }
 fi
-for f in $(git ls-files phone | sed 's|^phone/||'); do
+# The start-up files go last: the voice server loads CarGateway.py itself, and one copied before the
+# modules it imports would not load.
+for f in $({ git ls-files 'phone/*/*'; git ls-files ':(glob)phone/*'; } | sed 's|^phone/||'); do
   case $f in *.py|requirements.txt) ;; *) continue ;; esac
   cmp -s "phone/$f" "$DEST/$f" && continue
   mkdir -p "$DEST/$(dirname "$f")" && cp "phone/$f" "$DEST/$f" \
@@ -30,9 +32,9 @@ for f in $(git ls-files popup/services/chats popup/constants/prompts); do
     || { echo "$(date -Is) phone: copy of $f failed"; failed=1; continue; }
   echo "$(date -Is) phone: updated $f"
 done
-# Code files under services/ and utils/ that the repo no longer has, then the folders left with nothing but __pycache__.
+# Code files under constants/, services/ and utils/ that the repo no longer has, then the folders left with nothing but __pycache__.
 tracked=$(git ls-files phone | sed 's|^phone/||')
-for d in services utils; do
+for d in constants services utils; do
   [ -d "$DEST/$d" ] || continue
   for p in $(cd "$DEST" && find "$d" -name __pycache__ -prune -o -name '*.py' -print); do
     printf '%s\n' "$tracked" | grep -qxF "$p" && continue
