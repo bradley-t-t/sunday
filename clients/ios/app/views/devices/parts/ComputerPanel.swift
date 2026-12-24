@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A computer's panel: how it is, its power, its volume, and opening something or putting a message
 /// on its screen. Restart and Shut Down ask for a second press.
-struct ComputerPanelView: View {
+struct ComputerPanel: View {
     let context: DeviceContext
     let device: Device
     @State private var sure = ""
