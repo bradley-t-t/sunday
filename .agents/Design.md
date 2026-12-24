@@ -3,7 +3,7 @@
 Sunday shows one thing: the Reactor. The iPhone app's first screen and the popup on the Mac and
 Windows are the Reactor on a plain ground: no words, numbers, tabs or logo, and no button but the
 iPhone's way into the chat. The chat, a window on the Mac and Windows and a screen on the iPhone, is
-the same black and white with words in it and a ring of light of its own. The Reactor is drawn
+the same ink, ground and orange with words in it and a ring of light of its own. The Reactor is drawn
 by `popup/components/drawings/ReactorParts.js`, one file for every device (the iPhone app bundles
 the same one). Where this file and the code disagree, the code is usually right.
 
@@ -14,11 +14,13 @@ the same one). Where this file and the code disagree, the code is usually right.
 
 ## Rules
 
-- **Black and white.** White ink on black when the device is dark, black on white when it is light.
-  The Reactor at rest has no color.
-- **Color means something.** Cyan is the owner. Blue is Sunday: talking, working, news. Violet is
-  thinking. Amber needs the owner. Green is finished. Red is trouble, and the line through it with
-  the mic off. Out of reach has no color at all. Values: `HEX` in ReactorParts.js, one set per ground.
+- **Ink, ground and one accent.** White ink on black when the device is dark, black on white when it
+  is light. The accent is the app icon's orange: the Reactor's core, the ring at rest, and every main
+  button, picked item and lit key.
+- **Color means something.** Orange is Sunday: at rest, talking, working, news. Cyan is the owner.
+  Violet is thinking. Yellow needs the owner. Green is finished. Red is trouble, and the line through
+  it with the mic off. Out of reach has no color at all. Values: `HEX` in ReactorParts.js, one set per
+  ground. `npm run build:pages`, which every pull request runs, fails when a copy of them differs.
 - **Direction means something.** The owner's voice comes in from the edge, Sunday's goes out from
   the core.
 - **Everything flows.** Every value is a spring and every one-time move lives on its own, so any
@@ -40,8 +42,8 @@ The first that holds is shown. Worked out from `/events` by
 |---|---|---|
 | `offline` | the Core is out of reach | thins out, colorless, one light searching |
 | `interrupt` | the owner talks over Sunday | what was going out falls back into the core |
-| `news` | Sunday speaks first | two blue waves, then it talks |
-| `talking` | Sunday's voice is playing | blue bars stand from the core out |
+| `news` | Sunday speaks first | two orange waves, then it talks |
+| `talking` | Sunday's voice is playing | orange bars stand from the core out |
 | `mic-off` | the microphone is off | everything stops, a red line crosses it |
 | `name` | it heard its name | snaps inward once, in cyan |
 | `you` | the owner is talking | cyan bars hang from the edge in |
@@ -50,8 +52,8 @@ The first that holds is shown. Worked out from `/events` by
 | `trouble` | an answer failed, for six seconds | its rings drift out of line, red |
 | `finished` | work is done, for three seconds | it fills into one ring and flashes green |
 | `your-turn` | an answer needs no name now | the cyan ring empties as the time runs out |
-| `needs-you` | a conversation waits on the owner | amber brackets, the core beats twice |
-| `ready` | nothing else | white, breathing, one light drifting round it |
+| `needs-you` | a conversation waits on the owner | yellow brackets, the core beats twice |
+| `ready` | nothing else | an orange core in white, breathing, one light drifting round it |
 
 ## Where it lives
 
@@ -62,22 +64,22 @@ The first that holds is shown. Worked out from `/events` by
   a panel on the left, or a row of chips over the remote below 760 wide; the picked one on the right. A TV
   is a remote on a raised slab (power lit when on, a d-pad whose pressed side lights, playback, volume and
   channel rockers, the buttons its kind has) beside its apps and inputs as tiles; a computer is a status
-  card (battery amber under a fifth) and its power, volume, open and message. A failed press flashes its
+  card (battery yellow under a fifth) and its power, volume, open and message. A failed press flashes its
   key trouble red. Restart and Shut Down ask for a second press, in trouble red. The iPhone's is the same
   remote filling the sheet, with apps and typing in a bar under it.
 - **The chat window:** `popup/views/chats/ChatView.tsx`, with its parts in `parts/`. Panels of chats and
   details float over the ground behind hairline edges, and the composer has the one soft shadow.
   - One ring (`popup/views/chats/parts/LightRing.tsx`) stands around the greeting, and moves beside
-    the composer when a chat has lines: quiet at rest, violet thinking, blue writing, cyan dictating.
-    Everything else is plain. `stage` in ChatTheme.css sizes the ring and the greeting together.
+    the composer when a chat has lines: orange at rest and writing, violet thinking, cyan dictating.
+    `stage` in ChatTheme.css sizes the ring and the greeting together.
   - Colors, type and corners are tokens in `popup/styles/ChatTheme.css`; take them from there. Its six
     colors are `HEX` in ReactorParts.js, so change both.
   - Moves use the springs in `popup/constants/motions/MotionConstants.ts`. Reduced motion leaves
     only fades.
   - Type is Geist and Geist Mono, shipped with the page.
-- **The mark:** `Reactor.mark`, three arcs, a ring and a colored core, drawn live from the same
+- **The mark:** `Reactor.mark`, the icon's sun over three lines, the sun in the core's color, drawn live from the same
   actor as the popup and sent to the menu bar and the tray. Its ink goes by the menu bar
   (`popup/services/menus/MenuBarInkService.m`) or the taskbar.
-- **The app icon:** the Reactor at rest, still, on black (`popup/services/builds/IconService.py`
-  draws every size, the iPhone's too). iOS doesn't let an app move its home screen icon.
+- **The app icon:** Horizon, a sun behind frosted glass, in light, dark and tinted
+  (`popup/services/builds/IconService.py` draws every size, the iPhone's too). Windows has only the light one.
 - **The iPhone:** `.agents/IOS.md`.

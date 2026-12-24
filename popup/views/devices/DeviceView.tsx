@@ -59,7 +59,7 @@ function DeviceView() {
     <div className="flex h-full flex-col">
       <header className={cn("drag flex h-13 shrink-0 items-center gap-2 px-3", isMac && "pl-22")}>
         <h1 className="flex-1 truncate text-row font-medium">{isWide || !d.device ? "Devices" : d.device.name}</h1>
-        {/* Blue while something is on its way to a device: Sunday at work. */}
+        {/* Orange while something is on its way to a device: Sunday at work. */}
         <span aria-hidden className={cn("size-1.5 rounded-full bg-sunday transition-opacity duration-300", d.isSending ? "opacity-100" : "opacity-0")} />
         <Button size="icon" aria-label="Ask Every Device Again" title="Ask Every Device Again" onClick={() => d.reload()}>
           <RefreshCw className={cn("size-4", d.isLoading && "animate-spin [animation-duration:1.2s]")} strokeWidth={1.75} />
