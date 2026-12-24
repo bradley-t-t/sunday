@@ -23,8 +23,7 @@ MAIL_CRED=$(python3 "$CONFIG" get notify.mail_credential resend-api-key)
 [ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
-# A local-model try closes this run on "ok" with "Nothing changed today" in under a minute (Dec 15
-# and 16), where the routine had landed one improvement a day before it. The run goes to Claude.
+# Off: the local model ends this run on "ok" with "Nothing changed today" without finding a fault.
 export LOCAL_FIRST=off
 LIMIT=${ROUTINE_LIMIT:-3600}
 # What the routine may change. Anything else the turn touched is put back before the commit.
@@ -177,7 +176,6 @@ if [ -z "$(git status --porcelain --untracked-files=all -- $OWNED)" ]; then
   finish 0 ok "Nothing changed today${TOLD:+: $TOLD}"
 fi
 
-# The code still parses.
 BROKE=
 for f in $PAGE_JS; do
   [ -f "$f" ] && ! node --check "$f" >> "$LOG" 2>&1 && BROKE="$BROKE $f"
@@ -293,11 +291,8 @@ say "refused changes given to the judge: $(grep -c . "$JROOT/refused.txt")"
 say "judge starting ($MODEL, limit ${JUDGE_LIMIT}s)"
 # The claude CLI has no working-directory flag, so cd first. --safe-mode and --restricted drop all
 # settings, CLAUDE.md, skills and hooks and keep file tools inside the folder.
-# LOCAL_FIRST=off, for three reasons that each rule the local model out of this one turn: it decides
-# from the before-and-after screenshots, which a text model cannot see; it is the check on the turn
-# above, and on a local-first day both would be the same model grading its own work; and its own
-# JUDGE_LIMIT is the whole of what a local try would be given, so the kill lands before it can hand
-# the turn over, which on 2026-12-18 burned the 900 seconds and returned no verdict at all.
+# LOCAL_FIRST=off: a text model can't see the screenshots, it would be judging its own work, and its try
+# would use up all of JUDGE_LIMIT.
 ( cd "$JDIR" && LOCAL_FIRST=off timeout "$JUDGE_LIMIT" "$CLAUDE" -p --model "$MODEL" --safe-mode --restricted \
     --strict-mcp-config --tools Read --allowedTools Read --permission-prompts none \
     < prompt.md > "$JLOG" 2>> "$LOG" )
