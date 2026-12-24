@@ -5,7 +5,7 @@ import { ScrollArea } from "./ScrollArea";
 import type { ChatModel, Line, Status } from "@/models/chats/Chat";
 import { placeName } from "@/utils/chats/TroubleUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { rise } from "@/utils/motions/MotionUtility";
+import { rise } from "@/constants/motions/MotionConstants";
 
 interface ChatDetailsProps {
   lines: Line[];

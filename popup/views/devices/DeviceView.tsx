@@ -10,7 +10,7 @@ import { useDevices } from "@/hooks/devices/useDevices";
 import "@/styles/ChatTheme.css";
 import "@/styles/DeviceTheme.css";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade, spring } from "@/utils/motions/MotionUtility";
+import { fade, spring } from "@/constants/motions/MotionConstants";
 import { ComputerPanel } from "./parts/ComputerPanel";
 import { DeviceChips, DeviceList, line } from "./parts/DeviceList";
 import { TVRemote } from "./parts/TVRemote";

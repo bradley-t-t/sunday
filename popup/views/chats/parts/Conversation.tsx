@@ -5,7 +5,7 @@ import { ScrollArea } from "./ScrollArea";
 import { Tooltip } from "./Tooltip";
 import { Button } from "@/components/controls/Button";
 import type { Line as ChatLine } from "@/models/chats/Chat";
-import { rise } from "@/utils/motions/MotionUtility";
+import { rise } from "@/constants/motions/MotionConstants";
 import { Line } from "./Line";
 
 const FAR = 80;   // this far from the end, in pixels, the button back to it shows

@@ -5,7 +5,7 @@ import { Button } from "@/components/controls/Button";
 import type { Line as ChatLine, Trouble } from "@/models/chats/Chat";
 import { troubleText } from "@/utils/chats/TroubleUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { rise } from "@/utils/motions/MotionUtility";
+import { rise } from "@/constants/motions/MotionConstants";
 import { FileChips } from "./FileChips";
 import { Markdown } from "./Markdown";
 import { Steps } from "./Steps";

@@ -13,7 +13,7 @@ import type { Activity } from "@/models/chats/Chat";
 import "@/styles/ChatTheme.css";
 import { greetingAt } from "@/utils/chats/ChatDayUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade, spring, travel } from "@/utils/motions/MotionUtility";
+import { fade, spring, travel } from "@/constants/motions/MotionConstants";
 import { ChatDetails } from "./parts/ChatDetails";
 import { ChatHeader } from "./parts/ChatHeader";
 import { ChatList } from "./parts/ChatList";

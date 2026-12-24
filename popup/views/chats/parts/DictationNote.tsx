@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/controls/Button";
 import type { DictationPhase, DictationTrouble } from "@/hooks/dictations/useDictation";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { fade, spring } from "@/utils/motions/MotionUtility";
+import { fade, spring } from "@/constants/motions/MotionConstants";
 
 const REFUSED = window.chat.platform === "darwin"
   ? "Sunday isn't allowed to use the microphone. Turn it on in System Settings, under Privacy & Security, Microphone."

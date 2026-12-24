@@ -6,7 +6,7 @@ import { ScrollArea } from "./ScrollArea";
 import type { ChatSummary } from "@/models/chats/Chat";
 import { dayOf } from "@/utils/chats/ChatDayUtility";
 import { cn } from "@/utils/classes/ClassNameUtility";
-import { rise } from "@/utils/motions/MotionUtility";
+import { rise } from "@/constants/motions/MotionConstants";
 
 interface ChatListProps {
   chats: ChatSummary[];

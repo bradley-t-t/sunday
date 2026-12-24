@@ -72,7 +72,7 @@ The first that holds is shown. Worked out from `/events` by
     Everything else is plain. `stage` in ChatTheme.css sizes the ring and the greeting together.
   - Colors, type and corners are tokens in `popup/styles/ChatTheme.css`; take them from there. Its six
     colors are `HEX` in ReactorParts.js, so change both.
-  - Moves use the springs in `popup/utils/motions/MotionUtility.ts`. Reduced motion leaves
+  - Moves use the springs in `popup/constants/motions/MotionConstants.ts`. Reduced motion leaves
     only fades.
   - Type is Geist and Geist Mono, shipped with the page.
 - **The mark:** `Reactor.mark`, three arcs, a ring and a colored core, drawn live from the same
