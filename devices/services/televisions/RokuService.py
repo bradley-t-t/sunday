@@ -52,8 +52,6 @@ class RokuService:
         self.name = device["name"]
         self.ip = None
 
-    # The wire
-
     def _http(self, path: str, method: str = "GET", timeout: float = 8) -> tuple[int, str]:
         req = urllib.request.Request(f"http://{self.ip}:{PORT}{path}", method=method,
                                      data=b"" if method == "POST" else None)
@@ -117,8 +115,6 @@ class RokuService:
 
     def _press(self, key: str) -> None:
         self._post(f"/keypress/{urllib.parse.quote(key)}")
-
-    # What every device answers
 
     def status(self) -> dict:
         info = ET.fromstring(self._get("/query/device-info"))
