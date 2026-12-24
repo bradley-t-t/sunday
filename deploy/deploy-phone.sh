@@ -5,9 +5,8 @@ DEST=$HOME/sunday-phone
 OLD=$HOME/sunday-car
 restart=
 failed=
-# The gateway was installed as ~/sunday-car and sunday-car.service before it was named for the phone.
-# Move that install across once, venv/, state/ and the log with it, so the two never run side by side
-# on the gateway's one port and no second copy is left.
+# An install at ~/sunday-car moves across whole, venv/, state/ and the log with it: two gateways can't share
+# the one port.
 if [ -d "$OLD" ] && [ ! -e "$DEST" ]; then
   sudo systemctl stop sunday-car 2>/dev/null
   mv "$OLD" "$DEST" && rm -f "$DEST/sunday-car.service" "$HOME/voice-assistant/data/car-deployed.sha" && echo "$(date -Is) phone: moved $OLD to $DEST" && restart=1 \
