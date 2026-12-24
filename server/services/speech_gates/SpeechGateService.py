@@ -215,9 +215,8 @@ def says_the_time(text: str, now: float) -> bool:
     return False
 
 
-# The judge refuses an honest account of its own mistake under E (13 runs in 15) and A (2 in 15), though the prompt
-# allows it. After a how-or-why question, a reply all in the first person and past tense skips both, never B, C or D;
-# a figure, a present claim or a sentence about anything else keeps both.
+# The judge refuses an honest account of its own mistake under E (13 runs in 15) and A (2 in 15), so after a
+# how-or-why question a reply all in first-person past tense, with no figure or present claim, skips both, not B, C, D.
 OWN_ACCOUNT_QUESTION = re.compile(
     r"\b(?:how|why)\b[^?.!]*\b(?:happen\w*|wrong|old|stale|mistake\w*|miss\w*|give me|got that|get that|"
     r"said that|say that)\b|\bhow come\b|\bwhat went wrong\b", re.I)
