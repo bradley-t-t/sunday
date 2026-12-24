@@ -35,12 +35,12 @@ from constants.profiles import OwnerConfig as owner_config
 from constants.servers.ServerConstants import LOG_FORMAT
 from constants.voices.VoiceConfig import (
     ASK_LIMIT, AT_COMPUTER, AUDIO_GATE, BOOT, DATA, EAR_CUBE_BEFORE, EAR_LATE_CUBE, EAR_WAIT, ECHO_LAG, END_SILENCE,
-    ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, GATE_RETRIES, HERE, HOST, last_turn, log, MAX_UTTERANCE,
-    MIC_SETTLE, MODEL, NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER,
-    OVER_AUDIO_GATE, OVER_CUE_HOLD, OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD,
-    OVER_PARTIAL_EVERY, OVER_TAIL, OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT,
-    PORT, QUICK_MODEL, RATE, RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP,
-    started_at, THREADS, TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
+    ENROLL_ASK, FILLER_AFTER, FOLLOWUP, FOLLOWUP_WINDOW, HERE, HOST, last_turn, log, MAX_UTTERANCE, MIC_SETTLE, MODEL,
+    NAME_WAIT_S, NO_SPEECH_RETRY_DB, NO_SPEECH_TIMEOUT, OTHER_MIC_WAIT, OUT_RATE, OVER, OVER_AUDIO_GATE, OVER_CUE_HOLD,
+    OVER_DUCK_DB, OVER_END_SILENCE, OVER_KEEP, OVER_LOUD_HOLD, OVER_MAX, OVER_PAD, OVER_PARTIAL_EVERY, OVER_TAIL,
+    OVER_VAD_GAIN, OVER_WINDOW, OWN_TAIL, PARTIAL_EVERY, PING_INTERVAL, PING_TIMEOUT, PORT, QUICK_MODEL, RATE,
+    RESUME_WAIT, spawn, SPEAK_LIMIT, SPEAKER, SPEAKER_EARLY_S, SPEAKER_HIS, SPOKEN_WORD_CAP, started_at, THREADS,
+    TURN_CHECK, UNNAMED_CLOSE_S, VOICE, WORD_CHECK_S, WORDS_DONE_S, WRITE_LIMIT)
 from services.actions.TurnFileService import note_turn, turn_who, whose_voice, write_turn
 from services.answers import FastAnswerService as fast
 from services.answers.AgentAnswerService import brain
@@ -65,16 +65,17 @@ from services.modes.TalkSwitchService import convo, switch_talk, talk_status, ta
 from services.outputs import OutboxService as outbox
 from services.outputs.SpeechOutService import (
     _seqs, active, broadcast, gate_log, guard, in_progress, late_add, late_busy, late_find, late_items, late_join,
-    late_targets, late_worker, LateItem, log_said, lookups_out, new_qid, precheck, queued, repeat_refused, SPEECH_LOG,
-    speech_log, talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
-from services.pictures.LiveNowService import keep_live, LIVE_ENTRY, live_now, with_now
+    late_targets, late_worker, LateItem, log_said, new_qid, precheck, queued, repeat_refused, SPEECH_LOG, speech_log,
+    talk_brains, talk_mode, TURNS_DOWN, utterance, vet_line)
+from services.pictures.LiveNowService import keep_live, live_now, with_now
 from services.pronunciations import PronunciationService as pronounce
 from services.repeats import RepeatGuardService as repeats
 from services.speakers import SpeakerIDService as speaker_id
 from services.speakers.WhoseVoiceService import (
-    decode_pcm, directed, followed_up, gatekeeper, just_before, mode_changed, not_for_sunday, not_his_line,
-    own_playback, passive, speaker_action, speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
+    decode_pcm, directed, followed_up, gatekeeper, mode_changed, not_for_sunday, not_his_line, own_playback, passive,
+    speaker_action, speaker_last, speaker_log, speaker_score, stamped, turns_since, words_decide)
 from services.speech_gates import SpeechGateService as speech_gate
+from services.speech_gates.ReplyGateService import gated
 from services.splits.SplitTurnService import may_split, split_refused, split_verdict, splitter
 from services.startups.OptionalPartService import _missing, chats, followups, jobs, live, routines, split, turn_end
 from services.utterances import NonspeechService as nonspeech
@@ -83,8 +84,7 @@ from services.voices.VoiceModelService import (
     clauses, envelope, ENVELOPE_STEP, go_on, loudness, new_vad, notes, pause_between, PAUSE_SENTENCE, quiet_tail,
     speakable, synthesize, take_speakable, transcribe, transcribe_scored, transcribe_timed, TTS_RATE, turn_ender,
     voice_rules, voiceprint)
-from services.voices.VoiceStreamService import (
-    drop_prefetch, eleven, ElevenFail, first_said, kokoro, prefetch_voice, prefetched, prefetched_stream, tts_stream)
+from services.voices.VoiceStreamService import eleven, ElevenFail, kokoro, prefetched, prefetched_stream, tts_stream
 from services.waits import WaitLineService as waits
 from utils.environments.EnvironmentUtility import env_float, env_int
 from utils.files.FileUtility import read_json, write_json
@@ -114,76 +114,6 @@ TALK_TOOL_WAIT = env_float("VOICE_TALK_TOOL_WAIT", 45)   # past this, Claude's a
 
 ALWAYS_PAD = 0.4             # kept from before the speech it heard, so the first word is whole
 ALWAYS_SCORE_S = 1.0         # heard this much, its voice is scored before anything else is spent on it
-
-
-async def reply_check(answer: str, heard: str, tools: list, prog: list, context: str) -> dict:
-    """The speech gate over a reply. With no lookups and only rule E in question, the quick judge goes
-    first; anything it doubts goes to the full judge."""
-    said = voice_rules(answer, True)
-    if quick_check is not None and not spoken.machine(said) \
-            and all(t.startswith(LIVE_ENTRY) for t in tools):
-        flags = speech_gate.prefilter(said, prog, speech_gate.rules_for("reply"))
-        if flags == ["E"]:
-            block = next((t.split(" -> ", 1)[-1] for t in tools if t.startswith(LIVE_ENTRY)), "")
-            qv = await quick_check.verdict((f"What's true right now: {block}\n\n" if block else "") + stamped(heard),
-                                           answer)
-            if qv["ok"]:
-                return {"verdict": "ok", "rule": "", "why": "settled, or from the live picture", "by": "quick judge",
-                        "flags": flags, "ms": qv["ms"]}
-    return await speech_gate.check(said, heard, tools, prog, "reply", context=context)
-
-
-async def gated(answer: str, heard: str, tools: list, qid: str, again, retrying=None, voice: bool = False,
-                deadline: float | None = None, answer_s: float = 0.0) -> str:
-    """The answer once the gate passes. A broken answer goes back to its session up to twice; if it
-    still breaks the rules, a line that claims nothing replaces it. deadline is the monotonic clock
-    the caller is waiting on (ask_text sets it): a retry that would not be answered and judged
-    before it is dropped for that line, since a caller cut off mid-retry is told nothing at all.
-    answer_s is what producing this answer already cost, which is what the first retry costs: with
-    nothing measured yet the first one is the only try the deadline cannot hold."""
-    if qid in by_code:
-        # The truck's own sentence, or the limit line while Claude is out: the gate's judge is
-        # Claude, so there is nothing to check it with, and a retry would only ask again.
-        return answer
-    context = just_before(heard)
-    again_s = answer_s      # what the last answer and its judge cost, which is what a next try costs
-    for attempt in range(GATE_RETRIES + 2):
-        if not answer.strip():
-            if attempt:
-                answer = speech_gate.fallback_line()
-            break
-        judge_t0 = time.monotonic()
-        prog = in_progress() + lookups_out(tools)
-        # Its first sentence's voice is made while the gate decides (prefetch_voice).
-        said0 = first_said(answer, heard) if voice else ""
-        prefetch_voice(said0)
-        verdict = await reply_check(answer, heard, tools, prog, context)
-        gate_log(verdict, answer, qid, "reply", attempt, heard, tools, prog)
-        if verdict["verdict"] != "broken":
-            break
-        drop_prefetch(said0)
-        if attempt == GATE_RETRIES + 1:
-            answer = speech_gate.fallback_line()
-            gate_log({"verdict": "fallback", "rule": "", "why": "every answer broke the rules", "by": "code",
-                      "ms": 0}, answer, qid, "reply", attempt + 1, heard, tools, prog)
-            break
-        # Another try costs about what the last one did, answer and judge together. With no room for
-        # it before the caller gives up, the line that claims nothing is said now, in time to reach it.
-        round_s = again_s + time.monotonic() - judge_t0
-        if deadline is not None and time.monotonic() + round_s >= deadline:
-            answer = speech_gate.fallback_line()
-            gate_log({"verdict": "fallback", "rule": "", "why": f"no time for another try: one costs {round_s:.0f} s",
-                      "by": "code", "ms": 0}, answer, qid, "reply", attempt + 1, heard, tools, prog)
-            break
-        if retrying is not None:
-            retrying()
-        again_t0 = time.monotonic()
-        if attempt < GATE_RETRIES:
-            answer = await again(speech_gate.retry_prompt(verdict, answer, prog))
-        else:
-            answer = speech_gate.first_sentence(await again(speech_gate.final_prompt(verdict, answer)))
-        again_s = time.monotonic() - again_t0
-    return answer
 
 
 job_runner = None
