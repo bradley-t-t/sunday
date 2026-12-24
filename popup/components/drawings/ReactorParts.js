@@ -191,22 +191,15 @@ function reactor(g,R,ground,A){
   if(p.slash>.004){const sl=cl(p.slash),d=R*.62*.707*sl,red=rgb(PAL[ground][5]);g.lineCap="round";for(const[c,w]of[[dark?`rgba(0,0,0,${sl})`:`rgba(255,255,255,${sl})`,.1],[`rgba(${red.map(Math.round)},${cl(sl*2)})`,.036]]){g.strokeStyle=c;g.lineWidth=R*w;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}}
 }
 
-// The mark in the menu bar and the tray: the app icon's sun on its horizon, in four strokes. The sun has the
-// strongest color in the Reactor, and the three lines under it move for everything else.
-const SUN=[-.07,.93],LINES=[[.2,.93],[.55,.71],[.9,.42]],LINE=.21;
+// The mark in the menu bar and the tray: the app icon's three arcs and core, live. The core has the
+// strongest color in the Reactor, and the arcs move for everything else.
+const MARK={at:.8,band:.28,core:.36,arc:1.48};
 function mark(g,R,A,bar="white"){
-  const p=A.p,v=A.lv,out=cl(p.out),inn=cl(p.inn),call=cl(p.call),chase=cl(p.chase),hol=cl(p.hol),ink=bar==="white"?0:255,T=tone({hue:[A.hue[0].map((_,i)=>Math.max(...A.hue.map(h=>h[i])))]},0,bar),pr=cl(Math.max(p.turn,p.work,p.full)),dim=1-.4*cl(Math.max(p.thin,p.slash));
-  const P=(a,w,k=0)=>{const q=cl(T[3]*4)*k,c=`rgba(${mix(ink,T[0],q)|0},${mix(ink,T[1],q)|0},${mix(ink,T[2],q)|0},${cl(a*dim)})`;g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};
-  const y=R*SUN[0],r=R*SUN[1]*Math.min(1.06,.98+.02*A.breath+.08*out*v-.12*inn*v-.1*A.sq+.4*A.pop);
-  P(1,0,1);g.beginPath();g.arc(0,y,r,Math.PI,TAU);g.closePath();
-  if(hol>.003){const h=r*.74*hol;g.moveTo(h,y-r*.11);g.arc(0,y-r*.11,h,TAU,Math.PI,true);g.closePath()}
-  g.fill();
-  const s=cl(p.turn)+cl(p.work)+cl(p.full),f=s>.004?(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s:0,tint=Math.max(out,inn,chase,call,cl(p.brk));g.lineCap="round";
-  LINES.forEach(([at,wide],k)=>{
-    const n=noise(A.t*5+k*7,k),sway=1+.06*Math.sin(A.mk*2.4+k*1.9),half=R*Math.min(.98,mix(wide*sway*(1+v*(out*(.9*n-.2)-inn*.6*n)),.93*(1+.3*A.pop),call))-R*LINE/2,x=jolt(A,k+1)[0]*R*2.4;
-    const line=(w,a,c)=>{P(a,R*LINE,c);g.beginPath();g.moveTo(x-w,R*at);g.lineTo(x+w,R*at);g.stroke()};
-    line(half,mix(mix(1,.22+.78*(.5+.5*Math.cos(A.mk*2.6-k*2.1)),chase),.28,pr),tint);
-    const full=cl(f*3-(2-k));if(pr*full>.004)line(half*full,pr*cl(full*4),1)});
+  const p=A.p,v=A.lv,out=cl(p.out),inn=cl(p.inn),e=out*v-inn*v,call=cl(p.call),ink=bar==="white"?0:255,T=tone({hue:[A.hue[0].map((_,i)=>Math.max(...A.hue.map(h=>h[i])))]},0,bar),pr=cl(Math.max(p.turn,p.work,p.full)),dim=1-.4*cl(Math.max(p.thin,p.slash)),q=R*Math.min(.86,MARK.at+.08*e-.08*A.sq);
+  const P=(a,w,k=0)=>{const u=cl(T[3]*4)*k,c=`rgba(${mix(ink,T[0],u)|0},${mix(ink,T[1],u)|0},${mix(ink,T[2],u)|0},${cl(a*dim)})`;g.strokeStyle=c;g.fillStyle=c;if(w)g.lineWidth=w};g.lineCap="round";
+  if(pr<.996)for(let k=0;k<3;k++){const w=mix(mix(MARK.arc,.8,cl(Math.max(p.chase,p.thin))),1.3,call),a=TOP+k*TAU/3+A.mk;P(1-pr,R*MARK.band);arc(g,q,a-w/2,a+w/2)}
+  if(pr>.004){const s=cl(p.turn)+cl(p.work)+cl(p.full),f=(cl(p.turn)*A.left+(cl(p.work)+cl(p.full))*A.fill)/s;P(.28*pr,R*MARK.band);arc(g,q,0,TAU);P(pr,R*MARK.band,1);arc(g,q,TOP,TOP+TAU*Math.max(.001,f))}
+  P(1,0,1);disc(g,0,0,Math.min(R*.5,R*MARK.core*(1+.2*out*v+.2*inn*v+.05*A.breath+.4*A.pop)),p.hol,.55);
   if(p.slash>.004){const c=rgb(PAL[bar][5]).map(Math.round),d=R*.8*cl(p.slash);g.lineCap="round";g.strokeStyle=`rgba(${c},${cl(p.slash*2)})`;g.lineWidth=R*.16;g.beginPath();g.moveTo(-d,-d);g.lineTo(d,d);g.stroke()}
 }
 

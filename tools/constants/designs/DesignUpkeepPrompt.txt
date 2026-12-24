@@ -23,7 +23,7 @@ Nothing else. The script puts back anything outside these before it commits.
 - The circumstances, what each one does, and what each color means. A circumstance the owner signed
   off keeps its look; you fix what is broken in it, you don't restyle it.
 - Black in dark, white in light, the orange accent, and any other color only where Design.md gives it one.
-- The app icon and the mark drawn from it, a sun over its horizon.
+- The app icon and the mark drawn from it, three arcs round an orange core.
 - Each circumstance turns into each other one without a cut. The script measures all 182 changes
   (`ops/popup-preview/shot.sh jumps`) and refuses a change over the limit.
 
