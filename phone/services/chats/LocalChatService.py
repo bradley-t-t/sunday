@@ -1,8 +1,6 @@
-"""Every device's chats with Sunday, kept here on the Core. Each call runs the chat engine
-(popup/services/chats/ChatCommandService.js). What the iPhone is told is written here, by the engine. What
-the Mac or the PC is told is written there (ChatHostService.js), which hands over each thing that happens.
-Either way the reply is kept here as those lines, so it goes on with nobody following it, and any device
-picks it up where it stands. What is said is never logged."""
+"""Every device's chats with Sunday, kept on the Core; what is said is never logged. Each reply is kept as its events,
+written here by the engine (ChatCommandService.js) or handed over by the Mac or the PC (ChatHostService.js), so any
+device can pick it up."""
 import json
 import os
 import subprocess
