@@ -154,9 +154,8 @@ ENROLL_ASK = ("To make sure I only answer you, and not the TV or your phone, I n
 THREADS = env_int("VOICE_THREADS", 3)   # questions that can be worked on at once
 RATE = 16000
 GATE_RETRIES = env_int("VOICE_GATE_RETRIES", 2)   # a broken answer is sent back this many times
-# How long /ask waits for an answer, and the clock the gate's retries are held to: a retry that
-# would not be judged before it is dropped for the line that claims nothing, so a question whose
-# every answer breaks the rules comes back answered instead of not at all.
+# How long /ask waits for an answer. A gate retry that would land past it is dropped for the line that claims
+# nothing, so a question whose every answer breaks the rules still comes back answered.
 ASK_LIMIT = env_float("VOICE_ASK_LIMIT", 85)
 # A spoken turn's own budget, from the speaker's last word - the clock the first sound is timed from. Past
 # this the gate stops rewriting and says the line that claims nothing, because a rewrite lands in
