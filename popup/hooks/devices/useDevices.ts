@@ -49,7 +49,6 @@ export function useDevices() {
   const [sending, setSending] = useState(0);
   const settle = useRef<Record<string, number>>({});
   const queue = useRef<Record<string, { keys: string[]; flying: boolean }>>({});
-  const volume = useRef<Record<string, { turn: Promise<unknown>; set: number }>>({});
 
   useEffect(() => {
     if (devices.length) localStorage.setItem(KNOWN, JSON.stringify({ devices, statuses }));
@@ -118,15 +117,6 @@ export function useDevices() {
     flush(id);
   }, [picked, flush]);
 
-  // One volume call at a time per device, in order. A level replaced by a newer one while it waited is not sent.
-  const inTurn = useCallback((id: string, args: Record<string, unknown>): Promise<DeviceAnswer | null> => {
-    const v = (volume.current[id] ||= { turn: Promise.resolve(), set: 0 });
-    const mine = args.action === "set" ? ++v.set : 0;
-    const out = v.turn.then(() => (mine && mine !== v.set ? null : window.devices.call("set_volume", { device: id, ...args })));
-    v.turn = out.catch(() => {});
-    return out;
-  }, []);
-
   // One call on the picked device. What it should change shows at once; its answer is said, and the
   // device is asked again once it settles.
   const run = useCallback(async (tool: DeviceTool, args: Record<string, unknown> = {}) => {
@@ -137,19 +127,19 @@ export function useDevices() {
     if (change) patch(id, change);
     setSending((n) => n + 1);
     try {
-      const out = tool === "set_volume" ? await inTurn(id, args) : await window.devices.call(tool, { device: id, ...args });
-      if (!out) return null;
+      const out = await window.devices.call<DeviceAnswer | null>(tool, { device: id, ...args });
+      if (!out) return null;       // a newer volume call took its place
       tell(out, QUIET.includes(tool));
       if (!out.ok) {
         setFailed({ key: String(args.action ?? tool), tool, at: Date.now() });
         if (change && before) setStatuses((all) => ({ ...all, [id]: before }));
       }
-      return out as DeviceAnswer;
+      return out;
     } finally {
       setSending((n) => n - 1);
       if (!QUIET.includes(tool)) askSoon(id);
     }
-  }, [picked, statuses, patch, tell, askSoon, inTurn]);
+  }, [picked, statuses, patch, tell, askSoon]);
 
   const loadApps = useCallback(async (id: string) => {
     const out = await window.devices.call<DeviceAnswer & { apps?: DeviceApp[] }>("list_apps", { device: id });

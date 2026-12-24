@@ -46,7 +46,7 @@ export type DeviceTool = "device_status" | "set_power" | "set_volume" | "press_k
 export interface DeviceBridge {
   platform: string;
   list(): Promise<DeviceAnswer & { devices?: Device[] }>;
-  call<T extends DeviceAnswer = DeviceAnswer>(tool: DeviceTool, args: Record<string, unknown>): Promise<T>;
+  call<T extends DeviceAnswer | null = DeviceAnswer>(tool: DeviceTool, args: Record<string, unknown>): Promise<T>;
   close(): void;
 }
 
