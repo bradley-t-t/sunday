@@ -147,6 +147,16 @@ sleep 3; pkill -x Sunday || true; sleep 1
 rm -rf /Applications/Sunday.app.previous
 [ ! -e /Applications/Sunday.app ] || mv /Applications/Sunday.app /Applications/Sunday.app.previous
 ditto "$APP" /Applications/Sunday.app
+# macOS shows the icon of any copy with this name, and its menus keep the one they first drew.
+LS=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+mdfind 'kMDItemCFBundleIdentifier == "com.taylorurl.sunday-popup"' | { grep "^$R/popup/dist/" || true; } |
+  while read -r OLD; do "$LS" -u "$OLD" || true; done
+rm -rf "$R/popup/dist"
+"$LS" -f /Applications/Sunday.app || true
+if ! cmp -s /Applications/Sunday.app/Contents/Resources/Assets.car \
+    /Applications/Sunday.app.previous/Contents/Resources/Assets.car; then
+  killall ControlCenter NotificationCenter 2>/dev/null || true
+fi
 open -a /Applications/Sunday.app; sleep 10
 if pgrep -qx Sunday && [ -d /Applications/Sunday.app ]; then
   rm -rf /Applications/Sunday.app.previous; echo deployed=1
