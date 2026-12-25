@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# Runs from a copy in ~/bin that ops/voice-autodeploy.sh refreshes. A clean run opens no vault
-# and sends nothing.
+# Runs from a copy in ~/bin that ops/voice-autodeploy.sh refreshes.
 set -uo pipefail
 
 ID=speech-audit
 LOGS="$HOME/routine-logs"
-# The routine mail key's name in the credential store, from the profile.
-MAIL_CRED=$(python3 "$HOME/bin/owner_config.py" get notify.mail_credential resend-api-key)
-[ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG="$LOGS/$ID-$STAMP.log"
 mkdir -p "$LOGS"
@@ -16,8 +12,7 @@ mkdir -p "$LOGS"
 STATUS=$?
 
 if [ $STATUS -ne 0 ] || grep -q '^ROUTINE-STATUS: attention' "$LOG"; then
-  "$HOME/bin/with-credential.py" "$MAIL_CRED"=RESEND_API_KEY \
-    -- python3 "$HOME/bin/routine-deliver.py" "$ID" "$STATUS" "$LOG" 2>&1 \
+  python3 "$HOME/bin/routine-deliver.py" "$ID" "$STATUS" "$LOG" 2>&1 \
     | sed "s|^|$(date -u +%Y-%m-%dT%H:%M:%SZ)  $ID  |" >> "$LOGS/deliver.log"
 else
   # What routine-deliver.py does for a clean run: clear the hold, so the next real
