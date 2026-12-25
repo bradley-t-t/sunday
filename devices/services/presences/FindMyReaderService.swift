@@ -40,11 +40,12 @@ func run(_ path: String, _ args: [String]) -> Int32 {
     return p.terminationStatus
 }
 
-/// The app's main window. A welcome sheet is a second, smaller one.
+/// The app's main window. A welcome sheet is a second, smaller one. Only windows on screen count: the app
+/// also keeps hidden ones, as wide as the display, that cover nothing.
 func windows() -> [(id: Int, width: Double)] {
     let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
     return all.compactMap { w in
-        guard let pid = w["kCGWindowOwnerPID"] as? Int32,
+        guard w["kCGWindowIsOnscreen"] as? Bool == true, let pid = w["kCGWindowOwnerPID"] as? Int32,
               NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == app,
               let id = w["kCGWindowNumber"] as? Int,
               let b = w["kCGWindowBounds"] as? [String: Any], let width = b["Width"] as? Double,
