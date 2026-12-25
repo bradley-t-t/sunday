@@ -15,7 +15,15 @@ import Vision
 let app = "com.apple.findmy"
 let WIDE = 4
 
-func fail(_ why: String) -> Never { say(["error": why]); exit(1) }
+/// Set once this run has opened FindMy, so a read that fails part way still closes it: left open, its window
+/// stays on the Mac mini's screen until the next read.
+var opened = false
+
+func fail(_ why: String) -> Never {
+    if opened { close() }
+    say(["error": why])
+    exit(1)
+}
 
 func say(_ out: [String: Any]) {
     print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
@@ -150,6 +158,7 @@ func read() {
     for key in ["onboarding_v4.2", "notificationAuthPromptDismissed"] {
         _ = run("/usr/bin/defaults", ["write", app, key, "-bool", "true"])
     }
+    opened = true
     guard run("/usr/bin/open", ["-b", app]) == 0 else { fail("Find My won't open") }
     let end = Date() + 30
     while windows().isEmpty && Date() < end { usleep(200_000) }
