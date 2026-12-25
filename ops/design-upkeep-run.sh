@@ -19,8 +19,6 @@ REMOVAL=
 BADCOPY=
 VERDICT=-   # the judge's verdict for the history line: pass, fail, timeout, none, or - when no judge ran
 CONFIG=/home/sunday/bin/owner_config.py
-MAIL_CRED=$(python3 "$CONFIG" get notify.mail_credential resend-api-key)
-[ -n "$MAIL_CRED" ] || MAIL_CRED=resend-api-key
 MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 # Off: the local model ends this run on "ok" with "Nothing changed today" without finding a fault.
@@ -49,8 +47,7 @@ PY
 }
 
 deliver() {
-  /home/sunday/bin/with-credential.py "$MAIL_CRED"=RESEND_API_KEY \
-    -- python3 /home/sunday/bin/routine-deliver.py "$ID" "$1" "$LOG" 2>&1 \
+  python3 /home/sunday/bin/routine-deliver.py "$ID" "$1" "$LOG" 2>&1 \
     | sed "s|^|$(date -u +%Y-%m-%dT%H:%M:%SZ)  $ID  |" >> "$LOGS/deliver.log"
 }
 
