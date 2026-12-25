@@ -49,8 +49,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 nativeTheme.themeSource = "system";
 
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-// ear: listen for "Sunday" on this Mac. frame: the line round the screen while the speaker listens.
-let settings = { ear: true, frame: true };
+// ear: listen for "Sunday" on this Mac. meter: tell the server when this computer plays sound. frame: the line round the screen while the speaker listens.
+let settings = { ear: true, meter: true, frame: true };
 
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch (e) {
@@ -347,7 +347,7 @@ app.whenReady().then(() => {
   loadSettings();
   if (!DEV) {
     openTunnel();
-    startMeter();
+    if (settings.meter) startMeter();
     startEar();
   }
   app.dock?.hide();

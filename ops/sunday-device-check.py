@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks and repairs Sunday on the Pi, PC, Mac and cube. A sleeping machine counts as offline, not broken."""
+"""Checks and repairs Sunday on the Pi, the PC, both Macs and the cube. A sleeping machine counts as offline, not broken."""
 import json
 import sys
 import time
@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.append(str(Path.home() / "voice-src" / "Sunday" / "ops"))
 from services.device_checks.CheckCommandService import DIR, log, now  # noqa: E402
 from services.device_checks.CubeCheckService import check_cube  # noqa: E402
-from services.device_checks.MacCheckService import check_mac  # noqa: E402
+from services.device_checks.MacCheckService import MAC_MINI, MACBOOK, check_mac  # noqa: E402
 from services.device_checks.PiCheckService import check_pi, clients_on_8794  # noqa: E402
 from services.device_checks.PopupReleaseService import main_popup  # noqa: E402
 from services.device_checks.WindowsCheckService import check_windows  # noqa: E402
@@ -34,7 +34,7 @@ def main():
     tree, app, files, res = main_popup()
     results = [check_pi()]
     results.append(check_windows(state, tree, app, files, res))
-    results.append(check_mac(state, tree, app, files))
+    results += [check_mac(mac, state, tree, app, files) for mac in (MACBOOK, MAC_MINI)]
     results.append(check_cube(clients_on_8794(), state))
     # Each problem by its device and the words before any detail, so the same fault reads the same
     # from run to run, with the time it was first seen; a fault gone from this run is dropped.
