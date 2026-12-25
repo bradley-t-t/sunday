@@ -8,7 +8,7 @@
 - Land work the way SHIP.md says (`/home/sunday/ship/SHIP.md` on the Pi).
   `.github/workflows/ci.yml` runs the shared check on every pull request. It builds the chat window
   again and fails when `popup/views/chats` differs from what was committed.
-- `main` is live within a minute on the Pi and the iPhone, and within three on the Mac and the PC.
+- `main` is live within a minute on the Pi and the iPhone, and within three on the Macs and the PC.
 
 ## What deploys what
 
@@ -40,10 +40,11 @@
   the calendar and mail are read, and on the Mac, and runs `MacLive.py install` on the Mac, so the LaunchAgent `com.sunday.live` runs `main`'s copy and never the Mac's own checkout. An
   asleep Mac is tried again every ten minutes; a Mac that refuses the copy puts the run on attention.
 - **The Mac and Windows apps** follow `main`: `ops/sunday-device-check.py` keeps both running and
-  connected, has the Mac build and install its own app (signed on the Mac mini when the Mac has no usable
-  certificate, since Apple revokes one Mac's when another asks for its own), and patches the Windows app's
+  connected, has the MacBook and the Mac mini each build and install their own app (signed on the Mac mini when the
+  MacBook has no usable certificate, since Apple revokes one Mac's when another asks for its own), and patches the Windows app's
   `app.asar` with the changed files and `Sunday.exe` with a changed icon. Neither builds the chat
-  window; they ship its committed files.
+  window; they ship its committed files. The first install on the Mac mini turns `ear` and `meter` off in the
+  app's settings: nobody is there to answer their permission prompts, and the server knows one listening Mac.
 - **The cube** is deployed by hand: `deploy/deploy-cube.sh` sends the agent, its library and its wake words to
   whichever of `/data/sunday/agent-1` and `agent-2` is not running, replaces its init script, installs
   `config.json` only when missing (the volume buttons write to it) and retires the factory software
@@ -60,7 +61,7 @@ Each runs on the Pi from a copy in `~/bin`, fired by cron under `flock`. The dev
 | --- | --- | --- | --- |
 | `voice-autodeploy.sh` | every minute | Deploys what moved on `main` (above). The deploy gates on the replay's code checks (`replay --offline`); the model-judged replay runs after and only reports. Refreshes every `ops/` job's copy in `~/bin`. Retries the iPhone install every run until it goes through. | `~/routine-logs/voice-autodeploy.log` |
 | `work-pickup.py` | every 2 minutes | Asks the voice server (`/jobs/sweep`) to resume jobs a restart cut off, start what's due, and resend answers that never arrived. Releases nothing. | `~/routine-logs/work-pickup.status.json` |
-| `sunday-device-check.py` | every 3 minutes | Checks and repairs Sunday on the Pi, Windows, the Mac and the cube, and keeps the Windows and Mac apps on `main`. | `~/sunday-device-check/report.md` |
+| `sunday-device-check.py` | every 3 minutes | Checks and repairs Sunday on the Pi, Windows, both Macs and the cube, and keeps the Windows and Mac apps on `main`. | `~/sunday-device-check/report.md` |
 | `speech-audit-run.sh` | hourly | Checks the speech log for repeats and stale answers with `server/services/audits/SpeechAuditService.py`; reports only when something needs attention. First installed, with its cron line, by `deploy/deploy-server.sh`. | `~/routine-logs/speech-audit.status.json` |
 | `supabase-mcp-refresh.py` | when Job Watch finds the sign-in expired | Renews Claude Code's Supabase sign-in. | none |
 | `design-upkeep-run.sh` | daily at 4:30 | At most one fault in the Reactor fixed in its own clone (`~/work/sunday-design`), made by a Claude turn following `tools/constants/designs/DesignUpkeepPrompt.txt`, landed on `main` once all 182 changes between circumstances measure smooth, a separate judge passes it and its check is green. Installs itself from `main` each run. | `~/routine-logs/design-upkeep.status.json` |
