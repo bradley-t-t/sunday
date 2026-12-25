@@ -1,3 +1,5 @@
+![Sunday logo](https://raw.githubusercontent.com/bradley-t-t/sunday/main/.github/logo.svg)
+
 # Sunday
 
 Sunday is a voice assistant for one home: say its name to a speaker, a computer or an iPhone, and it answers out loud. It is used to ask questions, hand off work, and control the home's TVs, computers and thermostats and its owner's truck. It runs on a Raspberry Pi, where speech recognition and the default voice are local models.
