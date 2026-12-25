@@ -338,6 +338,8 @@ def look(settings: dict, kept: dict, now: float) -> None:
         if not r["place"] and person.get("mac") and on_wifi(person["mac"]):
             r = {"place": "home", "seen": now, "town": "Home"}
         note(kept, person, r, now)
+        if r["place"]:
+            kept["placed"] = now
     kept["read"] = now
 
 
@@ -397,7 +399,10 @@ def tick(dry: bool = False, force: bool = False) -> dict:
     if not wrong:
         kept["set"] = kept["house"]
     problems += wrong
-    if kept.get("lost") and now - kept["lost"] >= LOST_AFTER:
+    # A phone held at home keeps the house's state, so it is the age of the last reading that places anyone
+    # which says who is home can't be told.
+    unplaced = now - kept.setdefault("placed", now) >= LOST_AFTER
+    if unplaced or (kept.get("lost") and now - kept["lost"] >= LOST_AFTER):
         why = "; ".join(p["why"] for p in kept["people"].values() if p.get("why"))
         problems.append(f"who is home can't be told, so the thermostats are set as if someone is: {why}")
     for person in settings["people"]:
