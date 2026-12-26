@@ -21,8 +21,8 @@ from services.waits.WaitGivenService import (
 from utils.replies import BrevityUtility as brevity
 
 # Past this, the phone hears that the answer will follow, and the answer goes to the phone app
-# (FollowUpService.py), never to the house.
-PHONE_ANSWER_S = 15
+# (FollowUpService.py), never to the house. With PHONE_TOPIC_GRACE it keeps the phone's answer inside 15 s.
+PHONE_ANSWER_S = 11
 # An answer not in by now is likely late: the wait line starts being written for the moment (WaitLineService.py).
 PHONE_TOPIC_AFTER = 6.0
 PHONE_TOPIC_GRACE = 2.0     # how much longer than PHONE_ANSWER_S the phone waits for that line
