@@ -51,8 +51,10 @@ subject, never this conversation.
 
 Do not commit, push or open anything; the script lands your change on main, which is live on every
 device within minutes. Write `.design-upkeep/commit.txt`: line one the subject (imperative, sentence
-case, under 70 characters, no prefix, no tool or model named), a blank line, then two to four
-sentences on what was wrong and what is right now.
+case, under 70 characters, no prefix, no tool or model named), a blank line, then a paragraph
+that starts with `Why: ` and says in one or two sentences what was wrong for the person looking, then
+one or two sentences on what is right now. Write all of it in plain English, with no file or code
+names, for a reader who has never seen the code.
 
 Your last line, alone, is one of:
 
