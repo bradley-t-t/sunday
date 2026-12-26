@@ -14,8 +14,10 @@ The house is `here` when anyone is home, `coming` when nobody is but someone is 
 `gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
 alone, so a temperature someone sets by hand stands until the next change, or until the thermostat's time
 in `daily`, when it is set again if anyone is home or on the way. A phone that can't be placed
-changes nothing, and after LOST_AFTER of that the house is taken as `here`. A phone that is away with no
-distance is `unknown`: it may be on its way, so the house is never taken as `gone` while one is. A phone
+changes nothing, and after LOST_AFTER of that the house is taken as `here`. A phone with a town and no pin
+is measured by the town's own center: well outside home it is `away` like any other. Nearer, or in a town
+the geocoder doesn't know, it is `unknown`: it may be on its way, so the house is never taken as `gone`
+while one is; it is `coming` for LOST_AFTER, then `here`, and the check raises it. A phone
 that read home stays home until a reading puts it clearly outside home, so a late reading errs toward
 whoever is in the house. When presence.json has an `address`, the saved home point must lie within
 HOME_MILES of it, or no thermostat is set.
@@ -61,6 +63,7 @@ HOME_MILES = 0.3
 CLEARLY_OUT = 2 * HOME_MILES  # miles, beyond the reading's own error, that end a phone being home
 CLOSER, FARTHER = 1.0, 1.0  # miles that make a trip home, and that end one
 FAR = 40                    # miles; beyond this nobody is nearly home
+TOWN_OFF = 5                # miles a phone may be from the center of the town its row names
 
 # Compiles the reader when this version of it isn't there yet, then runs it.
 REMOTE = """d=$HOME/Library/Caches/sunday; b=$d/find-my-{version}
@@ -217,13 +220,27 @@ def reading(person: dict, seen: dict, home, state: str, now: float, home_town: s
         miles, off = miles_from_home(*at, home, scale)
         return {**out, "place": "home" if miles <= HOME_MILES + off else "away", "miles": round(miles, 2), "off": round(off, 2)}
     if person["list"] == "devices":     # Devices says Home by name, so any town is not home
-        return {**out, "place": "unknown", "miles": None}
+        return by_town(out, town, home, state)
     houses = [m for m in tab["marks"] if m["kind"] == "house"]
     if at and houses and math.hypot(at[0] - houses[0]["x"], at[1] - houses[0]["y"]) < 60:
         return {**out, "place": "home", "miles": 0.0}
     if home_town and town != home_town:
-        return {**out, "place": "unknown", "miles": None}
+        return by_town(out, town, home, state)
     return {**out, "place": None, "why": f"{person['name']}'s pin can't be measured on the map"}
+
+
+def by_town(out: dict, town: str, home: tuple[float, float], state: str) -> dict:
+    """A phone away with no pin, placed by its town's center: away when that is clearly outside home, else
+    unknown."""
+    place = town_places({town}, home, state).get(town)
+    if not place:
+        return {**out, "place": "unknown", "miles": None}
+    lat1, lon1, lat2, lon2 = map(math.radians, (*home, *place))
+    a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    miles = round(2 * 3958.8 * math.asin(math.sqrt(a)), 2)
+    if miles - TOWN_OFF > CLEARLY_OUT:
+        return {**out, "place": "away", "miles": miles, "off": TOWN_OFF}
+    return {**out, "place": "unknown", "miles": None}
 
 
 def on_wifi(mac: str) -> bool:
@@ -260,10 +277,10 @@ def decide(kept: dict, now: float) -> str:
     if any(approaching(p, now) for p in placed):
         kept.pop("lost", None)
         return "coming"
-    if unknown:                         # away with no distance may be on the way, never empty
-        kept.pop("lost", None)
+    if unknown:                         # away with no distance may be on the way, never empty, for an hour
         kept.pop("empty", None)
-        return "here" if house == "here" else "coming"
+        kept.setdefault("lost", now)
+        return "here" if house == "here" or now - kept["lost"] >= LOST_AFTER else "coming"
     if len(placed) < len(kept["people"]):
         kept.setdefault("lost", now)
         return "here" if now - kept["lost"] >= LOST_AFTER else house or "here"
