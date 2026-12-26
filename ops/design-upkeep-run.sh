@@ -348,8 +348,8 @@ BODY=$(tail -n +3 .design-upkeep/commit.txt 2>/dev/null)
 [ -n "$SUBJECT" ] || SUBJECT="Fix a fault in the Reactor"
 [ -n "$BODY" ] || BODY="${TOLD:-One fault fixed by the daily design upkeep.}"
 grep -q '^Why: ' <<< "$BODY" || BODY="Why: $BODY"
-# The commit below skips the git hooks, so the lines that name the system are asked of the hook here.
-MADE_BY=$(sh "$HOME/.claude/hooks/git-commit-guard.sh" system-lines)
+# The commit below skips the git hooks, so the line that says a system made it is asked of the hook here.
+MADE_BY=$(sh "$HOME/.claude/hooks/git-commit-guard.sh" system-line)
 [ -z "$MADE_BY" ] || BODY="$BODY
 
 $MADE_BY"
