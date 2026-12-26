@@ -15,6 +15,10 @@ STREAM_RATE = 24000     # the pieces' rate: both voices are made at 24 kHz, so n
 # under way is played first, while the command runs.
 TRUCK_LEADS = {"start": "Starting the truck.", "stop": "Shutting the truck off.", "lock": "Locking the truck.",
                "unlock": "Unlocking the truck.", "horn": "Sounding the horn.", "status": "Checking the truck."}
+# Any other answer not in by this many seconds gets a waiting line first, so the phone hears something
+# within 3 s of the question while the lookup goes on.
+WAIT_LINE_AFTER_S = 1.8
+WAIT_LINE = "One moment."
 
 lock = threading.Lock()
 streams: dict = {}      # sid -> the streaming answer: {"cond", "wavs", "count", "sent", "done", "at", "said"}
@@ -45,11 +49,25 @@ def stream_start(sid, heard, mark=""):
             with job["cond"]:
                 job["wavs"], job["said"] = [None], lead
             voice(0, lead)
-        try:
-            how, said = answer_text(heard)
-        except Exception as e:
-            log("stream failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
-            how, said = "failed", NO_ANSWER
+        got = {}
+
+        def asked():
+            try:
+                got["how"], got["said"] = answer_text(heard)
+            except Exception as e:
+                log("stream failed: %s: %s\n%s" % (type(e).__name__, e, traceback.format_exc()))
+                got["how"], got["said"] = "failed", NO_ANSWER
+        asking = threading.Thread(target=asked, daemon=True)
+        asking.start()
+        if not lead:
+            asking.join(WAIT_LINE_AFTER_S)
+            if asking.is_alive():
+                lead = WAIT_LINE
+                with job["cond"]:
+                    job["wavs"], job["said"] = [None], lead
+                voice(0, lead)
+        asking.join()
+        how, said = got["how"], got["said"]
         job["said"], job["how"] = (lead + " " + said if lead else said), how
         remember_answer(heard, said, how)
         parts = pieces(said)
@@ -65,8 +83,8 @@ def stream_start(sid, heard, mark=""):
         with job["cond"]:
             job["done"] = True
             job["cond"].notify_all()
-        log("stream %r -> %s%s in %.1fs, %d piece(s)"
-            % (heard[:80], how, mark, time.time() - started, len(parts)))
+        log("stream %r -> %s%s in %.1fs, %d piece(s), first sound in %.1fs"
+            % (heard[:80], how, mark, time.time() - started, len(parts), job.get("first_at", time.time()) - started))
     threading.Thread(target=work, daemon=True).start()
     return job
 
@@ -84,6 +102,7 @@ def stream_piece(job, wait):
             if i < len(job["wavs"]) and job["wavs"][i] is not None:
                 job["sent"] += 1
                 if job["wavs"][i]:
+                    job.setdefault("first_at", time.time())
                     return job["wavs"][i]
                 continue
             left = end - time.time()
