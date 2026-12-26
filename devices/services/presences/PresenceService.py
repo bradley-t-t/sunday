@@ -13,7 +13,9 @@ when the close one names too few.
 The house is `here` when anyone is home, `coming` when nobody is but someone is getting closer, and
 `gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
 alone, so a temperature someone sets by hand stands until the next change, or until the thermostat's time
-in `daily`, when it is set again if anyone is home or on the way. A phone that can't be placed
+in `daily`, when it is set again if anyone is home or on the way. A temperature asked of Sunday stands
+through that day's time in `daily`: DeviceService.py keeps when each thermostat was last asked in
+state/asked.json. A phone that can't be placed
 changes nothing, and after LOST_AFTER of that the house is taken as `here`. A phone with a town and no pin
 is measured by the town's own center: well outside home it is `away` like any other. Nearer, or in a town
 the geocoder doesn't know, it is `unknown`: it may be on its way, so the house is never taken as `gone`
@@ -48,6 +50,7 @@ READER = Path(__file__).with_name("FindMyReaderService.swift")
 SETTINGS = REGISTRY.with_name("presence.json")
 OWNER = REGISTRY.with_name("owner.json")
 KEPT = STATE / "presence.json"
+ASKED = STATE / "asked.json"
 TOWNS = STATE / "towns.json"
 HOST = "trenton-mini"
 
@@ -361,12 +364,15 @@ def look(settings: dict, kept: dict, now: float) -> None:
 
 
 def due_today(settings: dict, kept: dict, now: float) -> list[str]:
-    """The thermostats whose time in `daily` has come since they were last set, unless the house is empty."""
+    """The thermostats whose time in `daily` has come since they were last set, unless the house is empty or
+    someone asked that thermostat for a temperature today."""
     if kept["house"] == "gone":
         return []
     today = time.strftime("%Y-%m-%d ", time.localtime(now))
+    midnight = time.mktime(time.strptime(today + "00:00", "%Y-%m-%d %H:%M"))
+    asked = read_json(ASKED, {}) or {}
     times = {n: time.mktime(time.strptime(today + at, "%Y-%m-%d %H:%M")) for n, at in settings.get("daily", {}).items()}
-    return [n for n, at in times.items() if kept.get("set_at", {}).get(n, 0) < at <= now]
+    return [n for n, at in times.items() if kept.get("set_at", {}).get(n, 0) < at <= now and asked.get(n, 0) < midnight]
 
 
 def apply(settings: dict, kept: dict, names: list[str], now: float, dry: bool = False) -> list[str]:
