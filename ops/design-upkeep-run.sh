@@ -347,6 +347,12 @@ SUBJECT=$(head -n 1 .design-upkeep/commit.txt 2>/dev/null | sed 's/[[:space:]]*$
 BODY=$(tail -n +3 .design-upkeep/commit.txt 2>/dev/null)
 [ -n "$SUBJECT" ] || SUBJECT="Fix a fault in the Reactor"
 [ -n "$BODY" ] || BODY="${TOLD:-One fault fixed by the daily design upkeep.}"
+grep -q '^Why: ' <<< "$BODY" || BODY="Why: $BODY"
+# The commit below skips the git hooks, so the line that says a system made it is asked of the hook here.
+MADE_BY=$(sh "$HOME/.claude/hooks/git-commit-guard.sh" system-line)
+[ -z "$MADE_BY" ] || BODY="$BODY
+
+$MADE_BY"
 NAME=$(python3 "$CONFIG" get user.git_name)
 EMAIL=$(python3 "$CONFIG" get user.git_email)
 
@@ -359,9 +365,7 @@ if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
 fi
 git push -q -u origin "$BRANCH" >> "$LOG" 2>&1 || finish 1 attention "the design branch could not be pushed"
 URL=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$SUBJECT" \
-  --body "$BODY
-
-From the daily design upkeep on the Core." 2>> "$LOG") || finish 1 attention "the pull request for $BRANCH could not be opened"
+  --body "$BODY" 2>> "$LOG") || finish 1 attention "the pull request for $BRANCH could not be opened"
 say "opened $URL"
 # The repository's check (.github/workflows/ci.yml) is waited on. It takes a few seconds to show
 # up on a new pull request, so its absence is read again for up to two minutes before it counts.
