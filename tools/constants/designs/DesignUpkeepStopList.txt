@@ -10,4 +10,3 @@ list is over 20 lines.
 
 ---
 
-timed retrigger: leave alone when the popup starts a circumstance that has a repeat time. Refused on 2026-12-07, 2026-12-08 and 2026-12-13, because the before shots cannot show a restart-every-frame fault and the diff cannot show that set restarts a timed circumstance.
