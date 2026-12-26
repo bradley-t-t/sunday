@@ -74,7 +74,8 @@ TOOLS = [
                     "On auto the thermostat has a heating and a cooling set point, and temperature moves the one that "
                     "brings the room to it. For a relative change (warmer, 2 degrees cooler) read device_status first. "
                     "For the whole house, set each thermostat. off stops the heating and cooling. What is set stands until "
-                    "the house next changes between someone home, someone on the way home and nobody home, which sets both.",
+                    "the house next changes between someone home, someone on the way home and nobody home, which sets both, "
+                    "or until a thermostat's daily time on a later day.",
      "inputSchema": {"type": "object", "properties": {
          "device": DEVICE,
          "temperature": {"type": "integer"},

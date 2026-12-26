@@ -24,6 +24,7 @@ line; `say` is the sentence to tell the owner.
 import json
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +36,9 @@ from services.discoveries.DiscoveryService import strangers  # noqa: E402
 from services.televisions.RokuService import RokuService  # noqa: E402
 from services.televisions.WebOSService import WebOSService  # noqa: E402
 from services.thermostats.SensiService import SensiService, SignedOut, access_token  # noqa: E402
-from utils.devices.DeviceUtility import REGISTRY, DeviceError, log, read_json  # noqa: E402
+from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, log, read_json, write_json  # noqa: E402
+
+ASKED = STATE / "asked.json"  # when each thermostat was last asked for a temperature
 
 DRIVERS = {"roku": RokuService, "webos": WebOSService, "mac": MacService, "windows": WindowsService,
            "sensi": SensiService}
@@ -165,6 +168,9 @@ def act(command: str, device: str, *args) -> dict:
         out = {"apps": apps, "say": f"{d.name} has {len(apps)}: {', '.join(a['name'] for a in apps if a['name'])}."}
     elif command == "thermostat":
         out = d.thermostat(**(args[0] if args and isinstance(args[0], dict) else thermostat_words(args)))
+        asked = read_json(ASKED, {}) or {}
+        asked[d.device["id"]] = time.time()
+        write_json(ASKED, asked)
     elif command == "pair":
         out = d.pair()
     else:
