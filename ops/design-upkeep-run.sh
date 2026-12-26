@@ -107,6 +107,31 @@ fi
 STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.txt 2>/dev/null | grep -c '[^[:space:]]')
 [ "$STOP_LINES" -le 20 ] || finish 0 attention "the stop list has $STOP_LINES lines, over its cap of 20"
 
+# A kind is on the stop list because the judge, who only reads, could not confirm its fault, so this routine never fixes
+# it. Each line gets one ticket, for a worker that can run the code and measure. The newest date on the line is part of
+# the title, so a fault refused again after its ticket closed gets another.
+TICKETS=/home/sunday/bin/tickets
+RAISED=0
+while IFS= read -r STOPPED; do
+  FAULT="design:${STOPPED%%:*}"
+  LAST=$(grep -oE '20[0-9]{2}-[0-9]{2}-[0-9]{2}' <<< "$STOPPED" | sort | tail -n 1)
+  FAULT="($FAULT${LAST:+ $LAST})"
+  if HELD=$("$TICKETS" issue list --state all --search "in:title \"$FAULT\"" --limit 1 --json number </dev/null 2>> "$LOG") \
+    && { [ "$HELD" != "[]" ] || "$TICKETS" issue create --label tooling \
+      --title "Sunday's look: a fault the design judge cannot see $FAULT" \
+      --body "The daily design upkeep may no longer touch this, because its judge sees only pictures and the diff:
+
+$STOPPED
+
+Find out whether the fault is real by running the code in $REPO and measuring it, for example with the preview page in ops/popup-preview in a headless browser. If it is real, fix it by pull request with the figure before and after. The look is signed off: the pictures of every circumstance in light and dark stay the same, and ops/popup-preview/shot.sh jumps stays under its limit. Take the line out of tools/constants/designs/DesignUpkeepStopList.txt in the same pull request, or in one of its own when main already holds the fix. If the fault was never real, close this with what was measured and leave the line." \
+      </dev/null >> "$LOG" 2>&1; }; then
+    RAISED=$((RAISED + 1))
+  else
+    BADCOPY="${BADCOPY:+$BADCOPY; }no ticket could be opened for the stop-listed fault $FAULT"
+  fi
+done < <(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.txt 2>/dev/null | grep '[^[:space:]]')
+say "stop-listed faults with a ticket: $RAISED of $STOP_LINES"
+
 {
   printf '[SCHEDULED TASK %s]\n\n' "$ID"
   cat tools/constants/designs/DesignUpkeepPrompt.txt
