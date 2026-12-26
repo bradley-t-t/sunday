@@ -103,15 +103,19 @@ async function connect() {
 }
 
 // Moves the one actor to what is happening now.
-let last = performance.now(), since = 0;
+let last = performance.now(), since = 0, began = null;
 function step(now) {
   const dt = Math.min(0.25, (now - last) / 1000) * (lessMotion.matches ? 0.35 : 1);
   last = now;
   const id = state.resolve();
-  if (id !== actor.id) since = 0;
+  // When the circumstance last began: the same one beginning again starts its clock over.
+  const at = id === "your-turn" ? state.turn && state.turn.from : state.at[id];
+  const fresh = id !== actor.id || (at != null && at !== began);
+  began = at;
+  if (fresh) since = 0;
   else since += dt;
-  if (id === "your-turn" && id !== actor.id) actor.turn = state.left;
-  actor.set(id);
+  if (id === "your-turn" && fresh) actor.turn = state.left;
+  actor.set(id, false, fresh);
   const w = state.work;
   actor.work(w.ops, w.done);
   const v = state.level(id);

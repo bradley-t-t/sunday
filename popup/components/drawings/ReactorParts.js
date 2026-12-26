@@ -1,6 +1,7 @@
 "use strict";
 // The Reactor on the Mac, Windows and the iPhone (clients/ios bundles this same file).
 // `new Reactor.Actor(id)`: `set(id)` springs every value to a circumstance, `hear(level)` a voice.
+// Calling `set` with the same id keeps its clock; `set(id,loops,true)` starts the same circumstance over.
 globalThis.Reactor=(()=>{
 const TAU=Math.PI*2,TOP=-Math.PI/2,mix=(a,b,k)=>a+(b-a)*k,cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sm=x=>{x=cl(x);return x*x*(3-2*x)};
 const hash=(x,y=0)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};
@@ -59,7 +60,7 @@ class Actor{
   // what is happening outside: a voice from 0 to 1, how many operations are running, how many steps are done, how long the turn lasts
   hear(level){this.heard=cl(level);this.heardAt=this.t}
   work(ops,done){this.ops=ops;this.done=done}
-  set(id,loops=false){if(!byId[id])return;if(this.id!==id){this.id=id;this.st=0}else if(byId[id][4])this.st=0;this.loops=loops}
+  set(id,loops=false,again=false){if(!byId[id])return;if(this.id!==id||again){this.id=id;this.st=0}this.loops=loops}
   wave(from,to,dur,amp){this.waves.push({from,to,dur,amp,age:0,hue:HUE[byId[this.id][5]]});if(this.waves.length>10)this.waves.shift()}
   paint(dt){const s=byId[this.id],h=HUE[s[5]];
     for(let l=0;l<6;l++){const near=s[8]?5-l:l,k=1-Math.exp(-dt*15/(1+.38*near));for(let i=0;i<6;i++)this.hue[l][i]+=((i===h?s[6][l]:0)-this.hue[l][i])*k}}
