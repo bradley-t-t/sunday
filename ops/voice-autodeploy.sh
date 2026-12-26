@@ -26,7 +26,8 @@ IOS_FAIL=$HOME/routine-logs/ios-install.failed
 # An install that can't reach the phone (Mac mini off, phone locked or off the network) is a wait:
 # it raises nothing and is retried less often, since each retry is a full Xcode build on the Mac.
 IOS_WAIT=$HOME/routine-logs/ios-install.waiting
-IOS_WAIT_GRACE=480    # minutes away or locked before it is raised: longer than a night
+IOS_WAIT_GRACE=1440   # minutes away or locked before it is raised: a whole day, since an evening away
+                      # and a night locked run past eight hours, and only a day with no unlocked try is odd
 IOS_WAIT_RETRY=10     # minutes between tries while waiting
 # Any other install failure (build, signing, a refused install) has so far cleared itself on a
 # retry, so it is held unconfirmed in IOS_UNSURE, retried every minute, and raised only after:
