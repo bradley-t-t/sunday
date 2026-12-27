@@ -10,3 +10,4 @@ list is over 20 lines.
 
 ---
 
+export removal: the judge refused it twice, last on 2026-12-26, because removing an export left every picture in all 14 circumstances, dark and light, the same, so it showed no fault and no fix
