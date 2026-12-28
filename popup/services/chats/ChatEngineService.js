@@ -28,7 +28,7 @@ const { CHANGES, READS, toolServers } = require("./ChatToolService.js");
 // (ChatSearchService.js), by failing or going in circles, by being unreachable, or by answering with a
 // question back or a "can't" in place of the work. Claude then answers the same message from the start,
 // in the same reply. A private chat stays on the local model, whatever happens.
-const HELPER = "claude-opus-5-5";
+const HELPER = "opus";
 const FROM_MEMORY = "Private chats don't search the web, so this is from memory and may be out of date.";
 
 // The model that answers in a chat when `id` is asked for. A private chat stays on the owner's own

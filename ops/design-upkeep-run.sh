@@ -19,7 +19,7 @@ REMOVAL=
 BADCOPY=
 VERDICT=-   # the judge's verdict for the history line: pass, fail, timeout, none, or - when no judge ran
 CONFIG=/home/sunday/bin/owner_config.py
-MODEL=${ROUTINE_MODEL:-claude-opus-5-5}
+MODEL=${ROUTINE_MODEL:-opus}
 CLAUDE=$(command -v claude || echo /usr/bin/claude)
 # Off: the local model ends this run on "ok" with "Nothing changed today" without finding a fault.
 export LOCAL_FIRST=off
