@@ -73,7 +73,9 @@ TOOLS = [
      "description": "Set a thermostat: the temperature in degrees Fahrenheit, the mode, the fan, or any of them together. "
                     "On auto the thermostat has a heating and a cooling set point, and temperature moves the one that "
                     "brings the room to it. For a relative change (warmer, 2 degrees cooler) read device_status first. "
-                    "For the whole house, set each thermostat. off stops the heating and cooling. What is set stands until "
+                    "For the whole house, set each thermostat. When the person names no thermostat (\"in here\", "
+                    "\"the thermostat\"), ask whether they mean upstairs or downstairs rather than pick one: nothing "
+                    "tells Sunday which floor they are on. off stops the heating and cooling. What is set stands until "
                     "the house next changes between someone home, someone on the way home and nobody home, which sets both, "
                     "or until a thermostat's daily time on a later day.",
      "inputSchema": {"type": "object", "properties": {
