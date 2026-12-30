@@ -68,8 +68,9 @@ function finish({ id, reply, answer, session, trouble, private: isPrivate }) {
   const chat = store.read(id || "");
   const line = chat?.lines.find((l) => l.reply === reply);
   if (!line) return { found: false };
-  const { text, steps, files, model = line.model } = answer;
-  Object.assign(line, { text, steps, files, model, trouble: trouble || undefined });
+  // `slip` marks a roleplay reply the story's next turn is told to put right (StoryUtility.js).
+  const { text, steps, files, model = line.model, slip } = answer;
+  Object.assign(line, { text, steps, files, model, slip, trouble: trouble || undefined });
   chat.session = session || null;
   store.save(chat);
   return { found: true };
