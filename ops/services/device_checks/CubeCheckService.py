@@ -1,15 +1,69 @@
-"""Checks the cube against the voice server, and restarts its agent when it has stopped talking to it."""
+"""Checks the cube against the voice server, restarts its agent when it has stopped talking to it, and keeps its files on main."""
 import json
 import socket
 import time
 
-from services.device_checks.CheckCommandService import HOME, MINI, SSH, run
+from services.device_checks.CheckCommandService import HOME, MINI, SSH, log, now, run
 from services.device_checks.PiCheckService import clients_on_8794
+from services.device_checks.PopupReleaseService import BRANCH, REPO
 
 try:
     CUBE_IP = json.loads((HOME / ".config" / "owner" / "owner.json").read_text())["cube"]["lan_ip"]
 except (OSError, ValueError, KeyError):
     CUBE_IP = ""                   # check_cube reports it
+
+
+# What deploy/deploy-cube.sh puts on the cube, and the scripts that do it.
+CUBE_PATHS = ("cube", "deploy/cube", "deploy/deploy-cube.sh", "popup/constants/wake-words")
+# Runs on the Mac mini, which holds the cube's key, from a worktree of main. An update stops the cube listening
+# for a few seconds, so it waits for a minute with nothing in the cube's log and for its mute button to be off,
+# since a restart turns the microphones back on.
+CUBE_SYNC = r"""
+set -eu
+export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+R=$HOME/Development/GitHub/AI/sunday
+T=$(mktemp -d /tmp/sunday-cube.XXXXXX)
+trap 'git -C "$R" worktree remove --force "$T/w" 2>/dev/null; rm -rf "$T"' EXIT
+git -C "$R" fetch -q origin main
+git -C "$R" worktree add -q --detach "$T/w" origin/main
+cd "$T/w"
+B=$(deploy/deploy-cube.sh behind < /dev/null)
+echo behind= $B
+[ -n "$B" ] && [ "$UPDATE" = 1 ] || exit 0
+ssh -n cube '[ -z "$(find /tmp/sunday.log -mmin -1)" ] && [ "$(cat /sys/class/gpio/gpio438/value)" = 1 ]' || { echo waits=1; exit 0; }
+deploy/deploy-cube.sh < /dev/null
+B=$(deploy/deploy-cube.sh behind < /dev/null)
+echo left= $B
+"""
+
+
+def cube_files(out, state):
+    """Compares the cube's files with main when main's copy moves and once a day, and updates a cube that is behind.
+    A failed update is tried once per copy and day, since each try restarts the cube."""
+    _, main = run(["git", "-C", str(REPO), "log", "-1", "--format=%H", BRANCH, "--", *CUBE_PATHS])
+    want = f"{main.strip()} {now():%Y-%m-%d}"
+    if main.strip() and state.get("cube_files") == want:
+        out["code"] = "matches main"
+        return
+    out["code"] = "not confirmed"
+    update = state.get("cube_tried") != want
+    rc, txt = run(SSH + [MINI, "sh -s"], 600, inp=f"UPDATE={int(update)}\n{CUBE_SYNC}")
+    got = dict(l.split("=", 1) for l in txt.splitlines() if l.startswith(("behind=", "waits=", "left=")))
+    behind = ", ".join(got.get("behind", "").split())
+    if "behind" not in got:
+        out["problems"].append("couldn't read the speaker's files to compare them with main: " + (txt.strip()[-200:] or f"exit {rc}"))
+    elif not behind or got.get("left", "?").strip() == "":
+        state["cube_files"], out["code"] = want, "matches main"
+        if behind:
+            log(f"cube deploy: {behind}")
+            out["fixed"].append(f"the speaker was behind main ({behind}); updated it and restarted it")
+    elif "waits" in got:
+        out["problems"].append(f"the speaker is behind main: {behind}; the update waits until it has been quiet for a minute with its microphones on")
+    elif not update:
+        out["problems"].append(f"the speaker is behind main: {behind}; its last update failed, and the next try is tomorrow or when main's copy changes")
+    else:
+        state["cube_tried"] = want
+        out["problems"].append(f"the speaker is behind main: {behind}; the update failed: " + (got.get("left") or txt.strip()[-300:]))
 
 
 def cube_answers():
@@ -48,6 +102,7 @@ def check_cube(conns, state):
         return out
     if f"{CUBE_IP}:" in conns:
         state["cube_restarted"] = False
+        cube_files(out, state)
         return out
     if not cube_answers():
         state["cube_restarted"] = False
