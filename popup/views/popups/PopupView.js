@@ -105,7 +105,7 @@ async function connect() {
 // Moves the one actor to what is happening now.
 let last = performance.now(), since = 0, began = null;
 function step(now) {
-  const dt = Math.min(0.25, (now - last) / 1000) * (lessMotion.matches ? 0.35 : 1);
+  const real = Math.min(0.25, (now - last) / 1000), dt = real * (lessMotion.matches ? 0.35 : 1);
   last = now;
   const id = state.resolve();
   // When the circumstance last began: the same one beginning again starts its clock over.
@@ -120,7 +120,7 @@ function step(now) {
   actor.work(w.ops, w.done);
   const v = state.level(id);
   if (v != null) actor.hear(v);
-  actor.step(dt);
+  actor.step(dt, real);
 }
 
 const g = canvas.getContext("2d");

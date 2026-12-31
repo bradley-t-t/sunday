@@ -64,9 +64,10 @@ class Actor{
   wave(from,to,dur,amp){this.waves.push({from,to,dur,amp,age:0,hue:HUE[byId[this.id][5]]});if(this.waves.length>10)this.waves.shift()}
   paint(dt){const s=byId[this.id],h=HUE[s[5]];
     for(let l=0;l<6;l++){const near=s[8]?5-l:l,k=1-Math.exp(-dt*15/(1+.38*near));for(let i=0;i<6;i++)this.hue[l][i]+=((i===h?s[6][l]:0)-this.hue[l][i])*k}}
-  step(dt){for(let n=Math.max(1,Math.ceil(dt/.018)),i=0;i<n;i++)this.tick(dt/n)}
-  tick(dt){
-    const s=byId[this.id],p=this.p,was=this.st;this.t+=dt;this.st+=dt;
+  // dt is how far the motion moves; real is the time that passed, which is more when reduced motion slows it
+  step(dt,real=dt){for(let n=Math.max(1,Math.ceil(real/.018)),i=0;i<n;i++)this.tick(dt/n,real/n)}
+  tick(dt,real){
+    const s=byId[this.id],p=this.p,was=this.st,own=this.id==="your-turn"?real:dt;this.t+=dt;this.st+=own;
     if((this.loops||this.id==="needs-you")&&s[4]&&this.st>s[4])this.st-=s[4];
     for(const[at,go]of EVENTS[this.id]||[])if(this.st>=at&&(was<at||was>this.st))go(this);
     // every value is a spring, so position and speed both carry over from whatever came before
@@ -82,7 +83,7 @@ class Actor{
     const pg=this.id!=="working"?0:this.done%(SEG+1);
     for(let k=0;k<SEG;k++){const tg=this.id==="working"?cl(pg-k):this.id==="finished"?(this.loops&&st>s[4]-.5?0:st>.05*k?1:0):0;this.lvl[k]+=(tg-this.lvl[k])*(1-Math.exp(-dt*12))}
     this.moons=this.moons.map((m,n)=>m+((n<this.ops?1:0)-m)*(1-Math.exp(-dt*6)));
-    this.left+=((this.id==="your-turn"?cl(1-st/this.turn):1)-this.left)*(1-Math.exp(-dt*(this.id==="your-turn"?7:2)));
+    this.left+=((this.id==="your-turn"?cl(1-st/this.turn):1)-this.left)*(1-Math.exp(-own*(this.id==="your-turn"?7:2)));
     // a real level when there is one; a made-up voice when the sound can't be measured from here
     const live=this.t-this.heardAt<.45,raw=this.id==="you"?(live?this.heard:voice(this.t,3)):this.id==="talking"||to.out?(live?this.heard:voice(this.t,11)):0;
     this.lv+=(raw-this.lv)*(1-Math.exp(-dt*15));
@@ -209,7 +210,7 @@ function mark(g,R,A,bar="white"){
 function run(actor,canvas,ground){
   const g=canvas.getContext("2d"),calm=matchMedia("(prefers-reduced-motion: reduce)");let last=performance.now();
   const frame=now=>{
-    const dt=Math.min(.1,(now-last)/1000)*(calm.matches?.35:1);last=now;actor.step(dt);
+    const real=Math.min(.1,(now-last)/1000);last=now;actor.step(real*(calm.matches?.35:1),real);
     const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(3,devicePixelRatio||1);
     if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
     g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.translate(w/2,h/2);reactor(g,Math.min(w,h)*.44,ground(),actor);

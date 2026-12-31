@@ -27,8 +27,8 @@ the same one). Where this file and the code disagree, the code is usually right.
   circumstance turns into any other, in any order and at any moment, without a cut.
 - **Real voices.** The bars move to the levels the Core measures (`level` and `envelope` on
   `/events`); a made-up voice only when nothing measured it.
-- **Calm.** Reduced motion slows it to a third. The mark in the menu bar and the tray stays still at
-  rest on battery.
+- **Calm.** Reduced motion slows it to a third, but the `your-turn` ring always empties in real time.
+  The mark in the menu bar and the tray stays still at rest on battery.
 - **Words elsewhere.** The menu on the mark (right click), and what the iPhone has to say to
   VoiceOver, are in Title Case or plain sentences. Never name the hardware, the service or a model:
   Sunday, the Core, conversations, operations, this computer. Only the chat names models, where one is picked.
