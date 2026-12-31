@@ -5,13 +5,14 @@ import datetime
 import json
 import math
 import os
+import runpy
 import sys
 import threading
 import time
 import traceback
 import uuid
 
-from constants.cars.CarConfig import CT, STATE
+from constants.cars.CarConfig import CT, HOME, STATE
 from services.files.CarFileService import log as _log, read_json
 from services.trucks.TruckCommandService import ask_truck
 from services.trucks.TruckRunService import keep_run, kept_runs, put_run, runs_locked, take_slot, wait_slot
@@ -23,6 +24,9 @@ USAGE = """    CarRoutine.py run morning|evening                     a run on th
     CarRoutine.py plan morning|evening [lat lon] [--when "YYYY-MM-DD HH:MM"]
                                                        what a run would decide, without Ram's service"""
 PLACES = STATE / "places.json"
+# The one list of the owner's holidays, which the work routines read too.
+WORKDAYS = HOME / ".config/owner/intelligence/error-reporting/services/srm/WorkdayService.py"
+NO_LIST = "I couldn't read the holiday list, so I counted today as a workday."
 
 SLOTS = ("morning", "evening")
 RADIUS_M = 400            # this close to home or work counts as there
@@ -51,38 +55,25 @@ def log(text):
     _log("routine: %s" % text)
 
 
-def _nth_weekday(year, month, weekday, n):
-    """The nth (from 1) given weekday (Monday 0) of a month, or the last one for n=-1."""
-    if n > 0:
-        first = datetime.date(year, month, 1)
-        return first + datetime.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
-    last = datetime.date(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)
-    return last - datetime.timedelta(days=(last.weekday() - weekday) % 7)
+def _holiday_rule():
+    """The shared list's own holiday(day), read fresh each time, or None when it can't be read."""
+    try:
+        rule = runpy.run_path(str(WORKDAYS))["holiday"]
+        rule(datetime.date.today())
+        return rule
+    except Exception as e:  # whatever is wrong with that file, the truck still starts on a workday
+        log("the holiday list can't be read, so every weekday counts as a workday: %s: %s" % (type(e).__name__, e))
+        return None
 
 
-def holidays(year) -> dict:
-    """{date: name} of skipped mornings in `year`. Saturday holidays move to Friday, Sunday ones to
-    Monday, except Christmas Eve, which moves to Friday because Monday is Christmas."""
-    out = {}
-
-    def add(d, name, back=False):
-        out[d] = name
-        if d.weekday() == 5:
-            out.setdefault(d - datetime.timedelta(days=1), name)
-        elif d.weekday() == 6:
-            out.setdefault(d - datetime.timedelta(days=2) if back else d + datetime.timedelta(days=1), name)
-
-    add(datetime.date(year, 1, 1), "New Year's Day")
-    add(datetime.date(year + 1, 1, 1), "New Year's Day")     # a Saturday one is off on December 31
-    add(_nth_weekday(year, 5, 0, -1), "Memorial Day")
-    add(datetime.date(year, 7, 4), "the Fourth of July")
-    add(_nth_weekday(year, 9, 0, 1), "Labor Day")
-    thanksgiving = _nth_weekday(year, 11, 3, 4)
-    add(thanksgiving, "Thanksgiving")
-    add(thanksgiving + datetime.timedelta(days=1), "the day after Thanksgiving")
-    add(datetime.date(year, 12, 24), "Christmas Eve", back=True)
-    add(datetime.date(year, 12, 25), "Christmas")
-    return {d: n for d, n in out.items() if d.year == year}
+def holidays(year) -> dict | None:
+    """{date: name} of the days in `year` the shared list calls a holiday, or None when it can't be read."""
+    rule = _holiday_rule()
+    if rule is None:
+        return None
+    first = datetime.date(year, 1, 1)
+    days = (first + datetime.timedelta(days=n) for n in range((datetime.date(year + 1, 1, 1) - first).days))
+    return {d: name for d in days if (name := rule(d))}
 
 
 def meters(a, b) -> float:
@@ -118,9 +109,11 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
     if slot == "morning":
         if day.weekday() >= 5:
             return {"go": False, "why": "It's the weekend."}
-        name = holidays(day.year).get(day)
+        listed = holidays(day.year)
+        name = (listed or {}).get(day)
         if name:
             return {"go": False, "why": "It's %s." % name}
+        workday = "it isn't a holiday." if listed is not None else "it's a weekday. " + NO_LIST
         home = _point(p.get("home"))
         if home is None:
             return {"go": False, "why": "Sunday doesn't know where home is."}
@@ -131,11 +124,11 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
             away = meters(truck, home)
             if away > radius:
                 return {"go": False, "why": "The truck isn't parked at the house. It's %s away." % far(away)}
-            return {"go": True, "why": "The truck is parked at home and it isn't a holiday."}
+            return {"go": True, "why": "The truck is parked at home and " + workday}
         away = meters(phone, home)
         if away > radius:
             return {"go": False, "why": "Your phone isn't at the house. It's %s away." % far(away)}
-        return {"go": True, "why": "You're home and it isn't a holiday."}
+        return {"go": True, "why": "You're home and " + workday}
     work = _point(p.get("work"))
     if work is None:
         return {"go": False, "why": "Sunday doesn't know where work is."}
@@ -297,7 +290,8 @@ def _work(job):
         with _cond:
             job["stage"] = "starting"
             _cond.notify_all()
-        _finish(job, *start_then_unlock(job))
+        outcome, title, body = start_then_unlock(job)
+        _finish(job, outcome, title, body + (" " + NO_LIST if NO_LIST in job["why"] else ""))
     except Exception as e:  # a run always ends with something to tell the owner
         log("%s failed: %s: %s\n%s" % (job["slot"], type(e).__name__, e, traceback.format_exc()))
         _finish(job, "error", "Truck routine failed", "Something went wrong before the truck was asked anything.")
@@ -415,9 +409,10 @@ def next_ask(slot, now=None) -> float:
     now = now or datetime.datetime.now(CT)
     h, m = ASKS_AT[slot]
     day = now.date()
+    off = {} if slot == "evening" else {**(holidays(day.year) or {}), **(holidays(day.year + 1) or {})}
     for _ in range(400):
         at = datetime.datetime.combine(day, datetime.time(h, m), CT)
-        if at > now and (slot == "evening" or (day.weekday() < 5 and day not in holidays(day.year))):
+        if at > now and (slot == "evening" or (day.weekday() < 5 and day not in off)):
             return at.timestamp()
         day += datetime.timedelta(days=1)
     return 0.0
@@ -430,7 +425,7 @@ def status(now=None) -> dict:
     keep = ("id", "slot", "day", "test", "outcome", "title", "body", "asked", "finished")
     runs = sorted(_runs(), key=lambda r: r.get("asked") or 0, reverse=True)[:20]
     skipped = [{"date": d.isoformat(), "name": name}
-               for year in (now.year, now.year + 1) for d, name in sorted(holidays(year).items())
+               for year in (now.year, now.year + 1) for d, name in sorted((holidays(year) or {}).items())
                if d >= now.date() and d.weekday() < 5]
     return {
         "ok": True,
@@ -463,7 +458,9 @@ def main(argv):
         # A truck that didn't start or unlock is not a code fault: `decision` tells routine-run.py
         # to send no repair agent, which would start the truck again to test a fix.
         outcome = result.get("outcome")
-        if outcome in ("done", "skipped") or result.get("repeat"):
+        if NO_LIST in (result.get("body") or ""):
+            print("ROUTINE-STATUS: decision %s %s: the holiday list %s can't be read" % (argv[1], outcome, WORKDAYS))
+        elif outcome in ("done", "skipped") or result.get("repeat"):
             print("ROUTINE-STATUS: ok %s %s" % (argv[1], outcome or "already ran today"))
         else:
             print("ROUTINE-STATUS: decision %s %s: %s %s" % (

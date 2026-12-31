@@ -107,9 +107,9 @@ phone key in `X-Sunday-Key`.
     25 6 * * 1-5   python3 ~/sunday-phone/CarRoutine.py run morning
     55 16 * * *    python3 ~/sunday-phone/CarRoutine.py run evening
 
-- **Morning**, weekdays at 6:25. Skipped on New Year's Day, Memorial Day, the Fourth of July,
-  Labor Day, Thanksgiving and the Friday after, Christmas Eve and Christmas (a weekend one is
-  observed on a weekday), and unless Ram's service last saw the truck within 400 m of home.
+- **Morning**, weekdays at 6:25. Skipped on a holiday, and unless Ram's service last saw the truck
+  within 400 m of home. The holidays are the private folder's `WorkdayService.py`'s, never moved off a weekend. With
+  that list unreadable every weekday is a workday: the truck starts, says so, and the run ends `decision`.
 - **Evening**, every day at 4:55 PM. Only when Ram's service last saw the truck at work, or, when
   it can't say, the phone is at work.
 - Home and work are in `state/places.json`, on the Pi only. A failing Ram service is retried for
