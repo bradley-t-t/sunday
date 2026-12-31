@@ -4,14 +4,16 @@
     PresenceService.py tick          read when a reading is due, decide, and set the thermostats
     PresenceService.py tick --dry    the same, but only say what it would set and keep nothing
     PresenceService.py where         read now and say who is home
+    PresenceService.py replay [file] every reading kept in state/readings.jsonl, or in file, decided again by
+                                     this code: what the house would have been, setting nothing
 
 FindMy on the Mac mini shows the phones: the owner's in Devices, and in People the ones shared with the owner.
 FindMyReaderService.swift pictures and reads its window there. A list row says "Home" or a town and how old that is; how far away a
 phone is comes from its pin, on a map measured from the towns named on it, or on the Devices map zoomed out
 when the close one names too few.
 
-The house is `here` when anyone is home, `coming` when nobody is but someone is getting closer, and
-`gone` when everyone has been away for GONE_AFTER. The thermostats are set when that changes and then left
+The house is `here` when anyone is home, `coming` when nobody is but someone is on a trip home, and `gone`
+when everyone has been away for GONE_AFTER. HouseStateService.py decides which, and what makes a trip. The thermostats are set when that changes and then left
 alone, so a temperature someone sets by hand stands until the next change, or until the thermostat's time
 in `daily`, when it is set again if anyone is home or on the way. A temperature asked of Sunday stands
 through that day's time in `daily`: DeviceService.py keeps when each thermostat was last asked in
@@ -25,7 +27,8 @@ whoever is in the house. When presence.json has an `address`, the saved home poi
 HOME_MILES of it, or no thermostat is set.
 
 Who and what is in ~/.config/owner/presence.json on the Pi (.agents/Devices.md). Positions are used and
-dropped: state/presence.json keeps each phone's distance from home for the last half hour and nothing older.
+dropped: state/presence.json keeps each phone's distance from home for the last half hour, and
+state/readings.jsonl the last week or so of those distances, so a change of the house can be explained.
 Prints one JSON line; `problems` are the sentences the device check raises.
 """
 
@@ -43,6 +46,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from services.connections.ConnectionService import ssh  # noqa: E402
 from services.discoveries.DiscoveryService import neighbours  # noqa: E402
+from services.presences.HouseStateService import (  # noqa: E402
+    CLEARLY_OUT, HOME_MILES, LOST_AFTER, MINUTE, STALE, decide, keep_reading, note, replay)
 from services.thermostats.SensiService import SensiService  # noqa: E402
 from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, last_json, log, read_json, write_json  # noqa: E402
 
@@ -50,22 +55,14 @@ READER = Path(__file__).with_name("FindMyReaderService.swift")
 SETTINGS = REGISTRY.with_name("presence.json")
 OWNER = REGISTRY.with_name("owner.json")
 KEPT = STATE / "presence.json"
+READINGS = STATE / "readings.jsonl"
 ASKED = STATE / "asked.json"
 TOWNS = STATE / "towns.json"
 HOST = "trenton-mini"
 
-MINUTE = 60
 # Each reading makes the phones report where they are, so a house with someone in it is read less often.
 EVERY_HERE, EVERY_AWAY = 9 * MINUTE, 3 * MINUTE
-STALE = 25 * MINUTE        # an older place says nothing about now
-GONE_AFTER = 10 * MINUTE
-LOST_AFTER = 60 * MINUTE
 UNSEEN_AFTER = 24 * 60 * MINUTE  # a phone unplaced this long is raised even when nothing depended on it
-STOPPED = 25 * MINUTE      # no nearer for this long is not on the way
-HOME_MILES = 0.3
-CLEARLY_OUT = 2 * HOME_MILES  # miles, beyond the reading's own error, that end a phone being home
-CLOSER, FARTHER = 1.0, 1.0  # miles that make a trip home, and that end one
-FAR = 40                    # miles; beyond this nobody is nearly home
 TOWN_OFF = 5                # miles a phone may be from the center of the town its row names
 
 # Compiles the reader when this version of it isn't there yet, then runs it.
@@ -252,68 +249,6 @@ def on_wifi(mac: str) -> bool:
     return bool(ip) and subprocess.run(["ping", "-c", "3", "-W", "1", ip], capture_output=True).returncode == 0
 
 
-def approaching(kept: dict, now: float) -> bool:
-    """Whether a phone that is away is on its way home, from its distances over the last half hour."""
-    trail = [(t, m) for t, m in kept.get("trail", []) if now - t <= 30 * MINUTE]
-    if len(trail) < 2 or trail[-1][1] > FAR:
-        return False
-    last = trail[-1][1]
-    nearest_before = min(m for _, m in trail[:-1])
-    if last > nearest_before + FARTHER:
-        return False
-    need = max(CLOSER, 2 * kept.get("off", 0))
-    farthest_at, farthest = max(trail[:-1], key=lambda p: p[1])
-    moved = [t for (t, m), (_, before) in zip(trail[1:], trail) if before - m >= 0.3]
-    return farthest - last >= need and bool(moved) and now - moved[-1] < STOPPED and farthest_at < trail[-1][0]
-
-
-def decide(kept: dict, now: float) -> str:
-    """The house's state from what each phone last said, keeping the one it is in when that can't be told."""
-    people = kept["people"].values()
-    placed = [p for p in people if p.get("place") in ("home", "away") and now - p.get("seen", 0) <= STALE]
-    unknown = [p for p in people if p.get("place") == "unknown" and now - p.get("seen", 0) <= STALE]
-    house = kept.get("house")
-    if any(p.get("place") == "home" for p in people):   # home holds until a reading clearly says otherwise
-        kept.pop("lost", None)
-        kept.pop("empty", None)
-        return "here"
-    if any(approaching(p, now) for p in placed):
-        kept.pop("lost", None)
-        return "coming"
-    if unknown:                         # away with no distance may be on the way, never empty, for an hour
-        kept.pop("empty", None)
-        kept.setdefault("lost", now)
-        return "here" if house == "here" or now - kept["lost"] >= LOST_AFTER else "coming"
-    if len(placed) < len(kept["people"]):
-        kept.setdefault("lost", now)
-        return "here" if now - kept["lost"] >= LOST_AFTER else house or "here"
-    kept.pop("lost", None)
-    kept.setdefault("empty", now)
-    return "gone" if now - kept["empty"] >= GONE_AFTER else house or "here"
-
-
-def note(kept: dict, person: dict, r: dict, now: float) -> None:
-    p = kept["people"].setdefault(person["id"], {})
-    p["why"] = r.get("why")
-    if not r["place"]:
-        return
-    if p.get("place") == "home" and r["place"] != "home" and not clearly_out(r):
-        p["held"] = f"read {r['place']}" + (f" at {r['miles']} miles" if r.get("miles") is not None else "")
-        return
-    p.pop("held", None)
-    trail = [e for e in p.get("trail", []) if now - e[0] <= 30 * MINUTE]
-    if r["place"] == "away" and r.get("miles") is not None and (not trail or r["seen"] > trail[-1][0] + 30):
-        trail.append([round(r["seen"]), r["miles"]])
-    p.update(place=r["place"], seen=r["seen"], off=r.get("off", 0), trail=[] if r["place"] == "home" else trail)
-    if r["place"] == "home" and r["town"] != "Home":
-        p["home_town"] = r["town"]
-
-
-def clearly_out(r: dict) -> bool:
-    """A reading that puts the phone outside home beyond what the reading itself may be off by."""
-    return r["place"] == "away" and r.get("miles") is not None and r["miles"] - r.get("off", 0) > CLEARLY_OUT
-
-
 def home_point_wrong(settings: dict, kept: dict) -> str | None:
     """Why the saved home point can't be trusted: over HOME_MILES from the street address in presence.json.
     The address is placed by Apple's geocoder once and kept."""
@@ -338,14 +273,15 @@ def home_point_wrong(settings: dict, kept: dict) -> str | None:
     return None
 
 
-def look(settings: dict, kept: dict, now: float) -> None:
-    """Reads every phone into kept."""
+def look(settings: dict, kept: dict, now: float) -> dict:
+    """Reads every phone into kept, and returns what each one read."""
     home = read_json(OWNER, {})["home"]
     at = float(home["lat"]), float(home["lon"])
     try:
         seen, failed = reader("read"), None
     except Unread as e:
         seen, failed = None, str(e)
+    read = {}
     for person in settings["people"]:
         before = kept["people"].get(person["id"], {})
         r = {"place": None, "why": failed}
@@ -357,10 +293,12 @@ def look(settings: dict, kept: dict, now: float) -> None:
         # The house's own network is the second witness, for a phone FindMy can't place.
         if not r["place"] and person.get("mac") and on_wifi(person["mac"]):
             r = {"place": "home", "seen": now, "town": "Home"}
-        note(kept, person, r, now)
+        note(kept, person["id"], r, now)
+        read[person["id"]] = r
         if r["place"]:
             kept["placed"] = now
     kept["read"] = now
+    return read
 
 
 def due_today(settings: dict, kept: dict, now: float) -> list[str]:
@@ -409,10 +347,13 @@ def tick(dry: bool = False, force: bool = False) -> dict:
         return {"house": kept.get("house"), "say": "The thermostats aren't being set: the saved home point "
                 "doesn't match the house's address.", "problems": [f"{wrong_home}, so no thermostat is set"]}
     if force or now - kept.get("read", 0) >= wait - 30:
-        look(settings, kept, now)
+        read = look(settings, kept, now)
         house = decide(kept, now)
+        if not dry:
+            keep_reading(READINGS, now, read, house)
         if house != kept.get("house"):
-            log(f"house: {kept.get('house')} -> {house}")
+            if not dry:
+                log(f"house: {kept.get('house')} -> {house}")
             kept.update(house=house, since=now)
             kept.pop("set", None)
     owed = [] if kept.get("set") == kept["house"] else [
@@ -444,7 +385,10 @@ def tick(dry: bool = False, force: bool = False) -> dict:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("tick", "where"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("tick", "where", "replay"):
         print(__doc__.strip())
         sys.exit(2)
+    if sys.argv[1] == "replay":
+        print(json.dumps(replay(Path(sys.argv[2]) if len(sys.argv) > 2 else READINGS)))
+        sys.exit(0)
     print(json.dumps(tick(dry=sys.argv[1] == "where" or "--dry" in sys.argv, force=sys.argv[1] == "where")))

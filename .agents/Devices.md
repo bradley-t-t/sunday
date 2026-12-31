@@ -52,13 +52,18 @@ check runs its `tick` every 3 minutes.
   using is left alone. `FindMy` left open says "Paused", so it is opened for each reading.
 - **The distance.** A row gives a town and an age. Miles from home come from the pin, on a map whose scale and
   offset are fitted to the towns named on it; Apple's geocoder places each town once (`state/towns.json`).
-- **The house** is `here` when anyone is home, `coming` when nobody is and someone got at least a mile closer in
-  the last half hour, and `gone` after 10 minutes with everyone away. A phone placed more than 25 minutes ago
-  can't be told: the state holds, and after an hour of that it is `here` and the check raises it. A row with a
-  town and no measurable pin is placed by the town's own center (5 miles either way): well outside home it is
-  away like any other. A phone in a nearer town, or one the geocoder doesn't know, may be on its way: the house
-  is never `gone` while one is, it is `coming` for an hour, then `here`, and the check raises it. The owner's
-  phone answering on the house Wi-Fi counts as home when `FindMy` can't place it.
+- **The house** (`HouseStateService.py`) is `here` when anyone is home, `coming` while someone is on a trip home, and
+  `gone` after 10 minutes with everyone away. A distance keeps its own error, a fraction of a mile from a pin and
+  5 miles from a town's center, and only what is left after both errors counts as nearer or farther. A trip starts
+  when two readings are each nearer than the one before, a mile or more in all, within half an hour, and none
+  between went back. It holds until the phone is home, is a mile farther again, or has come no nearer for 25
+  minutes. A trip of about 2 miles is over before two readings 3 minutes apart can show it.
+- **A phone that can't be placed.** One placed more than 25 minutes ago can't be told: the state holds, and after an
+  hour of that it is `here` and the check raises it. A row with a town and no measurable pin is placed by the town's
+  own center: well outside home it is away like any other. A phone in a nearer town, or one the geocoder doesn't
+  know, may be on its way: the house never turns `gone` while one is. An empty house turns `coming` at the second
+  such reading, for an hour, then `here`, and the check raises it. The owner's phone answering on the house Wi-Fi
+  counts as home when `FindMy` can't place it.
 - **The setting** happens only when the state changes, and is tried again every tick until the thermostat shows
   it. A temperature set by hand stands until the next change, or until the thermostat's time in `daily`, when it
   is set again once if the house is `here` or `coming`.
@@ -67,9 +72,11 @@ check runs its `tick` every 3 minutes.
   `thermostats`, each with `[heat to, cool to]` for `here`, `coming` and `gone`, and `daily`, a time like
   `"18:00"` for each thermostat that is set again every day. Without the file nothing is set.
 - **What is kept**: `state/presence.json` has each phone's distances for the last half hour, no positions,
-  and `set_at`, when each thermostat was last set.
+  and `set_at`, when each thermostat was last set. `state/readings.jsonl` has one line a reading, the newest 4,000
+  to 4,400: when, each phone's place, miles, error and age, and the house it made.
 
-`PresenceService.py where` reads now and says who is home, setting nothing; `tick --dry` says what a tick would do.
+`PresenceService.py where` reads now and says who is home, setting nothing; `tick --dry` says what a tick would do;
+`PresenceService.py replay` runs the kept readings through the code as it is now and counts the trips with no arrival.
 
 ## Commands
 
