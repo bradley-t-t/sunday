@@ -47,6 +47,11 @@ takes a few minutes. If the after is not clearly better, put it back and stop. A
 decides whether your change lands: it sees the before and after pictures, the diff and your commit
 subject, never this conversation.
 
+The pictures are still, with reduced motion off. A fault they can't show (timing, reduced motion, what
+a frame costs) is not yours to land: measure it if you can, change nothing, and end with `unseen`.
+The script gives it to a worker that can prove the fix. When the last two weeks say a kind was already
+handed over, leave it alone and look for another fault.
+
 ## Finishing
 
 Do not commit, push or open anything; the script lands your change on main, which is live on every
@@ -60,4 +65,5 @@ Your last line, alone, is one of:
 
     ROUTINE-STATUS: ok <one sentence: what was fixed>
     ROUTINE-STATUS: nothing <one sentence: what you looked at and found sound>
+    ROUTINE-STATUS: unseen <kind, two to four plain words>: <one sentence: the fault, with what you measured>
     ROUTINE-STATUS: attention <one sentence: what needs a person, and why you could not do it>

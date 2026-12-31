@@ -111,20 +111,27 @@ STOP_LINES=$(sed '1,/^---$/d' tools/constants/designs/DesignUpkeepStopList.txt 2
 # it. Each line gets one ticket, for a worker that can run the code and measure. The newest date on the line is part of
 # the title, so a fault refused again after its ticket closed gets another.
 TICKETS=/home/sunday/bin/tickets
+# One ticket for a fault the pictures can't show, unless one in the state $1 already has $2 in its title: $3 is the
+# mark its title ends with, $4 what is known about it, $5 what else the worker does.
+raise_unseen() {
+  local held
+  held=$("$TICKETS" issue list --state "$1" --search "in:title \"$2\"" --limit 1 --json number </dev/null 2>> "$LOG") || return 1
+  [ "$held" = "[]" ] || return 0
+  "$TICKETS" issue create --label tooling \
+    --title "Sunday's look: a fault the design judge cannot see $3" \
+    --body "The daily design upkeep can't land this, because its judge sees only pictures and the diff:
+
+$4
+
+Find out whether the fault is real by running the code in $REPO and measuring it, for example with the preview page in ops/popup-preview in a headless browser. If it is real, fix it by pull request with the figure before and after. The look is signed off: the pictures of every circumstance in light and dark stay the same, and ops/popup-preview/shot.sh jumps stays under its limit. $5" \
+    </dev/null >> "$LOG" 2>&1
+}
 RAISED=0
 while IFS= read -r STOPPED; do
   FAULT="design:${STOPPED%%:*}"
   LAST=$(grep -oE '20[0-9]{2}-[0-9]{2}-[0-9]{2}' <<< "$STOPPED" | sort | tail -n 1)
   FAULT="($FAULT${LAST:+ $LAST})"
-  if HELD=$("$TICKETS" issue list --state all --search "in:title \"$FAULT\"" --limit 1 --json number </dev/null 2>> "$LOG") \
-    && { [ "$HELD" != "[]" ] || "$TICKETS" issue create --label tooling \
-      --title "Sunday's look: a fault the design judge cannot see $FAULT" \
-      --body "The daily design upkeep may no longer touch this, because its judge sees only pictures and the diff:
-
-$STOPPED
-
-Find out whether the fault is real by running the code in $REPO and measuring it, for example with the preview page in ops/popup-preview in a headless browser. If it is real, fix it by pull request with the figure before and after. The look is signed off: the pictures of every circumstance in light and dark stay the same, and ops/popup-preview/shot.sh jumps stays under its limit. Take the line out of tools/constants/designs/DesignUpkeepStopList.txt in the same pull request, or in one of its own when main already holds the fix. If the fault was never real, close this with what was measured and leave the line." \
-      </dev/null >> "$LOG" 2>&1; }; then
+  if raise_unseen all "$FAULT" "$FAULT" "$STOPPED" "Take the line out of tools/constants/designs/DesignUpkeepStopList.txt in the same pull request, or in one of its own when main already holds the fix. If the fault was never real, close this with what was measured and leave the line."; then
     RAISED=$((RAISED + 1))
   else
     BADCOPY="${BADCOPY:+$BADCOPY; }no ticket could be opened for the stop-listed fault $FAULT"
@@ -163,6 +170,18 @@ if [ "$STATUS" -ne 0 ] && [ -z "$LINE" ]; then
 fi
 if [ "$WORD" = attention ]; then
   finish 0 attention "${TOLD:-the design turn needs a person}"
+fi
+# A real fault the pictures can't show: the judge could only refuse the fix, so it goes to a worker that can measure
+# it. One ticket is open per kind at a time, and the kind is in the history line for the next turns to read.
+if [ "$WORD" = unseen ]; then
+  git reset -q --hard origin/main && git clean -fdq
+  UNSEEN=$(tr 'A-Z-' 'a-z ' <<< "${TOLD%%:*}" | sed -nE 's/^ *([a-z]+( [a-z]+){1,3}) *$/\1/p')
+  [ -n "$UNSEEN" ] && [ "$TOLD" != "${TOLD#*:}" ] \
+    || finish 0 attention "the design turn found a fault it cannot land but did not name its kind: $TOLD"
+  raise_unseen open "(design:$UNSEEN" "(design:$UNSEEN $(date +%Y-%m-%d))" "$TOLD" \
+    "If the fault was never real, close this with what was measured." \
+    || finish 0 attention "no ticket could be opened for a fault the judge cannot see: $TOLD"
+  finish 0 ok "handed to a worker that can measure it: (kind: $UNSEEN)${TOLD#*:}"
 fi
 if [ "$WORD" = nothing ]; then
   git reset -q --hard origin/main && git clean -fdq
