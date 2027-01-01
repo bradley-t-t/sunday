@@ -130,9 +130,11 @@ async def command_verdict(client, vin, cid, action, tries=4, gap=2):
             if action == "start" and "IGNITION_ON" in response:
                 return True
             if status in ("FAIL", "FAILED", "FAILURE"):
-                seen = False
+                seen, why = False, response
         if i + 1 < tries:
             await asyncio.sleep(gap)
+    if seen is False:
+        print("refused: %s" % (why or "no reason given"), file=sys.stderr)   # the caller logs it
     return seen
 
 
