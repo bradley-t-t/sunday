@@ -137,7 +137,7 @@ class Eleven(_Brain):
             return "no ElevenLabs key"
         try:
             await asyncio.to_thread(self._agent)
-            self.failed_until = 0.0
+            self.recheck, self.failed_until = False, 0.0
             return ""
         except Unavailable as e:
             self._fail(str(e), 60)

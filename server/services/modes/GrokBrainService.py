@@ -63,7 +63,7 @@ class Grok(_Brain):
         self.token, self.token_until = got["value"], float(got["expires_at"])
         return self.token
 
-    def _billing_probe(self):
+    def _account_check(self):
         self.token = ""
         return self._token()
 
@@ -102,7 +102,7 @@ class Grok(_Brain):
         try:
             async with asyncio.timeout(20):
                 await self.connect()
-            self.failed_until = 0.0
+            self.recheck, self.failed_until = False, 0.0
             return ""
         except (Unavailable, TimeoutError) as e:
             self._fail(str(e) or "no answer in 20 s", 30)

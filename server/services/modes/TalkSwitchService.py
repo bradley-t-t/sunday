@@ -13,6 +13,8 @@ convo = talk.Conversation(log)
 async def talk_upkeep():
     """A talk brain's session lasts as long as the conversation: closed once nothing has gone
     through it for TALK_IDLE, or when the mode moves off it."""
+    # The mode's brain is checked at the start, so the first question never waits to learn it can't be had.
+    talk_status()
     while True:
         await asyncio.sleep(30)
         for name, brain in talk_brains.items():
