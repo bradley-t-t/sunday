@@ -49,9 +49,12 @@ check runs its `tick` every 3 minutes.
   the owner under People. `FindMyReaderService.swift`, sent over SSH and compiled there once per version into
   `~/Library/Caches/sunday/`, opens `FindMy`, pictures its window, reads the picture and closes it. The Mac
   mini stays locked: a locked Mac draws its windows but gives nothing else their contents. A Mac mini someone is
-  using is left alone. `FindMy` left open says "Paused", so it is opened for each reading.
+  using is left alone: a key, a click or a scroll in the last 5 minutes, never pointer movement, which its mouse
+  reports with nobody there. `FindMy` left open says "Paused", so it is opened for each reading.
 - **The distance.** A row gives a town and an age. Miles from home come from the pin, on a map whose scale and
   offset are fitted to the towns named on it; Apple's geocoder places each town once (`state/towns.json`).
+  Both maps are pictured close and zoomed out. The close People map can show only a few streets, so a shared
+  phone is measured on whichever of the two more towns agree on.
 - **The house** (`HouseStateService.py`) is `here` when anyone is home, `coming` while someone is on a trip home, and
   `gone` after 10 minutes with everyone away. A distance keeps its own error, a fraction of a mile from a pin and
   5 miles from a town's center, and only what is left after both errors counts as nearer or farther. A trip starts

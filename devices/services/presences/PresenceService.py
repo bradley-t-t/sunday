@@ -9,8 +9,8 @@
 
 FindMy on the Mac mini shows the phones: the owner's in Devices, and in People the ones shared with the owner.
 FindMyReaderService.swift pictures and reads its window there. A list row says "Home" or a town and how old that is; how far away a
-phone is comes from its pin, on a map measured from the towns named on it, or on the Devices map zoomed out
-when the close one names too few.
+phone is comes from its pin, on a map measured from the towns named on it, or on the same map zoomed out
+when the close one names too few. For a shared phone it is whichever of the two more towns agree on.
 
 The house is `here` when anyone is home, `coming` when nobody is but someone is on a trip home, and `gone`
 when everyone has been away for GONE_AFTER. HouseStateService.py decides which, and what makes a trip. The thermostats are set when that changes and then left
@@ -117,8 +117,8 @@ def town_places(names: set[str], home: tuple[float, float], state: str) -> dict:
 
 def measure(tab: dict, home: tuple[float, float], places: dict):
     """The map's scale and offset as (pixels per degree, x0, y0), from the towns named on it and the house
-    marker, or None. Labels sit to either side of their dot and some names are another town's, so the
-    answer is the one most labels agree on."""
+    marker, and how many of those agree on it, or None. Labels sit to either side of their dot and some names
+    are another town's, so the answer is the one most labels agree on."""
     points = []
     for name, t in town_names(tab):
         if name in places:
@@ -149,7 +149,7 @@ def measure(tab: dict, home: tuple[float, float], places: dict):
     mx, my, mu, mv = (sum(p[i] for p in best) / n for i in range(4))
     scale = (sum((p[0] - mx) * (p[2] - mu) + (p[1] - my) * (p[3] - mv) for p in best)
              / sum((p[0] - mx) ** 2 + (p[1] - my) ** 2 for p in best))
-    return scale, mu - scale * mx, mv - scale * my
+    return scale, mu - scale * mx, mv - scale * my, n
 
 
 def miles_from_home(x: float, y: float, home: tuple[float, float], scale) -> tuple[float, float]:
@@ -213,9 +213,12 @@ def reading(person: dict, seen: dict, home, state: str, now: float, home_town: s
     scale = measure(tab, home, town_places({n for n, _ in town_names(tab)}, home, state))
     at = pin(tab, person, title, home, scale)
     wide = seen.get(f"{person['list']}_wide")
-    if not (scale and at) and wide:     # the close map names too few towns to measure; the wide one names more
-        scale = measure(wide, home, town_places({n for n, _ in town_names(wide)}, home, state))
-        at = pin(wide, person, title, home, scale)
+    # The close map may name too few towns to measure, or so few on the People map that it measures wrong.
+    if wide and (person["list"] == "people" or not (scale and at)):
+        wider = measure(wide, home, town_places({n for n, _ in town_names(wide)}, home, state))
+        wider_at = pin(wide, person, title, home, wider)
+        if wider and wider_at and (not (scale and at) or wider[3] > scale[3]):
+            scale, at = wider, wider_at
     if scale and at:
         miles, off = miles_from_home(*at, home, scale)
         return {**out, "place": "home" if miles <= HOME_MILES + off else "away", "miles": round(miles, 2), "off": round(off, 2)}

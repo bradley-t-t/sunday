@@ -3,8 +3,8 @@
 // this over SSH, has it compiled once, and does the working out. Prints one JSON line and leaves no
 // picture behind.
 //
-//   read                       the People and Devices lists and their maps, and the Devices map zoomed out
-//                              WIDE steps, whose town names measure it when the close map has too few
+//   read                       the People and Devices lists and their maps, and both maps again zoomed out
+//                              their WIDE steps, whose town names measure them when the close ones have too few
 //   places <lat> <lon> <town>  where each town is, by Apple's geocoder, nearest that point
 //   address <lat> <lon> <text> where each street address is, the same way
 
@@ -13,7 +13,9 @@ import CoreLocation
 import Vision
 
 let app = "com.apple.findmy"
-let WIDE = 4
+/// The People map opens on a few streets round the phone. Sixteen steps out it names some twenty towns; at
+/// twelve to fourteen it names so few that the distance comes out most of a mile wrong.
+let WIDE = ["Devices": 4, "People": 16]
 
 /// Set once this run has opened FindMy, so a read that fails part way still closes it: left open, its window
 /// stays on the Mac mini's screen until the next read.
@@ -113,11 +115,13 @@ func marks(_ image: CGImage) -> [[String: Any]] {
     return out
 }
 
-/// Someone using the Mac mini, whose screen a window coming forward would interrupt.
+/// Someone using the Mac mini, whose screen a window coming forward would interrupt: a key, a click or a scroll
+/// in the last five minutes. Its mouse reports movement with nobody near it, so movement alone is not use.
 func inUse() -> Bool {
     let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
     if session["CGSSessionScreenIsLocked"] as? Bool == true { return false }
-    return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 300
+    let used: [CGEventType] = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+    return used.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < 300 }
 }
 
 func close() {
@@ -163,11 +167,14 @@ func read() {
     guard run("/usr/bin/open", ["-b", app]) == 0 else { fail("Find My won't open") }
     let end = Date() + 30
     while windows().isEmpty && Date() < end { usleep(200_000) }
-    var out = ["devices": settled("Devices"), "people": settled("People")]
-    // Zoomed back in after, since the app keeps the map where it was left.
-    if show("Devices"), show("Zoom Out", times: WIDE) {
-        out["devices_wide"] = settled("Devices", map: true)
-        _ = show("Zoom In", times: WIDE)
+    var out: [String: Any] = [:]
+    for tab in ["Devices", "People"] {
+        out[tab.lowercased()] = settled(tab)
+        // Zoomed back in after, since the app keeps the map where it was left.
+        if let steps = WIDE[tab], show("Zoom Out", times: steps) {
+            out[tab.lowercased() + "_wide"] = settled(tab, map: true)
+            _ = show("Zoom In", times: steps)
+        }
     }
     close()
     say(out)
