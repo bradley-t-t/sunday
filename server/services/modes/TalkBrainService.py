@@ -143,40 +143,42 @@ class _Brain:
         self.events: asyncio.Queue | None = None
         self.last_used = 0.0
         self.failed_until = 0.0
-        self.why = ""
-        self.billing = False      # the last failure was about money, which no spoken turn can fix
-        self.probing = None       # the background check of a billing refusal, while it runs
+        self.why = "not checked yet"
+        # Asked off the spoken path before a turn uses it: until its account first answers, and after a
+        # failure about money, which no spoken turn can fix.
+        self.recheck = True
+        self.probing = None       # that check, while it runs
         self.lock = asyncio.Lock()
         self.linking = asyncio.Lock()    # one link is opened at a time
 
     def unavailable(self) -> str:
         if time.time() < self.failed_until:
             return f"{self.why} (trying again in {int(self.failed_until - time.time())} s)"
-        if self.billing and self._probe_billing():
-            return f"{self.why} (checking again in the background)"
+        if self.recheck and self._probe():
+            return f"{self.why} (checking in the background)"
         return ""
 
     def _fail(self, why: str, hold: float | None = None):
         self.why = why
-        self.billing = bool(BILLING.search(why))
-        self.failed_until = time.time() + (BILLING_HOLD if self.billing else
+        self.recheck = bool(BILLING.search(why))
+        self.failed_until = time.time() + (BILLING_HOLD if self.recheck else
                                            self.hold if hold is None else hold)
         self.log.warning("%s: %s", self.label, why)
 
-    def _billing_probe(self):
-        """A coroutine that raises Unavailable while the account still refuses, or None to retry in a turn."""
+    def _account_check(self):
+        """A coroutine that raises Unavailable while the account refuses, or None to find out in a turn."""
         return None
 
-    def _probe_billing(self) -> bool:
-        """True while a billing refusal is re-checked off the spoken path; the brain comes back on its own
-        once a check passes, and a turn never waits on the account's answer."""
+    def _probe(self) -> bool:
+        """True while the account is checked off the spoken path; the brain comes back on its own once a
+        check passes, and a turn never waits on the account's answer."""
         if self.probing is not None and not self.probing.done():
             return True
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return False
-        probe = self._billing_probe()
+        probe = self._account_check()
         if probe is None:
             return False
 
@@ -189,8 +191,8 @@ class _Brain:
             except Exception as e:
                 self._fail(f"{self.why} (check failed: {type(e).__name__})"[:400])
                 return
-            self.billing, self.why, self.failed_until = False, "", 0.0
-            self.log.info("%s: the account answers again", self.label)
+            self.recheck, self.why, self.failed_until = False, "", 0.0
+            self.log.info("%s: the account answers", self.label)
 
         self.probing = loop.create_task(run())
         return True
