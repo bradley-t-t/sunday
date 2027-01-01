@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, read_json
+from utils.devices.DeviceUtility import REGISTRY, STATE, DeviceError, log, read_json
 
 SIGN_IN = REGISTRY.with_name("sensi.json")
 TOKEN_URL = "https://oauth.sensiapi.io/token"
@@ -113,20 +113,33 @@ class SensiService:
         return True
 
     async def _send(self, client, event: str, body: dict, shows) -> None:
-        """Sends one change and waits for the thermostat to show it."""
+        """Sends one change and waits for the thermostat to show it. Showing it ends the wait, whether or not
+        Sensi has answered the request, and the log says which came first and how long it took."""
         import socketio
         if shows(self.state):
             return
+        began, answered = time.monotonic(), "Sensi had not answered yet"
+        shown = asyncio.create_task(self._until(shows, 20))
+        asked = asyncio.create_task(client.call(event, {"icd_id": self.icd, **body}, timeout=20))
         try:
-            answer = await client.call(event, {"icd_id": self.icd, **body}, timeout=10)
-        except socketio.exceptions.TimeoutError:
-            answer = None
-        for part in answer if isinstance(answer, (list, tuple)) else [answer]:
-            if isinstance(part, dict) and part.get("error"):
-                why = part["error"]
-                raise DeviceError(f"{self.name} refused that: {why.get('description', why) if isinstance(why, dict) else why}.")
-        if not await self._until(shows, 10):
-            raise DeviceError(f"{self.name} was asked, but hasn't shown the change. It reads: {self._reading()}")
+            await asyncio.wait({shown, asked}, return_when=asyncio.FIRST_COMPLETED)
+            if not shown.done():
+                try:
+                    answer = await asked
+                except socketio.exceptions.TimeoutError:
+                    answer = None
+                answered = f"Sensi answered after {time.monotonic() - began:.1f} s"
+                for part in answer if isinstance(answer, (list, tuple)) else [answer]:
+                    if isinstance(part, dict) and part.get("error"):
+                        why = part["error"]
+                        raise DeviceError(f"{self.name} refused that: {why.get('description', why) if isinstance(why, dict) else why}.")
+            if not await shown:
+                raise DeviceError(f"{self.name} was asked, but hasn't shown the change. It reads: {self._reading()}")
+            log(f"{self.device['id']} {event} shown after {time.monotonic() - began:.1f} s, {answered}")
+        finally:
+            shown.cancel()
+            asked.cancel()
+            await asyncio.gather(shown, asked, return_exceptions=True)
 
     def _set_to(self) -> str:
         s, mode = self.state, self.state.get("operating_mode")
