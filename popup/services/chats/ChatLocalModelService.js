@@ -2,7 +2,6 @@
 // questions it is asked before a reply.
 
 const { spawn, execFile } = require("child_process");
-const fs = require("fs");
 const net = require("net");
 const os = require("os");
 const path = require("path");
@@ -12,7 +11,10 @@ const { SEARCH_GATE } = require("./ChatPromptService.js");
 
 const MODEL_PORT = 10100;          // the local model on the PC
 const PC_SSH = "trentons-desktop";
-const SERVE_MODEL = isWindows ? path.join(os.homedir(), ".claude", "skills", "locust", "serve-model.cmd") : "";
+const SERVE_MODEL = isWindows ? path.join(os.homedir(), ".claude", "skills", "locust", "serve-model.cmd")
+  : '"%USERPROFILE%\\.claude\\skills\\locust\\serve-model.cmd"';
+const IN_USE = 3;                  // what it ends with while the owner is using the PC, when the model stays off
+const START_MS = 60000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -69,25 +71,19 @@ module.exports = function chatLocalModel({ tunnelPort, onStatus }) {
     proc.on("error", (e) => { console.warn("the chat tunnel failed", e.message); gone(); });
   }
 
-  // The model's server on the PC, started where it lives: as a detached process on Windows, and over SSH
-  // through WMI from the Mac, so it outlives the connection that started it.
+  // Has the PC start the model's server. Resolves to false when it refused because the owner is using
+  // the PC, true otherwise.
   function startServe() {
-    if (isWindows) {
-      if (!fs.existsSync(SERVE_MODEL)) return;
-      spawn("cmd.exe", ["/c", SERVE_MODEL], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-      return;
-    }
-    const ps = [
-      '$cmd="cmd.exe /c `"$env:USERPROFILE\\.claude\\skills\\locust\\serve-model.cmd`""',
-      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$cmd; CurrentDirectory=$env:USERPROFILE} | Out-Null",
-    ].join("; ");
-    const enc = Buffer.from(ps, "utf16le").toString("base64");
-    execFile("/usr/bin/ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", PC_SSH, `powershell -NoProfile -EncodedCommand ${enc}`],
-      { timeout: 60000 }, (e) => { if (e) console.warn("starting the model failed", e.message); });
+    const [program, args] = isWindows ? ["cmd.exe", ["/c", SERVE_MODEL]]
+      : ["/usr/bin/ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", PC_SSH, SERVE_MODEL]];
+    return new Promise((resolve) => execFile(program, args, { timeout: START_MS, windowsHide: true }, (e) => {
+      if (e && e.code !== IN_USE) console.warn("starting the model failed", e.message);
+      resolve(e?.code !== IN_USE);
+    }));
   }
 
   // Ready when the local model answers; otherwise opens the way to it, starts it, and waits for it.
-  // Claude is always ready.
+  // Claude is always ready. The local model is off while the owner is using the PC.
   async function wake(id) {
     if (!modelOf(id).local) return true;
     if (waking) return waking;
@@ -99,7 +95,7 @@ module.exports = function chatLocalModel({ tunnelPort, onStatus }) {
         if (await reachable()) return true;
       }
       onStatus("waking");
-      startServe();
+      if (!(await startServe())) return false;
       for (let i = 0; i < 240 && !closed; i++) {
         await sleep(1000);
         if (!isWindows && !tunnel) await openTunnel();

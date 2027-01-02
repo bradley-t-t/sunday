@@ -30,7 +30,8 @@ Assistant. ElevenLabs is an optional cloud voice (Server.md). Sunday shows one t
   - `ChatEngineService.js` writes the replies. Each message runs Claude Code headless, and `ChatStreamService.js`
     reads what it says. The prompts are in `ChatPromptService.js`. The local model (`ChatLocalModelService.js`)
     is served by llama.cpp on the PC (`127.0.0.1:10100` there, an SSH tunnel to `trentons-desktop`
-    from anywhere else), started by the engine when it isn't running. Claude needs no PC: it answers
+    from anywhere else), started by the engine when it isn't running. The PC keeps it off while the owner is using it and for
+    15 minutes after, so a message then goes to Claude and a private chat waits. Claude needs no PC: it answers
     through the owner's long-lived sign-in, the `CLAUDE_CODE_OAUTH_TOKEN` line of
     `~/.claude/config/machine.env` on each computer (`ChatSignInService.js`), read for each reply and never logged or kept.
     A message from the Mac or the PC is answered on that computer, and one from the iPhone on the Pi.
