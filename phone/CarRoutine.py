@@ -15,6 +15,7 @@ import uuid
 from constants.cars.CarConfig import CT, HOME, STATE
 from services.files.CarFileService import log as _log, read_json
 from services.trucks.TruckCommandService import ask_truck
+from services.trucks.TruckRetryService import start_again
 from services.trucks.TruckRunService import keep_run, kept_runs, put_run, runs_locked, take_slot, wait_slot
 from services.voices.PhoneVoiceService import voice_request
 from utils.clocks.ClockUtility import clock
@@ -147,8 +148,8 @@ def plan(slot, phone, when, where_truck, known=None) -> dict:
 
 
 def truck(action, confirm_s=45, tries=TRIES) -> dict:
-    """Run one TruckService.py command, retrying only service errors, never a truck refusal or a
-    wrong PIN."""
+    """Run one TruckService.py command, retrying only service errors. A wrong PIN is never retried, and a refused
+    start only by start_again()."""
     env = dict(os.environ, SUNDAY_TRUCK_CONFIRM_S=str(confirm_s))
     out = {}
     for i in range(tries):
@@ -178,8 +179,10 @@ def _sending(job, action):
 def start_then_unlock(job) -> tuple:
     """(outcome, title, body) for starting the truck and, once it's running, unlocking it."""
     _sending(job, "start")
-    start = truck("start", START_CONFIRM_S)
+    start = start_again(truck("start", START_CONFIRM_S), job["asked"], truck, START_CONFIRM_S, lambda seen: plan(
+        job["slot"], None, datetime.datetime.now(CT), lambda: _point(seen)))
     if not start.get("ok"):
+        job["refused"] = start.get("reason")
         why = start.get("say") or "It didn't answer."
         if start.get("error"):
             why += " I tried for about two minutes."
@@ -240,7 +243,7 @@ def _finish(job, outcome, title, body):
         _cond.notify_all()
     log("%s%s %s: %s / %s" % (job["slot"], " test" if job["test"] else "", outcome, title, body))
     keep_run({k: job.get(k) for k in ("id", "slot", "day", "test", "asked", "finished", "outcome", "title", "body",
-                                    "why", "phone_m")})
+                                    "why", "phone_m", "refused")})
     if job.get("lock"):
         job["lock"].close()     # after the result is kept: whoever waited for the slot reads it next
     if job.get("scheduled"):
