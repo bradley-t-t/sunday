@@ -110,10 +110,10 @@ phone key in `X-Sunday-Key`.
 - **Morning**, weekdays at 6:25. Skipped on a holiday, and unless Ram's service last saw the truck
   within 400 m of home. The holidays are the private folder's `WorkdayService.py`'s, never moved off a weekend. With
   that list unreadable every weekday is a workday: the truck starts, says so, and the run ends `decision`.
-- **Evening**, every day at 4:55 PM. Only when Ram's service last saw the truck at work, or, when
-  it can't say, the phone is at work.
-- Home and work are in `state/places.json`, on the Pi only. A failing Ram service is retried for
-  about two minutes. Each slot runs once a day.
+- **Evening**, every day at 4:55 PM. Only when Ram's service last saw the truck at work, or, when it can't say, the
+  phone is at work. Each slot runs once a day. Home and work are in `state/places.json`, on the Pi only.
+- A failing Ram service is retried for two minutes. A refused start keeps its reason in the run's `refused`, and is asked
+  twice more only if `TruckRefusalUtility.py` says the reason passes and the slot's checks, made again, still hold.
 - A run holds `state/routine-<slot>.lock` while it lives and writes each command down before sending it. The
   Pi's clock waits up to half an hour for a run already going, then asks again. When that run died, the next
   one does it, or, once a start or unlock may have been sent, sends nothing and ends `unknown`.
